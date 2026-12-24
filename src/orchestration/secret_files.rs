@@ -24,6 +24,14 @@ pub fn git_exclude_pathspecs() -> Vec<String> {
         .collect()
 }
 
+/// Git pathspecs that select every secret file, the opposite of [`git_exclude_pathspecs`].
+pub(super) fn git_secret_pathspecs() -> Vec<String> {
+    SECRET_FILE_PATTERNS
+        .iter()
+        .map(|pattern| format!(":(glob,icase)**/{pattern}"))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

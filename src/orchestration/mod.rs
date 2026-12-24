@@ -3,7 +3,11 @@
 mod secret_files;
 mod settings;
 mod verdict;
+mod workspace_snapshot;
 
 pub use secret_files::{SECRET_FILE_PATTERNS, git_exclude_pathspecs};
 pub use settings::{RoleAssignment, RunSettings, SettingsError};
 pub use verdict::{Verdict, combine_verdicts, parse_verdict};
+pub use workspace_snapshot::{
+    Snapshot, SnapshotError, diff_between, take_snapshot, take_snapshot_since,
+};
