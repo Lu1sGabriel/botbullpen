@@ -1,0 +1,383 @@
+//! Runs a real child process (`src/bin/fake_agent.rs`) through [`JsonLinesProcess`].
+
+use std::fs::File;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+use std::{env, thread};
+
+use botbullpen::agents::{AgentError, CancelToken, JsonLinesProcess, child_environment};
+use serde_json::{Value, json};
+
+#[expect(
+    dead_code,
+    reason = "the Git repository helper is for another test file"
+)]
+mod common;
+
+use common::TemporaryFolder;
+
+const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake_agent");
+const DEADLINE: Duration = Duration::from_secs(5);
+/// Enough for the other thread to be blocked. The tests also pass when it is not blocked yet.
+const TIME_TO_BLOCK: Duration = Duration::from_millis(200);
+
+fn start(arguments: &[&str], cancel: &CancelToken) -> JsonLinesProcess {
+    start_in(&env::temp_dir(), arguments, cancel)
+}
+
+fn start_in(folder: &Path, arguments: &[&str], cancel: &CancelToken) -> JsonLinesProcess {
+    let arguments: Vec<String> = arguments.iter().map(ToString::to_string).collect();
+    JsonLinesProcess::start(Path::new(FAKE_AGENT), &arguments, folder, cancel)
+        .expect("the fake agent should start")
+}
+
+/// Fails the test instead of letting it hang when `work` blocks forever.
+fn within_deadline<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+    let (sender, receiver) = mpsc::sync_channel(1);
+    thread::spawn(move || sender.send(work()));
+    receiver
+        .recv_timeout(DEADLINE)
+        .expect("the work should finish within the deadline")
+}
+
+/// A file that a hanging fake agent keeps locked while it is alive.
+struct LifeLock {
+    path: PathBuf,
+}
+
+impl LifeLock {
+    fn new(folder: &TemporaryFolder, name: &str) -> Self {
+        Self {
+            path: folder.path().join(name),
+        }
+    }
+
+    fn argument(&self) -> &str {
+        self.path.to_str().expect("the path should be Unicode")
+    }
+
+    fn is_held(&self) -> bool {
+        let file = File::open(&self.path).expect("the fake agent should have created the file");
+        file.try_lock().is_err()
+    }
+
+    fn assert_released_within_deadline(&self) {
+        let start = Instant::now();
+        while self.is_held() {
+            assert!(start.elapsed() < DEADLINE, "the process is still running");
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+#[test]
+fn echoes_a_message() {
+    let mut agent = start(&["echo"], &CancelToken::new());
+    let message = json!({ "text": "ação\nsecond line", "number": 1 });
+
+    for _ in 0..3 {
+        agent.send(&message).expect("the message should be sent");
+        assert_eq!(agent.receive().expect("an answer should arrive"), message);
+    }
+}
+
+#[test]
+fn echoes_a_message_larger_than_a_pipe() {
+    let mut agent = start(&["echo"], &CancelToken::new());
+    let message = json!({ "text": "x".repeat(1024 * 1024) });
+
+    agent.send(&message).expect("the message should be sent");
+
+    assert_eq!(agent.receive().expect("an answer should arrive"), message);
+}
+
+#[test]
+fn skips_non_json_lines() {
+    let mut agent = start(&["print-noise"], &CancelToken::new());
+
+    let message = agent.receive().expect("the JSON line should arrive");
+
+    assert_eq!(message, json!({ "type": "ready" }));
+    assert!(matches!(agent.receive(), Err(AgentError::ExitedEarly)));
+}
+
+#[test]
+fn reports_early_exit() {
+    let mut agent = start(&["print-noise"], &CancelToken::new());
+    agent.receive().expect("the JSON line should arrive");
+
+    for _ in 0..2 {
+        assert!(matches!(agent.receive(), Err(AgentError::ExitedEarly)));
+    }
+    let message = json!({ "text": "x".repeat(1024 * 1024) });
+    assert!(matches!(agent.send(&message), Err(AgentError::ExitedEarly)));
+}
+
+#[test]
+fn delivers_every_message_sent_before_the_exit_to_a_slow_reader() {
+    let mut agent = start(&["print-many", "200"], &CancelToken::new());
+    // Longer than the time the process waits for more output after the exit.
+    thread::sleep(Duration::from_millis(1500));
+
+    for number in 0..200 {
+        let message = agent.receive().expect("the message should arrive");
+        assert_eq!(message, json!({ "number": number }));
+    }
+    assert!(matches!(agent.receive(), Err(AgentError::ExitedEarly)));
+}
+
+#[test]
+fn reports_the_exit_when_a_grandchild_keeps_the_output_open() {
+    let result = within_deadline(|| {
+        let mut agent = start(&["leave-child-behind"], &CancelToken::new());
+        agent.receive().expect("the message should arrive");
+        // Dropping the process closes the input, which ends the grandchild.
+        agent.receive()
+    });
+
+    assert!(matches!(result, Err(AgentError::ExitedEarly)));
+}
+
+#[test]
+fn a_full_stderr_does_not_block_the_agent() {
+    let result = within_deadline(|| start(&["fill-stderr"], &CancelToken::new()).receive());
+
+    assert_eq!(
+        result.expect("the message should arrive"),
+        json!({ "type": "ready" })
+    );
+}
+
+#[test]
+fn reports_a_line_over_the_limit() {
+    let mut agent = start(&["print-long-line"], &CancelToken::new());
+
+    assert!(matches!(agent.receive(), Err(AgentError::LineTooLong)));
+    assert!(matches!(agent.receive(), Err(AgentError::ExitedEarly)));
+}
+
+#[test]
+fn cancel_ends_a_hanging_agent_within_5_seconds() {
+    let folder = TemporaryFolder::new();
+    let life = LifeLock::new(&folder, "agent.lock");
+    let cancel = CancelToken::new();
+    let mut agent = start(&["hang", life.argument()], &cancel);
+    agent.receive().expect("the agent should be ready");
+    assert!(life.is_held());
+
+    let canceller = cancel.clone();
+    thread::spawn(move || {
+        thread::sleep(TIME_TO_BLOCK);
+        canceller.cancel();
+    });
+    let result = within_deadline(move || {
+        let result = agent.receive();
+        (result, agent.receive(), agent.send(&Value::Null))
+    });
+
+    assert!(matches!(
+        result,
+        (
+            Err(AgentError::Cancelled),
+            Err(AgentError::Cancelled),
+            Err(AgentError::Cancelled)
+        )
+    ));
+    assert!(cancel.is_cancelled());
+    life.assert_released_within_deadline();
+}
+
+#[test]
+fn cancel_wakes_a_send_that_the_agent_does_not_read() {
+    let folder = TemporaryFolder::new();
+    let life = LifeLock::new(&folder, "agent.lock");
+    let cancel = CancelToken::new();
+    let mut agent = start(&["hang", life.argument()], &cancel);
+    agent.receive().expect("the agent should be ready");
+
+    let canceller = cancel.clone();
+    thread::spawn(move || {
+        thread::sleep(TIME_TO_BLOCK);
+        canceller.cancel();
+    });
+    let result = within_deadline(move || agent.send(&json!({ "text": "x".repeat(1024 * 1024) })));
+
+    assert!(matches!(result, Err(AgentError::Cancelled)));
+    life.assert_released_within_deadline();
+}
+
+/// Other systems end only the agent itself.
+#[cfg(windows)]
+#[test]
+fn cancel_ends_the_whole_tree_even_when_nobody_is_receiving() {
+    let folder = TemporaryFolder::new();
+    let life = LifeLock::new(&folder, "agent.lock");
+    let grandchild_life = LifeLock::new(&folder, "grandchild.lock");
+    let cancel = CancelToken::new();
+    let arguments = [
+        "hang-with-child",
+        life.argument(),
+        grandchild_life.argument(),
+    ];
+    let mut agent = start(&arguments, &cancel);
+    for _ in 0..2 {
+        agent.receive().expect("both processes should be ready");
+    }
+    assert!(life.is_held() && grandchild_life.is_held());
+
+    cancel.cancel();
+
+    life.assert_released_within_deadline();
+    grandchild_life.assert_released_within_deadline();
+}
+
+#[test]
+fn one_token_ends_every_agent() {
+    let folder = TemporaryFolder::new();
+    let lives = ["first.lock", "second.lock"].map(|name| LifeLock::new(&folder, name));
+    let cancel = CancelToken::new();
+    let mut agents = lives
+        .each_ref()
+        .map(|life| start(&["hang", life.argument()], &cancel));
+    for agent in &mut agents {
+        agent.receive().expect("the agent should be ready");
+    }
+
+    cancel.cancel();
+
+    for life in &lives {
+        life.assert_released_within_deadline();
+    }
+}
+
+#[test]
+fn dropping_the_process_ends_the_agent() {
+    let folder = TemporaryFolder::new();
+    let life = LifeLock::new(&folder, "agent.lock");
+    let mut agent = start(&["hang", life.argument()], &CancelToken::new());
+    agent.receive().expect("the agent should be ready");
+    assert!(life.is_held());
+
+    within_deadline(move || drop(agent));
+
+    life.assert_released_within_deadline();
+}
+
+#[test]
+fn does_not_start_after_a_cancel() {
+    let cancel = CancelToken::new();
+    cancel.cancel();
+
+    let result = JsonLinesProcess::start(
+        Path::new(FAKE_AGENT),
+        &["echo".to_owned()],
+        &env::temp_dir(),
+        &cancel,
+    );
+
+    assert!(matches!(result, Err(AgentError::Cancelled)));
+}
+
+#[test]
+fn reports_a_missing_program() {
+    let folder = TemporaryFolder::new();
+    let program = folder.path().join("missing.exe");
+
+    let result = JsonLinesProcess::start(&program, &[], folder.path(), &CancelToken::new());
+
+    assert!(matches!(result, Err(AgentError::ProgramNotFound)));
+}
+
+#[test]
+fn a_missing_working_folder_is_not_a_missing_program() {
+    let folder = TemporaryFolder::new();
+    let missing = folder.path().join("missing");
+
+    let result = JsonLinesProcess::start(Path::new(FAKE_AGENT), &[], &missing, &CancelToken::new());
+
+    assert!(matches!(result, Err(AgentError::Spawn(_))));
+}
+
+#[test]
+fn passes_arguments_and_folder_unchanged() {
+    let folder = TemporaryFolder::new();
+    let arguments = [
+        "describe",
+        "",
+        "two words",
+        r#"a "quoted" word"#,
+        r"ends with \",
+        "%PATH% & echo ação > file\nsecond line",
+    ];
+    let mut agent = start_in(folder.path(), &arguments, &CancelToken::new());
+
+    let description = agent.receive().expect("the description should arrive");
+
+    assert_eq!(description["arguments"], json!(arguments));
+    let reported = description["folder"].as_str().expect("a folder");
+    assert_eq!(
+        Path::new(reported).canonicalize().expect("the folder"),
+        folder.path().canonicalize().expect("the folder")
+    );
+}
+
+#[test]
+fn removes_inherited_agent_variables() {
+    let variables = [
+        "PATH",
+        "CLAUDECODE",
+        "Claude_Code_Entrypoint",
+        "ANTHROPIC_API_KEY",
+        "anthropic_base_url",
+        "AI_AGENT",
+        "MY_CLAUDE",
+    ];
+
+    let kept = child_environment(
+        variables
+            .iter()
+            .map(|name| ((*name).to_owned(), "value".to_owned())),
+    );
+
+    let expected = ["PATH", "MY_CLAUDE"].map(|name| (name.to_owned(), "value".to_owned()));
+    assert_eq!(kept, expected);
+}
+
+/// The variables of the test process cannot change safely, so the test runs itself again with them.
+#[test]
+fn the_agent_process_does_not_inherit_agent_variables() {
+    const TEST_NAME: &str = "the_agent_process_does_not_inherit_agent_variables";
+    const MARKER: &str = "BOTBULLPEN_TEST_MARKER";
+
+    if env::var_os(MARKER).is_none() {
+        let output = Command::new(env::current_exe().expect("the test program"))
+            .args(["--exact", TEST_NAME])
+            .env(MARKER, "1")
+            .env("CLAUDECODE", "1")
+            .env("anthropic_api_key", "fake")
+            .output()
+            .expect("the test program should start");
+        let text = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && text.contains("1 passed"),
+            "{text}"
+        );
+        return;
+    }
+
+    let mut agent = start(&["describe"], &CancelToken::new());
+    let description = agent.receive().expect("the description should arrive");
+    let names: Vec<String> = description["variables"]
+        .as_array()
+        .expect("a list of names")
+        .iter()
+        .map(|name| name.as_str().expect("a name").to_ascii_uppercase())
+        .collect();
+
+    assert!(names.contains(&MARKER.to_owned()));
+    for removed in ["CLAUDECODE", "ANTHROPIC_API_KEY"] {
+        assert!(!names.contains(&removed.to_owned()), "{removed} was kept");
+    }
+}

@@ -4,9 +4,13 @@
 A camada que conversa com os agentes de IA (Claude Code e Antigravity/Gemini).
 
 ## O que faz
-Hoje só define os tipos comuns (`types.rs`): quem é o agente, o modo (automático ou manual), o
-acesso (só leitura ou pode editar), o pedido de permissão, os eventos, os limites de uso e os erros.
-Cada protocolo terá um adaptador que traduz as próprias mensagens para esses eventos.
+- `types.rs`: os tipos comuns. Quem é o agente, o modo (automático ou manual), o acesso (só leitura ou
+  pode editar), o pedido de permissão, os eventos, os limites de uso e os erros.
+- `process.rs`: inicia o programa do agente e troca linhas JSON com ele (`send` e `receive`).
+- `cancel.rs`: o sinal de "Parar tudo" (`CancelToken`), um por execução, compartilhado por clones.
+- `locate.rs`: acha o programa de cada agente no computador.
+
+Cada protocolo terá um adaptador que traduz as próprias mensagens para os eventos comuns.
 
 ## Por que existe
 Para que a orquestração e a tela não saibam qual agente está por trás: um agente novo entra como
@@ -17,3 +21,19 @@ mais um adaptador, sem refazer a sequência.
 - Permissão só é concedida por decisão explícita do usuário; erro, tempo esgotado, cancelamento ou
   canal fechado significam negar.
 - Os erros levam variantes, não textos de tela (a tradução fica na interface).
+- O processo termina no cancelamento e no `Drop`: no Windows com todos os descendentes (`taskkill /T`),
+  nos outros sistemas só o próprio agente.
+- Só a thread supervisora é dona do processo e o encerra, enquanto o sistema ainda reserva o número dele
+  (PID). Assim nunca se encerra outro programa que recebeu o mesmo número.
+- As threads que leem e escrevem não são esperadas (`join`): um processo deixado para trás pelo agente
+  pode manter os canais abertos, e a espera travaria.
+- `receive` e `send` bloqueiam, mas o cancelamento e o fim do processo os acordam. O que o agente enviou
+  antes de sair ainda é entregue.
+- O stderr do agente é descartado: ninguém o lê, e um canal cheio travaria o agente.
+- Linha de até 16 MiB; acima disso é erro. Linha que não é JSON é ignorada.
+- O agente não herda as variáveis `CLAUDE*`, `ANTHROPIC*` e `AI_AGENT*`: elas o fariam achar que roda
+  dentro de outro agente.
+- Caminho configurado que não existe não é trocado por outro programa. Caminho relativo nunca vale, e no
+  Windows só `.exe`.
+- Limite: se o agente sair sozinho e deixar processos abertos, eles não são encerrados.
+- `src/bin/fake_agent.rs` é só ajudante dos testes de `tests/agent_process.rs`.

@@ -1,0 +1,473 @@
+//! One agent process that exchanges JSON lines through its standard input and output.
+//!
+//! Three threads serve each process, so its owner never waits on something that a cancel cannot
+//! interrupt:
+//!
+//! - the reader turns the output of the process into messages;
+//! - the writer sends the messages of the owner to the process;
+//! - the supervisor is the only one that owns the process. It ends the process when asked to, and
+//!   wakes the owner when the run is cancelled or the process exits.
+
+use std::env;
+use std::ffi::OsStr;
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::path::Path;
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
+
+use serde_json::Value;
+
+use super::{AgentError, CancelToken};
+
+/// The longest line accepted from an agent, with its line break. Nothing above it is kept in memory.
+const LONGEST_LINE_BYTES: usize = 16 * 1024 * 1024;
+
+/// How many messages may wait for the owner before the agent has to wait.
+const WAITING_MESSAGES: usize = 16;
+
+/// How often the supervisor looks whether the process exited by itself. The standard library cannot
+/// wait for that and for a request to stop at the same time. A request to stop is seen at once.
+const EXIT_CHECK_INTERVAL: Duration = Duration::from_millis(100);
+
+/// After the process exits, output that takes longer than this is not coming: a process that it left
+/// behind is keeping the output open.
+const LAST_OUTPUT_WAIT: Duration = Duration::from_secs(1);
+
+/// The start of the names of the variables that make an agent believe it runs inside another one.
+const AGENT_VARIABLE_PREFIXES: &[&str] = &["CLAUDE", "ANTHROPIC", "AI_AGENT"];
+
+/// A running agent. It ends when the run is cancelled and when this value is dropped, together with
+/// every process it started on Windows; on other systems only the agent itself ends.
+#[derive(Debug)]
+pub struct JsonLinesProcess {
+    cancel: CancelToken,
+    output: Receiver<Output>,
+    output_closed: bool,
+    input: SyncSender<Vec<u8>>,
+    input_results: Receiver<InputResult>,
+    process_exited: Arc<AtomicBool>,
+    stop: SyncSender<()>,
+    supervisor: Option<JoinHandle<()>>,
+}
+
+/// What `receive` waits for.
+#[derive(Debug)]
+enum Output {
+    Message(Value),
+    LineTooLong,
+    Closed,
+    /// Something else changed: the run was cancelled or the process exited.
+    Wake,
+}
+
+/// What `send` waits for.
+#[derive(Debug)]
+enum InputResult {
+    Written,
+    Failed,
+    /// The same as [`Output::Wake`].
+    Wake,
+}
+
+impl JsonLinesProcess {
+    /// Starts `program`, which should be an absolute path, in the folder `cwd`.
+    ///
+    /// Its error output is discarded.
+    ///
+    /// # Errors
+    ///
+    /// - [`AgentError::Cancelled`] when the token is already cancelled.
+    /// - [`AgentError::ProgramNotFound`] when `program` does not exist.
+    /// - [`AgentError::Spawn`] when it cannot start for another reason.
+    pub fn start(
+        program: &Path,
+        args: &[String],
+        cwd: &Path,
+        cancel: &CancelToken,
+    ) -> Result<Self, AgentError> {
+        if cancel.is_cancelled() {
+            return Err(AgentError::Cancelled);
+        }
+
+        let mut command = Command::new(program);
+        command
+            .args(args)
+            .current_dir(cwd)
+            .env_clear()
+            .envs(without_agent_variables(env::vars_os()))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            // Nobody reads it, and an unread pipe would fill up and block the agent.
+            .stderr(Stdio::null());
+        let child = command.spawn().map_err(|error| {
+            if error.kind() == io::ErrorKind::NotFound && !program.exists() {
+                AgentError::ProgramNotFound
+            } else {
+                AgentError::Spawn(error)
+            }
+        })?;
+
+        Self::serve(ProcessTree { child }, cancel).map_err(AgentError::Spawn)
+    }
+
+    /// Starts the threads. When one of them cannot start, `tree` is dropped and the process ends.
+    fn serve(mut tree: ProcessTree, cancel: &CancelToken) -> io::Result<Self> {
+        let (Some(stdin), Some(stdout)) = (tree.child.stdin.take(), tree.child.stdout.take())
+        else {
+            return Err(io::Error::other("the process has no input or output"));
+        };
+        let (output_sender, output) = sync_channel(WAITING_MESSAGES);
+        let (input, input_receiver) = sync_channel(1);
+        let (result_sender, input_results) = sync_channel(1);
+        let (stop, stop_receiver) = sync_channel(1);
+        let process_exited = Arc::new(AtomicBool::new(false));
+
+        // The reader and the writer are never joined, because a process left behind by the agent can
+        // hold the pipes open. They end when the pipes close or this value is dropped.
+        let reader_output = output_sender.clone();
+        spawn_thread("agent output", move || {
+            forward_output(stdout, &reader_output);
+        })?;
+        let writer_results = result_sender.clone();
+        spawn_thread("agent input", move || {
+            forward_input(stdin, &input_receiver, &writer_results);
+        })?;
+        let supervisor_exited = Arc::clone(&process_exited);
+        let supervisor = spawn_thread("agent supervisor", move || {
+            let wake_owner = || {
+                // A full channel needs no wake: the owner has something to receive, and looks at the
+                // state after it.
+                let _ = output_sender.try_send(Output::Wake);
+                let _ = result_sender.try_send(InputResult::Wake);
+            };
+            supervise(tree, &stop_receiver, &supervisor_exited, wake_owner);
+        })?;
+        cancel.notify_on_cancel(stop.clone());
+
+        Ok(Self {
+            cancel: cancel.clone(),
+            output,
+            output_closed: false,
+            input,
+            input_results,
+            process_exited,
+            stop,
+            supervisor: Some(supervisor),
+        })
+    }
+
+    /// Sends one message and waits until the agent's input accepts it.
+    ///
+    /// # Errors
+    ///
+    /// - [`AgentError::Cancelled`] when the run is cancelled, also while waiting.
+    /// - [`AgentError::ExitedEarly`] when the process exited or closed its input.
+    pub fn send(&mut self, message: &Value) -> Result<(), AgentError> {
+        self.check_can_send()?;
+        let mut line = message.to_string().into_bytes();
+        line.push(b'\n');
+        if self.input.send(line).is_err() {
+            return Err(self.closed_error());
+        }
+
+        loop {
+            match self.input_results.recv() {
+                Ok(InputResult::Written) => return Ok(()),
+                Ok(InputResult::Failed) | Err(_) => return Err(self.closed_error()),
+                Ok(InputResult::Wake) => self.check_can_send()?,
+            }
+        }
+    }
+
+    /// Waits for the next message. Lines that are not JSON are skipped.
+    ///
+    /// Messages sent before the process exited are still delivered.
+    ///
+    /// # Errors
+    ///
+    /// - [`AgentError::Cancelled`] when the run is cancelled, also while waiting.
+    /// - [`AgentError::ExitedEarly`] when the process exited or closed its output.
+    /// - [`AgentError::LineTooLong`] when a line passes the limit. Nothing else is read after it.
+    pub fn receive(&mut self) -> Result<Value, AgentError> {
+        loop {
+            if self.output_closed || self.cancel.is_cancelled() {
+                return Err(self.closed_error());
+            }
+            let output = self.wait_for_output();
+            if self.cancel.is_cancelled() {
+                return Err(AgentError::Cancelled);
+            }
+            match output {
+                Output::Message(message) => return Ok(message),
+                Output::LineTooLong => return Err(AgentError::LineTooLong),
+                Output::Closed => self.output_closed = true,
+                Output::Wake => {}
+            }
+        }
+    }
+
+    /// While the process runs, the supervisor wakes this wait. After the exit, only output that was
+    /// already on the way can arrive, so the wait has a limit.
+    fn wait_for_output(&self) -> Output {
+        if self.process_exited.load(Ordering::Acquire) {
+            self.output
+                .recv_timeout(LAST_OUTPUT_WAIT)
+                .unwrap_or(Output::Closed)
+        } else {
+            self.output.recv().unwrap_or(Output::Closed)
+        }
+    }
+
+    fn check_can_send(&self) -> Result<(), AgentError> {
+        if self.cancel.is_cancelled() || self.process_exited.load(Ordering::Acquire) {
+            return Err(self.closed_error());
+        }
+        Ok(())
+    }
+
+    /// A cancel also closes the pipes, so it is always the first explanation.
+    fn closed_error(&self) -> AgentError {
+        if self.cancel.is_cancelled() {
+            AgentError::Cancelled
+        } else {
+            AgentError::ExitedEarly
+        }
+    }
+}
+
+impl Drop for JsonLinesProcess {
+    fn drop(&mut self) {
+        // It fails when a request to stop is already waiting or the process already ended.
+        let _ = self.stop.try_send(());
+        if let Some(supervisor) = self.supervisor.take() {
+            // The supervisor never waits for the owner, so this cannot block both. It fails only if
+            // the supervisor panicked, and then the process tree was dropped, which ends it.
+            let _ = supervisor.join();
+        }
+    }
+}
+
+/// A process that never outlives this value.
+struct ProcessTree {
+    child: Child,
+}
+
+impl ProcessTree {
+    fn has_exited(&mut self) -> io::Result<bool> {
+        Ok(self.child.try_wait()?.is_some())
+    }
+}
+
+impl Drop for ProcessTree {
+    /// The id of a process can be reused only after `try_wait` or `wait` reports its exit. On
+    /// Windows, it is also reserved while `child` holds the process open. So the id used here always
+    /// belongs to this process.
+    fn drop(&mut self) {
+        if matches!(self.has_exited(), Ok(true)) {
+            return;
+        }
+        #[cfg(windows)]
+        end_descendants_and_process(self.child.id());
+        // Ends the process on other systems, and on Windows if `taskkill` failed. For a child of this
+        // program, an error only means that it is already ending, so the wait below is short. The
+        // exit code does not matter.
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+#[cfg(windows)]
+fn end_descendants_and_process(process_id: u32) {
+    let windows_folder = env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
+    let taskkill = Path::new(&windows_folder)
+        .join("System32")
+        .join("taskkill.exe");
+    // It also fails when the process exits in the meantime. The caller ends the process itself.
+    let _ = Command::new(taskkill)
+        .args(["/T", "/F", "/PID", &process_id.to_string()])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}
+
+/// Waits for a request to stop or for the exit of the process, and then ends what is left of it.
+fn supervise(
+    mut tree: ProcessTree,
+    stop: &Receiver<()>,
+    process_exited: &AtomicBool,
+    wake_owner: impl Fn(),
+) {
+    while let Err(RecvTimeoutError::Timeout) = stop.recv_timeout(EXIT_CHECK_INTERVAL) {
+        // An error means that the state is unknown, so the process is ended too.
+        if !matches!(tree.has_exited(), Ok(false)) {
+            process_exited.store(true, Ordering::Release);
+            break;
+        }
+    }
+    // Before ending the process, which takes a moment on Windows.
+    wake_owner();
+    drop(tree);
+}
+
+/// Sends every message of the agent to the owner, until the output closes or the owner is gone.
+fn forward_output(stdout: ChildStdout, output: &SyncSender<Output>) {
+    let mut stdout = BufReader::new(stdout);
+    loop {
+        match read_line(&mut stdout, LONGEST_LINE_BYTES) {
+            Ok(Line::Complete(line)) => {
+                let Ok(message) = serde_json::from_slice(&line) else {
+                    continue;
+                };
+                if output.send(Output::Message(message)).is_err() {
+                    return;
+                }
+            }
+            Ok(Line::TooLong) => {
+                // Fails for the same reason as the last message below.
+                let _ = output.send(Output::LineTooLong);
+                break;
+            }
+            // An output that cannot be read is the same as a closed one.
+            Ok(Line::EndOfOutput) | Err(_) => break,
+        }
+    }
+    // It fails when the owner is gone, and then nobody needs to know.
+    let _ = output.send(Output::Closed);
+}
+
+/// Writes every line of the owner, until a write fails or the owner is gone.
+fn forward_input(
+    mut stdin: ChildStdin,
+    input: &Receiver<Vec<u8>>,
+    results: &SyncSender<InputResult>,
+) {
+    for line in input {
+        let is_written = stdin.write_all(&line).is_ok();
+        let result = if is_written {
+            InputResult::Written
+        } else {
+            InputResult::Failed
+        };
+        if results.send(result).is_err() || !is_written {
+            return;
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Line {
+    Complete(Vec<u8>),
+    TooLong,
+    EndOfOutput,
+}
+
+/// Reads one line without ever holding more than `limit` bytes of it, line break included.
+fn read_line(reader: &mut impl BufRead, limit: usize) -> io::Result<Line> {
+    let mut line = Vec::new();
+    let read = reader.take(limit as u64).read_until(b'\n', &mut line)?;
+
+    Ok(if read == 0 {
+        Line::EndOfOutput
+    } else if read == limit && !line.ends_with(b"\n") {
+        Line::TooLong
+    } else {
+        Line::Complete(line)
+    })
+}
+
+fn spawn_thread(name: &str, work: impl FnOnce() + Send + 'static) -> io::Result<JoinHandle<()>> {
+    thread::Builder::new().name(name.to_owned()).spawn(work)
+}
+
+/// The variables without the ones that would make an agent believe it runs inside another agent.
+///
+/// The case of the names does not matter.
+#[must_use]
+pub fn child_environment(vars: impl Iterator<Item = (String, String)>) -> Vec<(String, String)> {
+    without_agent_variables(vars).collect()
+}
+
+/// The same as [`child_environment`], also for values that are not Unicode.
+fn without_agent_variables<Text: AsRef<OsStr>>(
+    variables: impl Iterator<Item = (Text, Text)>,
+) -> impl Iterator<Item = (Text, Text)> {
+    variables.filter(|(name, _)| !is_agent_variable(name.as_ref()))
+}
+
+fn is_agent_variable(name: &OsStr) -> bool {
+    let name = name.to_string_lossy().to_ascii_uppercase();
+    AGENT_VARIABLE_PREFIXES
+        .iter()
+        .any(|prefix| name.starts_with(prefix))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read_lines(text: &str, limit: usize) -> Vec<Line> {
+        // A small buffer, so a line arrives in pieces.
+        let mut reader = BufReader::with_capacity(3, text.as_bytes());
+        let mut lines = Vec::new();
+        loop {
+            let line = read_line(&mut reader, limit).expect("reading memory should work");
+            let is_last = !matches!(line, Line::Complete(_));
+            lines.push(line);
+            if is_last {
+                return lines;
+            }
+        }
+    }
+
+    fn complete(text: &str) -> Line {
+        Line::Complete(text.as_bytes().to_vec())
+    }
+
+    #[test]
+    fn accepts_lines_up_to_the_limit() {
+        assert_eq!(
+            read_lines("1234567\n\nlast", 8),
+            [
+                complete("1234567\n"),
+                complete("\n"),
+                complete("last"),
+                Line::EndOfOutput
+            ]
+        );
+    }
+
+    #[test]
+    fn stops_reading_at_the_limit() {
+        let mut reader = BufReader::with_capacity(3, "12345678\nnext\n".as_bytes());
+
+        let line = read_line(&mut reader, 8).expect("reading memory should work");
+
+        assert_eq!(line, Line::TooLong);
+        let mut rest = String::new();
+        reader.read_to_string(&mut rest).expect("the rest");
+        assert_eq!(rest, "\nnext\n");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn keeps_variables_that_are_not_unicode() {
+        use std::ffi::OsString;
+        use std::os::windows::ffi::OsStringExt;
+
+        let not_unicode = OsString::from_wide(&[0xD800]);
+        let variables = [
+            (OsString::from("NAME"), not_unicode.clone()),
+            (not_unicode.clone(), OsString::from("value")),
+            (OsString::from("claude_x"), not_unicode),
+        ];
+
+        let kept: Vec<_> = without_agent_variables(variables.clone().into_iter()).collect();
+
+        assert_eq!(kept, variables[..2]);
+    }
+}
