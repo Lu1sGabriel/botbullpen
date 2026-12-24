@@ -1,0 +1,1 @@
+{"type":"system","subtype":"permission_denied","tool_name":"Write","decision_reason_type":"hook","decision_reason":"[http://127.0.0.1:50000/secret-path]: failed; blocking because onFailure is \"block\"\nsocket hang up","message":"[http://127.0.0.1:50000/secret-path]: failed; blocking because onFailure is \"block\"\nsocket hang up","tool_use_id":"toolu_4"}

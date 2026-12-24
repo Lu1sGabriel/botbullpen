@@ -1,0 +1,132 @@
+//! What the orchestration asks from an agent, whatever its protocol is.
+
+use std::path::PathBuf;
+use std::sync::mpsc::{SyncSender, TrySendError};
+use std::thread;
+use std::time::Duration;
+
+use super::{AgentAccess, AgentError, AgentEvent, AgentMode, CancelToken};
+
+/// How often a full event channel is tried again. The standard library has no send that a cancel can
+/// interrupt.
+const FULL_CHANNEL_RETRY: Duration = Duration::from_millis(20);
+
+/// One piece of work for one agent.
+#[derive(Debug, Clone)]
+pub struct AgentTask {
+    pub prompt: String,
+    /// The folder where the agent works.
+    pub cwd: PathBuf,
+    /// The model to use, or `None` for the default of the agent.
+    pub model: Option<String>,
+    pub access: AgentAccess,
+    /// Only matters when the task can edit: a read-only task never needs an approval.
+    pub mode: AgentMode,
+    /// Whether the agent loads the MCP servers (connectors) that the user configured in it. Only
+    /// matters when the task can edit: a read-only task never loads them.
+    pub use_mcp_servers: bool,
+}
+
+/// Runs tasks with one kind of agent.
+pub trait Agent: Send + Sync {
+    /// Runs the task until the agent answers, and returns the answer.
+    ///
+    /// The last event is `Finished` or `Failed`, except after a cancel, which sends no more events.
+    /// It waits while the channel is full. When nobody receives the events, the run goes on, and
+    /// every permission request is denied.
+    ///
+    /// # Errors
+    ///
+    /// - [`AgentError::Cancelled`] when the token is cancelled, also while waiting.
+    /// - The reason why the agent could not finish, in every other case.
+    fn run(
+        &self,
+        task: &AgentTask,
+        events: &SyncSender<AgentEvent>,
+        cancel: &CancelToken,
+    ) -> Result<String, AgentError>;
+}
+
+/// What happened to an event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Delivery {
+    Delivered,
+    NobodyIsListening,
+    Stopped,
+}
+
+/// Sends an event, waiting while the channel is full, until `should_stop` answers `true`.
+pub(super) fn deliver(
+    events: &SyncSender<AgentEvent>,
+    mut event: AgentEvent,
+    should_stop: impl Fn() -> bool,
+) -> Delivery {
+    while !should_stop() {
+        match events.try_send(event) {
+            Ok(()) => return Delivery::Delivered,
+            Err(TrySendError::Disconnected(_)) => return Delivery::NobodyIsListening,
+            Err(TrySendError::Full(returned)) => event = returned,
+        }
+        thread::sleep(FULL_CHANNEL_RETRY);
+    }
+    Delivery::Stopped
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::sync::mpsc::sync_channel;
+
+    use super::*;
+
+    #[test]
+    fn delivers_an_event_when_there_is_room() {
+        let (events, receiver) = sync_channel(1);
+
+        let delivery = deliver(&events, AgentEvent::Finished, || false);
+
+        assert_eq!(delivery, Delivery::Delivered);
+        assert!(matches!(receiver.try_recv(), Ok(AgentEvent::Finished)));
+    }
+
+    #[test]
+    fn waits_for_room_in_a_full_channel() {
+        let (events, receiver) = sync_channel(1);
+        events.send(AgentEvent::Finished).expect("room for one");
+        let sender = thread::spawn(move || {
+            deliver(&events, AgentEvent::Text("second".to_owned()), || false)
+        });
+
+        assert!(matches!(receiver.recv(), Ok(AgentEvent::Finished)));
+        assert!(matches!(receiver.recv(), Ok(AgentEvent::Text(text)) if text == "second"));
+        assert_eq!(sender.join().expect("no panic"), Delivery::Delivered);
+    }
+
+    #[test]
+    fn a_stop_interrupts_the_wait_for_a_full_channel() {
+        let (events, _receiver) = sync_channel(1);
+        events.send(AgentEvent::Finished).expect("room for one");
+
+        let checks = Cell::new(0);
+        let should_stop = || {
+            checks.set(checks.get() + 1);
+            checks.get() > 2
+        };
+
+        let delivery = deliver(&events, AgentEvent::Finished, should_stop);
+
+        assert_eq!(delivery, Delivery::Stopped);
+        assert_eq!(checks.get(), 3);
+    }
+
+    #[test]
+    fn reports_that_nobody_is_listening() {
+        let (events, receiver) = sync_channel(1);
+        drop(receiver);
+
+        assert_eq!(
+            deliver(&events, AgentEvent::Finished, || false),
+            Delivery::NobodyIsListening
+        );
+    }
+}

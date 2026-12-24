@@ -1,0 +1,474 @@
+//! Runs [`ClaudeAgent`] with `src/bin/fake_agent.rs` in the place of the Claude Code CLI.
+
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, sync_channel};
+use std::time::Duration;
+use std::{env, fs, thread};
+
+use botbullpen::agents::{
+    Agent, AgentAccess, AgentError, AgentEvent, AgentMode, AgentTask, CancelToken, ClaudeAgent,
+    Decision, PermissionRequest, QuotaWindow, WindowKind,
+};
+use serde_json::{Value, json};
+
+#[expect(
+    dead_code,
+    reason = "the Git repository helper is for another test file"
+)]
+mod common;
+
+use common::TemporaryFolder;
+
+const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake_agent");
+/// Only stops a test that would hang. It is long because each run ends a process, which takes seconds
+/// on a busy computer.
+const DEADLINE: Duration = Duration::from_secs(60);
+
+/// A run in another thread, so that a run that never ends fails the test instead of hanging it.
+struct Run {
+    events: Receiver<AgentEvent>,
+    result: Receiver<Result<String, AgentError>>,
+    cancel: CancelToken,
+}
+
+fn task(steps: &Value, access: AgentAccess, mode: AgentMode) -> AgentTask {
+    AgentTask {
+        prompt: steps.to_string(),
+        cwd: env::temp_dir(),
+        model: None,
+        access,
+        mode,
+        use_mcp_servers: false,
+    }
+}
+
+fn start(task: AgentTask, waiting_events: usize) -> Run {
+    let (event_sender, events) = sync_channel(waiting_events);
+    let (result_sender, result) = sync_channel(1);
+    let cancel = CancelToken::new();
+    let run_cancel = cancel.clone();
+    thread::spawn(move || {
+        let agent = ClaudeAgent::new(PathBuf::from(FAKE_AGENT));
+        result_sender.send(agent.run(&task, &event_sender, &run_cancel))
+    });
+    Run {
+        events,
+        result,
+        cancel,
+    }
+}
+
+/// Starts a run that may edit files and asks before acting.
+fn start_manual(steps: &Value) -> Run {
+    start(task(steps, AgentAccess::CanEdit, AgentMode::Manual), 64)
+}
+
+impl Run {
+    fn result(&self) -> Result<String, AgentError> {
+        self.result
+            .recv_timeout(DEADLINE)
+            .expect("the run should end within the deadline")
+    }
+
+    /// The result, and every event that nobody received before.
+    ///
+    /// The events end only when nothing of the run is left.
+    fn finish(self) -> (Result<String, AgentError>, Vec<AgentEvent>) {
+        let result = self.result();
+        let mut events = Vec::new();
+        while let Ok(event) = self.events.recv_timeout(DEADLINE) {
+            events.push(event);
+        }
+        (result, events)
+    }
+
+    fn next_permission(&self) -> PermissionRequest {
+        loop {
+            let event = self.events.recv_timeout(DEADLINE);
+            if let AgentEvent::Permission(request) = event.expect("a permission request") {
+                return request;
+            }
+        }
+    }
+}
+
+fn started(permission_mode: &str) -> Value {
+    json!({ "print": {
+        "type": "system", "subtype": "init", "model": "test", "permissionMode": permission_mode,
+    } })
+}
+
+fn says(text: &str) -> Value {
+    json!({ "print": {
+        "type": "assistant", "message": { "content": [{ "type": "text", "text": text }] },
+    } })
+}
+
+fn answers(text: &str) -> Value {
+    json!({ "print": {
+        "type": "result", "subtype": "success", "is_error": false, "result": text,
+    } })
+}
+
+fn is_denied(reason: &str) -> Value {
+    json!({ "print": {
+        "type": "system", "subtype": "permission_denied", "tool_name": "Write",
+        "decision_reason": reason, "message": reason,
+    } })
+}
+
+fn write_request() -> Value {
+    json!({
+        "hook_event_name": "PermissionRequest",
+        "tool_name": "Write",
+        "tool_input": { "file_path": "a.txt", "content": "text" },
+    })
+}
+
+fn fixture_steps(lines: &str) -> Value {
+    lines
+        .lines()
+        .map(|line| {
+            let message: Value = serde_json::from_str(line).expect("the fixture should be JSON");
+            json!({ "print": message })
+        })
+        .collect()
+}
+
+fn texts(events: &[AgentEvent]) -> Vec<&str> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            AgentEvent::Text(text) => Some(text.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn blocked(events: &[AgentEvent]) -> Vec<(&str, &str)> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            AgentEvent::Blocked { tool, reason } => Some((tool.as_str(), reason.as_str())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The fake CLI keeps running after the answer, as the real one does.
+#[test]
+fn returns_the_answer_and_tells_every_step() {
+    let steps = fixture_steps(include_str!("fixtures/claude/read_only_run.jsonl"));
+    let run = start(
+        task(&steps, AgentAccess::ReadOnly, AgentMode::Automatic),
+        64,
+    );
+
+    let (result, events) = run.finish();
+
+    assert_eq!(result.expect("an answer"), "pineapple");
+    let [
+        AgentEvent::Started { model: Some(model) },
+        AgentEvent::Text(first),
+        AgentEvent::ToolUse { name, summary },
+        AgentEvent::Quota(quota),
+        AgentEvent::Text(second),
+        AgentEvent::Finished,
+    ] = events.as_slice()
+    else {
+        panic!("unexpected events: {events:?}");
+    };
+    assert_eq!(model, "claude-haiku-5-5");
+    assert_eq!(first, "Vou ler o arquivo note.txt na pasta atual.");
+    assert_eq!(
+        (name.as_str(), summary.as_str()),
+        ("Read", r"C:\project\note.txt")
+    );
+    assert_eq!(second, "pineapple");
+    assert_eq!(
+        quota,
+        &[QuotaWindow {
+            kind: WindowKind::Weekly,
+            used_percent: 42,
+            resets_at: Some("1800000000".to_owned()),
+        }]
+    );
+}
+
+#[test]
+fn starts_the_cli_in_the_folder_of_the_task_with_its_arguments() {
+    let folder = TemporaryFolder::new();
+    let steps = json!([started("default"), { "describe": true }, answers("done")]);
+    let run = start(
+        AgentTask {
+            cwd: folder.path().to_owned(),
+            model: Some("haiku".to_owned()),
+            ..task(&steps, AgentAccess::ReadOnly, AgentMode::Manual)
+        },
+        64,
+    );
+
+    let (result, events) = run.finish();
+
+    assert_eq!(result.expect("an answer"), "done");
+    let description: Value = serde_json::from_str(texts(&events)[0]).expect("a description");
+    let reported = description["folder"].as_str().expect("a folder");
+    assert_eq!(
+        Path::new(reported).canonicalize().expect("the folder"),
+        folder.path().canonicalize().expect("the folder")
+    );
+    let arguments = description["arguments"].to_string();
+    assert!(arguments.contains(r#""--model","haiku""#), "{arguments}");
+    assert!(
+        arguments.contains(r#""--tools","Read,Glob,Grep""#),
+        "{arguments}"
+    );
+    assert!(!arguments.contains("describe"), "the prompt is an argument");
+}
+
+#[test]
+fn tells_when_the_automatic_mode_is_not_available() {
+    let steps = json!([started("default"), answers("done")]);
+    let run = start(task(&steps, AgentAccess::CanEdit, AgentMode::Automatic), 64);
+
+    let (result, events) = run.finish();
+
+    assert_eq!(result.expect("an answer"), "done");
+    assert!(
+        matches!(
+            events.as_slice(),
+            [
+                AgentEvent::Started { .. },
+                AgentEvent::ManualModeFallback,
+                AgentEvent::Finished
+            ]
+        ),
+        "{events:?}"
+    );
+}
+
+#[test]
+fn stops_when_the_permission_mode_is_not_the_requested_one() {
+    let cases = [
+        (AgentAccess::CanEdit, AgentMode::Manual, "auto"),
+        (AgentAccess::CanEdit, AgentMode::Manual, "bypassPermissions"),
+        (AgentAccess::ReadOnly, AgentMode::Automatic, "auto"),
+        (AgentAccess::CanEdit, AgentMode::Automatic, "acceptEdits"),
+        (
+            AgentAccess::CanEdit,
+            AgentMode::Automatic,
+            "bypassPermissions",
+        ),
+    ];
+    for (access, mode, reported) in cases {
+        let steps = json!([started(reported), answers("done")]);
+
+        let (result, events) = start(task(&steps, access, mode), 64).finish();
+
+        assert!(
+            matches!(&result, Err(AgentError::Protocol(reason)) if reason.contains(reported)),
+            "{result:?}"
+        );
+        assert!(
+            matches!(events.as_slice(), [AgentEvent::Failed(_)]),
+            "{events:?}"
+        );
+    }
+}
+
+/// Without the first message, nobody knows which permission mode the answer was made in.
+#[test]
+fn an_answer_without_a_confirmed_permission_mode_is_an_error() {
+    let steps = json!([says("text"), answers("APROVADO")]);
+
+    let (result, events) = start_manual(&steps).finish();
+
+    assert!(matches!(result, Err(AgentError::Protocol(_))), "{result:?}");
+    assert!(matches!(events.last(), Some(AgentEvent::Failed(_))));
+}
+
+#[test]
+fn an_error_result_is_not_an_answer() {
+    let steps = fixture_steps(include_str!("fixtures/claude/failed_run.jsonl"));
+
+    let (result, events) = start_manual(&steps).finish();
+
+    assert!(
+        matches!(&result, Err(AgentError::Agent(reason)) if reason.contains("not-a-real-model")),
+        "{result:?}"
+    );
+    assert!(matches!(events.last(), Some(AgentEvent::Failed(_))));
+}
+
+#[test]
+fn a_process_that_dies_in_the_middle_of_a_turn_is_an_error() {
+    let steps = json!([started("default"), says("APROVADO"), { "exit": true }]);
+
+    let (result, events) = start_manual(&steps).finish();
+
+    assert!(matches!(result, Err(AgentError::ExitedEarly)), "{result:?}");
+    assert!(matches!(events.last(), Some(AgentEvent::Failed(_))));
+}
+
+#[test]
+fn reports_a_missing_program() {
+    let folder = TemporaryFolder::new();
+    let agent = ClaudeAgent::new(folder.path().join("missing.exe"));
+    let task = task(&json!([]), AgentAccess::ReadOnly, AgentMode::Manual);
+    let (sender, events) = sync_channel(8);
+
+    let result = agent.run(&task, &sender, &CancelToken::new());
+
+    assert!(matches!(result, Err(AgentError::ProgramNotFound)));
+    assert!(matches!(events.try_recv(), Ok(AgentEvent::Failed(_))));
+}
+
+#[test]
+fn the_decision_of_the_user_reaches_the_agent() {
+    for (decision, expected) in [(Decision::Allow, "allow"), (Decision::Deny, "deny")] {
+        let steps = json!([
+            started("default"),
+            { "ask_permission": write_request() },
+            answers("done"),
+        ]);
+        let run = start_manual(&steps);
+
+        let request = run.next_permission();
+        assert_eq!(request.tool, "Write");
+        assert!(request.details.contains("a.txt") && request.details.contains("text"));
+        request.reply.send(decision).expect("the agent is waiting");
+        let (result, events) = run.finish();
+
+        assert_eq!(result.expect("an answer"), "done");
+        assert_eq!(texts(&events), [expected]);
+    }
+}
+
+#[test]
+fn a_read_only_task_blocks_requests_and_tells_it_once() {
+    let steps = json!([
+        started("default"),
+        { "ask_permission": write_request() },
+        is_denied("This task is read-only."),
+        answers("done"),
+    ]);
+    let run = start(
+        task(&steps, AgentAccess::ReadOnly, AgentMode::Automatic),
+        64,
+    );
+
+    let (result, events) = run.finish();
+
+    assert_eq!(result.expect("an answer"), "done");
+    assert_eq!(texts(&events), ["deny"]);
+    assert_eq!(blocked(&events), [("Write", "This task is read-only.")]);
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, AgentEvent::Permission(_)))
+    );
+}
+
+#[test]
+fn tells_what_the_agent_blocked_but_not_what_the_user_denied() {
+    let steps = json!([
+        started("default"),
+        is_denied("The user denied this request."),
+        is_denied("Too risky"),
+        answers("done"),
+    ]);
+
+    let (_, events) = start_manual(&steps).finish();
+
+    assert_eq!(blocked(&events), [("Write", "Too risky")]);
+}
+
+#[test]
+fn a_cancel_denies_the_pending_permission_and_ends_the_run() {
+    let steps = json!([
+        started("default"),
+        { "ask_permission": write_request() },
+        answers("done"),
+    ]);
+    let run = start_manual(&steps);
+    let request = run.next_permission();
+
+    run.cancel.cancel();
+    let (result, events) = run.finish();
+
+    assert!(matches!(result, Err(AgentError::Cancelled)), "{result:?}");
+    assert!(request.reply.send(Decision::Allow).is_err());
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, AgentEvent::Finished | AgentEvent::Failed(_))),
+        "{events:?}"
+    );
+}
+
+#[test]
+fn the_end_of_the_process_denies_the_pending_permission() {
+    let folder = TemporaryFolder::new();
+    let signal = folder.path().join("exit");
+    let steps = json!([
+        started("default"),
+        { "ask_permission_and_exit_when_exists": { "input": write_request(), "path": signal } },
+    ]);
+    let run = start_manual(&steps);
+    let request = run.next_permission();
+
+    fs::write(&signal, "").expect("a new file");
+    let (result, _) = run.finish();
+
+    assert!(matches!(result, Err(AgentError::ExitedEarly)), "{result:?}");
+    assert!(request.reply.send(Decision::Allow).is_err());
+}
+
+#[test]
+fn a_full_event_channel_does_not_hang_a_cancel() {
+    let steps = json!([
+        started("default"),
+        says("one"),
+        says("two"),
+        answers("done")
+    ]);
+    let task = task(&steps, AgentAccess::CanEdit, AgentMode::Manual);
+    let run = start(task, 0);
+    let first = run.events.recv_timeout(DEADLINE);
+    assert!(matches!(first, Ok(AgentEvent::Started { .. })));
+
+    run.cancel.cancel();
+
+    assert!(matches!(run.result(), Err(AgentError::Cancelled)));
+}
+
+/// The decision itself is tested in `hook_server.rs`.
+#[test]
+fn a_run_without_a_listener_goes_on() {
+    let steps = json!([
+        started("default"),
+        { "ask_permission": write_request() },
+        answers("done"),
+    ]);
+    let Run { events, result, .. } = start_manual(&steps);
+    drop(events);
+
+    let result = result.recv_timeout(DEADLINE).expect("the run should end");
+
+    assert_eq!(result.expect("an answer"), "done");
+}
+
+/// The address of the hook is an argument of the CLI, and Claude repeats it when a hook fails.
+#[test]
+fn the_address_of_the_hook_never_reaches_the_events() {
+    let steps = json!([started("default"), { "describe": true }, answers("done")]);
+
+    let (_, events) = start_manual(&steps).finish();
+
+    let description = texts(&events)[0];
+    let (_, path) = description
+        .split_once("http://127.0.0.1:")
+        .and_then(|(_, rest)| rest.split_once('/'))
+        .expect("the address of the hook");
+    assert!(path.starts_with("<hidden>"), "{path}");
+}

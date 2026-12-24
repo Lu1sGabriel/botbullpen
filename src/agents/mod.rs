@@ -1,11 +1,15 @@
 //! One adapter per agent protocol, all of them speaking the same types.
 
+mod adapter;
 mod cancel;
+mod claude;
 mod locate;
 mod process;
 mod types;
 
+pub use adapter::{Agent, AgentTask};
 pub use cancel::CancelToken;
+pub use claude::{ClaudeAgent, ClaudeSignal, claude_arguments, parse_claude_message};
 pub use locate::locate_program;
 pub use process::{JsonLinesProcess, child_environment};
 pub use types::{

@@ -151,6 +151,7 @@ Se o mesmo agente implementar e revisar, o revisor usa uma conversa nova, e a te
 | Agente e modelo de cada papel | Configurável na tela | Cada pessoa tem contas e cotas diferentes |
 | Quantidade de implementadores e revisores | Configurável na tela | Depende da tarefa e da cota |
 | Modo automático ou manual | Configurável na tela, automático por padrão | Escolha de quem usa |
+| Conectores (servidores MCP) nos implementadores | Configurável na tela, desligado por padrão | Gastam muita cota e alcançam serviços externos |
 | Texto das instruções de cada papel | Configurável na tela | O usuário vai ajustar |
 | Caminho de cada programa | Detectado, com ajuste na tela | Muda de máquina para máquina |
 | Sequência dos três papéis | Fixo | É a razão do programa |

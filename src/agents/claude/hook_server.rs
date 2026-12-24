@@ -1,0 +1,937 @@
+//! The local HTTP server that receives the permission requests of one Claude process.
+//!
+//! Claude calls it as a `PermissionRequest` hook and waits for the answer. Only a decision of the
+//! user allows a request; everything else denies it. The settings also ask Claude to deny the
+//! request by itself when the hook does not answer (`onFailure`).
+//!
+//! Reference: <https://code.claude.com/docs/en/hooks>.
+//!
+//! One thread accepts connections and serves each one in its own thread. They never block for long:
+//! each wait looks at the cancel signal and at the end of the run every [`POLL_INTERVAL`], so ending
+//! the server waits for all of them.
+
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::mem;
+use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::agents::adapter::{Delivery, deliver};
+use crate::agents::{AgentAccess, AgentEvent, CancelToken, Decision, PermissionRequest};
+
+/// How long Claude waits for the answer of the hook.
+const HOOK_TIMEOUT_SECONDS: u32 = 600;
+
+const WAITS: Waits = Waits {
+    request: Duration::from_secs(5),
+    // Less than the time that Claude waits, so the denial still reaches it.
+    decision: Duration::from_secs(590),
+};
+
+/// How long to wait for a response to be sent, and for the other side to close the connection.
+const CLOSE_WAIT: Duration = Duration::from_secs(1);
+
+/// The standard library cannot wait for a connection, or for its data, and for a cancel at the same
+/// time.
+const POLL_INTERVAL: Duration = Duration::from_millis(50);
+
+/// More connections than this wait until another one ends.
+const MOST_CONNECTIONS: usize = 16;
+
+/// What appears in the place of the secret.
+const HIDDEN_TEXT: &str = "<hidden>";
+
+/// For the first line, and again for the headers.
+const LARGEST_HEAD_BYTES: u64 = 16 * 1024;
+const LARGEST_BODY_BYTES: u64 = 1024 * 1024;
+
+/// Limits of the waits for one request.
+#[derive(Clone, Copy)]
+struct Waits {
+    /// For the whole request to arrive.
+    request: Duration,
+    /// For the decision of the user.
+    decision: Duration,
+}
+
+/// Receives permission requests until it is dropped, and denies the ones still waiting then.
+///
+/// It has no `Debug`, because its address is a secret.
+pub(super) struct HookServer {
+    address: SocketAddr,
+    secret: String,
+    is_closed: Arc<AtomicBool>,
+    listener: Option<JoinHandle<()>>,
+}
+
+impl HookServer {
+    /// Starts to listen on a random port of this computer only.
+    pub(super) fn start(
+        access: AgentAccess,
+        events: SyncSender<AgentEvent>,
+        cancel: CancelToken,
+    ) -> io::Result<Self> {
+        Self::start_with_waits(access, events, cancel, WAITS)
+    }
+
+    fn start_with_waits(
+        access: AgentAccess,
+        events: SyncSender<AgentEvent>,
+        cancel: CancelToken,
+        waits: Waits,
+    ) -> io::Result<Self> {
+        let secret = random_secret()?;
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+        listener.set_nonblocking(true)?;
+        let address = listener.local_addr()?;
+        let is_closed = Arc::new(AtomicBool::new(false));
+
+        let desk = PermissionDesk {
+            secret: secret.clone(),
+            access,
+            events,
+            cancel,
+            is_closed: Arc::clone(&is_closed),
+            waits,
+        };
+        let listener = thread::Builder::new()
+            .name("claude hook".to_owned())
+            .spawn(move || desk.serve(&listener))?;
+
+        Ok(Self {
+            address,
+            secret,
+            is_closed,
+            listener: Some(listener),
+        })
+    }
+
+    /// The value of `--settings`, which registers the hook for one run and changes no file.
+    ///
+    /// It also turns off the work in the background: the run ends at the first result, and a command
+    /// that was still running would be lost.
+    pub(super) fn settings(&self) -> String {
+        json!({
+            "env": { "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1" },
+            "hooks": { "PermissionRequest": [{
+                "matcher": "*",
+                "hooks": [{
+                    "type": "http",
+                    "url": format!("http://{}/{}", self.address, self.secret),
+                    "timeout": HOOK_TIMEOUT_SECONDS,
+                    "onFailure": "block",
+                }],
+            }] },
+        })
+        .to_string()
+    }
+
+    /// Removes the secret from a message of Claude, which repeats the address of a hook that failed.
+    pub(super) fn hide_secret(&self, message: &mut Value) {
+        hide_text(message, &self.secret);
+    }
+}
+
+impl Drop for HookServer {
+    fn drop(&mut self) {
+        self.is_closed.store(true, Ordering::Release);
+        if let Some(listener) = self.listener.take() {
+            // It fails only if a thread panicked, and then its connection closed without an answer,
+            // which denies the request.
+            let _ = listener.join();
+        }
+    }
+}
+
+/// 32 random bytes, in hexadecimal.
+fn random_secret() -> io::Result<String> {
+    let part = || getrandom::u64().map_err(io::Error::other);
+    let (first, second, third, fourth) = (part()?, part()?, part()?, part()?);
+    Ok(format!(
+        "{first:016x}{second:016x}{third:016x}{fourth:016x}"
+    ))
+}
+
+/// Replaces `hidden` in every text inside `value`, also in the names of the fields.
+fn hide_text(value: &mut Value, hidden: &str) {
+    match value {
+        Value::String(text) if text.contains(hidden) => {
+            *text = text.replace(hidden, HIDDEN_TEXT);
+        }
+        Value::Array(values) => values.iter_mut().for_each(|value| hide_text(value, hidden)),
+        Value::Object(fields) => {
+            if fields.keys().any(|name| name.contains(hidden)) {
+                *fields = mem::take(fields)
+                    .into_iter()
+                    .map(|(name, value)| (name.replace(hidden, HIDDEN_TEXT), value))
+                    .collect();
+            }
+            fields
+                .values_mut()
+                .for_each(|value| hide_text(value, hidden));
+        }
+        _ => {}
+    }
+}
+
+/// The answer to one permission request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Answer {
+    Allowed,
+    DeniedByTheUser,
+    DeniedToReadOnlyTask,
+    /// Nobody decided: the request was not valid, the time ended, or the run did.
+    NotDecided,
+}
+
+impl Answer {
+    /// What Claude reads as the reason of a denial.
+    const fn message(self) -> &'static str {
+        match self {
+            Self::Allowed => "",
+            Self::DeniedByTheUser => "The user denied this request.",
+            Self::DeniedToReadOnlyTask => "This task is read-only.",
+            Self::NotDecided => "The user did not approve this request.",
+        }
+    }
+
+    fn body(self) -> String {
+        let decision = if self == Self::Allowed {
+            json!({ "behavior": "allow" })
+        } else {
+            json!({ "behavior": "deny", "message": self.message() })
+        };
+        json!({ "hookSpecificOutput": {
+            "hookEventName": "PermissionRequest",
+            "decision": decision,
+        } })
+        .to_string()
+    }
+}
+
+/// Claude also reports the denials of this hook in its messages. This tells the ones that need no
+/// event: the user made the decision, or the hook already sent the event.
+pub(super) fn is_already_reported(reason: &str) -> bool {
+    [Answer::DeniedByTheUser, Answer::DeniedToReadOnlyTask]
+        .iter()
+        .any(|answer| answer.message() == reason)
+}
+
+/// The fields of the hook input that matter here.
+#[derive(Deserialize)]
+struct HookInput {
+    tool_name: String,
+    tool_input: serde_json::Map<String, Value>,
+}
+
+/// Everything that the threads of the connections share.
+struct PermissionDesk {
+    secret: String,
+    access: AgentAccess,
+    events: SyncSender<AgentEvent>,
+    cancel: CancelToken,
+    is_closed: Arc<AtomicBool>,
+    waits: Waits,
+}
+
+impl PermissionDesk {
+    fn is_stopping(&self) -> bool {
+        self.is_closed.load(Ordering::Acquire) || self.cancel.is_cancelled()
+    }
+
+    /// Accepts connections until the run stops, and then waits for the ones that are open.
+    fn serve(&self, listener: &TcpListener) {
+        thread::scope(|scope| {
+            let mut connections = Vec::with_capacity(MOST_CONNECTIONS);
+            while !self.is_stopping() {
+                connections.retain(|connection: &thread::ScopedJoinHandle<'_, ()>| {
+                    !connection.is_finished()
+                });
+                if connections.len() < MOST_CONNECTIONS
+                    && let Ok((stream, _)) = listener.accept()
+                {
+                    // When the thread cannot start, the connection closes without an answer, which
+                    // denies the request.
+                    if let Ok(connection) =
+                        thread::Builder::new().spawn_scoped(scope, move || self.answer(&stream))
+                    {
+                        connections.push(connection);
+                    }
+                } else {
+                    // No connection is waiting, or there is no place for it. An error belongs to a
+                    // connection that already ended.
+                    thread::sleep(POLL_INTERVAL);
+                }
+            }
+        });
+    }
+
+    /// Answers one connection. When the answer cannot be sent, Claude denies the request itself.
+    fn answer(&self, stream: &TcpStream) {
+        let deadline = Instant::now() + self.waits.request;
+        let mut request = BufReader::new(PatientReader {
+            stream,
+            deadline,
+            desk: self,
+        });
+
+        let response = if self.is_for_this_hook(&mut request) {
+            // Claude is asking, so every failure from here on is an explicit denial.
+            let answer = read_hook_input(&mut request)
+                .map_or(Answer::NotDecided, |input| self.decide(input));
+            let body = answer.body();
+            format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\
+                 Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+        } else {
+            "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_owned()
+        };
+
+        if send_response(stream, &response).is_ok() {
+            // Closing with unread data would discard the response on its way. Nothing here matters
+            // for the answer, so a failure only ends the wait.
+            let _ = io::copy(
+                &mut PatientReader {
+                    stream,
+                    deadline: Instant::now() + CLOSE_WAIT,
+                    desk: self,
+                },
+                &mut io::sink(),
+            );
+        }
+    }
+
+    /// Reads the first line and compares it with the only accepted one.
+    fn is_for_this_hook(&self, request: &mut impl BufRead) -> bool {
+        read_head_line(&mut request.take(LARGEST_HEAD_BYTES))
+            .is_ok_and(|line| line == format!("POST /{} HTTP/1.1", self.secret))
+    }
+
+    /// Asks the user, unless the task is read-only.
+    fn decide(&self, input: HookInput) -> Answer {
+        let deadline = Instant::now() + self.waits.decision;
+        let should_stop = || self.is_stopping() || Instant::now() >= deadline;
+
+        if self.access == AgentAccess::ReadOnly {
+            let event = AgentEvent::Blocked {
+                tool: input.tool_name,
+                reason: Answer::DeniedToReadOnlyTask.message().to_owned(),
+            };
+            // The answer is the same when nobody receives the event.
+            let _ = deliver(&self.events, event, should_stop);
+            return Answer::DeniedToReadOnlyTask;
+        }
+
+        // The agent can read its own arguments, where the secret is.
+        // Replaced in the final text, so no field can disappear from what the user sees.
+        let details =
+            format!("{:#}", Value::Object(input.tool_input)).replace(&self.secret, HIDDEN_TEXT);
+        let (reply, decision) = sync_channel(1);
+        let event = AgentEvent::Permission(PermissionRequest {
+            tool: input.tool_name,
+            details,
+            reply,
+        });
+        if deliver(&self.events, event, should_stop) == Delivery::Delivered {
+            wait_for_decision(&decision, should_stop)
+        } else {
+            Answer::NotDecided
+        }
+    }
+}
+
+/// The only place that allows a request.
+fn wait_for_decision(decision: &Receiver<Decision>, should_stop: impl Fn() -> bool) -> Answer {
+    loop {
+        let received = decision.recv_timeout(POLL_INTERVAL);
+        // Also after a decision, because an approval that comes after a cancel does not count.
+        if should_stop() {
+            return Answer::NotDecided;
+        }
+        match received {
+            Ok(Decision::Allow) => return Answer::Allowed,
+            Ok(Decision::Deny) => return Answer::DeniedByTheUser,
+            Err(RecvTimeoutError::Disconnected) => return Answer::NotDecided,
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+    }
+}
+
+/// Reads from a connection until the deadline. After the end of the run it still reads what already
+/// arrived, so a valid request gets its denial, but it waits for nothing else.
+struct PatientReader<'a> {
+    stream: &'a TcpStream,
+    deadline: Instant,
+    desk: &'a PermissionDesk,
+}
+
+impl Read for PatientReader<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        // A read timeout would be simpler, but on Windows a socket is not reliable after one, see
+        // `SO_RCVTIMEO` in
+        // https://learn.microsoft.com/windows/win32/winsock/sol-socket-socket-options
+        self.stream.set_nonblocking(true)?;
+        loop {
+            if Instant::now() >= self.deadline {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            match self.stream.read(buffer) {
+                Err(error)
+                    if error.kind() == io::ErrorKind::WouldBlock && !self.desk.is_stopping() =>
+                {
+                    thread::sleep(POLL_INTERVAL);
+                }
+                result => return result,
+            }
+        }
+    }
+}
+
+/// Reads one line without its line break. A line cut by the size limit or by the end of the data is
+/// an error.
+fn read_head_line(reader: &mut impl BufRead) -> io::Result<String> {
+    let mut line = String::new();
+    reader.read_line(&mut line)?;
+    line.strip_suffix("\r\n")
+        .map(str::to_owned)
+        .ok_or_else(|| io::ErrorKind::InvalidData.into())
+}
+
+/// Reads the headers and the body, or returns `None` when they are too large, incomplete or not
+/// valid.
+fn read_hook_input(request: &mut impl BufRead) -> Option<HookInput> {
+    let length = read_body_length(&mut request.take(LARGEST_HEAD_BYTES))
+        .filter(|length| *length <= LARGEST_BODY_BYTES)?;
+    let mut body = Vec::new();
+    let read = request.take(length).read_to_end(&mut body).ok()?;
+    if u64::try_from(read).ok()? != length {
+        return None;
+    }
+    serde_json::from_slice(&body).ok()
+}
+
+/// Reads the headers until the empty line that ends them.
+fn read_body_length(headers: &mut impl BufRead) -> Option<u64> {
+    let mut length = None;
+    loop {
+        let line = read_head_line(headers).ok()?;
+        if line.is_empty() {
+            return length;
+        }
+        if let Some((name, value)) = line.split_once(':')
+            && name.eq_ignore_ascii_case("Content-Length")
+        {
+            length = value.trim().parse().ok();
+        }
+    }
+}
+
+/// Sends the response and tells the other side that nothing else comes.
+fn send_response(mut stream: &TcpStream, response: &str) -> io::Result<()> {
+    stream.set_nonblocking(false)?;
+    stream.set_write_timeout(Some(CLOSE_WAIT))?;
+    stream.write_all(response.as_bytes())?;
+    stream.shutdown(Shutdown::Write)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DEADLINE: Duration = Duration::from_secs(5);
+    /// Much less than the waits of the server, so it proves that something interrupted them.
+    const SOON: Duration = Duration::from_secs(2);
+
+    const SHORT_WAITS: Waits = Waits {
+        request: Duration::from_millis(300),
+        decision: Duration::from_millis(300),
+    };
+
+    struct Setup {
+        server: HookServer,
+        events: Receiver<AgentEvent>,
+        cancel: CancelToken,
+    }
+
+    fn start(access: AgentAccess) -> Setup {
+        start_with(access, WAITS, 8)
+    }
+
+    fn start_with(access: AgentAccess, waits: Waits, waiting_events: usize) -> Setup {
+        let (sender, events) = sync_channel(waiting_events);
+        let cancel = CancelToken::new();
+        let server = HookServer::start_with_waits(access, sender, cancel.clone(), waits)
+            .expect("the server should start");
+        Setup {
+            server,
+            events,
+            cancel,
+        }
+    }
+
+    impl Setup {
+        fn connect(&self) -> TcpStream {
+            let stream = TcpStream::connect(self.server.address).expect("a connection");
+            stream
+                .set_read_timeout(Some(DEADLINE))
+                .expect("a read timeout");
+            stream
+        }
+
+        /// Sends a request and returns the connection, without waiting for the answer.
+        fn send(&self, request_line: &str, headers: &str, body: &[u8]) -> TcpStream {
+            let mut stream = self.connect();
+            write!(stream, "{request_line}\r\n{headers}\r\n").expect("the head should be sent");
+            stream.write_all(body).expect("the body should be sent");
+            stream
+        }
+
+        fn post(&self, body: &[u8]) -> TcpStream {
+            let headers = format!("Host: localhost\r\ncontent-length: {}\r\n", body.len());
+            self.send(&self.valid_request_line(), &headers, body)
+        }
+
+        fn valid_request_line(&self) -> String {
+            format!("POST /{} HTTP/1.1", self.server.secret)
+        }
+
+        fn next_permission(&self) -> PermissionRequest {
+            match self.events.recv_timeout(DEADLINE) {
+                Ok(AgentEvent::Permission(request)) => request,
+                other => panic!("unexpected event: {other:?}"),
+            }
+        }
+    }
+
+    fn hook_input(tool: &str, input: &Value) -> Vec<u8> {
+        json!({ "hook_event_name": "PermissionRequest", "tool_name": tool, "tool_input": input })
+            .to_string()
+            .into_bytes()
+    }
+
+    fn write_request() -> Vec<u8> {
+        hook_input(
+            "Write",
+            &json!({ "file_path": "a.txt", "content": "ação\nend" }),
+        )
+    }
+
+    fn read_response(mut stream: TcpStream) -> String {
+        let mut response = String::new();
+        stream
+            .read_to_string(&mut response)
+            .expect("a complete response");
+        response
+    }
+
+    /// The decision that Claude reads from the response.
+    fn behavior(stream: TcpStream) -> String {
+        let response = read_response(stream);
+        let (head, body) = response.split_once("\r\n\r\n").expect("a head and a body");
+        assert!(head.starts_with("HTTP/1.1 200 "), "{head}");
+        assert!(
+            head.contains(&format!("\r\nContent-Length: {}", body.len())),
+            "{head}"
+        );
+        let body: Value = serde_json::from_str(body).expect("a JSON body");
+        let output = &body["hookSpecificOutput"];
+        assert_eq!(output["hookEventName"], "PermissionRequest");
+        let decision = &output["decision"];
+        assert_eq!(
+            decision["message"].is_string(),
+            decision["behavior"] == "deny"
+        );
+        decision["behavior"]
+            .as_str()
+            .expect("a behavior")
+            .to_owned()
+    }
+
+    #[test]
+    fn hook_allows_only_on_allow_decision() {
+        let setup = start(AgentAccess::CanEdit);
+        for (decision, expected) in [
+            (Some(Decision::Allow), "allow"),
+            (Some(Decision::Deny), "deny"),
+            (None, "deny"),
+        ] {
+            let client = setup.post(&write_request());
+            let request = setup.next_permission();
+            if let Some(decision) = decision {
+                request.reply.send(decision).expect("the hook is waiting");
+            }
+            drop(request);
+
+            assert_eq!(behavior(client), expected, "{decision:?}");
+        }
+    }
+
+    #[test]
+    fn the_user_sees_the_whole_input() {
+        let setup = start(AgentAccess::CanEdit);
+        let input =
+            json!({ "command": "echo ação", "content": "x".repeat(700_000), "z": [1, null] });
+        let _client = setup.post(&hook_input("Bash", &input));
+
+        let request = setup.next_permission();
+
+        assert_eq!(request.tool, "Bash");
+        let details: Value = serde_json::from_str(&request.details).expect("JSON details");
+        assert_eq!(details, input);
+    }
+
+    /// The agent can read its own arguments, where the address is.
+    #[test]
+    fn the_details_do_not_show_the_secret() {
+        let setup = start(AgentAccess::CanEdit);
+        let secret = &setup.server.secret;
+        let mut input = json!({ "command": format!("curl /{secret}") });
+        input[format!("key {secret}")] = json!(1);
+        let _client = setup.post(&hook_input("Bash", &input));
+
+        let details = setup.next_permission().details;
+
+        assert!(!details.contains(secret), "{details}");
+        assert!(details.contains("curl /<hidden>"), "{details}");
+        assert!(details.contains("key <hidden>"), "{details}");
+    }
+
+    #[test]
+    fn each_request_has_its_own_decision() {
+        let setup = start(AgentAccess::CanEdit);
+        let first = setup.post(&hook_input("First", &json!({})));
+        let first_request = setup.next_permission();
+        let second = setup.post(&hook_input("Second", &json!({})));
+        let second_request = setup.next_permission();
+        assert_eq!(second_request.tool, "Second");
+
+        let allowed = second_request.reply.send(Decision::Allow);
+        allowed.expect("the hook is waiting");
+        assert_eq!(behavior(second), "allow");
+        let denied = first_request.reply.send(Decision::Deny);
+        denied.expect("the first request is still waiting");
+        assert_eq!(behavior(first), "deny");
+    }
+
+    #[test]
+    fn hook_denies_when_receiver_is_gone() {
+        let Setup {
+            server,
+            events,
+            cancel,
+        } = start(AgentAccess::CanEdit);
+        drop(events);
+        let (_sender, events) = sync_channel(1);
+        let setup = Setup {
+            server,
+            events,
+            cancel,
+        };
+
+        assert_eq!(behavior(setup.post(&write_request())), "deny");
+    }
+
+    #[test]
+    fn hook_denies_when_cancelled() {
+        let setup = start(AgentAccess::CanEdit);
+        let client = setup.post(&write_request());
+        let request = setup.next_permission();
+
+        setup.cancel.cancel();
+        // Too late. It fails when the hook already answered.
+        let _ = request.reply.send(Decision::Allow);
+
+        assert_eq!(behavior(client), "deny");
+    }
+
+    /// A request that already arrived, answered without the accepting thread, so the test chooses
+    /// when the cancel comes.
+    fn answer_arrived_request(cancel: &CancelToken, events: SyncSender<AgentEvent>) -> TcpStream {
+        let desk = PermissionDesk {
+            secret: "secret".to_owned(),
+            access: AgentAccess::CanEdit,
+            events,
+            cancel: cancel.clone(),
+            is_closed: Arc::new(AtomicBool::new(false)),
+            waits: WAITS,
+        };
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("a port");
+        let address = listener.local_addr().expect("an address");
+        let mut client = TcpStream::connect(address).expect("a connection");
+        let body = write_request();
+        let length = body.len();
+        write!(
+            client,
+            "POST /secret HTTP/1.1\r\nContent-Length: {length}\r\n\r\n"
+        )
+        .expect("the head should be sent");
+        client.write_all(&body).expect("the body should be sent");
+        let (stream, _) = listener.accept().expect("the connection");
+        thread::spawn(move || desk.answer(&stream));
+        client
+    }
+
+    /// The run may stop before the thread of the connection reads the request.
+    #[test]
+    fn denies_a_request_that_arrived_but_was_not_read_before_a_cancel() {
+        let (events, receiver) = sync_channel(1);
+        let cancel = CancelToken::new();
+        cancel.cancel();
+
+        assert_eq!(behavior(answer_arrived_request(&cancel, events)), "deny");
+
+        assert!(receiver.recv().is_err());
+    }
+
+    #[test]
+    fn a_cancel_interrupts_a_request_that_waits_for_a_full_channel() {
+        let (events, _receiver) = sync_channel(1);
+        events.send(AgentEvent::Finished).expect("room for one");
+        let cancel = CancelToken::new();
+        let client = answer_arrived_request(&cancel, events);
+        // Enough for the request to be waiting. The test also passes when it is not waiting yet.
+        thread::sleep(POLL_INTERVAL * 3);
+
+        cancel.cancel();
+
+        assert_eq!(behavior(client), "deny");
+    }
+
+    #[test]
+    fn hook_denies_when_the_run_ends() {
+        let setup = start(AgentAccess::CanEdit);
+        let client = setup.post(&write_request());
+        let request = setup.next_permission();
+
+        let start = Instant::now();
+        drop(setup.server);
+
+        assert!(start.elapsed() < SOON);
+        assert!(request.reply.send(Decision::Allow).is_err());
+        assert_eq!(behavior(client), "deny");
+    }
+
+    #[test]
+    fn hook_denies_when_the_user_takes_too_long() {
+        let setup = start_with(AgentAccess::CanEdit, SHORT_WAITS, 8);
+        let client = setup.post(&write_request());
+        let request = setup.next_permission();
+
+        assert_eq!(behavior(client), "deny");
+        assert!(request.reply.send(Decision::Allow).is_err());
+    }
+
+    #[test]
+    fn read_only_task_denies_without_asking() {
+        let setup = start(AgentAccess::ReadOnly);
+
+        assert_eq!(behavior(setup.post(&write_request())), "deny");
+
+        let event = setup.events.try_recv();
+        assert!(
+            matches!(&event, Ok(AgentEvent::Blocked { tool, reason })
+                if tool == "Write" && is_already_reported(reason)),
+            "{event:?}"
+        );
+        assert!(setup.events.try_recv().is_err());
+    }
+
+    #[test]
+    fn hook_rejects_unknown_path() {
+        let setup = start(AgentAccess::CanEdit);
+        let secret = setup.server.secret.clone();
+        let body = write_request();
+        let headers = format!("Content-Length: {}\r\n", body.len());
+        for request_line in [
+            "POST / HTTP/1.1".to_owned(),
+            "POST /other HTTP/1.1".to_owned(),
+            format!("POST /{} HTTP/1.1", &secret[1..]),
+            format!("POST /{secret}/ HTTP/1.1"),
+            format!("POST /{secret}?x=1 HTTP/1.1"),
+            format!("GET /{secret} HTTP/1.1"),
+            format!("OPTIONS /{secret} HTTP/1.1"),
+            "nonsense".to_owned(),
+            String::new(),
+        ] {
+            let response = read_response(setup.send(&request_line, &headers, &body));
+
+            assert!(response.starts_with("HTTP/1.1 404 "), "{request_line}");
+            assert!(!response.contains(&secret), "{request_line}");
+        }
+        assert!(setup.events.try_recv().is_err());
+    }
+
+    /// The path is right, so Claude is asking, and it gets an explicit denial.
+    #[test]
+    fn hook_denies_a_head_that_it_cannot_read() {
+        let setup = start_with(AgentAccess::CanEdit, SHORT_WAITS, 8);
+        let line = setup.valid_request_line();
+        let limit = usize::try_from(LARGEST_HEAD_BYTES).expect("a small number");
+        let too_large = format!("X-Long: {}\r\nContent-Length: 2\r\n", "x".repeat(limit));
+        let mut not_text = setup.connect();
+        write!(not_text, "{line}\r\nX-Bytes: ").expect("the head should be sent");
+        not_text
+            .write_all(b"\xff\xfe\r\nContent-Length: 2\r\n\r\n{}")
+            .expect("the rest should be sent");
+        let mut incomplete = setup.connect();
+        write!(incomplete, "{line}\r\nContent-Le").expect("the head should be sent");
+
+        let requests = [setup.send(&line, &too_large, b"{}"), not_text, incomplete];
+
+        for (number, client) in requests.into_iter().enumerate() {
+            assert_eq!(behavior(client), "deny", "request {number}");
+        }
+        assert!(setup.events.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_first_line_that_is_too_large_is_an_unknown_path() {
+        let setup = start(AgentAccess::CanEdit);
+        let limit = usize::try_from(LARGEST_HEAD_BYTES).expect("a small number");
+        let line = format!("{}{}", setup.valid_request_line(), "x".repeat(limit));
+
+        let response = read_response(setup.send(&line, "", b""));
+
+        assert!(response.starts_with("HTTP/1.1 404 "), "{response}");
+    }
+
+    #[test]
+    fn hook_denies_a_body_that_it_cannot_read() {
+        let setup = start_with(AgentAccess::CanEdit, SHORT_WAITS, 8);
+        let line = setup.valid_request_line();
+        let body = write_request();
+        let mut too_large = write_request();
+        too_large.resize(
+            usize::try_from(LARGEST_BODY_BYTES).expect("a number") + 1,
+            b' ',
+        );
+
+        let requests = [
+            setup.post(b""),
+            setup.post(b"not JSON"),
+            setup.post(b"[]"),
+            setup.post(br#"{"tool_input":{}}"#),
+            setup.post(br#"{"tool_name":"Write"}"#),
+            setup.post(br#"{"tool_name":"Write","tool_input":null}"#),
+            setup.post(&too_large),
+            // Without a length, with a wrong one, and with a body that never ends.
+            setup.send(&line, "", &body),
+            setup.send(&line, "Content-Length: many\r\n", &body),
+            setup.send(&line, "Content-Length: 99999999999999999999999\r\n", &body),
+            setup.send(
+                &line,
+                "Transfer-Encoding: chunked\r\n",
+                b"2\r\n{}\r\n0\r\n\r\n",
+            ),
+            setup.send(&line, "Content-Length: 5000\r\n", &body),
+        ];
+
+        for (number, client) in requests.into_iter().enumerate() {
+            assert_eq!(behavior(client), "deny", "request {number}");
+        }
+        assert!(setup.events.try_recv().is_err());
+    }
+
+    #[test]
+    fn accepts_a_body_of_the_largest_size() {
+        let setup = start(AgentAccess::CanEdit);
+        let mut body = write_request();
+        body.resize(usize::try_from(LARGEST_BODY_BYTES).expect("a number"), b' ');
+        let client = setup.post(&body);
+
+        let reply = setup.next_permission().reply;
+
+        reply.send(Decision::Allow).expect("the hook is waiting");
+        assert_eq!(behavior(client), "allow");
+    }
+
+    #[test]
+    fn a_stuck_client_blocks_nobody() {
+        let setup = start(AgentAccess::CanEdit);
+        let silent = setup.connect();
+        let half_head = setup.send(&setup.valid_request_line(), "X-Half: ", b"");
+        let half_body = setup.send(&setup.valid_request_line(), "Content-Length: 9\r\n", b"{");
+
+        let client = setup.post(&write_request());
+        let reply = setup.next_permission().reply;
+        reply.send(Decision::Allow).expect("the hook is waiting");
+        assert_eq!(behavior(client), "allow");
+
+        let start = Instant::now();
+        drop(setup.server);
+        assert!(start.elapsed() < SOON);
+        drop((silent, half_head));
+        assert_eq!(behavior(half_body), "deny");
+    }
+
+    #[test]
+    fn stuck_clients_lose_their_place() {
+        let setup = start_with(AgentAccess::ReadOnly, SHORT_WAITS, 8);
+        let stuck: Vec<TcpStream> = (0..MOST_CONNECTIONS).map(|_| setup.connect()).collect();
+
+        assert_eq!(behavior(setup.post(&write_request())), "deny");
+        assert!(matches!(
+            setup.events.try_recv(),
+            Ok(AgentEvent::Blocked { .. })
+        ));
+        drop(stuck);
+    }
+
+    #[test]
+    fn the_settings_point_to_a_secret_local_address_that_fails_closed() {
+        let setup = start(AgentAccess::CanEdit);
+        let secret = &setup.server.secret;
+        assert_eq!(secret.len(), 64);
+        assert!(secret.bytes().all(|byte| byte.is_ascii_hexdigit()));
+        assert_ne!(secret, &start(AgentAccess::CanEdit).server.secret);
+        let address = setup.server.address;
+        assert!(address.ip().is_loopback());
+
+        let settings: Value = serde_json::from_str(&setup.server.settings()).expect("JSON");
+
+        assert_eq!(
+            settings,
+            json!({
+                "env": { "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1" },
+                "hooks": { "PermissionRequest": [{ "matcher": "*", "hooks": [{
+                    "type": "http",
+                    "url": format!("http://127.0.0.1:{}/{secret}", address.port()),
+                    "timeout": 600,
+                    "onFailure": "block",
+                }] }] },
+            })
+        );
+    }
+
+    /// Claude puts the address of a hook that failed in its messages (see `hook_failure_run.jsonl`).
+    #[test]
+    fn hides_the_secret_of_the_messages() {
+        let setup = start(AgentAccess::CanEdit);
+        let secret = setup.server.secret.clone();
+        let mut message = json!({
+            "reason": format!("[http://127.0.0.1:1/{secret}]: failed"),
+            "content": [{ "text": secret }, 1, "other"],
+            "input": { "path": "a.txt" },
+        });
+        message["input"][format!("key {secret}")] = json!(secret);
+
+        setup.server.hide_secret(&mut message);
+
+        assert_eq!(
+            message,
+            json!({
+                "reason": "[http://127.0.0.1:1/<hidden>]: failed",
+                "content": [{ "text": "<hidden>" }, 1, "other"],
+                "input": { "path": "a.txt", "key <hidden>": "<hidden>" },
+            })
+        );
+    }
+}

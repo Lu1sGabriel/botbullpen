@@ -9,8 +9,12 @@ A camada que conversa com os agentes de IA (Claude Code e Antigravity/Gemini).
 - `process.rs`: inicia o programa do agente e troca linhas JSON com ele (`send` e `receive`).
 - `cancel.rs`: o sinal de "Parar tudo" (`CancelToken`), um por execução, compartilhado por clones.
 - `locate.rs`: acha o programa de cada agente no computador.
+- `adapter.rs`: o que a orquestração pede a um agente (`Agent` e `AgentTask`) e a entrega de eventos
+  (`deliver`), que um cancelamento interrompe mesmo com o canal cheio.
+- `claude/`: o adaptador do Claude Code (tem o próprio CLAUDE.md).
 
-Cada protocolo terá um adaptador que traduz as próprias mensagens para os eventos comuns.
+Cada protocolo tem um adaptador que traduz as próprias mensagens para os eventos comuns. Falta o do
+Gemini.
 
 ## Por que existe
 Para que a orquestração e a tela não saibam qual agente está por trás: um agente novo entra como
@@ -20,6 +24,9 @@ mais um adaptador, sem refazer a sequência.
 - Nunca passar opção que pule todas as verificações de permissão.
 - Permissão só é concedida por decisão explícita do usuário; erro, tempo esgotado, cancelamento ou
   canal fechado significam negar.
+- O último evento de uma execução é `Finished` ou `Failed`; depois de um cancelamento não vem nenhum.
+- Canal de eventos cheio faz o agente esperar. Sem ninguém ouvindo, a execução continua, e todo pedido
+  de permissão é negado.
 - Os erros levam variantes, não textos de tela (a tradução fica na interface).
 - O processo termina no cancelamento e no `Drop`: no Windows com todos os descendentes (`taskkill /T`),
   nos outros sistemas só o próprio agente.
@@ -36,4 +43,5 @@ mais um adaptador, sem refazer a sequência.
 - Caminho configurado que não existe não é trocado por outro programa. Caminho relativo nunca vale, e no
   Windows só `.exe`.
 - Limite: se o agente sair sozinho e deixar processos abertos, eles não são encerrados.
-- `src/bin/fake_agent.rs` é só ajudante dos testes de `tests/agent_process.rs`.
+- `src/bin/fake_agent.rs` é só ajudante dos testes de `tests/agent_process.rs` e
+  `tests/claude_session.rs`.

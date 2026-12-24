@@ -41,6 +41,10 @@ pub struct RunSettings {
     pub reviewers: Vec<RoleAssignment>,
     /// Applies to the implementers only; orchestrator and reviewers are always read-only.
     pub mode: AgentMode,
+    /// Whether the implementers load the MCP servers (connectors) that the user configured in the
+    /// agent. Off by default: they make each run spend far more quota, and in automatic mode the
+    /// agent could reach external services. Orchestrator and reviewers never load them.
+    pub implementers_use_mcp_servers: bool,
 }
 
 impl Default for RunSettings {
@@ -56,6 +60,7 @@ impl Default for RunSettings {
                 REVIEWER_INSTRUCTIONS,
             )],
             mode: AgentMode::default(),
+            implementers_use_mcp_servers: false,
         }
     }
 }
@@ -113,6 +118,11 @@ mod tests {
     }
 
     #[test]
+    fn default_keeps_mcp_servers_off() {
+        assert!(!RunSettings::default().implementers_use_mcp_servers);
+    }
+
+    #[test]
     fn rejects_empty_implementers() {
         let settings = RunSettings {
             implementers: Vec::new(),
@@ -136,6 +146,7 @@ mod tests {
     fn survives_json_round_trip() {
         let mut settings = RunSettings {
             mode: AgentMode::Manual,
+            implementers_use_mcp_servers: true,
             ..RunSettings::default()
         };
         settings.orchestrator.model = Some("opus".to_owned());
