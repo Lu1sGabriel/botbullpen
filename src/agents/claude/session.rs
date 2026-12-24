@@ -8,7 +8,7 @@ use super::protocol::{
     AUTOMATIC_MODE, ClaudeSignal, MANUAL_MODE, claude_arguments, parse_claude_message,
     requested_mode, user_message,
 };
-use crate::agents::adapter::{Delivery, deliver};
+use crate::agents::adapter::{tell, tell_the_end};
 use crate::agents::{Agent, AgentError, AgentEvent, AgentTask, CancelToken, JsonLinesProcess};
 
 /// Runs each task in a new process of the user's own Claude Code CLI.
@@ -40,12 +40,7 @@ impl Agent for ClaudeAgent {
             is_mode_confirmed: false,
         };
         let result = turn.run(&self.program);
-        match &result {
-            Ok(_) => turn.tell(AgentEvent::Finished)?,
-            Err(AgentError::Cancelled) => {}
-            Err(error) => turn.tell(AgentEvent::Failed(error.to_string()))?,
-        }
-        result
+        tell_the_end(events, cancel, result)
     }
 }
 
@@ -61,8 +56,8 @@ struct Turn<'a> {
 impl Turn<'_> {
     /// The CLI keeps running after the answer, waiting for more input, and dropping the process ends
     /// it. The settings of the hook turn off the work in the background, so the first result is the
-    /// whole answer. A program that a command left behind ends too on Windows, but not on other
-    /// systems (see [`JsonLinesProcess`]).
+    /// whole answer. A program that a command left behind ends too on Windows, except when its parent
+    /// already exited, but not on other systems (see [`JsonLinesProcess`]).
     fn run(&mut self, program: &Path) -> Result<String, AgentError> {
         let hook = HookServer::start(self.task.access, self.events.clone(), self.cancel.clone())
             .map_err(AgentError::Spawn)?;
@@ -131,11 +126,7 @@ impl Turn<'_> {
         Ok(())
     }
 
-    /// Sends an event. It is lost when nobody is listening, which is not a reason to stop.
     fn tell(&self, event: AgentEvent) -> Result<(), AgentError> {
-        match deliver(self.events, event, || self.cancel.is_cancelled()) {
-            Delivery::Delivered | Delivery::NobodyIsListening => Ok(()),
-            Delivery::Stopped => Err(AgentError::Cancelled),
-        }
+        tell(self.events, self.cancel, event)
     }
 }

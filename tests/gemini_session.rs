@@ -1,0 +1,1023 @@
+//! Runs [`GeminiAgent`] with `src/bin/fake_agent.rs` in the place of the Antigravity CLI.
+
+use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, sync_channel};
+use std::time::{Duration, Instant};
+use std::{fs, thread};
+
+use botbullpen::agents::{
+    Agent, AgentAccess, AgentError, AgentEvent, AgentMode, AgentTask, CancelToken, Decision,
+    GeminiAgent, PermissionRequest,
+};
+use serde_json::{Value, json};
+
+#[expect(
+    dead_code,
+    reason = "the Git repository helper is for another test file"
+)]
+mod common;
+
+use common::TemporaryFolder;
+
+const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake_agent");
+/// Only stops a test that would hang. It is long because each run ends a process, which takes seconds
+/// on a busy computer.
+const DEADLINE: Duration = Duration::from_secs(60);
+
+/// A run in another thread, so that a run that never ends fails the test instead of hanging it.
+struct Run {
+    folder: TemporaryFolder,
+    events: Receiver<AgentEvent>,
+    result: Receiver<Result<String, AgentError>>,
+    cancel: CancelToken,
+}
+
+/// How a run ended, and everything that happened in it.
+struct Outcome {
+    result: Result<String, AgentError>,
+    events: Vec<AgentEvent>,
+    /// What the CLI received.
+    received: Vec<Value>,
+    /// The time between the last message and the end of the input of the CLI, if it saw the end.
+    last_silence: Option<Duration>,
+}
+
+/// A task that runs in the folder where the fake CLI finds its script.
+struct Setup {
+    folder: TemporaryFolder,
+    task: AgentTask,
+    waiting_events: usize,
+    preparation_limit: Duration,
+}
+
+impl Setup {
+    fn new(script: &Value, access: AgentAccess, mode: AgentMode) -> Self {
+        let folder = TemporaryFolder::new();
+        fs::write(folder.path().join("script.json"), script.to_string()).expect("a new file");
+        let task = AgentTask {
+            prompt: "the prompt".to_owned(),
+            cwd: folder.path().to_owned(),
+            model: None,
+            access,
+            mode,
+            use_mcp_servers: false,
+        };
+        Self {
+            folder,
+            task,
+            waiting_events: 64,
+            preparation_limit: DEADLINE,
+        }
+    }
+
+    fn start(self) -> Run {
+        let (event_sender, events) = sync_channel(self.waiting_events);
+        let (result_sender, result) = sync_channel(1);
+        let cancel = CancelToken::new();
+        let run_cancel = cancel.clone();
+        let task = self.task;
+        thread::spawn(move || {
+            let agent = GeminiAgent::new(PathBuf::from(FAKE_AGENT))
+                .with_preparation_limit(self.preparation_limit);
+            result_sender.send(agent.run(&task, &event_sender, &run_cancel))
+        });
+        Run {
+            folder: self.folder,
+            events,
+            result,
+            cancel,
+        }
+    }
+}
+
+/// Starts a run that may edit files and asks before acting. The steps follow the prompt.
+fn start_manual(prompt_steps: &Value) -> Run {
+    let script = json!({ "session/prompt": prompt_steps });
+    Setup::new(&script, AgentAccess::CanEdit, AgentMode::Manual).start()
+}
+
+impl Run {
+    fn finish(self) -> Outcome {
+        let result = self
+            .result
+            .recv_timeout(DEADLINE)
+            .expect("the run should end within the deadline");
+        let mut events = Vec::new();
+        while let Ok(event) = self.events.recv_timeout(DEADLINE) {
+            events.push(event);
+        }
+        let received = fs::read_to_string(self.folder.path().join("received.jsonl"))
+            .expect("the messages that the CLI received")
+            .lines()
+            .map(|line| serde_json::from_str(line).expect("a JSON line"))
+            .collect();
+        let last_silence = fs::read_to_string(self.folder.path().join("last_silence.txt"))
+            .ok()
+            .map(|text| Duration::from_millis(text.parse().expect("a number")));
+        Outcome {
+            result,
+            events,
+            received,
+            last_silence,
+        }
+    }
+
+    fn next_permission(&self) -> PermissionRequest {
+        loop {
+            let event = self.events.recv_timeout(DEADLINE);
+            if let AgentEvent::Permission(request) = event.expect("a permission request") {
+                return request;
+            }
+        }
+    }
+}
+
+impl Outcome {
+    /// The methods that the CLI received, and the end of its input.
+    fn methods(&self) -> Vec<&str> {
+        self.received
+            .iter()
+            .filter_map(|message| message["method"].as_str().or(message.as_str()))
+            .collect()
+    }
+
+    fn params_of(&self, method: &str) -> &Value {
+        let message = self
+            .received
+            .iter()
+            .find(|message| message["method"] == method);
+        &message.expect("the CLI should have received it")["params"]
+    }
+
+    fn texts(&self) -> Vec<&str> {
+        self.events
+            .iter()
+            .filter_map(|event| match event {
+                AgentEvent::Text(text) => Some(text.as_str()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The run failed, told it, and still ended the session, so nothing continues later.
+    fn assert_failed_and_closed(&self) {
+        assert!(
+            matches!(self.events.last(), Some(AgentEvent::Failed(_))),
+            "{:?}",
+            self.events
+        );
+        self.assert_closed();
+    }
+
+    /// Without this, `agy server` continues the conversation when it starts.
+    fn assert_closed(&self) {
+        let methods = self.methods();
+        assert!(
+            methods.ends_with(&["session/close", "end of input"]),
+            "{methods:?}"
+        );
+        // The CLI saves the end of the commands in the background during this pause of 1.5 seconds.
+        assert!(
+            self.last_silence >= Some(Duration::from_millis(1400)),
+            "{:?}",
+            self.last_silence
+        );
+    }
+}
+
+fn says(text: &str) -> Value {
+    json!({ "update": {
+        "sessionUpdate": "agent_message_chunk",
+        "content": { "type": "text", "text": text },
+    } })
+}
+
+fn uses_a_tool() -> Value {
+    json!({ "update": {
+        "sessionUpdate": "tool_call", "toolCallId": "call_1", "name": "run_command",
+        "kind": "execute", "title": "echo one", "status": "in_progress",
+    } })
+}
+
+fn changes_mode(mode: &str) -> Value {
+    json!({ "update": { "sessionUpdate": "current_mode_update", "currentModeId": mode } })
+}
+
+fn ends(stop_reason: &str) -> Value {
+    json!({ "result": { "stopReason": stop_reason } })
+}
+
+fn asks_permission(id: &str, title: &str) -> Value {
+    json!({ "print": {
+        "jsonrpc": "2.0",
+        "id": id,
+        "method": "session/request_permission",
+        "params": {
+            "sessionId": "session-1",
+            "toolCall": { "toolCallId": id, "name": "run_command", "title": title },
+            "options": [
+                { "optionId": "always", "name": "Allow always", "kind": "allow_always" },
+                { "optionId": "allow", "name": "Allow", "kind": "allow_once" },
+                { "optionId": "deny", "name": "Deny", "kind": "reject_once" },
+            ],
+        },
+    } })
+}
+
+fn selected(option_id: &str) -> String {
+    json!({ "outcome": { "outcome": "selected", "optionId": option_id } }).to_string()
+}
+
+fn cancelled() -> String {
+    json!({ "outcome": { "outcome": "cancelled" } }).to_string()
+}
+
+/// A script that repeats a real run: the session, and what came after the prompt.
+fn fixture_script(lines: &str) -> Value {
+    let messages: Vec<Value> = lines
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("the fixture should be JSON"))
+        .collect();
+    let result_of = |id: u64| {
+        let response = messages
+            .iter()
+            .find(|message| message["id"] == id && message.get("method").is_none());
+        response.expect("the fixture should have the response")["result"].clone()
+    };
+    let mut prompt_steps: Vec<Value> = messages
+        .iter()
+        .filter(|message| message.get("method").is_some())
+        .filter(|message| message["params"]["update"]["sessionUpdate"] != "current_mode_update")
+        .map(|message| json!({ "print": message }))
+        .collect();
+    prompt_steps.push(json!({ "result": result_of(4) }));
+    json!({
+        "session/new": [{ "result": result_of(2) }],
+        "session/prompt": prompt_steps,
+    })
+}
+
+#[test]
+fn returns_the_answer_and_tells_every_step() {
+    let script = fixture_script(include_str!("fixtures/gemini/read_only_run.jsonl"));
+
+    let outcome = Setup::new(&script, AgentAccess::ReadOnly, AgentMode::Automatic)
+        .start()
+        .finish();
+
+    let answer = outcome.result.as_deref().expect("an answer");
+    assert!(answer.starts_with("- Em [sum.js]"), "{answer}");
+    assert!(answer.ends_with("\n\nREPROVADO"), "{answer}");
+    let [
+        AgentEvent::Started { model: Some(model) },
+        AgentEvent::ToolUse { name, summary },
+        AgentEvent::Text(text),
+        AgentEvent::Finished,
+    ] = outcome.events.as_slice()
+    else {
+        panic!("unexpected events: {:?}", outcome.events);
+    };
+    assert_eq!(model, "gemini-4-neon");
+    assert_eq!(
+        (name.as_str(), summary.as_str()),
+        ("read_file", "File sum.js")
+    );
+    assert_eq!(text, answer);
+}
+
+#[test]
+fn prepares_the_session_before_the_prompt_and_closes_it_after() {
+    let script = json!({ "session/prompt": [says("done"), ends("end_turn")] });
+    let setup = Setup::new(&script, AgentAccess::ReadOnly, AgentMode::Manual);
+    let folder = setup.task.cwd.to_str().expect("a Unicode path").to_owned();
+
+    let outcome = setup.start().finish();
+
+    assert_eq!(outcome.result.as_deref().expect("an answer"), "done");
+    assert_eq!(
+        outcome.methods(),
+        [
+            "initialize",
+            "session/new",
+            "session/set_mode",
+            "session/prompt",
+            "session/close",
+            "end of input",
+        ]
+    );
+    assert_eq!(
+        outcome.params_of("initialize"),
+        &json!({
+            "protocolVersion": 1,
+            "clientCapabilities": {
+                "fs": { "readTextFile": false, "writeTextFile": false },
+                "terminal": false,
+            },
+        })
+    );
+    assert_eq!(
+        outcome.params_of("session/new"),
+        &json!({ "cwd": folder, "mcpServers": [] })
+    );
+    assert_eq!(
+        outcome.params_of("session/set_mode"),
+        &json!({ "sessionId": "session-1", "modeId": "plan" })
+    );
+    assert_eq!(
+        outcome.params_of("session/prompt"),
+        &json!({
+            "sessionId": "session-1",
+            "prompt": [{ "type": "text", "text": "the prompt" }],
+        })
+    );
+}
+
+fn run_with_model(mut script: Value) -> Outcome {
+    script["session/prompt"] = json!([says("done"), ends("end_turn")]);
+    let mut setup = Setup::new(&script, AgentAccess::ReadOnly, AgentMode::Manual);
+    setup.task.model = Some("another-model".to_owned());
+    setup.start().finish()
+}
+
+#[test]
+fn chooses_the_requested_model_before_the_prompt() {
+    let outcome = run_with_model(json!({}));
+
+    assert_eq!(outcome.result.as_deref().expect("an answer"), "done");
+    assert_eq!(
+        outcome.params_of("session/set_config_option"),
+        &json!({ "sessionId": "session-1", "configId": "model", "value": "another-model" })
+    );
+    assert!(
+        matches!(
+            outcome.events.first(),
+            Some(AgentEvent::Started { model: Some(model) }) if model == "another-model"
+        ),
+        "{:?}",
+        outcome.events
+    );
+}
+
+#[test]
+fn a_model_that_cannot_be_chosen_is_an_error() {
+    let refused = run_with_model(json!({
+        "session/set_config_option": [
+            { "error": { "code": -32602, "message": "Unknown model ID" } },
+        ],
+    }));
+    assert!(
+        matches!(&refused.result, Err(AgentError::Agent(reason)) if reason.contains("Unknown")),
+        "{:?}",
+        refused.result
+    );
+
+    let not_offered = run_with_model(json!({
+        "session/new": [
+            { "result": { "sessionId": "session-1", "modes": { "currentModeId": "default" } } },
+        ],
+    }));
+    assert!(
+        matches!(not_offered.result, Err(AgentError::Protocol(_))),
+        "{:?}",
+        not_offered.result
+    );
+
+    for outcome in [refused, not_offered] {
+        outcome.assert_failed_and_closed();
+        assert!(!outcome.methods().contains(&"session/prompt"));
+    }
+}
+
+/// The answer to a change of model that reports the current one.
+fn reports_model(model: &str, level: &str) -> Value {
+    json!({ "session/set_config_option": [{ "result": { "configOptions": [
+        { "id": "model", "category": "model", "currentValue": model },
+        { "id": "thought_level", "category": "thought_level", "currentValue": level },
+    ] } }] })
+}
+
+#[test]
+fn does_not_go_on_with_another_model() {
+    let outcome = run_with_model(reports_model("test-model", "high"));
+
+    assert!(
+        matches!(
+            &outcome.result,
+            Err(AgentError::Protocol(reason)) if reason.contains("test-model")
+        ),
+        "{:?}",
+        outcome.result
+    );
+    outcome.assert_failed_and_closed();
+    assert!(!outcome.methods().contains(&"session/prompt"));
+}
+
+/// `agy` reports `gemini-4-carbon-low` as the model `gemini-4-carbon` with the level `low`.
+#[test]
+fn accepts_a_model_reported_with_its_level_apart() {
+    for (model, level) in [("another-model", "high"), ("another", "model")] {
+        let outcome = run_with_model(reports_model(model, level));
+
+        assert_eq!(outcome.result.as_deref().expect("an answer"), "done");
+    }
+}
+
+#[test]
+fn a_cli_that_goes_silent_before_the_prompt_is_an_error() {
+    let silent_after_mode = json!({ "session/set_mode": [{ "result": {} }] });
+    let runs = [
+        (json!({ "initialize": [] }), false),
+        (json!({ "session/new": [] }), false),
+        (json!({ "session/set_config_option": [] }), true),
+        (json!({ "session/set_mode": [] }), true),
+        (silent_after_mode, true),
+    ]
+    .map(|(script, has_session)| {
+        let mut setup = Setup::new(&script, AgentAccess::ReadOnly, AgentMode::Manual);
+        setup.task.model = Some("another-model".to_owned());
+        setup.preparation_limit = Duration::from_secs(2);
+        (setup.start(), has_session)
+    });
+
+    for (run, has_session) in runs {
+        let outcome = run.finish();
+
+        assert!(
+            matches!(&outcome.result, Err(AgentError::Protocol(reason)) if reason.contains("time")),
+            "{:?}",
+            outcome.result
+        );
+        assert!(matches!(outcome.events.last(), Some(AgentEvent::Failed(_))));
+        assert!(!outcome.methods().contains(&"session/prompt"));
+        if has_session {
+            outcome.assert_closed();
+        }
+    }
+}
+
+/// The agent may work for hours, and the user may take as long to decide.
+#[test]
+fn the_turn_has_no_time_limit() {
+    let script = json!({ "session/prompt": asks_and_repeats_the_answer() });
+    let mut setup = Setup::new(&script, AgentAccess::CanEdit, AgentMode::Manual);
+    setup.preparation_limit = Duration::from_secs(2);
+    let run = setup.start();
+    let request = run.next_permission();
+
+    thread::sleep(Duration::from_millis(2500));
+    request
+        .reply
+        .send(Decision::Allow)
+        .expect("it is still waiting");
+
+    let outcome = run.finish();
+    assert_eq!(outcome.result.expect("an answer"), selected("allow"));
+}
+
+#[test]
+fn the_longest_preparation_limit_is_no_limit() {
+    let script = json!({ "session/prompt": [says("done"), ends("end_turn")] });
+    let mut setup = Setup::new(&script, AgentAccess::ReadOnly, AgentMode::Manual);
+    setup.preparation_limit = Duration::MAX;
+
+    let outcome = setup.start().finish();
+
+    assert_eq!(outcome.result.as_deref().expect("an answer"), "done");
+}
+
+const REFUSED: &str = "Unknown mode";
+
+fn refuses_mode() -> Value {
+    json!([{ "error": { "code": -32602, "message": REFUSED } }])
+}
+
+#[test]
+fn tells_when_the_automatic_mode_is_not_available() {
+    let script = json!({
+        "session/set_mode/auto": refuses_mode(),
+        "session/prompt": [says("done"), ends("end_turn")],
+    });
+
+    let outcome = Setup::new(&script, AgentAccess::CanEdit, AgentMode::Automatic)
+        .start()
+        .finish();
+
+    assert_eq!(outcome.result.as_deref().expect("an answer"), "done");
+    assert!(
+        matches!(
+            outcome.events.as_slice(),
+            [
+                AgentEvent::Started { .. },
+                AgentEvent::ManualModeFallback,
+                AgentEvent::Text(_),
+                AgentEvent::Finished
+            ]
+        ),
+        "{:?}",
+        outcome.events
+    );
+    let modes: Vec<&Value> = outcome
+        .received
+        .iter()
+        .filter(|message| message["method"] == "session/set_mode")
+        .map(|message| &message["params"]["modeId"])
+        .collect();
+    assert_eq!(modes, ["auto", "default"]);
+}
+
+#[test]
+fn only_the_automatic_mode_can_be_replaced() {
+    let cases = [
+        (AgentAccess::ReadOnly, AgentMode::Automatic, "plan"),
+        (AgentAccess::CanEdit, AgentMode::Manual, "default"),
+        // The automatic mode and its replacement are refused.
+        (AgentAccess::CanEdit, AgentMode::Automatic, ""),
+    ];
+    for (access, mode, refused) in cases {
+        let key = format!("session/set_mode/{refused}");
+        let key = key.trim_end_matches('/');
+        let script = json!({ key: refuses_mode(), "session/prompt": [ends("end_turn")] });
+
+        let outcome = Setup::new(&script, access, mode).start().finish();
+
+        assert!(
+            matches!(&outcome.result, Err(AgentError::Agent(reason)) if reason.contains(REFUSED)),
+            "{:?}",
+            outcome.result
+        );
+        outcome.assert_failed_and_closed();
+        assert!(!outcome.methods().contains(&"session/prompt"));
+    }
+}
+
+#[test]
+fn does_not_send_the_prompt_in_another_mode() {
+    let script = json!({
+        "session/set_mode": [{ "result": {} }, changes_mode("accept-edits")],
+        "session/prompt": [ends("end_turn")],
+    });
+
+    let outcome = Setup::new(&script, AgentAccess::ReadOnly, AgentMode::Manual)
+        .start()
+        .finish();
+
+    assert!(
+        matches!(&outcome.result, Err(AgentError::Protocol(reason)) if reason.contains("accept")),
+        "{:?}",
+        outcome.result
+    );
+    outcome.assert_failed_and_closed();
+    assert!(!outcome.methods().contains(&"session/prompt"));
+}
+
+#[test]
+fn a_change_of_mode_during_the_turn_is_an_error() {
+    let steps = json!([changes_mode("auto"), says("APROVADO"), ends("end_turn")]);
+
+    let outcome = start_manual(&steps).finish();
+
+    assert!(
+        matches!(&outcome.result, Err(AgentError::Protocol(reason)) if reason.contains("auto")),
+        "{:?}",
+        outcome.result
+    );
+    outcome.assert_failed_and_closed();
+}
+
+#[test]
+fn only_a_normal_end_of_the_turn_is_an_answer() {
+    for stop_reason in [
+        "max_tokens",
+        "max_turn_requests",
+        "refusal",
+        "cancelled",
+        "new",
+    ] {
+        let outcome = start_manual(&json!([says("APROVADO"), ends(stop_reason)])).finish();
+
+        assert!(
+            matches!(&outcome.result, Err(AgentError::Agent(text)) if text.contains(stop_reason)),
+            "{:?}",
+            outcome.result
+        );
+        assert_eq!(outcome.texts(), ["APROVADO"]);
+        outcome.assert_failed_and_closed();
+    }
+
+    let outcome = start_manual(&json!([says("APROVADO"), { "result": {} }])).finish();
+    assert!(
+        matches!(outcome.result, Err(AgentError::Protocol(_))),
+        "{:?}",
+        outcome.result
+    );
+}
+
+#[test]
+fn an_empty_answer_is_not_an_error() {
+    let outcome = start_manual(&json!([ends("end_turn")])).finish();
+
+    assert_eq!(outcome.result.as_deref().expect("an answer"), "");
+    assert_eq!(outcome.texts(), [""; 0]);
+}
+
+/// The answer is the last message, as in the other agents. A denied tool call ends the turn of `agy`,
+/// so what came before it must not look like an answer.
+#[test]
+fn text_before_a_tool_call_is_told_but_is_not_the_answer() {
+    let steps = json!([
+        says("I will "),
+        says("look.\n"),
+        uses_a_tool(),
+        says("\n\ndone"),
+        ends("end_turn"),
+    ]);
+    let outcome = start_manual(&steps).finish();
+    assert_eq!(outcome.result.as_deref().expect("an answer"), "done");
+    assert_eq!(outcome.texts(), ["I will look.", "done"]);
+
+    let steps = json!([says("APROVADO"), uses_a_tool(), ends("end_turn")]);
+    let outcome = start_manual(&steps).finish();
+    assert_eq!(outcome.result.as_deref().expect("an answer"), "");
+}
+
+/// Runs a turn with one message piece for each id and text, and returns the answer.
+fn answer_of_pieces(pieces: &[(Option<&str>, &str)]) -> String {
+    let mut steps: Vec<Value> = pieces
+        .iter()
+        .map(|(id, text)| {
+            let mut step = says(text);
+            if let Some(id) = id {
+                step["update"]["messageId"] = json!(id);
+            }
+            step
+        })
+        .collect();
+    steps.push(ends("end_turn"));
+    let outcome = start_manual(&json!(steps)).finish();
+    outcome.result.expect("an answer")
+}
+
+/// Joined without a break, the verdict would not be alone in the last line.
+#[test]
+fn another_message_starts_in_another_line() {
+    let answer = answer_of_pieces(&[
+        (Some("m1"), "All "),
+        (Some("m1"), "good."),
+        (Some("m2"), "APRO"),
+        (Some("m2"), "VADO"),
+    ]);
+
+    assert_eq!(answer, "All good.\nAPROVADO");
+}
+
+/// A break in the middle of a message could leave a false approval alone in the last line.
+#[test]
+fn a_piece_without_an_id_never_starts_another_line() {
+    for ids in [
+        [None, None, Some("m1")],
+        [Some("m1"), Some("m1"), None],
+        [Some("m1"), None, Some("m1")],
+        // The piece without an id may be the start of the second message.
+        [Some("m1"), None, Some("m2")],
+    ] {
+        let texts = ["The change ", "is not ", "APROVADO"];
+        let pieces: Vec<_> = ids.into_iter().zip(texts).collect();
+
+        assert_eq!(
+            answer_of_pieces(&pieces),
+            "The change is not APROVADO",
+            "{ids:?}"
+        );
+    }
+}
+
+#[test]
+fn an_error_of_the_agent_is_not_an_answer() {
+    let error = json!([{ "error": { "code": -32000, "message": "Authentication required" } }]);
+    for method in ["initialize", "session/new", "session/prompt"] {
+        let script = json!({ method: error });
+
+        let outcome = Setup::new(&script, AgentAccess::ReadOnly, AgentMode::Manual)
+            .start()
+            .finish();
+
+        assert!(
+            matches!(
+                &outcome.result,
+                Err(AgentError::Agent(reason)) if reason.contains("Authentication required")
+            ),
+            "{:?}",
+            outcome.result
+        );
+        assert!(matches!(outcome.events.last(), Some(AgentEvent::Failed(_))));
+    }
+}
+
+#[test]
+fn an_unexpected_start_is_an_error() {
+    for script in [
+        json!({ "initialize": [{ "result": { "protocolVersion": 2 } }] }),
+        json!({ "session/new": [{ "result": { "modes": { "currentModeId": "plan" } } }] }),
+    ] {
+        let outcome = Setup::new(&script, AgentAccess::ReadOnly, AgentMode::Manual)
+            .start()
+            .finish();
+
+        assert!(
+            matches!(outcome.result, Err(AgentError::Protocol(_))),
+            "{:?}",
+            outcome.result
+        );
+    }
+}
+
+#[test]
+fn a_process_that_dies_in_the_middle_of_a_turn_is_an_error() {
+    let steps = json!([says("APROVADO"), { "exit_when_exists": "script.json" }]);
+
+    let outcome = start_manual(&steps).finish();
+
+    assert!(
+        matches!(outcome.result, Err(AgentError::ExitedEarly)),
+        "{:?}",
+        outcome.result
+    );
+    assert!(matches!(outcome.events.last(), Some(AgentEvent::Failed(_))));
+}
+
+#[test]
+fn reports_a_missing_program() {
+    let setup = Setup::new(&json!({}), AgentAccess::ReadOnly, AgentMode::Manual);
+    let agent = GeminiAgent::new(setup.folder.path().join("missing.exe"));
+    let (sender, events) = sync_channel(8);
+
+    let result = agent.run(&setup.task, &sender, &CancelToken::new());
+
+    assert!(matches!(result, Err(AgentError::ProgramNotFound)));
+    assert!(matches!(events.try_recv(), Ok(AgentEvent::Failed(_))));
+}
+
+/// A permission request whose answer becomes the answer of the run.
+fn asks_and_repeats_the_answer() -> Value {
+    json!([
+        asks_permission("p1", "echo one"),
+        { "tell_answer_to": "p1" },
+        ends("end_turn"),
+    ])
+}
+
+#[test]
+fn the_decision_of_the_user_reaches_the_agent() {
+    for (decision, expected) in [
+        (Some(Decision::Allow), "allow"),
+        (Some(Decision::Deny), "deny"),
+        // Nobody decided.
+        (None, "deny"),
+    ] {
+        let run = start_manual(&asks_and_repeats_the_answer());
+
+        let request = run.next_permission();
+        assert_eq!(request.tool, "run_command");
+        assert!(request.details.contains("echo one"), "{}", request.details);
+        if let Some(decision) = decision {
+            request.reply.send(decision).expect("the agent is waiting");
+        }
+        drop(request);
+
+        let outcome = run.finish();
+        assert_eq!(outcome.result.expect("an answer"), selected(expected));
+    }
+}
+
+/// Each decision belongs to its own request, and the turn goes on while the user thinks.
+#[test]
+fn several_requests_wait_at_the_same_time() {
+    let steps = json!([
+        asks_permission("p1", "first"),
+        asks_permission("p2", "second"),
+        uses_a_tool(),
+        { "tell_answer_to": "p2" },
+        { "tell_answer_to": "p1" },
+        ends("end_turn"),
+    ]);
+    let run = start_manual(&steps);
+
+    let first = run.next_permission();
+    let second = run.next_permission();
+    assert!(first.details.contains("first") && second.details.contains("second"));
+    let update = run.events.recv_timeout(DEADLINE);
+    assert!(
+        matches!(update, Ok(AgentEvent::ToolUse { .. })),
+        "{update:?}"
+    );
+    second.reply.send(Decision::Allow).expect("it is waiting");
+    first.reply.send(Decision::Deny).expect("it is waiting");
+
+    let outcome = run.finish();
+    assert_eq!(
+        outcome.result.expect("an answer"),
+        format!("{}\n{}", selected("allow"), selected("deny"))
+    );
+}
+
+#[test]
+fn a_request_that_the_agent_withdraws_is_cancelled() {
+    let steps = json!([
+        asks_permission("p1", "echo one"),
+        { "print": { "method": "$/cancel_request", "params": { "requestId": "p1" } } },
+        { "tell_answer_to": "p1" },
+        ends("end_turn"),
+    ]);
+    let run = start_manual(&steps);
+    let request = run.next_permission();
+
+    let outcome = run.finish();
+
+    assert_eq!(outcome.result.expect("an answer"), cancelled());
+    assert!(request.reply.send(Decision::Allow).is_err());
+}
+
+#[test]
+fn a_read_only_task_denies_requests_without_asking() {
+    let script = fixture_script(include_str!("fixtures/gemini/denied_run.jsonl"));
+
+    let outcome = Setup::new(&script, AgentAccess::ReadOnly, AgentMode::Automatic)
+        .start()
+        .finish();
+
+    assert_eq!(outcome.result.as_deref().expect("an answer"), "");
+    let [
+        AgentEvent::Started { .. },
+        AgentEvent::ToolUse { .. },
+        AgentEvent::Blocked { tool, reason },
+        AgentEvent::Finished,
+    ] = outcome.events.as_slice()
+    else {
+        panic!("unexpected events: {:?}", outcome.events);
+    };
+    assert_eq!(
+        (tool.as_str(), reason.as_str()),
+        ("write_file", "This task is read-only.")
+    );
+    let denied: Value = serde_json::from_str(&selected("deny")).expect("JSON");
+    assert!(
+        outcome
+            .received
+            .iter()
+            .any(|message| message["id"] == "1" && message["result"] == denied),
+        "{:?}",
+        outcome.received
+    );
+}
+
+#[test]
+fn requests_that_cannot_be_served_get_an_error() {
+    let steps = json!([
+        { "print": { "id": "x", "method": "fs/read_text_file", "params": {} } },
+        { "tell_answer_to": "x" },
+        { "print": { "id": "y", "method": "session/request_permission", "params": {} } },
+        { "tell_answer_to": "y" },
+        ends("end_turn"),
+    ]);
+
+    let outcome = start_manual(&steps).finish();
+
+    let answer = outcome.result.as_deref().expect("an answer");
+    assert!(
+        answer.contains("-32601") && answer.contains("-32602"),
+        "{answer}"
+    );
+    assert!(
+        !outcome
+            .events
+            .iter()
+            .any(|event| matches!(event, AgentEvent::Permission(_)))
+    );
+}
+
+#[test]
+fn denies_pending_permission_when_cancelled() {
+    let run = start_manual(&asks_and_repeats_the_answer());
+    let request = run.next_permission();
+
+    run.cancel.cancel();
+    let outcome = run.finish();
+
+    assert!(
+        matches!(outcome.result, Err(AgentError::Cancelled)),
+        "{:?}",
+        outcome.result
+    );
+    assert!(request.reply.send(Decision::Allow).is_err());
+    let cancelled: Value = serde_json::from_str(&cancelled()).expect("JSON");
+    let answers: Vec<&Value> = outcome
+        .received
+        .iter()
+        .filter(|message| message["id"] == "p1")
+        .map(|message| &message["result"])
+        .collect();
+    assert_eq!(answers, [&cancelled]);
+    outcome.assert_closed();
+    assert!(
+        !outcome
+            .events
+            .iter()
+            .any(|event| matches!(event, AgentEvent::Finished | AgentEvent::Failed(_))),
+        "{:?}",
+        outcome.events
+    );
+}
+
+#[test]
+fn a_cancel_during_the_turn_closes_the_session() {
+    let run = start_manual(&json!([uses_a_tool()]));
+    while !matches!(
+        run.events.recv_timeout(DEADLINE).expect("an event"),
+        AgentEvent::ToolUse { .. }
+    ) {}
+
+    run.cancel.cancel();
+    let outcome = run.finish();
+
+    assert!(
+        matches!(outcome.result, Err(AgentError::Cancelled)),
+        "{:?}",
+        outcome.result
+    );
+    outcome.assert_closed();
+}
+
+/// The CLI may not answer anymore. "Stop all" must stop it anyway.
+#[test]
+fn a_cancel_ends_a_cli_that_does_not_close_the_session() {
+    let script = json!({
+        "session/prompt": [uses_a_tool()],
+        "session/close": [{ "hang": true }],
+    });
+    let run = Setup::new(&script, AgentAccess::CanEdit, AgentMode::Manual).start();
+    while !matches!(
+        run.events.recv_timeout(DEADLINE).expect("an event"),
+        AgentEvent::ToolUse { .. }
+    ) {}
+
+    let start = Instant::now();
+    run.cancel.cancel();
+    let outcome = run.finish();
+
+    assert!(
+        matches!(outcome.result, Err(AgentError::Cancelled)),
+        "{:?}",
+        outcome.result
+    );
+    // The limit is 5 seconds, and ending a process takes a moment on a busy computer.
+    let elapsed = start.elapsed();
+    assert!(elapsed < Duration::from_secs(10), "{elapsed:?}");
+    assert_eq!(outcome.methods().last(), Some(&"session/close"));
+}
+
+#[test]
+fn the_end_of_the_process_denies_the_pending_permission() {
+    let steps = json!([asks_permission("p1", "echo one"), { "exit_when_exists": "exit" }]);
+    let run = start_manual(&steps);
+    let request = run.next_permission();
+
+    fs::write(run.folder.path().join("exit"), "").expect("a new file");
+    let outcome = run.finish();
+
+    assert!(
+        matches!(outcome.result, Err(AgentError::ExitedEarly)),
+        "{:?}",
+        outcome.result
+    );
+    assert!(request.reply.send(Decision::Allow).is_err());
+}
+
+#[test]
+fn a_full_event_channel_does_not_hang_a_cancel() {
+    let script = json!({ "session/prompt": [uses_a_tool(), uses_a_tool(), ends("end_turn")] });
+    let mut setup = Setup::new(&script, AgentAccess::CanEdit, AgentMode::Manual);
+    setup.waiting_events = 0;
+    let run = setup.start();
+    let first = run.events.recv_timeout(DEADLINE);
+    assert!(matches!(first, Ok(AgentEvent::Started { .. })));
+
+    run.cancel.cancel();
+
+    let result = run.result.recv_timeout(DEADLINE).expect("the run ends");
+    assert!(matches!(result, Err(AgentError::Cancelled)), "{result:?}");
+}
+
+#[test]
+fn a_run_without_a_listener_goes_on_and_denies() {
+    let Run {
+        folder: _folder,
+        events,
+        result,
+        ..
+    } = start_manual(&asks_and_repeats_the_answer());
+    drop(events);
+
+    let result = result.recv_timeout(DEADLINE).expect("the run ends");
+
+    assert_eq!(result.expect("an answer"), selected("deny"));
+}

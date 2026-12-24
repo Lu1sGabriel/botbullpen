@@ -1,14 +1,14 @@
 //! Test helper, not part of the product: a small program that behaves like an agent process.
 //!
 //! The first argument chooses the behavior. `tests/agent_process.rs` starts it, and
-//! `tests/claude_session.rs` starts it in the place of the Claude Code CLI.
+//! `tests/claude_session.rs` and `tests/gemini_session.rs` start it in the place of the real CLIs.
 
-use std::fs::File;
+use std::fs::{self, File};
 use std::io::{self, BufRead, Read, Write};
 use std::net::TcpStream;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use std::{env, thread};
 
 use serde_json::{Value, json};
@@ -38,6 +38,7 @@ fn main() -> io::Result<()> {
         }
         ["wait-for-closed-input"] => wait_for_closed_input(),
         ["-p", ..] => follow_script(&arguments),
+        ["acp"] => AcpAgent::start()?.serve(),
         _ => Err(io::Error::other("unknown behavior")),
     }
 }
@@ -180,6 +181,135 @@ fn read_decision(mut connection: TcpStream) -> io::Result<String> {
         .as_str()
         .unwrap_or("nothing")
         .to_owned())
+}
+
+/// Plays `agy acp`. The file `script.json`, in the current folder, may replace what it does with each
+/// method: a list of steps, and each step is an object with one field. `received.jsonl` gets every
+/// message that it receives, and `"end of input"` when the other side closes the input. Then
+/// `last_silence.txt` gets the milliseconds between the last message and that end.
+struct AcpAgent {
+    script: Value,
+    received: File,
+    last_message_at: Instant,
+    /// Answers to its own requests that no step waited for yet.
+    answers: Vec<Value>,
+}
+
+impl AcpAgent {
+    fn start() -> io::Result<Self> {
+        Ok(Self {
+            script: serde_json::from_str(&fs::read_to_string("script.json")?)?,
+            received: File::create("received.jsonl")?,
+            last_message_at: Instant::now(),
+            answers: Vec::new(),
+        })
+    }
+
+    fn serve(mut self) -> io::Result<()> {
+        while let Some(message) = self.read()? {
+            self.follow(&message)?;
+        }
+        Ok(())
+    }
+
+    fn read(&mut self) -> io::Result<Option<Value>> {
+        let mut line = String::new();
+        if io::stdin().lock().read_line(&mut line)? == 0 {
+            let silence = self.last_message_at.elapsed().as_millis();
+            fs::write("last_silence.txt", silence.to_string())?;
+            writeln!(self.received, "{}", json!("end of input"))?;
+            return Ok(None);
+        }
+        self.last_message_at = Instant::now();
+        let message: Value = serde_json::from_str(&line)?;
+        writeln!(self.received, "{message}")?;
+        Ok(Some(message))
+    }
+
+    fn follow(&mut self, message: &Value) -> io::Result<()> {
+        let Some(method) = message["method"].as_str() else {
+            self.answers.push(message.clone());
+            return Ok(());
+        };
+        let mode = message["params"]["modeId"].as_str().unwrap_or_default();
+        let steps = [format!("{method}/{mode}"), method.to_owned()]
+            .iter()
+            .find_map(|key| self.script.get(key).cloned())
+            .unwrap_or_else(|| usual_steps(method, mode));
+        for step in steps.as_array().into_iter().flatten() {
+            self.take_step(step, &message["id"])?;
+        }
+        Ok(())
+    }
+
+    fn take_step(&mut self, step: &Value, request_id: &Value) -> io::Result<()> {
+        if let Some(result) = step.get("result") {
+            print_message(&json!({ "jsonrpc": "2.0", "id": request_id, "result": result }))
+        } else if let Some(error) = step.get("error") {
+            print_message(&json!({ "jsonrpc": "2.0", "id": request_id, "error": error }))
+        } else if let Some(message) = step.get("print") {
+            print_message(message)
+        } else if let Some(update) = step.get("update") {
+            print_acp_update(update)
+        } else if let Some(id) = step.get("tell_answer_to") {
+            self.tell_answer_to(id)
+        } else if let Some(path) = step.get("exit_when_exists") {
+            while !Path::new(path.as_str().unwrap_or_default()).exists() {
+                thread::sleep(Duration::from_millis(20));
+            }
+            std::process::exit(0)
+        } else if step.get("hang").is_some() {
+            thread::sleep(LONGEST_HANG);
+            Ok(())
+        } else {
+            Err(io::Error::other("unknown step"))
+        }
+    }
+
+    /// Waits for the answer to one of its own requests, and repeats it as a line of text.
+    fn tell_answer_to(&mut self, id: &Value) -> io::Result<()> {
+        loop {
+            if let Some(message) = self.answers.iter().find(|answer| answer["id"] == *id) {
+                let answer = message.get("result").unwrap_or(&message["error"]);
+                return print_acp_update(&json!({
+                    "sessionUpdate": "agent_message_chunk",
+                    "content": { "type": "text", "text": format!("{answer}\n") },
+                }));
+            }
+            let Some(message) = self.read()? else {
+                return Ok(());
+            };
+            self.follow(&message)?;
+        }
+    }
+}
+
+/// What the real CLI does when nothing goes wrong. It tells the new mode after the response.
+fn usual_steps(method: &str, mode: &str) -> Value {
+    match method {
+        "initialize" => json!([{ "result": { "protocolVersion": 1 } }]),
+        "session/new" => json!([{ "result": {
+            "sessionId": "session-1",
+            "modes": { "currentModeId": "default" },
+            "configOptions": [
+                { "id": "model", "category": "model", "currentValue": "test-model" },
+            ],
+        } }]),
+        "session/set_mode" => json!([
+            { "result": {} },
+            { "update": { "sessionUpdate": "current_mode_update", "currentModeId": mode } },
+        ]),
+        "session/set_config_option" | "session/close" => json!([{ "result": {} }]),
+        _ => json!([]),
+    }
+}
+
+fn print_acp_update(update: &Value) -> io::Result<()> {
+    print_message(&json!({
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": { "sessionId": "session-1", "update": update },
+    }))
 }
 
 fn print_text(text: &str) -> io::Result<()> {

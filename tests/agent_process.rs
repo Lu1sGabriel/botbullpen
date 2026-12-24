@@ -266,6 +266,132 @@ fn dropping_the_process_ends_the_agent() {
 }
 
 #[test]
+fn a_limited_wait_ends_without_a_message() {
+    let mut agent = start(&["echo"], &CancelToken::new());
+
+    let nothing = agent.receive_within(Duration::from_millis(50));
+    assert!(matches!(nothing, Ok(None)), "{nothing:?}");
+
+    let message = json!({ "number": 1 });
+    agent.send(&message).expect("the message should be sent");
+    let received = within_deadline(move || agent.receive_within(DEADLINE));
+    assert_eq!(received.expect("a message"), Some(message));
+}
+
+#[test]
+fn a_limited_wait_reports_the_end_of_the_process() {
+    let mut agent = start(&["print-many", "0"], &CancelToken::new());
+
+    let result = within_deadline(move || agent.receive_within(Duration::from_secs(60)));
+
+    assert!(matches!(result, Err(AgentError::ExitedEarly)), "{result:?}");
+}
+
+/// Much longer than [`DEADLINE`], so a test that passes did not wait for it.
+const LONG_GRACE: Duration = Duration::from_secs(50);
+
+fn start_with_grace(
+    arguments: &[&str],
+    cancel: &CancelToken,
+    exit_grace: Duration,
+) -> JsonLinesProcess {
+    let arguments: Vec<String> = arguments.iter().map(ToString::to_string).collect();
+    let program = Path::new(FAKE_AGENT);
+    JsonLinesProcess::start_with_grace(program, &arguments, &env::temp_dir(), cancel, exit_grace)
+        .expect("the fake agent should start")
+}
+
+/// The fake agent ends by itself when its input closes.
+#[test]
+fn a_cancelled_agent_can_hear_a_goodbye_and_end_by_itself() {
+    let cancel = CancelToken::new();
+    let mut agent = start_with_grace(&["echo"], &cancel, LONG_GRACE);
+
+    cancel.cancel();
+
+    assert!(matches!(agent.receive(), Err(AgentError::Cancelled)));
+    let goodbye = json!({ "goodbye": true });
+    let sent = goodbye.clone();
+    let heard = within_deadline(move || {
+        let (sender, receiver) = mpsc::channel();
+        agent.end_gracefully(
+            &[goodbye],
+            |answer| {
+                let _ = sender.send(answer.clone());
+                true
+            },
+            Duration::ZERO,
+        );
+        receiver.try_recv()
+    });
+    assert_eq!(heard, Ok(sent));
+}
+
+#[test]
+fn an_agent_that_ignores_the_goodbye_ends_after_the_grace() {
+    let folder = TemporaryFolder::new();
+    let lock = LifeLock::new(&folder, "agent");
+    let cancel = CancelToken::new();
+    let grace = Duration::from_millis(300);
+    let mut agent = start_with_grace(&["hang", lock.argument()], &cancel, grace);
+    agent.receive().expect("the agent should be ready");
+
+    cancel.cancel();
+    within_deadline(move || agent.end_gracefully(&[json!({})], |_| true, Duration::ZERO));
+
+    lock.assert_released_within_deadline();
+}
+
+/// The agent had its chance to end its own processes. Other systems end only the agent itself.
+#[cfg(windows)]
+#[test]
+fn the_end_of_the_grace_ends_the_whole_tree() {
+    let folder = TemporaryFolder::new();
+    let lock = LifeLock::new(&folder, "agent");
+    let child_lock = LifeLock::new(&folder, "child");
+    let arguments = ["hang-with-child", lock.argument(), child_lock.argument()];
+    let grace = Duration::from_millis(300);
+    let mut agent = start_with_grace(&arguments, &CancelToken::new(), grace);
+    for _ in 0..2 {
+        agent.receive().expect("both processes should be ready");
+    }
+    assert!(lock.is_held() && child_lock.is_held());
+
+    within_deadline(move || agent.end_gracefully(&[json!({})], |_| true, Duration::ZERO));
+
+    lock.assert_released_within_deadline();
+    child_lock.assert_released_within_deadline();
+}
+
+/// The owner may be busy when the user stops everything.
+#[test]
+fn a_cancel_ends_the_agent_after_the_grace_without_a_goodbye() {
+    let folder = TemporaryFolder::new();
+    let lock = LifeLock::new(&folder, "agent");
+    let cancel = CancelToken::new();
+    let grace = Duration::from_millis(300);
+    let mut agent = start_with_grace(&["hang", lock.argument()], &cancel, grace);
+    agent.receive().expect("the agent should be ready");
+
+    cancel.cancel();
+
+    lock.assert_released_within_deadline();
+    drop(agent);
+}
+
+#[test]
+fn dropping_the_process_does_not_wait_for_the_grace() {
+    let folder = TemporaryFolder::new();
+    let lock = LifeLock::new(&folder, "agent");
+    let mut agent = start_with_grace(&["hang", lock.argument()], &CancelToken::new(), LONG_GRACE);
+    agent.receive().expect("the agent should be ready");
+
+    within_deadline(move || drop(agent));
+
+    lock.assert_released_within_deadline();
+}
+
+#[test]
 fn does_not_start_after_a_cancel() {
     let cancel = CancelToken::new();
     cancel.cancel();

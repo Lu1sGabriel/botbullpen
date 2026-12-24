@@ -3,6 +3,7 @@
 mod adapter;
 mod cancel;
 mod claude;
+mod gemini;
 mod locate;
 mod process;
 mod types;
@@ -10,6 +11,7 @@ mod types;
 pub use adapter::{Agent, AgentTask};
 pub use cancel::CancelToken;
 pub use claude::{ClaudeAgent, ClaudeSignal, claude_arguments, parse_claude_message};
+pub use gemini::{GeminiAgent, gemini_mode_id, permission_result};
 pub use locate::locate_program;
 pub use process::{JsonLinesProcess, child_environment};
 pub use types::{

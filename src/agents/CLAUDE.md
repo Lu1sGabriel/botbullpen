@@ -10,11 +10,11 @@ A camada que conversa com os agentes de IA (Claude Code e Antigravity/Gemini).
 - `cancel.rs`: o sinal de "Parar tudo" (`CancelToken`), um por execução, compartilhado por clones.
 - `locate.rs`: acha o programa de cada agente no computador.
 - `adapter.rs`: o que a orquestração pede a um agente (`Agent` e `AgentTask`) e a entrega de eventos
-  (`deliver`), que um cancelamento interrompe mesmo com o canal cheio.
+  (`tell`), que um cancelamento interrompe mesmo com o canal cheio.
 - `claude/`: o adaptador do Claude Code (tem o próprio CLAUDE.md).
+- `gemini/`: o adaptador do Antigravity CLI (tem o próprio CLAUDE.md).
 
-Cada protocolo tem um adaptador que traduz as próprias mensagens para os eventos comuns. Falta o do
-Gemini.
+Cada protocolo tem um adaptador que traduz as próprias mensagens para os eventos comuns.
 
 ## Por que existe
 Para que a orquestração e a tela não saibam qual agente está por trás: um agente novo entra como
@@ -28,8 +28,12 @@ mais um adaptador, sem refazer a sequência.
 - Canal de eventos cheio faz o agente esperar. Sem ninguém ouvindo, a execução continua, e todo pedido
   de permissão é negado.
 - Os erros levam variantes, não textos de tela (a tradução fica na interface).
-- O processo termina no cancelamento e no `Drop`: no Windows com todos os descendentes (`taskkill /T`),
-  nos outros sistemas só o próprio agente.
+- O processo termina no cancelamento e no `Drop`. Quando é o programa que o encerra, no Windows vão junto
+  os descendentes (`taskkill /T`), menos aqueles cujo pai já saiu; nos outros sistemas, só o próprio
+  agente.
+- Um agente que precisa gravar o próprio estado antes de sair (`start_with_grace`) tem um prazo depois do
+  cancelamento. Quem o usa se despede com `end_gracefully`; no fim do prazo ele é encerrado de qualquer
+  forma. Só o Gemini usa isso; os outros terminam na hora.
 - Só a thread supervisora é dona do processo e o encerra, enquanto o sistema ainda reserva o número dele
   (PID). Assim nunca se encerra outro programa que recebeu o mesmo número.
 - As threads que leem e escrevem não são esperadas (`join`): um processo deixado para trás pelo agente
@@ -42,6 +46,8 @@ mais um adaptador, sem refazer a sequência.
   dentro de outro agente.
 - Caminho configurado que não existe não é trocado por outro programa. Caminho relativo nunca vale, e no
   Windows só `.exe`.
-- Limite: se o agente sair sozinho e deixar processos abertos, eles não são encerrados.
-- `src/bin/fake_agent.rs` é só ajudante dos testes de `tests/agent_process.rs` e
-  `tests/claude_session.rs`.
+- Limite: se o agente sair sozinho, também depois de `end_gracefully`, encerrar o que ele iniciou é
+  responsabilidade dele. O que ele deixar aberto não é encerrado. O `agy` 1.6.4 encerra (medições no
+  CLAUDE.md de `gemini/`).
+- `src/bin/fake_agent.rs` é só ajudante dos testes de `tests/agent_process.rs`,
+  `tests/claude_session.rs` e `tests/gemini_session.rs`.

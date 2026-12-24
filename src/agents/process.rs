@@ -7,6 +7,9 @@
 //! - the writer sends the messages of the owner to the process;
 //! - the supervisor is the only one that owns the process. It ends the process when asked to, and
 //!   wakes the owner when the run is cancelled or the process exits.
+//!
+//! An agent that must save its state before ending gets a grace after a cancel. The owner uses it to
+//! say goodbye, and the supervisor ends the process after it in any case.
 
 use std::env;
 use std::ffi::OsStr;
@@ -17,7 +20,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
@@ -37,20 +40,29 @@ const EXIT_CHECK_INTERVAL: Duration = Duration::from_millis(100);
 /// behind is keeping the output open.
 const LAST_OUTPUT_WAIT: Duration = Duration::from_secs(1);
 
+/// How long `receive` waits before it starts to wait again. Any value works.
+const ONE_WAIT: Duration = Duration::from_secs(60);
+
 /// The start of the names of the variables that make an agent believe it runs inside another one.
 const AGENT_VARIABLE_PREFIXES: &[&str] = &["CLAUDE", "ANTHROPIC", "AI_AGENT"];
 
-/// A running agent. It ends when the run is cancelled and when this value is dropped, together with
-/// every process it started on Windows; on other systems only the agent itself ends.
+/// A running agent. It ends when the run is cancelled and when this value is dropped.
+///
+/// When this program ends it, on Windows its descendants end too, except the ones whose parent
+/// already exited; on other systems only the agent itself ends. When the agent exits by itself, also
+/// after [`end_gracefully`](Self::end_gracefully), ending what it started is up to the agent.
 #[derive(Debug)]
 pub struct JsonLinesProcess {
     cancel: CancelToken,
     output: Receiver<Output>,
     output_closed: bool,
-    input: SyncSender<Vec<u8>>,
+    /// `None` after the input was closed.
+    input: Option<SyncSender<Vec<u8>>>,
     input_results: Receiver<InputResult>,
     process_exited: Arc<AtomicBool>,
+    exit_grace: Duration,
     stop: SyncSender<()>,
+    owner_is_gone: Arc<AtomicBool>,
     supervisor: Option<JoinHandle<()>>,
 }
 
@@ -89,6 +101,24 @@ impl JsonLinesProcess {
         cwd: &Path,
         cancel: &CancelToken,
     ) -> Result<Self, AgentError> {
+        Self::start_with_grace(program, args, cwd, cancel, Duration::ZERO)
+    }
+
+    /// The same as [`start`](Self::start), for an agent that has to save its state before it ends.
+    ///
+    /// After a cancel, the process may run for `exit_grace` more, so that the owner can call
+    /// [`end_gracefully`](Self::end_gracefully). Then it is ended, whatever the owner is doing.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`start`](Self::start).
+    pub fn start_with_grace(
+        program: &Path,
+        args: &[String],
+        cwd: &Path,
+        cancel: &CancelToken,
+        exit_grace: Duration,
+    ) -> Result<Self, AgentError> {
         if cancel.is_cancelled() {
             return Err(AgentError::Cancelled);
         }
@@ -111,20 +141,26 @@ impl JsonLinesProcess {
             }
         })?;
 
-        Self::serve(ProcessTree { child }, cancel).map_err(AgentError::Spawn)
+        Self::serve(ProcessTree { child }, cancel, exit_grace).map_err(AgentError::Spawn)
     }
 
     /// Starts the threads. When one of them cannot start, `tree` is dropped and the process ends.
-    fn serve(mut tree: ProcessTree, cancel: &CancelToken) -> io::Result<Self> {
+    fn serve(
+        mut tree: ProcessTree,
+        cancel: &CancelToken,
+        exit_grace: Duration,
+    ) -> io::Result<Self> {
         let (Some(stdin), Some(stdout)) = (tree.child.stdin.take(), tree.child.stdout.take())
         else {
             return Err(io::Error::other("the process has no input or output"));
         };
         let (output_sender, output) = sync_channel(WAITING_MESSAGES);
-        let (input, input_receiver) = sync_channel(1);
+        // One place for a message whose wait was cancelled, and one for the goodbye after it.
+        let (input, input_receiver) = sync_channel(2);
         let (result_sender, input_results) = sync_channel(1);
         let (stop, stop_receiver) = sync_channel(1);
         let process_exited = Arc::new(AtomicBool::new(false));
+        let owner_is_gone = Arc::new(AtomicBool::new(false));
 
         // The reader and the writer are never joined, because a process left behind by the agent can
         // hold the pipes open. They end when the pipes close or this value is dropped.
@@ -137,6 +173,7 @@ impl JsonLinesProcess {
             forward_input(stdin, &input_receiver, &writer_results);
         })?;
         let supervisor_exited = Arc::clone(&process_exited);
+        let supervisor_owner_is_gone = Arc::clone(&owner_is_gone);
         let supervisor = spawn_thread("agent supervisor", move || {
             let wake_owner = || {
                 // A full channel needs no wake: the owner has something to receive, and looks at the
@@ -144,7 +181,20 @@ impl JsonLinesProcess {
                 let _ = output_sender.try_send(Output::Wake);
                 let _ = result_sender.try_send(InputResult::Wake);
             };
-            supervise(tree, &stop_receiver, &supervisor_exited, wake_owner);
+            let exit_grace = || {
+                if supervisor_owner_is_gone.load(Ordering::Acquire) {
+                    Duration::ZERO
+                } else {
+                    exit_grace
+                }
+            };
+            supervise(
+                tree,
+                &stop_receiver,
+                exit_grace,
+                &supervisor_exited,
+                wake_owner,
+            );
         })?;
         cancel.notify_on_cancel(stop.clone());
 
@@ -152,10 +202,12 @@ impl JsonLinesProcess {
             cancel: cancel.clone(),
             output,
             output_closed: false,
-            input,
+            input: Some(input),
             input_results,
             process_exited,
+            exit_grace,
             stop,
+            owner_is_gone,
             supervisor: Some(supervisor),
         })
     }
@@ -168,9 +220,11 @@ impl JsonLinesProcess {
     /// - [`AgentError::ExitedEarly`] when the process exited or closed its input.
     pub fn send(&mut self, message: &Value) -> Result<(), AgentError> {
         self.check_can_send()?;
-        let mut line = message.to_string().into_bytes();
-        line.push(b'\n');
-        if self.input.send(line).is_err() {
+        let is_accepted = self
+            .input
+            .as_ref()
+            .is_some_and(|input| input.send(json_line(message)).is_ok());
+        if !is_accepted {
             return Err(self.closed_error());
         }
 
@@ -194,32 +248,106 @@ impl JsonLinesProcess {
     /// - [`AgentError::LineTooLong`] when a line passes the limit. Nothing else is read after it.
     pub fn receive(&mut self) -> Result<Value, AgentError> {
         loop {
+            if let Some(message) = self.receive_within(ONE_WAIT)? {
+                return Ok(message);
+            }
+        }
+    }
+
+    /// The same as [`receive`](Self::receive), but gives `None` when no message comes within
+    /// `limit`. It may take one second more when the process has just exited.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`receive`](Self::receive).
+    pub fn receive_within(&mut self, limit: Duration) -> Result<Option<Value>, AgentError> {
+        let deadline = Instant::now() + limit;
+        loop {
             if self.output_closed || self.cancel.is_cancelled() {
                 return Err(self.closed_error());
             }
-            let output = self.wait_for_output();
+            let output = self.wait_for_output(deadline);
             if self.cancel.is_cancelled() {
                 return Err(AgentError::Cancelled);
             }
             match output {
-                Output::Message(message) => return Ok(message),
-                Output::LineTooLong => return Err(AgentError::LineTooLong),
-                Output::Closed => self.output_closed = true,
-                Output::Wake => {}
+                Some(Output::Message(message)) => return Ok(Some(message)),
+                Some(Output::LineTooLong) => return Err(AgentError::LineTooLong),
+                Some(Output::Closed) => self.output_closed = true,
+                Some(Output::Wake) => {}
+                None => return Ok(None),
             }
         }
     }
 
     /// While the process runs, the supervisor wakes this wait. After the exit, only output that was
-    /// already on the way can arrive, so the wait has a limit.
-    fn wait_for_output(&self) -> Output {
-        if self.process_exited.load(Ordering::Acquire) {
-            self.output
-                .recv_timeout(LAST_OUTPUT_WAIT)
-                .unwrap_or(Output::Closed)
+    /// already on the way can arrive, so what does not come soon is not coming.
+    fn wait_for_output(&self, deadline: Instant) -> Option<Output> {
+        let is_running = !self.process_exited.load(Ordering::Acquire);
+        let limit = if is_running {
+            deadline.saturating_duration_since(Instant::now())
         } else {
-            self.output.recv().unwrap_or(Output::Closed)
+            LAST_OUTPUT_WAIT
+        };
+        match self.output.recv_timeout(limit) {
+            Ok(output) => Some(output),
+            Err(RecvTimeoutError::Timeout) if is_running => None,
+            Err(_) => Some(Output::Closed),
         }
+    }
+
+    /// Lets the agent end by itself, also after a cancel: sends the `goodbye` messages, waits for the
+    /// message that `is_answer` accepts, waits for `pause` more, closes the input of the agent and
+    /// waits for its exit.
+    ///
+    /// All of it takes at most the grace given to [`start_with_grace`](Self::start_with_grace). The
+    /// process is ended if it is still running then. Every other message is lost.
+    pub fn end_gracefully(
+        mut self,
+        goodbye: &[Value],
+        is_answer: impl Fn(&Value) -> bool,
+        pause: Duration,
+    ) {
+        let deadline = Instant::now() + self.exit_grace;
+        // This does not wait, and it does not tell whether the agent reads the messages. They always
+        // fit in the channel as a single item, so it fails only when the writer already ended.
+        let lines: Vec<u8> = goodbye.iter().flat_map(json_line).collect();
+        let is_sent = self
+            .input
+            .as_ref()
+            .is_some_and(|input| input.try_send(lines).is_ok());
+        let is_answered = is_sent
+            && self.discard_output(
+                deadline,
+                |output| matches!(output, Output::Message(message) if is_answer(message)),
+            );
+        if is_answered {
+            self.discard_output(deadline.min(Instant::now() + pause), |_| false);
+        }
+
+        // The writer closes the input of the agent when nobody can send anymore.
+        self.input = None;
+        self.discard_output(deadline, |_| false);
+    }
+
+    /// Discards what the agent sends, so it never waits for the owner, until `is_last` accepts
+    /// something. Answers `false` when the process exits or the deadline passes before that.
+    fn discard_output(&self, deadline: Instant, is_last: impl Fn(&Output) -> bool) -> bool {
+        while !self.process_exited.load(Ordering::Acquire) {
+            // The writer also waits for the owner.
+            while self.input_results.try_recv().is_ok() {}
+
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return false;
+            }
+            match self.output.recv_timeout(remaining.min(EXIT_CHECK_INTERVAL)) {
+                Ok(output) if is_last(&output) => return true,
+                Ok(_) | Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return false,
+            }
+        }
+        false
     }
 
     fn check_can_send(&self) -> Result<(), AgentError> {
@@ -241,6 +369,7 @@ impl JsonLinesProcess {
 
 impl Drop for JsonLinesProcess {
     fn drop(&mut self) {
+        self.owner_is_gone.store(true, Ordering::Release);
         // It fails when a request to stop is already waiting or the process already ended.
         let _ = self.stop.try_send(());
         if let Some(supervisor) = self.supervisor.take() {
@@ -296,17 +425,34 @@ fn end_descendants_and_process(process_id: u32) {
 }
 
 /// Waits for a request to stop or for the exit of the process, and then ends what is left of it.
+///
+/// After the first request, the process has the time of `exit_grace` to exit by itself. A second
+/// request ends it at once.
 fn supervise(
     mut tree: ProcessTree,
     stop: &Receiver<()>,
+    exit_grace: impl Fn() -> Duration,
     process_exited: &AtomicBool,
     wake_owner: impl Fn(),
 ) {
-    while let Err(RecvTimeoutError::Timeout) = stop.recv_timeout(EXIT_CHECK_INTERVAL) {
-        // An error means that the state is unknown, so the process is ended too.
-        if !matches!(tree.has_exited(), Ok(false)) {
-            process_exited.store(true, Ordering::Release);
-            break;
+    let mut end_of_grace: Option<Instant> = None;
+    loop {
+        match stop.recv_timeout(EXIT_CHECK_INTERVAL) {
+            Err(RecvTimeoutError::Timeout) => {
+                // An error means that the state is unknown, so the process is ended too.
+                if !matches!(tree.has_exited(), Ok(false)) {
+                    process_exited.store(true, Ordering::Release);
+                    break;
+                }
+                if end_of_grace.is_some_and(|end| Instant::now() >= end) {
+                    break;
+                }
+            }
+            Ok(()) if end_of_grace.is_none() && !exit_grace().is_zero() => {
+                end_of_grace = Some(Instant::now() + exit_grace());
+                wake_owner();
+            }
+            Ok(()) | Err(RecvTimeoutError::Disconnected) => break,
         }
     }
     // Before ending the process, which takes a moment on Windows.
@@ -378,6 +524,12 @@ fn read_line(reader: &mut impl BufRead, limit: usize) -> io::Result<Line> {
     } else {
         Line::Complete(line)
     })
+}
+
+fn json_line(message: &Value) -> Vec<u8> {
+    let mut line = message.to_string().into_bytes();
+    line.push(b'\n');
+    line
 }
 
 fn spawn_thread(name: &str, work: impl FnOnce() + Send + 'static) -> io::Result<JoinHandle<()>> {

@@ -24,6 +24,8 @@ pub struct AgentTask {
     pub mode: AgentMode,
     /// Whether the agent loads the MCP servers (connectors) that the user configured in it. Only
     /// matters when the task can edit: a read-only task never loads them.
+    ///
+    /// Gemini has no way to leave them out, so it always loads them, and this value does not matter.
     pub use_mcp_servers: bool,
 }
 
@@ -70,6 +72,40 @@ pub(super) fn deliver(
         thread::sleep(FULL_CHANNEL_RETRY);
     }
     Delivery::Stopped
+}
+
+/// Tells an event of a run. It is lost when nobody is listening, which is not a reason to stop.
+///
+/// # Errors
+///
+/// [`AgentError::Cancelled`] when the run is cancelled, also while waiting.
+pub(super) fn tell(
+    events: &SyncSender<AgentEvent>,
+    cancel: &CancelToken,
+    event: AgentEvent,
+) -> Result<(), AgentError> {
+    match deliver(events, event, || cancel.is_cancelled()) {
+        Delivery::Delivered | Delivery::NobodyIsListening => Ok(()),
+        Delivery::Stopped => Err(AgentError::Cancelled),
+    }
+}
+
+/// Tells the last event of a run and gives its result back. A cancelled run has no last event.
+///
+/// # Errors
+///
+/// The error of the run, or [`AgentError::Cancelled`] when it is cancelled before the event is told.
+pub(super) fn tell_the_end(
+    events: &SyncSender<AgentEvent>,
+    cancel: &CancelToken,
+    result: Result<String, AgentError>,
+) -> Result<String, AgentError> {
+    match &result {
+        Ok(_) => tell(events, cancel, AgentEvent::Finished)?,
+        Err(AgentError::Cancelled) => {}
+        Err(error) => tell(events, cancel, AgentEvent::Failed(error.to_string()))?,
+    }
+    result
 }
 
 #[cfg(test)]

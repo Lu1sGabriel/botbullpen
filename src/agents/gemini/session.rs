@@ -1,0 +1,450 @@
+//! One turn of Gemini: starts the CLI, prepares a session and follows the prompt until the answer.
+
+use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, sync_channel};
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+
+use super::protocol::{
+    AUTOMATIC_MODE, GeminiMessage, MANUAL_MODE, PROTOCOL_VERSION, PermissionAsked, another_model,
+    cancelled_permission, error_response, gemini_mode_id, initialize_params, model_option,
+    parse_gemini_message, permission_result, request, response,
+};
+use crate::agents::adapter::{tell, tell_the_end};
+use crate::agents::{
+    Agent, AgentAccess, AgentError, AgentEvent, AgentTask, CancelToken, Decision, JsonLinesProcess,
+    PermissionRequest,
+};
+
+/// How long the CLI may take to end the session and exit. It took less than 2 seconds in version
+/// 1.6.4, and most of it is [`PAUSE_AFTER_CLOSE`].
+const EXIT_GRACE: Duration = Duration::from_secs(5);
+
+/// The CLI answers that the session is closed before it saves that the commands in the background
+/// ended. Without the pause, `agy server` would continue the conversation when it starts.
+const PAUSE_AFTER_CLOSE: Duration = Duration::from_millis(1500);
+
+/// How often the decisions of the user are looked at while the CLI may send messages too. The
+/// standard library cannot wait for both at the same time.
+const DECISION_CHECK_INTERVAL: Duration = Duration::from_millis(50);
+
+/// How long the CLI may take until it is ready for the prompt. It took less than 3 seconds in version
+/// 1.6.4, and the first start of the day or a slow MCP server may take much longer.
+const PREPARATION_LIMIT: Duration = Duration::from_secs(60);
+
+/// How long a wait without a limit takes before it starts again. Any value works.
+const ONE_WAIT: Duration = Duration::from_secs(60);
+
+/// Runs each task in a new process of the user's own Antigravity CLI.
+#[derive(Debug, Clone)]
+pub struct GeminiAgent {
+    program: PathBuf,
+    preparation_limit: Duration,
+}
+
+impl GeminiAgent {
+    /// `program` is the full path of the CLI, as [`locate_program`](crate::agents::locate_program)
+    /// returns it.
+    #[must_use]
+    pub fn new(program: PathBuf) -> Self {
+        Self {
+            program,
+            preparation_limit: PREPARATION_LIMIT,
+        }
+    }
+
+    /// Changes how long the CLI may take until it is ready for the prompt, which is one minute. The
+    /// turn itself has no limit.
+    #[must_use]
+    pub fn with_preparation_limit(self, preparation_limit: Duration) -> Self {
+        Self {
+            preparation_limit,
+            ..self
+        }
+    }
+}
+
+impl Agent for GeminiAgent {
+    fn run(
+        &self,
+        task: &AgentTask,
+        events: &SyncSender<AgentEvent>,
+        cancel: &CancelToken,
+    ) -> Result<String, AgentError> {
+        let arguments = ["acp".to_owned()];
+        let result = JsonLinesProcess::start_with_grace(
+            &self.program,
+            &arguments,
+            &task.cwd,
+            cancel,
+            EXIT_GRACE,
+        )
+        .and_then(|process| {
+            let mut conversation = Conversation {
+                task,
+                events,
+                cancel,
+                process,
+                ready_deadline: Instant::now().checked_add(self.preparation_limit),
+                last_request_id: 0,
+                session_id: String::new(),
+                reported_mode: String::new(),
+                confirmed_mode: None,
+                pending_permissions: Vec::new(),
+                current_message: String::new(),
+                current_message_id: None,
+            };
+            let result = conversation.converse();
+            conversation.end();
+            result
+        });
+        tell_the_end(events, cancel, result)
+    }
+}
+
+/// One session with one prompt, and everything that happens until its answer.
+struct Conversation<'a> {
+    task: &'a AgentTask,
+    events: &'a SyncSender<AgentEvent>,
+    cancel: &'a CancelToken,
+    process: JsonLinesProcess,
+    /// When the CLI must be ready for the prompt. `None` is no limit, as during the turn.
+    ready_deadline: Option<Instant>,
+    last_request_id: u64,
+    /// Empty until the CLI creates the session.
+    session_id: String,
+    /// The last mode that the CLI told.
+    reported_mode: String,
+    /// The mode that the CLI accepted. Any other mode is an error after that.
+    confirmed_mode: Option<&'static str>,
+    pending_permissions: Vec<PendingPermission>,
+    /// The text of the agent since its last tool call.
+    current_message: String,
+    /// The protocol message that the last piece of text belongs to, if the CLI told it.
+    current_message_id: Option<String>,
+}
+
+/// A permission request that the user did not decide yet. Dropping it tells the user's side that
+/// the decision does not matter anymore.
+struct PendingPermission {
+    id: Value,
+    options: Value,
+    decision: Receiver<Decision>,
+}
+
+impl Conversation<'_> {
+    fn converse(&mut self) -> Result<String, AgentError> {
+        let agent = self.request("initialize", &initialize_params())?;
+        if agent["protocolVersion"] != PROTOCOL_VERSION {
+            return Err(AgentError::Protocol(format!(
+                "protocol version {} instead of {PROTOCOL_VERSION}",
+                agent["protocolVersion"]
+            )));
+        }
+
+        let model = self.open_session()?;
+        let is_fallback = self.choose_mode()?;
+        self.tell(AgentEvent::Started { model })?;
+        if is_fallback {
+            self.tell(AgentEvent::ManualModeFallback)?;
+        }
+
+        self.ready_deadline = None;
+        let turn = self.try_request(
+            "session/prompt",
+            &json!({
+                "sessionId": self.session_id,
+                "prompt": [{ "type": "text", "text": self.task.prompt }],
+            }),
+        )?;
+        let answer = self.finish_message()?;
+        let turn = turn.map_err(AgentError::Agent)?;
+        match turn["stopReason"].as_str() {
+            Some("end_turn") => Ok(answer),
+            Some(reason) => Err(AgentError::Agent(format!("the turn ended early: {reason}"))),
+            None => Err(AgentError::Protocol("a turn without a stop reason".into())),
+        }
+    }
+
+    /// Creates the session with the model of the task, and returns the name of the model.
+    fn open_session(&mut self) -> Result<Option<String>, AgentError> {
+        let folder = self.task.cwd.to_str().ok_or_else(|| {
+            AgentError::Protocol("the name of the folder is not Unicode".to_owned())
+        })?;
+        let session = self.request("session/new", &json!({ "cwd": folder, "mcpServers": [] }))?;
+        session["sessionId"]
+            .as_str()
+            .ok_or_else(|| AgentError::Protocol("a session without an id".to_owned()))?
+            .clone_into(&mut self.session_id);
+        session["modes"]["currentModeId"]
+            .as_str()
+            .unwrap_or_default()
+            .clone_into(&mut self.reported_mode);
+
+        let option = model_option(&session);
+        let Some(model) = &self.task.model else {
+            return Ok(option
+                .and_then(|option| option["currentValue"].as_str())
+                .map(str::to_owned));
+        };
+        let option = option.ok_or_else(|| {
+            AgentError::Protocol("the agent does not let the model be chosen".to_owned())
+        })?;
+        let session = self.request(
+            "session/set_config_option",
+            &json!({ "sessionId": self.session_id, "configId": option["id"], "value": model }),
+        )?;
+        if let Some(current) = another_model(&session, model) {
+            return Err(AgentError::Protocol(format!(
+                "model {current:?} instead of {model:?}"
+            )));
+        }
+        Ok(Some(model.clone()))
+    }
+
+    /// Leaves the session in the mode of the task, and tells whether the manual mode had to replace
+    /// the automatic one.
+    fn choose_mode(&mut self) -> Result<bool, AgentError> {
+        let requested = gemini_mode_id(self.task);
+        let refusal = self.set_mode(requested)?;
+        let is_fallback = refusal.is_err() && requested == AUTOMATIC_MODE;
+        if is_fallback {
+            self.set_mode(MANUAL_MODE)?.map_err(AgentError::Agent)?;
+        } else {
+            refusal.map_err(AgentError::Agent)?;
+        }
+        Ok(is_fallback)
+    }
+
+    /// Asks for a mode and waits until the CLI tells that it is the current one, or gives the reason
+    /// of its refusal. The CLI does not tell a mode that was already the current one.
+    fn set_mode(&mut self, mode: &'static str) -> Result<Result<(), String>, AgentError> {
+        let params = json!({ "sessionId": self.session_id, "modeId": mode });
+        if let Err(reason) = self.try_request("session/set_mode", &params)? {
+            return Ok(Err(reason));
+        }
+
+        self.confirmed_mode = Some(mode);
+        while self.reported_mode != mode {
+            let message = self.next_message()?;
+            self.handle(message)?;
+        }
+        Ok(Ok(()))
+    }
+
+    /// Sends a request and gives its result. An error of the CLI ends the run.
+    fn request(&mut self, method: &str, params: &Value) -> Result<Value, AgentError> {
+        self.try_request(method, params)?.map_err(AgentError::Agent)
+    }
+
+    /// Sends a request and handles every other message until its response, which may be an error.
+    fn try_request(
+        &mut self,
+        method: &str,
+        params: &Value,
+    ) -> Result<Result<Value, String>, AgentError> {
+        let request_id = self.next_request_id();
+        self.process.send(&request(request_id, method, params))?;
+        loop {
+            match self.next_message()? {
+                GeminiMessage::Response { id, result } if id == request_id => return Ok(result),
+                message => self.handle(message)?,
+            }
+        }
+    }
+
+    fn next_request_id(&mut self) -> u64 {
+        self.last_request_id += 1;
+        self.last_request_id
+    }
+
+    /// Waits for the next message that matters, and answers the permission requests that the user
+    /// decides in the meantime. A cancel, the end of the process and the limit to get ready interrupt
+    /// it.
+    fn next_message(&mut self) -> Result<GeminiMessage, AgentError> {
+        loop {
+            self.answer_decided_permissions()?;
+            let limit = self.next_wait()?;
+            let message = self
+                .process
+                .receive_within(limit)?
+                .and_then(|message| parse_gemini_message(&message, &self.session_id));
+            if let Some(message) = message {
+                return Ok(message);
+            }
+        }
+    }
+
+    fn next_wait(&self) -> Result<Duration, AgentError> {
+        let wait = if self.pending_permissions.is_empty() {
+            ONE_WAIT
+        } else {
+            DECISION_CHECK_INTERVAL
+        };
+        let Some(deadline) = self.ready_deadline else {
+            return Ok(wait);
+        };
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(AgentError::Protocol(
+                "the agent did not get ready in time".to_owned(),
+            ));
+        }
+        Ok(wait.min(remaining))
+    }
+
+    fn handle(&mut self, message: GeminiMessage) -> Result<(), AgentError> {
+        match message {
+            // Nobody waits for it.
+            GeminiMessage::Response { .. } => Ok(()),
+            GeminiMessage::TextChunk { message_id, text } => {
+                self.add_text(message_id, &text);
+                Ok(())
+            }
+            GeminiMessage::ToolUse { name, summary } => {
+                self.finish_message()?;
+                self.tell(AgentEvent::ToolUse { name, summary })
+            }
+            GeminiMessage::ModeChanged(mode) => self.accept_mode(mode),
+            GeminiMessage::PermissionRequest(asked) => self.ask_permission(asked),
+            GeminiMessage::RequestWithdrawn { id } => self.withdraw_permission(&id),
+            GeminiMessage::Unsupported { id, code, reason } => {
+                self.process.send(&error_response(&id, code, reason))
+            }
+        }
+    }
+
+    fn accept_mode(&mut self, mode: String) -> Result<(), AgentError> {
+        if let Some(confirmed) = self.confirmed_mode
+            && mode != confirmed
+        {
+            return Err(AgentError::Protocol(format!(
+                "session mode {mode:?} instead of {confirmed:?}"
+            )));
+        }
+        self.reported_mode = mode;
+        Ok(())
+    }
+
+    /// Denies at once in a read-only task. Otherwise the user decides, and the turn goes on.
+    fn ask_permission(&mut self, asked: PermissionAsked) -> Result<(), AgentError> {
+        let PermissionAsked {
+            id,
+            tool,
+            details,
+            options,
+        } = asked;
+        if self.task.access == AgentAccess::ReadOnly {
+            self.answer_permission(&id, &permission_result(Decision::Deny, &options))?;
+            return self.tell(AgentEvent::Blocked {
+                tool,
+                reason: "This task is read-only.".to_owned(),
+            });
+        }
+
+        let (reply, decision) = sync_channel(1);
+        self.pending_permissions.push(PendingPermission {
+            id,
+            options,
+            decision,
+        });
+        self.tell(AgentEvent::Permission(PermissionRequest {
+            tool,
+            details,
+            reply,
+        }))
+    }
+
+    /// A request whose sender is gone without a decision is denied.
+    fn answer_decided_permissions(&mut self) -> Result<(), AgentError> {
+        let mut index = 0;
+        while let Some(pending) = self.pending_permissions.get(index) {
+            let decision = match pending.decision.try_recv() {
+                Ok(decision) => decision,
+                Err(TryRecvError::Disconnected) => Decision::Deny,
+                Err(TryRecvError::Empty) => {
+                    index += 1;
+                    continue;
+                }
+            };
+            let pending = self.pending_permissions.remove(index);
+            let result = permission_result(decision, &pending.options);
+            self.answer_permission(&pending.id, &result)?;
+        }
+        Ok(())
+    }
+
+    fn withdraw_permission(&mut self, id: &Value) -> Result<(), AgentError> {
+        let position = self
+            .pending_permissions
+            .iter()
+            .position(|pending| pending.id == *id);
+        let Some(position) = position else {
+            return Ok(());
+        };
+        self.pending_permissions.remove(position);
+        self.answer_permission(id, &cancelled_permission())
+    }
+
+    fn answer_permission(&mut self, id: &Value, result: &Value) -> Result<(), AgentError> {
+        self.process.send(&response(id, result))
+    }
+
+    /// Another message starts in another line, so that a verdict stays alone in the last one.
+    ///
+    /// A piece without an id may belong to the message before it or to the one after it, so there is
+    /// no break on either side of it: a lost verdict is better than an approval made of half a
+    /// sentence.
+    fn add_text(&mut self, message_id: Option<String>, text: &str) {
+        let is_another_message = matches!(
+            (&self.current_message_id, &message_id),
+            (Some(current), Some(new)) if current != new
+        );
+        if is_another_message && !self.current_message.is_empty() {
+            self.current_message.push('\n');
+        }
+        self.current_message_id = message_id;
+        self.current_message.push_str(text);
+    }
+
+    /// Tells the message that the agent was writing, and returns it.
+    fn finish_message(&mut self) -> Result<String, AgentError> {
+        let message = std::mem::take(&mut self.current_message);
+        let message = message.trim();
+        if !message.is_empty() {
+            self.tell(AgentEvent::Text(message.to_owned()))?;
+        }
+        Ok(message.to_owned())
+    }
+
+    fn tell(&self, event: AgentEvent) -> Result<(), AgentError> {
+        tell(self.events, self.cancel, event)
+    }
+
+    /// Closes the session and lets the CLI exit by itself, whatever the result of the run is.
+    ///
+    /// The CLI saves the state of the conversation while it exits. Ending the process before that
+    /// leaves the conversation marked as interrupted, even after a normal answer, and `agy server`
+    /// runs it again when it starts.
+    fn end(mut self) {
+        let mut goodbye: Vec<Value> = self
+            .pending_permissions
+            .drain(..)
+            .map(|pending| response(&pending.id, &cancelled_permission()))
+            .collect();
+        // Without a session there is nothing to save, and dropping the process ends it.
+        if self.session_id.is_empty() {
+            return;
+        }
+        let close_id = self.next_request_id();
+        let session = json!({ "sessionId": self.session_id });
+        goodbye.push(request(close_id, "session/close", &session));
+
+        self.process.end_gracefully(
+            &goodbye,
+            |message| message["id"] == close_id && message.get("method").is_none(),
+            PAUSE_AFTER_CLOSE,
+        );
+    }
+}
