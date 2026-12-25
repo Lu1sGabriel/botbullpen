@@ -155,6 +155,8 @@ pub enum BlockReason {
     CannotBeAllowedOnce,
     /// The user did not answer in time, or the request was not valid.
     NotDecided,
+    /// It would read something out of the folder of the task.
+    OutsideOfTheProject,
     /// The agent's own safety check, or a rule of the user, in the words of the agent.
     Agent(String),
 }

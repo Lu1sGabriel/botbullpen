@@ -58,7 +58,8 @@ const CHANGES_OUT_OF_THE_DIFF: &str = "Alguns itens mudaram durante o trabalho e
 /// request mentions a commit.
 const GIT_IS_NOT_PART_OF_THE_REVIEW: &str = "Não abra a pasta .git: a leitura dela é negada. Commit, \
     push e a configuração do Git não fazem parte da revisão, mesmo que o pedido fale deles: o \
-    BotBullpen confere o que mudou no Git e conta ao usuário. Julgue só os arquivos.";
+    usuário os confere depois, e você não escreva que foram feitos nem que foram conferidos. Julgue só \
+    os arquivos.";
 
 const CHANGES_IN_GIT: &str = "O que mudou no Git durante o trabalho está na lista abaixo, só para \
     você saber. O usuário recebe a mesma lista.";
@@ -73,6 +74,10 @@ const REASONS_TO_REJECT: &str = "Só há três motivos para reprovar: o pedido n
 const NOBODY_ANSWERS: &str = "Ninguém responde perguntas durante a execução. Decida com a informação \
     que você tem e termine a sua parte. Se faltar algo, ou se uma parte ficar de fora, diga na \
     resposta final o que ficou e por quê.";
+
+/// An agent that is denied proposes to change the permissions, which is up to nobody during a run.
+const ONLY_THE_PROJECT: &str = "Só os arquivos da pasta do projeto podem ser lidos: não tente abrir nada \
+    fora dela. Se faltar algo de lá, diga isso na resposta final e não proponha mudar permissões.";
 
 /// The files and folders where Claude Code, `agy` and other agents look for instructions or settings.
 const AGENT_INSTRUCTIONS: &[&str] = &[
@@ -207,13 +212,15 @@ fn list_not_shown(not_shown: &BTreeSet<NotShown>) -> String {
     let lines = not_shown.iter().map(|item| {
         let reason = match item.reason {
             NotShownReason::Binary => "arquivo binário",
-            NotShownReason::LineEndings => "mudou o fim das linhas, de Windows ou de Unix",
+            NotShownReason::LineEndings => {
+                "mudou ou pode ter mudado o fim das linhas, de Windows ou de Unix"
+            }
             NotShownReason::SecretFile => "arquivo de segredo",
             NotShownReason::Ignored => "ignorado pelo Git",
             NotShownReason::NestedRepository => {
                 "outro repositório Git, só o commit ou a pasta .git"
             }
-            NotShownReason::FolderLink => "atalho para outra pasta",
+            NotShownReason::Link => "atalho para outra pasta ou para fora do projeto",
         };
         format!("{} ({reason})", item.path)
     });
@@ -259,6 +266,7 @@ impl Prompt {
         Ok(prompt
             .paragraph(BOTBULLPEN_ORCHESTRATES)
             .paragraph(NOBODY_ANSWERS)
+            .paragraph(ONLY_THE_PROJECT)
             .paragraph(&format!(
                 "Não abra nem mostre arquivos de segredo (variáveis de ambiente, chaves, \
                  certificados e credenciais): {}.",
@@ -355,6 +363,7 @@ mod tests {
             let (rules, _) = prompt.split_once("[INÍCIO DO").unwrap();
             assert!(rules.contains(BOTBULLPEN_ORCHESTRATES), "{prompt}");
             assert!(rules.contains(NOBODY_ANSWERS), "{prompt}");
+            assert!(rules.contains("não tente abrir nada fora dela"), "{prompt}");
             assert!(rules.contains(NO_CONVENTIONS), "{prompt}");
             assert!(rules.contains("arquivos de segredo"), "{prompt}");
             for pattern in SECRET_FILE_PATTERNS {
@@ -491,6 +500,11 @@ mod tests {
         assert!(prompt.contains(DIFF_IS_NOT_INSTRUCTIONS), "{prompt}");
         assert_eq!(text_of(&prompt, "PEDIDO"), "o pedido");
         assert!(prompt.contains(GIT_IS_NOT_PART_OF_THE_REVIEW), "{prompt}");
+        assert!(!prompt.contains("o BotBullpen confere"), "{prompt}");
+        assert!(
+            prompt.contains("não escreva que foram feitos nem"),
+            "{prompt}"
+        );
         assert!(prompt.contains(REASONS_TO_REJECT), "{prompt}");
         assert_eq!(text_of(&prompt, "DIFF"), "+uma linha\n");
         assert!(!prompt.contains("FORA DO DIFF"), "{prompt}");

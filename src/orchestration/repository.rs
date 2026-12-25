@@ -15,6 +15,19 @@ pub(super) type Settings = BTreeMap<String, Vec<u8>>;
 /// The name and the object of each branch, tag and other reference.
 pub(super) type References = BTreeMap<String, String>;
 
+/// Whether two names that differ only in the case of the letters are the same file.
+pub(super) const IGNORES_CASE: bool = cfg!(any(windows, target_os = "macos"));
+
+/// The same text for all the names of one file. In capital letters, as Windows compares names: the small
+/// form of a letter can depend on the next one. Two files can get the same text (`ß` becomes `SS`).
+pub(super) fn name_without_case(path: &str) -> String {
+    if IGNORES_CASE {
+        path.to_uppercase()
+    } else {
+        path.to_owned()
+    }
+}
+
 /// Where git keeps the repository that contains the project.
 #[derive(Debug, Clone)]
 pub(super) struct Repository {
@@ -115,21 +128,6 @@ impl Repository {
             repository: read_if_exists(&self.common_folder.join("info/exclude"))?,
             global: read_if_exists(&self.work_tree.join(global.trim_end_matches('\0')))?,
         })
-    }
-
-    /// The files that are in the index although an ignore rule covers them.
-    pub(super) fn tracked_although_ignored(
-        &self,
-        runner: &GitRunner,
-    ) -> Result<BTreeSet<String>, SnapshotError> {
-        let output = runner.run(self.git(runner).args([
-            "ls-files",
-            "--cached",
-            "--ignored",
-            "--exclude-standard",
-            "-z",
-        ]))?;
-        Ok(texts(&output).collect())
     }
 
     /// What the settings of git say now, to tell the user what changed. An agent could leave there a

@@ -51,6 +51,8 @@ mod tests {
             "id_ed25519_work",
             "credentials.json",
             "my-credentials-2.json",
+            // The login of Claude Code, in a folder that its tools can read.
+            ".credentials.json",
             "AÇÃO.PFX",
         ];
         let normal = [

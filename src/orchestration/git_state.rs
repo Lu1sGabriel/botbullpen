@@ -35,7 +35,8 @@ pub enum GitChange {
     CurrentCommit,
     /// Another branch, a tag, the stash or a remote branch, as `refs/heads/other`.
     Reference(String),
-    /// The path of a file whose staged content changed, and that the last commit does not have.
+    /// The path of a file whose staged content changed, or is not staged anymore. A new commit that has
+    /// it tells the same.
     Staged(String),
     /// The path of a file that git was told not to compare with the disk (`assume-unchanged` or
     /// `skip-worktree`): `git status` does not show its changes.
@@ -122,10 +123,10 @@ impl GitState {
                 .cloned()
                 .map(GitChange::Reference),
         );
-        // What was committed is told by the commit.
+        // What was committed is told by the commit. Without a new one, the staged work is gone.
         changes.extend(
             self.staged_since(before)
-                .filter(|path| self.uncommitted.contains(*path))
+                .filter(|path| self.commit == before.commit || self.uncommitted.contains(*path))
                 .cloned()
                 .map(GitChange::Staged),
         );
@@ -146,6 +147,10 @@ impl GitState {
     /// The files whose staged content is not the one of `before`.
     pub(super) fn staged_since<'a>(&'a self, before: &'a Self) -> impl Iterator<Item = &'a String> {
         different_keys(&before.staged, &self.staged)
+    }
+
+    pub(super) fn tracked_files(&self) -> impl Iterator<Item = &str> {
+        self.staged.keys().map(String::as_str)
     }
 
     /// `None` when the path is not in the index.

@@ -28,8 +28,8 @@ A sequência fixa do programa (orquestrar, implementar, revisar) e o que o usuá
 - `private_repository.rs`: o repositório Git do próprio programa, onde as fotos ficam e o diff é feito.
 - `temporary_folder.rs`: as pastas do programa na pasta temporária do sistema, uma por foto ou comando.
 - `hidden_items.rs`: o que está no projeto e nenhuma foto mostra (`NotShown`), só com nome, tamanho e data.
-- `repository.rs`: o repositório do usuário, de onde só saem listas: raiz, regras de ignorados, arquivos
-  versionados que são ignorados, referências e configurações.
+- `repository.rs`: o repositório do usuário, de onde só saem listas: raiz, regras de ignorados,
+  referências e configurações.
 - `git_state.rs`: o que mudou no Git (`GitChange`): commit, referências, índice, configurações e hooks.
 - `staged_content.rs`: `unreviewed_staged_files`, o que iria para o próximo commit sem ninguém ter visto.
 - `snapshot_changes.rs`: `changes_between`, o diff e o que ele não mostra.
@@ -109,7 +109,7 @@ Quem garante a ordem dos papéis é o programa, não a memória de um agente.
   `changes.diff`: o que já foi feito fica no projeto.
 - Nenhum papel tem quem responda perguntas durante a execução: o prompt diz isso, e pede para contar o que
   ficou de fora. O revisor é instruído a não abrir `.git` (o `agy` encerra o turno quando a leitura é
-  negada) e a só reprovar pelo pedido, por defeito ou pelas convenções listadas.
+  negada), a não dizer que o commit ou o push foram feitos ou conferidos e a só reprovar pelo pedido, por defeito ou pelas convenções listadas.
 
 ## Como a foto funciona
 A foto não confia no repositório do usuário. Duas revisões acharam o mesmo tipo de defeito: uma pasta hostil
@@ -123,15 +123,20 @@ mudança. Por isso:
 - Os agentes podem escrever na pasta temporária. O nome de cada objeto fica na memória, e `git index-pack`
   calcula todos de novo a partir do pacote antes do diff: um objeto trocado passa a faltar, e o diff falha.
 - As árvores guardam o texto com fim de linha de Unix, para uma troca de fim de linha não encher o diff. Os
-  arquivos em que ele mudou entram em `not_shown`.
+  arquivos em que ele mudou entram em `not_shown`, e também um que tenha os dois tipos: nele não dá para saber
+  que linhas mudaram.
 - Um arquivo é binário pelo conteúdo (um byte nulo no começo, como no Git) ou por passar de 16 MB. O conteúdo
   dos grandes não é guardado, só o nome do objeto.
 - Do que é ignorado, vale a regra da primeira foto: o que já estava na foto continua nela, mesmo que passe a
   ser ignorado, e o que estava ignorado é do usuário e nunca entra. `info/exclude` e a lista global são lidos
   uma vez, no começo. Um `.gitignore` do projeto vale como está em cada foto: o que um agente esconder nele
-  aparece em `not_shown`.
-- Junção do Windows e link absoluto para uma pasta não são seguidos, e estão sempre em `not_shown`, porque
-  não dá para saber se o que está atrás deles mudou.
+  aparece em `not_shown`. Uma pasta que estava ignorada e que nenhuma regra cobre mais fica sempre em
+  `not_shown`: o próximo `git add` leva o que há nela, e ninguém sabe o que mudou dentro.
+- No Windows e no macOS, os nomes do índice são comparados com os do disco sem olhar maiúsculas: o Git guarda
+  o primeiro nome (`Bin/x`) mesmo que a pasta passe a ser `bin`.
+- Nenhum link é seguido. Junção do Windows, link absoluto para uma pasta, link que leva para fora do
+  repositório e link quebrado estão sempre em `not_shown`, porque não dá para saber se o que está atrás deles
+  mudou. O teste com links simbólicos só roda fora do Windows, e ainda não foi executado.
 - A foto cobre o repositório inteiro, mesmo quando o projeto é uma subpasta dele, e nunca escreve no
   repositório do usuário.
 - A comparação do que está preparado para o commit aceita quatro formas do mesmo conteúdo: igual ao disco,
@@ -145,13 +150,15 @@ pelo diff e de 6 a 8 s pela execução inteira com agentes falsos.
 
 Limites:
 - A lista de segredos vale para nomes de arquivo, então o conteúdo de uma pasta `.env/` entra no diff.
-- De uma pasta ignorada só se percebe se ela surgiu ou sumiu. De um arquivo ignorado ou de segredo, só o
+- De uma pasta que continua ignorada só se percebe se ela surgiu ou sumiu. De um arquivo ignorado ou de segredo, só o
   tamanho e a data: uma edição que restaure os dois não é percebida, e gravar o mesmo conteúdo de novo conta
   como mudança.
 - O que for escrito dentro de `.git` só aparece se for referência, índice, configuração, `info/*` ou
   `hooks/*`. O que houver em uma pasta `.git` aninhada não aparece, só o commit dela. Também não aparece o que
   mudar em `.botbullpen`.
 - O conteúdo de um commit que já não está no disco nem no índice é avisado (`CurrentCommit`), não revisado.
+- O que o usuário tinha preparado e saiu do índice (`git reset`, `git stash`) é avisado (`Staged`). Se o commit
+  também mudou, só o commit é avisado.
 - Um arquivo preparado com um filtro do usuário, `ident` ou `working-tree-encoding` conta como não revisado,
   porque o Git guarda outro conteúdo.
 - Fluxos alternativos do NTFS não são vistos. Trocar só maiúsculas em um nome aparece como um arquivo

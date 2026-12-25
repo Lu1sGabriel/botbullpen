@@ -6,7 +6,7 @@ use std::fs;
 use super::git_command::GitRunner;
 use super::git_state::{GitObject, Staged};
 use super::private_repository::PrivateRepository;
-use super::repository::texts;
+use super::repository::{name_without_case, texts};
 use super::snapshot_files::SnapshotFile;
 use super::{Snapshot, SnapshotError};
 use crate::agents::CancelToken;
@@ -52,11 +52,24 @@ pub fn unreviewed_staged_files(
     let runner = GitRunner::new(&before.repository.root, cancel)?;
     // To take a file out of the next commit, git stages the content of the last commit again.
     let committed = committed_objects(before, &runner)?;
+    let files_by_name = [before, after].map(|snapshot| {
+        let files = snapshot.files.iter();
+        files
+            .map(|(path, file)| (name_without_case(path), file))
+            .collect::<HashMap<_, _>>()
+    });
+    // Git keeps the first name of a file when only its case changes on disk.
+    let is_reviewed_with_another_case = |path: &str, object| {
+        let name = name_without_case(path);
+        let mut files = files_by_name.iter().filter_map(|files| files.get(&name));
+        !after.files.contains_key(path) && files.any(|file| has_content(file, object))
+    };
     let mut unreviewed = Vec::new();
     for path in unknown {
         let is_known = match now.git.staged(path) {
             Some(Staged::Object(object)) => {
                 committed.get(path) == Some(object)
+                    || is_reviewed_with_another_case(path, object)
                     || is_pointer_of(object, path, [before, after, now], &runner)?
             }
             // A removal, which changes nothing when the last commit does not have the file.

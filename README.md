@@ -95,20 +95,23 @@ contam: nenhum agente recebe mais de 500 KB.
 e no resultado:
 
 - arquivos binários e os com mais de 16 MB;
-- mudanças de fim de linha (de Windows ou de Unix): o diff mostra só o que mudou no texto;
+- mudanças de fim de linha (de Windows ou de Unix): o diff mostra só o que mudou no texto. Um arquivo que
+  mistura os dois tipos é listado sempre que muda;
 - arquivos de segredo (`.env`, `.env.*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa*`, `id_ed25519*`,
   `*credentials*.json`). A lista vale para nomes de arquivo: o conteúdo de uma pasta `.env/` entra no diff;
 - arquivos e pastas ignorados pelo Git que surgiram, sumiram ou mudaram. De uma pasta que já era ignorada,
-  o que muda dentro dela **não** é percebido;
+  o que muda dentro dela **não** é percebido, a não ser que ela deixe de ser ignorada: aí ela é sempre
+  listada, só com o nome;
 - submódulos e repositórios aninhados com outro commit, ou que surgiram ou sumiram. Os arquivos deles entram
   no diff como os outros;
-- atalhos para outra pasta (junções do Windows). O programa não os segue e os lista em toda execução.
+- atalhos para outra pasta (junções do Windows) e links que levam para fora do repositório ou a lugar nenhum. O
+  programa não os segue e os lista em toda execução.
 
 O diff mostra o que está no disco, não o que o Git guardaria: filtros, Git LFS e `.gitattributes` não mudam
 nada nele.
 
 **O que mudou no Git** também vai no pedido do revisor e no resultado, mesmo quando a revisão não aconteceu:
-commit, branch, tag, o que foi preparado com `git add`, e as configurações, os hooks e os arquivos de
+commit, branch, tag, o que foi preparado com `git add` ou deixou de estar, e as configurações, os hooks e os arquivos de
 `.git/info`. Nada disso invalida a revisão, então confira antes do próximo `git commit` ou `git push`: uma
 configuração pode rodar um comando ou trocar o destino do envio. O conteúdo de um commit que já não está no
 disco não foi revisado.
@@ -131,8 +134,12 @@ disco não foi revisado.
 - Os nomes da lista acima ficam fora do diff, e todos os agentes recebem a instrução de não abrir nem
   mostrar esses arquivos. Uma instrução não é garantia.
 - O Claude, em qualquer papel, também recebe regras que negam a leitura deles pelas ferramentas de
-  leitura, e só pode ler com elas dentro da pasta do projeto. Medido com o Claude real. Nas ferramentas de
-  busca, a documentação só promete o melhor esforço.
+  leitura, em qualquer pasta. Nas ferramentas de busca, a documentação só promete o melhor esforço.
+- Com essas ferramentas, o Claude não abre arquivos fora da pasta do projeto, **menos os que ele mesmo usa em
+  `~/.claude`**: skills, plugins, regras, agentes, comandos e o `CLAUDE.md`, pela
+  [documentação](https://code.claude.com/docs/en/settings-reference#permissions-blockreadsoutsideworkingdirectories).
+  Com o Claude real, um arquivo fora do projeto foi negado e um de `~/.claude/rules` foi aberto. Não guarde
+  segredos nesses arquivos. O do login do Claude (`.credentials.json`) está na lista de segredos.
 - **Um comando de terminal do implementador ainda pode ler qualquer arquivo**, dentro ou fora do projeto.
   No modo automático isso pode acontecer sem pergunta (medido: um `cat` fora da pasta rodou).
 - O `agy` não tem nenhuma dessas regras.

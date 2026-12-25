@@ -47,6 +47,8 @@ pub(super) struct SnapshotFile {
     pub(super) id: String,
     /// The object with each CRLF as LF. `None` when they are the same, and in a binary file.
     pub(super) id_with_unix_lines: Option<String>,
+    /// Some lines end in CRLF and others in LF.
+    pub(super) has_mixed_lines: bool,
     pub(super) is_binary: bool,
 }
 
@@ -210,6 +212,7 @@ struct StoredFile {
     number: usize,
     is_binary: bool,
     has_unix_lines_apart: bool,
+    has_mixed_lines: bool,
     /// The id of a file whose content git does not have.
     large_id: Option<String>,
 }
@@ -232,6 +235,7 @@ fn store(git: &mut dyn Write, number: usize, content: &Content) -> io::Result<St
         number,
         is_binary: true,
         has_unix_lines_apart: false,
+        has_mixed_lines: false,
         large_id: None,
     };
     match content {
@@ -243,6 +247,9 @@ fn store(git: &mut dyn Write, number: usize, content: &Content) -> io::Result<St
             write_object(git, stored.mark(), exact)?;
             if let Some(text) = with_unix_lines {
                 stored.has_unix_lines_apart = true;
+                let windows_lines = exact.len() - text.len();
+                let lines = text.iter().filter(|byte| **byte == b'\n').count();
+                stored.has_mixed_lines = lines > windows_lines;
                 write_object(git, stored.mark_with_unix_lines(), text)?;
             }
         }
@@ -317,6 +324,7 @@ fn parse_answer(
                 kind,
                 id: file.large_id.as_deref().unwrap_or(id).to_owned(),
                 id_with_unix_lines,
+                has_mixed_lines: file.has_mixed_lines,
                 is_binary: file.is_binary,
             },
         );

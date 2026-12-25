@@ -6,13 +6,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::ops::Bound;
 use std::path::Path;
 
 use super::git_command::GitRunner;
 use super::hidden_items::{DiskState, HiddenItems, NotShownReason};
 use super::private_repository::PrivateRepository;
-use super::repository::Repository;
+use super::repository::{Repository, name_without_case};
 use super::snapshot_files::FileKind;
 use super::{Snapshot, SnapshotError};
 use crate::secret_files::is_secret_file_name;
@@ -23,8 +22,9 @@ pub(super) struct ProjectWalk<'a> {
     pub(super) private: &'a PrivateRepository<'a>,
     pub(super) runner: &'a GitRunner<'a>,
     pub(super) before: Option<&'a Snapshot>,
-    /// The files of the index that an ignore rule covers.
-    pub(super) tracked_although_ignored: &'a BTreeSet<String>,
+    /// The files of the index, as [`name_without_case`] gives their names. Git keeps the first name of a
+    /// file when only its case changes on disk.
+    pub(super) tracked: &'a BTreeSet<String>,
     /// The folder with the evidence of the runs, which is not part of the project.
     pub(super) records: &'a str,
 }
@@ -92,10 +92,9 @@ impl ProjectWalk<'_> {
                 .ignored_among(&asked, &self.repository.work_tree)?;
             folders.clear();
             for entry in entries {
-                let is_ignored = entry.ignored_in_folder == Ignored::All
-                    || ignored.contains(&entry.path)
-                    || self.was_ignored(&entry.path);
-                folders.extend(self.sort(entry, is_ignored, &mut found)?);
+                let is_covered =
+                    entry.ignored_in_folder == Ignored::All || ignored.contains(&entry.path);
+                folders.extend(self.sort(entry, is_covered, &mut found)?);
             }
         }
         Ok(found)
@@ -157,11 +156,12 @@ impl ProjectWalk<'_> {
         Ok(())
     }
 
-    /// Puts an entry in its place, and returns it when it is a folder to look at.
+    /// Puts an entry in its place, and returns it when it is a folder to look at. `is_covered` tells
+    /// whether an ignore rule covers it now.
     fn sort(
         &self,
         entry: Entry,
-        is_ignored: bool,
+        is_covered: bool,
         found: &mut FoundFiles,
     ) -> Result<Option<Folder>, SnapshotError> {
         let Entry {
@@ -169,6 +169,7 @@ impl ProjectWalk<'_> {
             kind,
             ignored_in_folder,
         } = entry;
+        let is_ignored = is_covered || self.was_ignored(&path);
         let root = &self.repository.root;
         let kind = match kind {
             EntryKind::Folder => {
@@ -178,10 +179,16 @@ impl ProjectWalk<'_> {
                     Ignored::None
                 } else if self.has_wanted_files(&path) {
                     Ignored::All
-                } else {
+                } else if is_covered {
                     found
                         .hidden
                         .add_from_disk(root, &path, NotShownReason::Ignored)?;
+                    return Ok(None);
+                } else {
+                    // The next `git add` gets its files, and nobody knows what changed inside.
+                    found
+                        .hidden
+                        .add(&path, NotShownReason::Ignored, DiskState::Unknown);
                     return Ok(None);
                 };
                 return Ok(Some(Folder {
@@ -201,10 +208,10 @@ impl ProjectWalk<'_> {
                 .hidden
                 .add_from_disk(root, &path, NotShownReason::Ignored)?;
         } else {
-            if kind == FileKind::Link && leads_to_a_folder_anywhere(&root.join(&path)) {
+            if kind == FileKind::Link && can_lead_anywhere(root, &root.join(&path)) {
                 found
                     .hidden
-                    .add(&path, NotShownReason::FolderLink, DiskState::Unknown);
+                    .add(&path, NotShownReason::Link, DiskState::Unknown);
             }
             found.files.insert(path, kind);
         }
@@ -223,26 +230,23 @@ impl ProjectWalk<'_> {
     fn is_wanted(&self, path: &str) -> bool {
         self.before
             .is_some_and(|before| before.files.contains_key(path))
-            || self.tracked_although_ignored.contains(path) && !self.was_ignored(path)
+            || self.tracked.contains(&name_without_case(path)) && !self.was_ignored(path)
     }
 
     fn has_wanted_files(&self, folder: &str) -> bool {
         let prefix = format!("{folder}/");
-        let from = (Bound::Included(prefix.as_str()), Bound::Unbounded);
-        let is_inside = |path: &&String| path.starts_with(&prefix);
         let was_in_the_snapshot = self.before.is_some_and(|before| {
-            before
-                .files
-                .range::<str, _>(from)
+            let mut files = before.files.range(prefix.clone()..);
+            files
                 .next()
-                .is_some_and(|(path, _)| is_inside(&path))
+                .is_some_and(|(path, _)| path.starts_with(&prefix))
         });
-        was_in_the_snapshot
-            || self
-                .tracked_although_ignored
-                .range::<str, _>(from)
-                .take_while(is_inside)
-                .any(|path| !self.was_ignored(path))
+        let is_tracked = || {
+            let prefix = name_without_case(&prefix);
+            let mut files = self.tracked.range(prefix.clone()..);
+            files.next().is_some_and(|path| path.starts_with(&prefix))
+        };
+        was_in_the_snapshot || !self.was_ignored(folder) && is_tracked()
     }
 
     /// Only reads the name of the commit. The diff has the files of that repository, so its settings
@@ -264,12 +268,17 @@ impl ProjectWalk<'_> {
     }
 }
 
-/// Whether a link leads to a folder that can be out of the project. A junction of Windows always has an
-/// absolute target.
-fn leads_to_a_folder_anywhere(link: &Path) -> bool {
-    let is_relative = fs::read_link(link).is_ok_and(|target| target.is_relative());
-    // A broken link leads nowhere now, but its target can appear later.
-    !is_relative && !fs::metadata(link).is_ok_and(|target| target.is_file())
+/// Whether nobody can tell if what is behind a link changed. A junction of Windows always has an absolute
+/// target, also for a folder of the project.
+fn can_lead_anywhere(root: &Path, link: &Path) -> bool {
+    let is_absolute = fs::read_link(link).is_ok_and(|target| target.is_absolute());
+    is_absolute && link.is_dir() || leads_out(root, link)
+}
+
+/// Whether the path, after all the links in it, is out of `root`. One that leads nowhere counts, because
+/// its target can appear later.
+fn leads_out(root: &Path, path: &Path) -> bool {
+    !fs::canonicalize(path).is_ok_and(|target| target.starts_with(root))
 }
 
 #[cfg(unix)]
@@ -290,4 +299,25 @@ fn kind_of_file(entry: &fs::DirEntry) -> FileKind {
 #[cfg(not(unix))]
 fn kind_of_file(_entry: &fs::DirEntry) -> FileKind {
     FileKind::Regular
+}
+
+#[cfg(test)]
+mod tests {
+    use std::env;
+
+    use super::*;
+
+    /// Without a link of its own, because Windows only lets some users create a symbolic one: what
+    /// counts is where the path really is.
+    #[test]
+    fn knows_when_a_path_leads_out_of_the_project() {
+        let outside = fs::canonicalize(env::temp_dir()).unwrap();
+        let root = fs::canonicalize(env!("CARGO_MANIFEST_DIR")).unwrap();
+
+        assert!(leads_out(&root, &root.join("../Cargo.toml")));
+        assert!(leads_out(&root, &outside));
+        assert!(leads_out(&root, &root.join("missing")));
+        assert!(!leads_out(&root, &root.join("Cargo.toml")));
+        assert!(!leads_out(&root, &root.join("src")));
+    }
 }

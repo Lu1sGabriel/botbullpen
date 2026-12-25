@@ -57,7 +57,7 @@ pub fn changes_between(
 }
 
 /// Whether the diff has nothing about a change, or the file went from one kind of line endings to the
-/// other.
+/// other. In a file with both kinds, nobody knows which lines changed theirs.
 fn has_other_line_endings(old: Option<&SnapshotFile>, new: Option<&SnapshotFile>) -> bool {
     let (Some(old), Some(new)) = (old, new) else {
         return false;
@@ -65,7 +65,10 @@ fn has_other_line_endings(old: Option<&SnapshotFile>, new: Option<&SnapshotFile>
     let (old_text, new_text) = (&old.id_with_unix_lines, &new.id_with_unix_lines);
     let is_the_same_text =
         old_text.as_ref().unwrap_or(&old.id) == new_text.as_ref().unwrap_or(&new.id);
-    old.kind == new.kind && is_the_same_text || old_text.is_some() != new_text.is_some()
+    old.kind == new.kind && is_the_same_text
+        || old_text.is_some() != new_text.is_some()
+        || old.has_mixed_lines
+        || new.has_mixed_lines
 }
 
 fn diff(

@@ -23,20 +23,21 @@ pub struct NotShown {
 pub enum NotShownReason {
     /// The diff only tells that it changed. A file over 16 MB counts as binary.
     Binary,
-    /// The lines have another ending now (Windows or Unix). The diff has only the other changes of the
-    /// file, or nothing.
+    /// The lines have another ending now (Windows or Unix), or can have it because the file has both
+    /// kinds. The diff has only the other changes of the file, or nothing.
     LineEndings,
     /// Its name is one of the [`SECRET_FILE_PATTERNS`](super::SECRET_FILE_PATTERNS).
     SecretFile,
-    /// An ignore rule of Git covers it. When it is a folder, only its creation or its removal is
-    /// noticed, not the changes inside.
+    /// An ignore rule of Git covers it, or covered it at the start of the run. When it is a folder, only
+    /// its creation or its removal is noticed, not the changes inside. If no rule covers the folder
+    /// anymore, it is always in the list.
     Ignored,
     /// Another repository inside this one was created or removed, or has another commit. The diff has
     /// its files, and nothing of its `.git`.
     NestedRepository,
-    /// A link to a folder that can be anywhere, as a Windows junction. No snapshot follows it, so it is
-    /// always in the list.
-    FolderLink,
+    /// A link that leads out of the repository or nowhere, or an absolute one to a folder, as a Windows
+    /// junction. No snapshot follows it, so it is always in the list.
+    Link,
 }
 
 /// What can be told about an item without opening it.
@@ -87,7 +88,7 @@ impl HiddenItems {
         for (path, (reason, _)) in &self.0 {
             match reason {
                 NotShownReason::NestedRepository => now.add(path, *reason, DiskState::Missing),
-                NotShownReason::FolderLink => {}
+                NotShownReason::Link => {}
                 _ => now.add_from_disk(root, path, *reason)?,
             }
         }
@@ -179,7 +180,7 @@ mod tests {
 
     #[test]
     fn tells_what_changed_and_what_cannot_be_compared() {
-        use NotShownReason::{FolderLink, Ignored, SecretFile};
+        use NotShownReason::{Ignored, Link, SecretFile};
 
         let items = |list: &[(&str, NotShownReason, DiskState)]| {
             let mut items = HiddenItems::default();
@@ -191,12 +192,12 @@ mod tests {
         let before = items(&[
             ("build", Ignored, DiskState::Folder),
             ("gone.key", SecretFile, DiskState::Folder),
-            ("link", FolderLink, DiskState::Unknown),
+            ("link", Link, DiskState::Unknown),
         ]);
         let after = items(&[
             ("build", Ignored, DiskState::Folder),
             ("gone.key", SecretFile, DiskState::Missing),
-            ("link", FolderLink, DiskState::Unknown),
+            ("link", Link, DiskState::Unknown),
             ("new", Ignored, DiskState::Folder),
         ]);
 
@@ -210,7 +211,7 @@ mod tests {
             changes,
             [
                 ("gone.key".to_owned(), SecretFile),
-                ("link".to_owned(), FolderLink),
+                ("link".to_owned(), Link),
                 ("new".to_owned(), Ignored),
             ]
         );

@@ -48,9 +48,17 @@ do programa não conheça o protocolo do Claude.
   - regras `deny` (`Read(//**/<padrão>)`) para os arquivos de segredo. Pela documentação, valem para as
     ferramentas de leitura e, no melhor esforço, para as de busca. Medido na 2.1.358: `*.pfx` cobriu
     `OUTRO.PFX`. A documentação não diz se a caixa das letras importa;
-  - `blockReadsOutsideWorkingDirectories`: `Read`, `Grep` e `Glob` só abrem a pasta da tarefa. Medido na
+  - `blockReadsOutsideWorkingDirectories`: `Read`, `Grep` e `Glob` só abrem a pasta da tarefa e, pela
+    documentação, os arquivos que o próprio Claude usa em `~/.claude`, "such as your skills, plugins, rules,
+    agents, commands, and the `CLAUDE.md` memory file"
+    (<https://code.claude.com/docs/en/settings-reference#permissions-blockreadsoutsideworkingdirectories>). Em
+    uma execução real, uma tarefa só de leitura abriu um arquivo de `~/.claude/rules`. As regras `deny` vêm
+    antes de qualquer outra e valem para qualquer pasta, então cobrem o `.credentials.json` do login
+    (<https://code.claude.com/docs/en/permissions>); isso não foi medido naquela pasta. Medido na
     2.1.358, em modo automático: compilar, testar, `git status`, `npm test`, laços e variáveis de shell
-    rodaram sem pedido, e um `Read` fora da pasta foi negado;
+    rodaram sem pedido, e um `Read` fora da pasta foi negado. O texto do Claude manda o usuário usar
+    `/add-dir`, que aqui não existe: ele vira `BlockReason::OutsideOfTheProject`. O texto não está na
+    documentação; se mudar, chega ao usuário como veio;
   - `autoMemoryEnabled: false` e `enableArtifact: false`: uma tarefa não deixa memória para as seguintes
     nem publica página.
 - **Limite: nada disso segura um comando de shell.** Na mesma medição, `cat` de um arquivo fora da pasta

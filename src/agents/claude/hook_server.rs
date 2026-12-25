@@ -140,7 +140,7 @@ impl HookServer {
     /// - the artifacts, which publish a page.
     ///
     /// The tools that read files cannot open the secret files, nor anything outside of the folder of the
-    /// task. Claude only promises its best effort for the ones that search, and a command of a task that
+    /// task, except what Claude itself uses in `~/.claude`, as the rules. Claude only promises its best effort for the ones that search, and a command of a task that
     /// edits can still read anything.
     pub(super) fn settings(&self, access: AgentAccess) -> String {
         // `//` is the root of the file system, on every drive.
@@ -265,6 +265,10 @@ impl Answer {
     }
 }
 
+/// How Claude explains that a file is out of the folder of the task (2.1.358, not documented).
+const BLOCKED_READ: &str =
+    "the permissions.blockReadsOutsideWorkingDirectories setting blocks reads";
+
 /// The reason of a denial that Claude reports, or `None` when the user already knows it: Claude also
 /// reports the denials of this hook. The user made that decision, or the hook already sent the event.
 pub(super) fn untold_reason(reported: String) -> Option<BlockReason> {
@@ -274,6 +278,10 @@ pub(super) fn untold_reason(reported: String) -> Option<BlockReason> {
     }
     if is_from(Answer::NotDecided) {
         return Some(BlockReason::NotDecided);
+    }
+    // Its text tells the user to change settings that belong to this program.
+    if reported.contains(BLOCKED_READ) {
+        return Some(BlockReason::OutsideOfTheProject);
     }
     Some(BlockReason::Agent(reported))
 }
@@ -854,6 +862,20 @@ mod tests {
         assert_eq!(
             untold_reason("Too risky".to_owned()),
             Some(BlockReason::Agent("Too risky".to_owned()))
+        );
+    }
+
+    /// The text is the one of a real run (2.1.358), with other folders.
+    #[test]
+    fn a_read_out_of_the_project_has_its_own_reason() {
+        let reported = "C:\\work\\note.txt is outside C:\\work\\project; the \
+            permissions.blockReadsOutsideWorkingDirectories setting blocks reads outside the working \
+            directories. Ask the user to add the directory with /add-dir, or to remove that setting \
+            and restart Claude Code.";
+
+        assert_eq!(
+            untold_reason(reported.to_owned()),
+            Some(BlockReason::OutsideOfTheProject)
         );
     }
 

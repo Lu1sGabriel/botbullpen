@@ -13,7 +13,7 @@ use super::git_state::{GitChange, GitState};
 use super::hidden_items::{HiddenItems, NotShown};
 use super::private_repository::PrivateRepository;
 use super::project_walk::ProjectWalk;
-use super::repository::{IgnoreLists, Repository};
+use super::repository::{IgnoreLists, Repository, name_without_case};
 use super::run_record::RECORDS_FOLDER;
 use super::snapshot_files::{SnapshotFiles, store_files};
 use super::temporary_folder::{TemporaryFolder, remove_abandoned_folders};
@@ -174,7 +174,7 @@ fn record_project(
         private: &private,
         runner: &runner,
         before,
-        tracked_although_ignored: &repository.tracked_although_ignored(&runner)?,
+        tracked: &git.tracked_files().map(name_without_case).collect(),
         records: &format!("{}{RECORDS_FOLDER}", repository.project_prefix),
     }
     .run()?;

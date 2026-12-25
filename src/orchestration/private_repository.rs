@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::git_command::GitRunner;
-use super::repository::{IgnoreLists, texts};
+use super::repository::{IGNORES_CASE, IgnoreLists, texts};
 use super::{Snapshot, SnapshotError};
 
 /// A larger file counts as a binary one, for this program and for the diff of git. No reviewer could
@@ -110,14 +110,13 @@ impl<'a> PrivateRepository<'a> {
         let paths: Vec<String> = paths.iter().map(|path| format!("./{path}")).collect();
         let mut excludes_file = OsString::from("core.excludesFile=");
         excludes_file.push(self.folder.join("ignore"));
-        let ignores_case = cfg!(any(windows, target_os = "macos"));
         let output = self.runner.run_that_may_find_nothing(
             self.git()
                 .current_dir(work_tree)
                 .env("GIT_WORK_TREE", work_tree)
                 .arg("-c")
                 .arg(excludes_file)
-                .args(["-c", &format!("core.ignoreCase={ignores_case}")])
+                .args(["-c", &format!("core.ignoreCase={IGNORES_CASE}")])
                 .args(["check-ignore", "--no-index", "--stdin", "-z"])
                 .stdin(self.runner.input_file(&paths)?),
         )?;

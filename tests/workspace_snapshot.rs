@@ -176,6 +176,29 @@ mod tests {
         assert!(!diff.contains("noise"), "{diff}");
     }
 
+    /// Git keeps the first name of a file when only the case of the letters changes on disk.
+    #[cfg(windows)]
+    #[test]
+    fn includes_a_tracked_file_of_an_ignored_folder_with_another_case() {
+        for (in_the_index, on_disk) in [("Bin", "bin"), ("AÇÃO", "ação"), ("ΟΔΟΣ", "οδοσ")]
+        {
+            let repository = TemporaryRepository::new();
+            repository.write(".gitignore", format!("{on_disk}/\n"));
+            repository.write(&format!("{in_the_index}/tool.ps1"), "good\n");
+            repository.git(&["add", "--force", "."]);
+            repository.git(&["commit", "--quiet", "--message", "first"]);
+            let root = repository.path();
+            fs::rename(root.join(in_the_index), root.join("other")).unwrap();
+            fs::rename(root.join("other"), root.join(on_disk)).unwrap();
+
+            let diff = diff_of(root, || {
+                repository.write(&format!("{on_disk}/tool.ps1"), "evil\n");
+            });
+
+            assert!(diff.contains("-good\n+evil\n"), "{on_disk}: {diff}");
+        }
+    }
+
     #[test]
     fn includes_files_marked_as_assume_unchanged() {
         let repository = TemporaryRepository::new();
@@ -1284,6 +1307,40 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_that_stops_being_ignored_is_always_told() {
+        let repository = TemporaryRepository::new();
+        repository.write(".gitignore", "dist/\nlogs/*\nbuild/\n");
+        repository.write("dist/a.js", "old\n");
+        repository.write("logs/kept.txt", "a\n");
+        repository.write("logs/old/a.log", "old\n");
+        repository.write("build/a.o", "old\n");
+        repository.commit_only(".gitignore");
+        repository.git(&["add", "--force", "logs/kept.txt"]);
+        let before = take_snapshot(repository.path()).unwrap();
+        repository.write(".gitignore", "build/\n");
+        repository.write("dist/a.js", "evil()\n");
+        repository.write("logs/kept.txt", "b\n");
+        repository.write("logs/old/a.log", "evil()\n");
+        repository.write("build/a.o", "new\n");
+        let after = take_snapshot_since(&before).unwrap();
+
+        let hidden: Vec<_> = after
+            .hidden_changes_since(&before)
+            .into_iter()
+            .map(|item| (item.path, item.reason))
+            .collect();
+
+        let expected = ["dist", "logs/old"];
+        assert_eq!(
+            hidden,
+            expected.map(|path| (path.to_owned(), NotShownReason::Ignored))
+        );
+        let diff = diff_between(&before, &after).unwrap();
+        assert!(diff.contains("-a\n+b\n"), "{diff}");
+        assert!(!diff.contains("evil"), "{diff}");
+    }
+
+    #[test]
     fn shows_what_changed_inside_a_nested_repository() {
         let repository = TemporaryRepository::new();
         for name in ["edited", "hidden", "committed", "removed", "same"] {
@@ -1407,12 +1464,16 @@ mod tests {
         repository.write("only.txt", "one\r\ntwo\r\n");
         repository.write("more.txt", "one\ntwo\nthree\n");
         repository.write("mixed.txt", "one\r\ntwo\nthree\n");
+        repository.write("mixed-before.txt", "one\r\ntwo\n");
+        repository.write("mixed-now.txt", "one\r\ntwo\r\n");
         repository.write("same.txt", "one\r\ntwo\r\n");
         repository.write("return.txt", "one\ntwo\n");
         let before = take_snapshot(repository.path()).unwrap();
         repository.write("only.txt", "one\ntwo\n");
         repository.write("more.txt", "one\r\ntwo\r\nother\r\n");
         repository.write("mixed.txt", "one\ntwo\r\nthree\n");
+        repository.write("mixed-before.txt", "one\r\nother\r\n");
+        repository.write("mixed-now.txt", "one\r\nother\n");
         repository.write("same.txt", "one\r\nother\r\n");
         // A terminal shows only the second part of the line.
         repository.write("return.txt", "one\nsteal();\rtwo\n");
@@ -1425,11 +1486,19 @@ mod tests {
             .iter()
             .map(|item| (item.path.as_str(), item.reason))
             .collect();
-        let expected =
-            ["mixed.txt", "more.txt", "only.txt"].map(|path| (path, NotShownReason::LineEndings));
-        assert_eq!(not_shown, expected);
+        let expected = [
+            "mixed-before.txt",
+            "mixed-now.txt",
+            "mixed.txt",
+            "more.txt",
+            "only.txt",
+        ];
+        assert_eq!(
+            not_shown,
+            expected.map(|path| (path, NotShownReason::LineEndings))
+        );
         let diff = &changes.diff;
-        assert_eq!(diff.matches("diff --git").count(), 3, "{diff}");
+        assert_eq!(diff.matches("diff --git").count(), 5, "{diff}");
         assert!(diff.contains(" two\n-three\n+other\n"), "{diff}");
         assert!(diff.contains(" one\n-two\n+other\n"), "{diff}");
         assert!(diff.contains("+steal();\rtwo\n"), "{diff}");
@@ -1544,7 +1613,37 @@ mod tests {
         assert_eq!(
             links,
             ["loop-1", "loop-2", "nested/out", "src"]
-                .map(|name| (name.to_owned(), NotShownReason::FolderLink))
+                .map(|name| (name.to_owned(), NotShownReason::Link))
+        );
+    }
+
+    /// Windows only lets some users create a symbolic link.
+    #[cfg(unix)]
+    #[test]
+    fn always_tells_a_link_that_leads_out_of_the_project() {
+        use std::os::unix::fs::symlink;
+
+        let outside = TemporaryFolder::new();
+        fs::write(outside.path().join("a.txt"), SECRET).unwrap();
+        let repository = TemporaryRepository::new();
+        repository.write("src/main.rs", "fn main() {}\n");
+        let root = repository.path();
+        let name = outside.path().file_name().unwrap();
+        let outside_from_here = Path::new("..").join(name);
+        symlink(outside.path().join("a.txt"), root.join("absolute-file")).unwrap();
+        symlink(outside_from_here.join("a.txt"), root.join("file")).unwrap();
+        symlink(&outside_from_here, root.join("folder")).unwrap();
+        symlink("missing", root.join("broken")).unwrap();
+        symlink("src", root.join("inside")).unwrap();
+        symlink("src/main.rs", root.join("inside-file")).unwrap();
+
+        let not_shown = not_shown_after(&repository, || {
+            fs::write(outside.path().join("a.txt"), "changed").unwrap();
+        });
+
+        assert_eq!(
+            not_shown,
+            ["absolute-file", "broken", "file", "folder"].map(|name| format!("{name} Link"))
         );
     }
 
@@ -1656,6 +1755,29 @@ mod tests {
         }
     }
 
+    #[test]
+    fn tells_that_the_staged_work_of_the_user_is_gone() {
+        for lose_it in [
+            &[["reset", "--quiet"].as_slice()][..],
+            &[&["stash", "--quiet"], &["stash", "pop", "--quiet"]],
+        ] {
+            let repository = TemporaryRepository::new();
+            repository.write("a.txt", "a\n");
+            repository.commit_everything();
+            repository.write("a.txt", "staged\n");
+            repository.git(&["add", "a.txt"]);
+            let before = take_snapshot(repository.path()).unwrap();
+            for command in lose_it {
+                repository.git(command);
+            }
+            let after = take_snapshot_since(&before).unwrap();
+
+            let changes: Vec<_> = after.git_changes_since(&before).into_iter().collect();
+
+            assert_eq!(changes, [GitChange::Staged("a.txt".to_owned())]);
+        }
+    }
+
     /// What was in the last commit counts as known, and git could give another commit in its place.
     #[test]
     fn a_replaced_commit_does_not_make_a_staged_content_known() {
@@ -1687,6 +1809,29 @@ mod tests {
         let after = take_snapshot_since(&before).unwrap();
 
         assert_eq!(unreviewed_staged(&before, &after), [""; 0]);
+    }
+
+    /// Git keeps the first name of a file when only the case of the letters changes on disk.
+    #[cfg(windows)]
+    #[test]
+    fn a_staged_content_with_another_case_in_its_name_was_reviewed() {
+        let repository = TemporaryRepository::new();
+        repository.write("src/á.txt", "a\n");
+        repository.commit_everything();
+        let root = repository.path();
+        fs::rename(root.join("src"), root.join("other")).unwrap();
+        fs::rename(root.join("other"), root.join("Src")).unwrap();
+        let before = take_snapshot(root).unwrap();
+        repository.write("Src/á.txt", "good\n");
+        repository.git(&["add", "--all"]);
+        let reviewed = take_snapshot_since(&before).unwrap();
+        repository.write("Src/á.txt", "evil\n");
+        repository.git(&["add", "--all"]);
+        repository.write("Src/á.txt", "good\n");
+        let not_reviewed = take_snapshot_since(&before).unwrap();
+
+        assert_eq!(unreviewed_staged(&before, &reviewed), [""; 0]);
+        assert_eq!(unreviewed_staged(&before, &not_reviewed), ["src/á.txt"]);
     }
 
     fn unreviewed_staged(before: &Snapshot, after: &Snapshot) -> Vec<String> {

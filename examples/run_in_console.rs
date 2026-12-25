@@ -523,6 +523,10 @@ fn block_reason_text(reason: &BlockReason) -> String {
         BlockReason::NotDecided => {
             "Motivo: ninguém respondeu a tempo, ou o pedido chegou com defeito.".to_owned()
         }
+        BlockReason::OutsideOfTheProject => {
+            "Motivo: o arquivo fica fora da pasta do projeto, e as tarefas não podem abri-lo."
+                .to_owned()
+        }
         BlockReason::Agent(reason) => format!("O que o agente informou:\n{}", marked(reason)),
     }
 }
@@ -730,11 +734,13 @@ fn list_text(title: &str, lines: &[String]) -> String {
 fn reason_text(reason: NotShownReason) -> &'static str {
     match reason {
         NotShownReason::Binary => "arquivo binário",
-        NotShownReason::LineEndings => "mudou o fim das linhas, de Windows ou de Unix",
+        NotShownReason::LineEndings => {
+            "mudou ou pode ter mudado o fim das linhas, de Windows ou de Unix"
+        }
         NotShownReason::SecretFile => "arquivo de segredo",
         NotShownReason::Ignored => "ignorado pelo Git",
         NotShownReason::NestedRepository => "outro repositório Git, só o commit ou a pasta .git",
-        NotShownReason::FolderLink => "atalho para outra pasta",
+        NotShownReason::Link => "atalho para outra pasta ou para fora do projeto",
     }
 }
 
@@ -1116,6 +1122,19 @@ mod tests {
         assert_eq!(decision, Some(Decision::Deny));
         assert!(screen.contains("¬121 espaços¬"), "{screen}");
         assert_marked_at_80_columns(&screen);
+    }
+
+    #[test]
+    fn a_blocked_read_is_explained_without_the_words_of_the_agent() {
+        let event = AgentEvent::Blocked {
+            tool: "Read".to_owned(),
+            reason: BlockReason::OutsideOfTheProject,
+        };
+
+        let shown = describe(Role::Orchestrator, &event);
+
+        assert!(shown.contains("fora da pasta do projeto"), "{shown}");
+        assert!(!shown.contains("O que o agente informou"), "{shown}");
     }
 
     #[test]
