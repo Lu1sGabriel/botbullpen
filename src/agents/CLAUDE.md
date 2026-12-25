@@ -10,7 +10,8 @@ A camada que conversa com os agentes de IA (Claude Code e Antigravity/Gemini).
 - `cancel.rs`: o sinal de "Parar tudo" (`CancelToken`), um por execução, compartilhado por clones.
 - `locate.rs`: acha o programa de cada agente no computador.
 - `adapter.rs`: o que a orquestração pede a um agente (`Agent` e `AgentTask`) e a entrega de eventos
-  (`tell`), que um cancelamento interrompe mesmo com o canal cheio.
+  (`tell`), que um cancelamento interrompe mesmo com o canal cheio. A orquestração usa a mesma entrega
+  (`deliver`) para os eventos dela.
 - `claude/`: o adaptador do Claude Code (tem o próprio CLAUDE.md).
 - `gemini/`: o adaptador do Antigravity CLI (tem o próprio CLAUDE.md).
 
@@ -25,6 +26,7 @@ mais um adaptador, sem refazer a sequência.
 - Permissão só é concedida por decisão explícita do usuário; erro, tempo esgotado, cancelamento ou
   canal fechado significam negar.
 - O último evento de uma execução é `Finished` ou `Failed`; depois de um cancelamento não vem nenhum.
+- `run` não deixa nenhuma cópia do canal de eventos viva ao retornar: a orquestração espera o canal fechar.
 - Canal de eventos cheio faz o agente esperar. Sem ninguém ouvindo, a execução continua, e todo pedido
   de permissão é negado.
 - Os erros levam variantes, não textos de tela (a tradução fica na interface).

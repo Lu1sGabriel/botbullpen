@@ -37,6 +37,8 @@ pub trait Agent: Send + Sync {
     /// It waits while the channel is full. When nobody receives the events, the run goes on, and
     /// every permission request is denied.
     ///
+    /// No copy of `events` may stay alive after it returns: the caller waits for the channel to close.
+    ///
     /// # Errors
     ///
     /// - [`AgentError::Cancelled`] when the token is cancelled, also while waiting.
@@ -51,16 +53,18 @@ pub trait Agent: Send + Sync {
 
 /// What happened to an event.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Delivery {
+pub(crate) enum Delivery {
     Delivered,
     NobodyIsListening,
     Stopped,
 }
 
 /// Sends an event, waiting while the channel is full, until `should_stop` answers `true`.
-pub(super) fn deliver(
-    events: &SyncSender<AgentEvent>,
-    mut event: AgentEvent,
+///
+/// Used for the events of an agent and for the ones of a whole run.
+pub(crate) fn deliver<Event>(
+    events: &SyncSender<Event>,
+    mut event: Event,
     should_stop: impl Fn() -> bool,
 ) -> Delivery {
     while !should_stop() {

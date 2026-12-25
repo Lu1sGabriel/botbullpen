@@ -1,0 +1,425 @@
+//! The fixed sequence of a run: orchestrate, implement, review.
+//!
+//! Each agent runs in its own thread, with its own bounded channel. The thread that started it
+//! passes its events on to the channel of the run and then waits for its answer, so no event of an
+//! agent can come after its step.
+
+use std::fmt;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use super::prompts::{QueuePosition, implementer_prompt, orchestrator_prompt, reviewer_prompt};
+use super::run_record::{RecordError, RunRecord};
+use super::{
+    RoleAssignment, RunSettings, SettingsError, SnapshotError, Verdict, combine_verdicts,
+    diff_between, parse_verdict, take_snapshot, take_snapshot_since,
+};
+use crate::agents::{
+    Agent, AgentAccess, AgentEvent, AgentKind, AgentTask, CancelToken, Delivery, deliver,
+};
+
+/// The channel between one agent and the sequence. A full one only makes the agent wait.
+const AGENT_EVENTS_CAPACITY: usize = 16;
+
+/// How long the last event is tried when the run is cancelled, counted from the first try. A cancel
+/// that comes after this time ends the wait at once.
+const LAST_EVENT_WAIT: Duration = Duration::from_secs(2);
+
+const PANIC_REASON: &str = "the agent thread panicked";
+
+/// Gives the agent of each kind.
+type Agents<'a> = &'a dyn Fn(AgentKind) -> Arc<dyn Agent>;
+
+/// Who is working. The numbers start at 1 and follow the order of the settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Role {
+    Orchestrator,
+    Implementer(usize),
+    Reviewer(usize),
+}
+
+/// For logs, in English.
+impl fmt::Display for Role {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Orchestrator => write!(formatter, "orchestrator"),
+            Self::Implementer(number) => write!(formatter, "implementer {number}"),
+            Self::Reviewer(number) => write!(formatter, "reviewer {number}"),
+        }
+    }
+}
+
+/// What happens during a run, in order for each role.
+#[derive(Debug)]
+pub enum RunEvent {
+    /// The folder with the evidence of this run exists. Its files appear during the run.
+    RecordCreated(PathBuf),
+    Agent {
+        role: Role,
+        event: AgentEvent,
+    },
+    /// The last event, with the same outcome that [`run_sequence`] returns.
+    Finished(RunOutcome),
+}
+
+/// How a run ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RunOutcome {
+    /// Every reviewer approved, and none of them changed the project.
+    Approved,
+    Rejected,
+    ReviewDidNotHappen(ReviewFailure),
+    /// The agents left the project as it was, so there was nothing to review.
+    NothingChanged,
+    /// The user cancelled before the outcome was known.
+    Stopped,
+    /// The technical reason, in English, for logs.
+    Failed(String),
+}
+
+/// Why there is no valid review.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReviewFailure {
+    MissingVerdict,
+    /// The technical reason, in English, for logs.
+    ReviewerFailed(String),
+    /// The reviewed diff is no longer what is in the project.
+    ReviewerChangedFiles,
+}
+
+/// The text of `verdict.txt`. Only the first line is stable: an identifier that does not depend on the
+/// language of the screen. The technical reason of a failure starts on the second line and can have
+/// several lines, with any text.
+impl fmt::Display for RunOutcome {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Approved => write!(formatter, "approved"),
+            Self::Rejected => write!(formatter, "rejected"),
+            Self::ReviewDidNotHappen(failure) => {
+                write!(formatter, "review_did_not_happen: {failure}")
+            }
+            Self::NothingChanged => write!(formatter, "nothing_changed"),
+            Self::Stopped => write!(formatter, "stopped"),
+            Self::Failed(reason) => write!(formatter, "failed\n{reason}"),
+        }
+    }
+}
+
+impl fmt::Display for ReviewFailure {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::MissingVerdict => write!(formatter, "missing_verdict"),
+            Self::ReviewerFailed(reason) => write!(formatter, "reviewer_failed\n{reason}"),
+            Self::ReviewerChangedFiles => write!(formatter, "reviewer_changed_files"),
+        }
+    }
+}
+
+/// Why the sequence stopped before an outcome.
+#[derive(Debug, thiserror::Error)]
+enum StepError {
+    #[error("the run was cancelled")]
+    Cancelled,
+    #[error(transparent)]
+    Settings(#[from] SettingsError),
+    #[error(transparent)]
+    Record(#[from] RecordError),
+    #[error(transparent)]
+    Snapshot(#[from] SnapshotError),
+    #[error("could not write the prompt: {0}")]
+    Prompt(#[from] getrandom::Error),
+    #[error("the orchestrator answered without a plan")]
+    EmptyPlan,
+    #[error("{role}: {reason}")]
+    Agent { role: Role, reason: String },
+}
+
+/// Runs the whole sequence in `project` and returns how it ended, which is also the last event.
+///
+/// It blocks until every agent has ended, also after a cancel, which can take some seconds. The
+/// evidence goes to a new folder in `.botbullpen/runs/` of the project.
+///
+/// `events` needs a reader in another thread: while the channel is full, the run waits. A cancel
+/// interrupts that wait, and then the last events may be lost. When the receiver is dropped, the run
+/// goes on, and every permission request is denied.
+pub fn run_sequence(
+    request: &str,
+    project: &Path,
+    settings: &RunSettings,
+    agents: &dyn Fn(AgentKind) -> Arc<dyn Agent>,
+    events: &SyncSender<RunEvent>,
+    cancel: &CancelToken,
+) -> RunOutcome {
+    let outcome = match open_record(project, settings) {
+        Ok(record) => {
+            let run = Run {
+                request,
+                project,
+                settings,
+                events,
+                cancel,
+                record: &record,
+            };
+            save_verdict(&record, settle(run.execute(agents), cancel))
+        }
+        Err(error) => settle(Err(error), cancel),
+    };
+    tell_outcome(&outcome, events, cancel);
+    outcome
+}
+
+fn open_record(project: &Path, settings: &RunSettings) -> Result<RunRecord, StepError> {
+    settings.validate()?;
+    Ok(RunRecord::create(project)?)
+}
+
+/// Decides the outcome. After a cancel it is always the same, because the cancel also makes agents
+/// fail and reviews end without a verdict.
+fn settle(result: Result<RunOutcome, StepError>, cancel: &CancelToken) -> RunOutcome {
+    if cancel.is_cancelled() {
+        return RunOutcome::Stopped;
+    }
+    result.unwrap_or_else(|error| RunOutcome::Failed(error.to_string()))
+}
+
+/// An outcome without its evidence is a failure. One that is already bad news stays as it is,
+/// because it tells more than the failure to save it.
+fn save_verdict(record: &RunRecord, outcome: RunOutcome) -> RunOutcome {
+    let Err(error) = record.write("verdict.txt", &outcome.to_string()) else {
+        return outcome;
+    };
+    match outcome {
+        RunOutcome::Stopped | RunOutcome::Failed(_) => outcome,
+        _ => RunOutcome::Failed(error.to_string()),
+    }
+}
+
+/// Nothing depends on the delivery: the caller gets the outcome anyway.
+fn tell_outcome(outcome: &RunOutcome, events: &SyncSender<RunEvent>, cancel: &CancelToken) {
+    let start = Instant::now();
+    deliver(events, RunEvent::Finished(outcome.clone()), || {
+        cancel.is_cancelled() && start.elapsed() >= LAST_EVENT_WAIT
+    });
+}
+
+/// One agent ready to work.
+struct Job {
+    role: Role,
+    agent: Arc<dyn Agent>,
+    task: AgentTask,
+}
+
+/// What the steps of one run share.
+struct Run<'a> {
+    request: &'a str,
+    project: &'a Path,
+    settings: &'a RunSettings,
+    events: &'a SyncSender<RunEvent>,
+    cancel: &'a CancelToken,
+    record: &'a RunRecord,
+}
+
+impl Run<'_> {
+    /// The first snapshot comes before the orchestrator: being read-only is a rule for the agents,
+    /// and what one of them changes against it must reach the diff.
+    fn execute(&self, agents: Agents) -> Result<RunOutcome, StepError> {
+        self.tell(RunEvent::RecordCreated(self.record.folder().to_owned()));
+        self.record.write("request.txt", self.request)?;
+        let before = take_snapshot(self.project)?;
+
+        let plan = self.orchestrate(agents)?;
+        self.implement(agents, &plan)?;
+
+        self.stop_if_cancelled()?;
+        let after = take_snapshot_since(self.project, &before)?;
+        let diff = diff_between(self.project, &before, &after)?;
+        if diff.is_empty() {
+            return Ok(RunOutcome::NothingChanged);
+        }
+        self.record.write("changes.diff", &diff)?;
+
+        let reviews = self.review(agents, &diff)?;
+
+        self.stop_if_cancelled()?;
+        let after_review = take_snapshot_since(self.project, &after)?;
+        let changed_by_reviewers = diff_between(self.project, &after, &after_review)?;
+        combine_reviews(reviews, !changed_by_reviewers.is_empty())
+    }
+
+    fn orchestrate(&self, agents: Agents) -> Result<String, StepError> {
+        let assignment = &self.settings.orchestrator;
+        let prompt = orchestrator_prompt(&assignment.instructions, self.request)?;
+        let plan = self.run_agent(&Job {
+            role: Role::Orchestrator,
+            agent: agents(assignment.agent),
+            task: self.task(assignment, AgentAccess::ReadOnly, prompt),
+        })?;
+        if plan.trim().is_empty() {
+            return Err(StepError::EmptyPlan);
+        }
+        self.record.write("plan.md", &plan)?;
+        Ok(plan)
+    }
+
+    /// One at a time, because they all edit the same folder.
+    fn implement(&self, agents: Agents, plan: &str) -> Result<(), StepError> {
+        let total = self.settings.implementers.len();
+        for (number, assignment) in (1..).zip(&self.settings.implementers) {
+            let position = QueuePosition { number, total };
+            let prompt =
+                implementer_prompt(&assignment.instructions, self.request, plan, position)?;
+            self.run_agent(&Job {
+                role: Role::Implementer(number),
+                agent: agents(assignment.agent),
+                task: self.task(assignment, AgentAccess::CanEdit, prompt),
+            })?;
+        }
+        Ok(())
+    }
+
+    /// All at the same time. Returns when the last one ends, with one result for each.
+    fn review(
+        &self,
+        agents: Agents,
+        diff: &str,
+    ) -> Result<Vec<Result<Verdict, StepError>>, StepError> {
+        let mut jobs = Vec::with_capacity(self.settings.reviewers.len());
+        for (number, assignment) in (1..).zip(&self.settings.reviewers) {
+            let prompt = reviewer_prompt(&assignment.instructions, self.request, diff)?;
+            jobs.push(Job {
+                role: Role::Reviewer(number),
+                agent: agents(assignment.agent),
+                task: self.task(assignment, AgentAccess::ReadOnly, prompt),
+            });
+        }
+
+        Ok(thread::scope(|scope| {
+            let reviews: Vec<_> = (1..)
+                .zip(&jobs)
+                .map(|(number, job)| (job.role, scope.spawn(move || self.review_once(number, job))))
+                .collect();
+            reviews
+                .into_iter()
+                .map(|(role, review)| review.join().unwrap_or_else(|_| Err(panicked(role))))
+                .collect()
+        }))
+    }
+
+    /// Saves the review at once, so it is not lost when another reviewer never ends.
+    fn review_once(&self, number: usize, job: &Job) -> Result<Verdict, StepError> {
+        let review = self.run_agent(job)?;
+        self.record.write(&format!("review-{number}.md"), &review)?;
+        Ok(parse_verdict(&review))
+    }
+
+    fn task(&self, assignment: &RoleAssignment, access: AgentAccess, prompt: String) -> AgentTask {
+        AgentTask {
+            prompt,
+            cwd: self.project.to_owned(),
+            model: assignment.model.clone(),
+            access,
+            mode: self.settings.mode,
+            use_mcp_servers: access == AgentAccess::CanEdit
+                && self.settings.implementers_use_mcp_servers,
+        }
+    }
+
+    /// Runs one agent until it returns, unless the run is already cancelled.
+    fn run_agent(&self, job: &Job) -> Result<String, StepError> {
+        self.stop_if_cancelled()?;
+        let (sender, events) = sync_channel(AGENT_EVENTS_CAPACITY);
+        let answer = thread::scope(|scope| {
+            // The sender moves to the thread, so the channel closes when the agent ends.
+            let agent = scope.spawn(move || job.agent.run(&job.task, &sender, self.cancel));
+            self.pass_on(job.role, events);
+            agent.join()
+        });
+        match answer {
+            Ok(Ok(answer)) => Ok(answer),
+            Ok(Err(error)) => Err(StepError::Agent {
+                role: job.role,
+                reason: error.to_string(),
+            }),
+            Err(_) => {
+                // The agent could not tell its own end.
+                self.tell(RunEvent::Agent {
+                    role: job.role,
+                    event: AgentEvent::Failed(PANIC_REASON.to_owned()),
+                });
+                Err(panicked(job.role))
+            }
+        }
+    }
+
+    /// Passes the events of one agent on until it ends. When that is not possible anymore, it drops
+    /// the receiver: the permission requests still in the channel are denied, and the agent learns
+    /// that nobody is listening.
+    fn pass_on(&self, role: Role, events: Receiver<AgentEvent>) {
+        for event in events {
+            if self.tell(RunEvent::Agent { role, event }) != Delivery::Delivered {
+                return;
+            }
+        }
+    }
+
+    /// Waits while the channel is full, until a cancel.
+    fn tell(&self, event: RunEvent) -> Delivery {
+        deliver(self.events, event, || self.cancel.is_cancelled())
+    }
+
+    fn stop_if_cancelled(&self) -> Result<(), StepError> {
+        if self.cancel.is_cancelled() {
+            return Err(StepError::Cancelled);
+        }
+        Ok(())
+    }
+}
+
+fn panicked(role: Role) -> StepError {
+    StepError::Agent {
+        role,
+        reason: PANIC_REASON.to_owned(),
+    }
+}
+
+/// Joins what the reviewers answered. A reviewer that failed counts as one without a verdict.
+///
+/// # Errors
+///
+/// When a review could not be saved.
+fn combine_reviews(
+    reviews: Vec<Result<Verdict, StepError>>,
+    reviewers_changed_files: bool,
+) -> Result<RunOutcome, StepError> {
+    let mut verdicts = Vec::with_capacity(reviews.len());
+    let mut failures = Vec::new();
+    for review in reviews {
+        match review {
+            Ok(verdict) => verdicts.push(verdict),
+            Err(failure @ StepError::Agent { .. }) => {
+                verdicts.push(Verdict::Missing);
+                failures.push(failure.to_string());
+            }
+            Err(error) => return Err(error),
+        }
+    }
+
+    if reviewers_changed_files {
+        return Ok(RunOutcome::ReviewDidNotHappen(
+            ReviewFailure::ReviewerChangedFiles,
+        ));
+    }
+    Ok(match combine_verdicts(&verdicts) {
+        Verdict::Approved => RunOutcome::Approved,
+        Verdict::Rejected => RunOutcome::Rejected,
+        Verdict::Missing if failures.is_empty() => {
+            RunOutcome::ReviewDidNotHappen(ReviewFailure::MissingVerdict)
+        }
+        Verdict::Missing => {
+            RunOutcome::ReviewDidNotHappen(ReviewFailure::ReviewerFailed(failures.join("; ")))
+        }
+    })
+}
