@@ -66,14 +66,16 @@ pub fn unreviewed_staged_files(
     };
     let mut unreviewed = Vec::new();
     for path in unknown {
-        let is_known = match now.git.staged(path) {
-            Some(Staged::Object(object)) => {
-                committed.get(path) == Some(object)
-                    || is_reviewed_with_another_case(path, object)
-                    || is_pointer_of(object, path, [before, after, now], &runner)?
-            }
+        let is_known = if let Some(Staged::Object(object)) = now.git.staged(path) {
+            committed.get(path) == Some(object)
+                || is_reviewed_with_another_case(path, object)
+                || is_pointer_of(object, path, [before, after, now], &runner)?
+        } else {
             // A removal, which changes nothing when the last commit does not have the file.
-            _ => !committed.contains_key(path),
+            let name = name_without_case(path);
+            let [files_before, files_after] = &files_by_name;
+            !committed.contains_key(path)
+                || files_before.contains_key(&name) && !files_after.contains_key(&name)
         };
         if !is_known {
             unreviewed.push(path.clone());

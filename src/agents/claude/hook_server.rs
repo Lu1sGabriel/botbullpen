@@ -140,8 +140,8 @@ impl HookServer {
     /// - the artifacts, which publish a page.
     ///
     /// The tools that read files cannot open the secret files, nor anything outside of the folder of the
-    /// task, except what Claude itself uses in `~/.claude`, as the rules. Claude only promises its best effort for the ones that search, and a command of a task that
-    /// edits can still read anything.
+    /// task, except what Claude itself uses in `~/.claude`, as the rules. Claude only promises its best
+    /// effort for the ones that search, and a command of a task that edits can still read anything.
     pub(super) fn settings(&self, access: AgentAccess) -> String {
         // `//` is the root of the file system, on every drive.
         let secret_files: Vec<String> = SECRET_FILE_PATTERNS

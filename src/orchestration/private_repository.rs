@@ -138,7 +138,8 @@ impl<'a> PrivateRepository<'a> {
                 .args(["-c", "fastimport.unpackLimit=0"])
                 .args(["-c", "core.protectNTFS=false"])
                 .args(["-c", "core.protectHFS=false"])
-                .args(["fast-import", "--quiet", "--done"]),
+                // The search for similar contents takes longer than reading the files.
+                .args(["fast-import", "--quiet", "--done", "--depth=0"]),
             write,
         )
     }

@@ -204,9 +204,16 @@ impl ProjectWalk<'_> {
                 .hidden
                 .add_from_disk(root, &path, NotShownReason::SecretFile)?;
         } else if is_ignored && !self.is_wanted(&path) {
-            found
-                .hidden
-                .add_from_disk(root, &path, NotShownReason::Ignored)?;
+            if kind == FileKind::Link && !is_covered {
+                // As with a folder: nobody knows what changed behind it.
+                found
+                    .hidden
+                    .add(&path, NotShownReason::Ignored, DiskState::Unknown);
+            } else {
+                found
+                    .hidden
+                    .add_from_disk(root, &path, NotShownReason::Ignored)?;
+            }
         } else {
             if kind == FileKind::Link && can_lead_anywhere(root, &root.join(&path)) {
                 found

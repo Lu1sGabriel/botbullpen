@@ -248,7 +248,7 @@ fn store(git: &mut dyn Write, number: usize, content: &Content) -> io::Result<St
             if let Some(text) = with_unix_lines {
                 stored.has_unix_lines_apart = true;
                 let windows_lines = exact.len() - text.len();
-                let lines = text.iter().filter(|byte| **byte == b'\n').count();
+                let lines = text.split(|byte| *byte == b'\n').count() - 1;
                 stored.has_mixed_lines = lines > windows_lines;
                 write_object(git, stored.mark_with_unix_lines(), text)?;
             }

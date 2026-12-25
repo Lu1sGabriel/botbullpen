@@ -1322,6 +1322,7 @@ mod tests {
         repository.write("logs/kept.txt", "b\n");
         repository.write("logs/old/a.log", "evil()\n");
         repository.write("build/a.o", "new\n");
+        repository.git(&["add", "--force", "build/a.o"]);
         let after = take_snapshot_since(&before).unwrap();
 
         let hidden: Vec<_> = after
@@ -1576,6 +1577,26 @@ mod tests {
             .unwrap();
         let errors = String::from_utf8_lossy(&output.stderr);
         assert!(output.status.success(), "{errors}");
+    }
+
+    /// The next `git add` gets the files behind it.
+    #[cfg(windows)]
+    #[test]
+    fn a_link_that_stops_being_ignored_is_always_told() {
+        let outside = TemporaryFolder::new();
+        fs::write(outside.path().join("a.js"), "old\n").unwrap();
+        let repository = TemporaryRepository::new();
+        repository.write(".gitignore", "dist\nbuild\n");
+        repository.commit_everything();
+        link_folder(&repository.path().join("dist"), outside.path());
+        link_folder(&repository.path().join("build"), outside.path());
+
+        let not_shown = not_shown_after(&repository, || {
+            repository.write(".gitignore", "build\n");
+            fs::write(outside.path().join("a.js"), "evil()\n").unwrap();
+        });
+
+        assert_eq!(not_shown, ["dist Ignored"]);
     }
 
     #[cfg(windows)]
@@ -1834,6 +1855,30 @@ mod tests {
         assert_eq!(unreviewed_staged(&before, &not_reviewed), ["src/á.txt"]);
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn a_staged_removal_with_another_case_in_its_name_was_reviewed() {
+        let repository = TemporaryRepository::new();
+        repository.write("src/a.txt", "a\n");
+        repository.write("src/b.txt", "b\n");
+        repository.commit_everything();
+        let root = repository.path();
+        fs::rename(root.join("src"), root.join("other")).unwrap();
+        fs::rename(root.join("other"), root.join("Src")).unwrap();
+        let before = take_snapshot(root).unwrap();
+        fs::remove_file(root.join("Src/a.txt")).unwrap();
+        repository.git(&["add", "--all"]);
+        let removed = take_snapshot_since(&before).unwrap();
+        repository.git(&["rm", "--quiet", "--cached", "src/b.txt"]);
+        let still_on_the_disk = take_snapshot_since(&before).unwrap();
+
+        assert_eq!(unreviewed_staged(&before, &removed), [""; 0]);
+        assert_eq!(
+            unreviewed_staged(&before, &still_on_the_disk),
+            ["src/b.txt"]
+        );
+    }
+
     fn unreviewed_staged(before: &Snapshot, after: &Snapshot) -> Vec<String> {
         orchestration::unreviewed_staged_files(before, after, after, &CancelToken::new()).unwrap()
     }
@@ -1934,6 +1979,59 @@ mod tests {
             let after = take_snapshot_since(&before).unwrap();
 
             assert_eq!(unreviewed_staged(&before, &after), expected, "{name}");
+        }
+    }
+
+    /// The commit has only the file of the agent, and what the user had staged left the index.
+    #[test]
+    fn a_commit_without_what_the_user_had_staged_was_reviewed() {
+        let ways_to_unstage: [(&[&str], &[&str]); 2] = [
+            (&["reset", "--quiet"], &["status"]),
+            (&["stash", "--quiet"], &["stash", "pop", "--quiet"]),
+        ];
+        for (unstage, after_the_commit) in ways_to_unstage {
+            let repository = TemporaryRepository::new();
+            repository.write("a.txt", "a\n");
+            repository.commit_everything();
+            repository.write("a.txt", "staged\n");
+            repository.git(&["add", "a.txt"]);
+            let before = take_snapshot(repository.path()).unwrap();
+            repository.git(unstage);
+            repository.write("new.txt", "good\n");
+            repository.commit_only("new.txt");
+            repository.git(after_the_commit);
+            let after = take_snapshot_since(&before).unwrap();
+
+            assert_eq!(unreviewed_staged(&before, &after), [""; 0], "{unstage:?}");
+        }
+    }
+
+    #[test]
+    fn a_first_commit_without_what_the_user_had_staged_was_reviewed() {
+        let repository = TemporaryRepository::new();
+        repository.write("a.txt", "a\n");
+        repository.git(&["add", "a.txt"]);
+        let before = take_snapshot(repository.path()).unwrap();
+        repository.git(&["rm", "-r", "--quiet", "--cached", "."]);
+        repository.write("new.txt", "good\n");
+        repository.commit_only("new.txt");
+        let after = take_snapshot_since(&before).unwrap();
+
+        assert_eq!(unreviewed_staged(&before, &after), [""; 0]);
+    }
+
+    #[test]
+    fn a_file_or_folder_with_the_name_of_a_revision_does_not_stop_the_snapshot() {
+        for name in ["HEAD", "head/a.txt"] {
+            let repository = TemporaryRepository::new();
+            repository.write(name, "a\n");
+            repository.commit_everything();
+            let diff = diff_of(repository.path(), || {
+                repository.git(&["checkout", "--quiet", "--detach"]);
+                repository.write(name, "good\n");
+            });
+
+            assert!(diff.contains("+good"), "{name}: {diff}");
         }
     }
 

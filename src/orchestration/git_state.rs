@@ -93,6 +93,8 @@ impl GitState {
                 "--name-only",
                 "-z",
                 "HEAD",
+                // A file can have this name too.
+                "--",
             ]))?;
             texts(&paths).collect()
         } else {

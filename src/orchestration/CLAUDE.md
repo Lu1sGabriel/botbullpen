@@ -123,20 +123,21 @@ mudança. Por isso:
 - Os agentes podem escrever na pasta temporária. O nome de cada objeto fica na memória, e `git index-pack`
   calcula todos de novo a partir do pacote antes do diff: um objeto trocado passa a faltar, e o diff falha.
 - As árvores guardam o texto com fim de linha de Unix, para uma troca de fim de linha não encher o diff. Os
-  arquivos em que ele mudou entram em `not_shown`, e também um que tenha os dois tipos: nele não dá para saber
-  que linhas mudaram.
+  arquivos em que ele mudou entram em `not_shown`, e também um que já existia e tenha os dois tipos: nele
+  não dá para saber que linhas mudaram. Um arquivo de texto novo com os dois tipos aparece inteiro no diff.
 - Um arquivo é binário pelo conteúdo (um byte nulo no começo, como no Git) ou por passar de 16 MB. O conteúdo
   dos grandes não é guardado, só o nome do objeto.
 - Do que é ignorado, vale a regra da primeira foto: o que já estava na foto continua nela, mesmo que passe a
   ser ignorado, e o que estava ignorado é do usuário e nunca entra. `info/exclude` e a lista global são lidos
   uma vez, no começo. Um `.gitignore` do projeto vale como está em cada foto: o que um agente esconder nele
-  aparece em `not_shown`. Uma pasta que estava ignorada e que nenhuma regra cobre mais fica sempre em
-  `not_shown`: o próximo `git add` leva o que há nela, e ninguém sabe o que mudou dentro.
+  aparece em `not_shown`. Uma pasta ou um link que estava ignorado e que nenhuma regra cobre mais
+  fica sempre em `not_shown`: o próximo `git add` pode levar o que há ali, e ninguém sabe o que mudou dentro.
 - No Windows e no macOS, os nomes do índice são comparados com os do disco sem olhar maiúsculas: o Git guarda
   o primeiro nome (`Bin/x`) mesmo que a pasta passe a ser `bin`.
 - Nenhum link é seguido. Junção do Windows, link absoluto para uma pasta, link que leva para fora do
   repositório e link quebrado estão sempre em `not_shown`, porque não dá para saber se o que está atrás deles
-  mudou. O teste com links simbólicos só roda fora do Windows, e ainda não foi executado.
+  mudou. A exceção é um link que o Git ignora: só entra quando surge, some, muda de destino ou deixa de ser
+  ignorado. O teste com links simbólicos só roda fora do Windows, e ainda não foi executado.
 - A foto cobre o repositório inteiro, mesmo quando o projeto é uma subpasta dele, e nunca escreve no
   repositório do usuário.
 - A comparação do que está preparado para o commit aceita quatro formas do mesmo conteúdo: igual ao disco,
@@ -146,9 +147,15 @@ mudança. Por isso:
   programa encerrado à força: só as que têm o nome e a trava do programa, com a trava livre.
 
 Medido com 20 mil arquivos pequenos, em compilação de depuração: de 1,5 a 2,3 s por foto, de 0,5 a 0,8 s
-pelo diff e de 6 a 8 s pela execução inteira com agentes falsos.
+pelo diff e de 5 a 8 s pela execução inteira com agentes falsos, com o computador livre; em uso, de 12 a 16 s.
+`git fast-import` roda com `--depth=0`: a procura de conteúdos parecidos custava mais que a leitura. Com 100
+arquivos binários de 12 MB, a execução foi de 243 s para 65 s.
 
 Limites:
+- Um processo que sobreviva ao agente pode mudar o repositório privado enquanto o Git trabalha nele, e conferir
+  os objetos não protege disso. Medido com um agente falso, que não tem um grupo: um laço que gravava
+  `* -diff` em `info/attributes` tirou o texto do diff, e a aprovação saiu sem aviso. No Windows, o processo
+  teria de escapar do Job Object; nos outros sistemas, basta se soltar (`cmd &`).
 - A lista de segredos vale para nomes de arquivo, então o conteúdo de uma pasta `.env/` entra no diff.
 - De uma pasta que continua ignorada só se percebe se ela surgiu ou sumiu. De um arquivo ignorado ou de segredo, só o
   tamanho e a data: uma edição que restaure os dois não é percebida, e gravar o mesmo conteúdo de novo conta
@@ -159,6 +166,8 @@ Limites:
 - O conteúdo de um commit que já não está no disco nem no índice é avisado (`CurrentCommit`), não revisado.
 - O que o usuário tinha preparado e saiu do índice (`git reset`, `git stash`) é avisado (`Staged`). Se o commit
   também mudou, só o commit é avisado.
+- Um ponteiro do Git LFS ou um submódulo que muda e tem outra caixa no índice e no disco conta como não
+  revisado: a comparação sem olhar maiúsculas vale só para o conteúdo e a remoção de arquivos.
 - Um arquivo preparado com um filtro do usuário, `ident` ou `working-tree-encoding` conta como não revisado,
   porque o Git guarda outro conteúdo.
 - Fluxos alternativos do NTFS não são vistos. Trocar só maiúsculas em um nome aparece como um arquivo

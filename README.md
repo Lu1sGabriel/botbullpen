@@ -96,7 +96,8 @@ e no resultado:
 
 - arquivos binários e os com mais de 16 MB;
 - mudanças de fim de linha (de Windows ou de Unix): o diff mostra só o que mudou no texto. Um arquivo que
-  mistura os dois tipos é listado sempre que muda;
+  já existia e mistura os dois tipos é listado sempre que muda. Um arquivo de texto novo com os dois tipos
+  entra inteiro no diff, sem aviso;
 - arquivos de segredo (`.env`, `.env.*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa*`, `id_ed25519*`,
   `*credentials*.json`). A lista vale para nomes de arquivo: o conteúdo de uma pasta `.env/` entra no diff;
 - arquivos e pastas ignorados pelo Git que surgiram, sumiram ou mudaram. De uma pasta que já era ignorada,
@@ -105,7 +106,8 @@ e no resultado:
 - submódulos e repositórios aninhados com outro commit, ou que surgiram ou sumiram. Os arquivos deles entram
   no diff como os outros;
 - atalhos para outra pasta (junções do Windows) e links que levam para fora do repositório ou a lugar nenhum. O
-  programa não os segue e os lista em toda execução.
+  programa não os segue e os lista em toda execução. A exceção é um link que o Git ignora: só é
+  listado quando surge, some, muda de destino ou deixa de ser ignorado.
 
 O diff mostra o que está no disco, não o que o Git guardaria: filtros, Git LFS e `.gitattributes` não mudam
 nada nele.
@@ -127,7 +129,10 @@ disco não foi revisado.
 
 - o que o agente fizer fora do repositório do projeto, ou em outras partes de `.git`;
 - uma mudança em um arquivo ignorado ou de segredo que mantenha o tamanho e a data;
-- um conteúdo escondido em um fluxo alternativo do NTFS (`arquivo.txt:outro`).
+- um conteúdo escondido em um fluxo alternativo do NTFS (`arquivo.txt:outro`);
+- um processo que sobreviva ao agente e mexa nas cópias temporárias enquanto o Git as compara: ele pode
+  esconder uma mudança do diff. No Windows, teria de escapar do grupo que termina com o agente; nos outros
+  sistemas, basta se soltar (`cmd &`).
 
 **Arquivos de segredo:**
 
@@ -183,8 +188,10 @@ não são achados, e este exemplo não tem opção para informar o caminho.
   "aprovado" e sobreviver ao `parar`.
 - Cada execução lê todos os arquivos três vezes e guarda uma cópia de cada vez na pasta temporária do
   sistema, menos dos que passam de 16 MB. As cópias são apagadas no fim; se o programa for encerrado à força,
-  na próxima execução. Medido, sem contar os agentes: de 6 a 8 segundos no total com 20 mil arquivos pequenos. A
-  primeira leitura depois de ligar o computador demora mais, por causa do antivírus.
+  na próxima execução. Medido em um computador, sem contar os agentes, com 20 mil arquivos pequenos: de 5 a
+  8 segundos no total com ele livre, e de 12 a 16 com ele em uso. Na primeira leitura, por causa do antivírus,
+  de 24 a 39. Muitos arquivos binários de até 16 MB pesam mais: com 100 deles, de 12 MB, foram de 65
+  a 80 segundos.
 - **O "só leitura" não é garantido no `agy`.** A proteção é o programa negar o que o `agy` pergunta, e
   uma regra `allow` ou `toolPermission: "always-proceed"` nas suas configurações libera sem pergunta.
   Se os arquivos mudarem durante a revisão, ela não vale.
