@@ -8,6 +8,7 @@ instalado, com a conta dele.
 - `protocol.rs`: monta e traduz as mensagens do Agent Client Protocol (ACP) versão 1, que são JSON-RPC,
   uma por linha. Escolhe o modo da sessão e a resposta de cada pedido de permissão. Não faz entrada nem
   saída.
+- `limits.rs`: executa `agy usage --json` e traduz os limites de uso.
 - `session.rs`: `GeminiAgent`, que executa uma tarefa: inicia `agy acp`, abre a sessão, escolhe modelo e
   modo, envia o pedido, segue as mensagens até a resposta e encerra a sessão.
 
@@ -62,6 +63,17 @@ do programa não conheça o protocolo do `agy`. Por padrão o Gemini é o reviso
 - Tudo isso leva perto de 2 segundos e no máximo 5. Depois o processo é encerrado à força.
 - Quem cancela precisa esperar `run` voltar antes de fechar o programa. Se o BotBullpen for encerrado no
   meio de um turno, o trabalho para, mas a conversa fica marcada como interrompida.
+
+## Limites de uso
+- Depois de uma resposta, e com a conversa já encerrada, o adaptador roda `agy usage --json` na pasta da
+  tarefa. Ele não cria conversa nem gasta tokens. Levou de 3 a 4 segundos.
+- A saída é uma linha: `command.data.groups[].buckets[]`, com `window` (`5h` ou `weekly`),
+  `remaining_fraction` e `reset_time`, que pode faltar. Só vale o grupo `Gemini Models`. Usado = 100 menos
+  o restante. Data vazia ou de 1970 é sem data.
+- O programa imprime a linha e sai sozinho pouco depois; o adaptador espera a saída, dentro do mesmo
+  limite. Passado o limite, ou no cancelamento, o processo é encerrado.
+- Medido em uma pasta vazia: o comando não deixa nenhum arquivo nela. Isso importa porque um arquivo
+  novo no projeto invalidaria a revisão.
 
 ## Mensagens
 - A resposta é o texto depois da última ferramenta. O texto de antes vira evento, mas não faz parte dela:

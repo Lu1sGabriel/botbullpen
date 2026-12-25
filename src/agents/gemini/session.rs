@@ -6,12 +6,13 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
+use super::limits::read_gemini_usage;
 use super::protocol::{
     AUTOMATIC_MODE, GeminiMessage, MANUAL_MODE, PROTOCOL_VERSION, PermissionAsked, another_model,
     cancelled_permission, error_response, gemini_mode_id, initialize_params, model_option,
     parse_gemini_message, permission_result, request, response,
 };
-use crate::agents::adapter::{tell, tell_the_end};
+use crate::agents::adapter::{tell, tell_quota, tell_the_end};
 use crate::agents::{
     Agent, AgentAccess, AgentError, AgentEvent, AgentTask, CancelToken, Decision, JsonLinesProcess,
     PermissionRequest,
@@ -99,6 +100,11 @@ impl Agent for GeminiAgent {
             conversation.end();
             result
         });
+        // Only after the conversation ended, and only for an answer.
+        if result.is_ok() {
+            let usage = read_gemini_usage(&self.program, &task.cwd, cancel);
+            tell_quota(events, cancel, usage);
+        }
         tell_the_end(events, cancel, result)
     }
 }

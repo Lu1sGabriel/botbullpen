@@ -2,12 +2,12 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, sync_channel};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use std::{env, fs, thread};
 
 use botbullpen::agents::{
     Agent, AgentAccess, AgentError, AgentEvent, AgentMode, AgentTask, CancelToken, ClaudeAgent,
-    Decision, PermissionRequest, QuotaWindow, WindowKind,
+    Decision, PermissionRequest, QuotaWindow, ResetTime, WindowKind,
 };
 use serde_json::{Value, json};
 
@@ -43,14 +43,19 @@ fn task(steps: &Value, access: AgentAccess, mode: AgentMode) -> AgentTask {
 }
 
 fn start(task: AgentTask, waiting_events: usize) -> Run {
+    start_agent(
+        ClaudeAgent::new(PathBuf::from(FAKE_AGENT)),
+        task,
+        waiting_events,
+    )
+}
+
+fn start_agent(agent: ClaudeAgent, task: AgentTask, waiting_events: usize) -> Run {
     let (event_sender, events) = sync_channel(waiting_events);
     let (result_sender, result) = sync_channel(1);
     let cancel = CancelToken::new();
     let run_cancel = cancel.clone();
-    thread::spawn(move || {
-        let agent = ClaudeAgent::new(PathBuf::from(FAKE_AGENT));
-        result_sender.send(agent.run(&task, &event_sender, &run_cancel))
-    });
+    thread::spawn(move || result_sender.send(agent.run(&task, &event_sender, &run_cancel)));
     Run {
         events,
         result,
@@ -190,7 +195,7 @@ fn returns_the_answer_and_tells_every_step() {
         &[QuotaWindow {
             kind: WindowKind::Weekly,
             used_percent: 42,
-            resets_at: Some("1800000000".to_owned()),
+            resets_at: Some(ResetTime::UnixSeconds(1_800_000_000)),
         }]
     );
 }
@@ -471,4 +476,198 @@ fn the_address_of_the_hook_never_reaches_the_events() {
         .and_then(|(_, rest)| rest.split_once('/'))
         .expect("the address of the hook");
     assert!(path.starts_with("<hidden>"), "{path}");
+}
+
+/// The folder of a task and, apart from it, the folder where the limits are asked.
+struct UsageSetup {
+    project: TemporaryFolder,
+    neutral: TemporaryFolder,
+}
+
+impl UsageSetup {
+    fn new(usage_steps: &Value) -> Self {
+        let neutral = TemporaryFolder::new();
+        let file = neutral.path().join("usage_steps.json");
+        fs::write(file, usage_steps.to_string()).expect("a new file");
+        Self {
+            project: TemporaryFolder::new(),
+            neutral,
+        }
+    }
+
+    fn start(&self, steps: &Value) -> Run {
+        let task = AgentTask {
+            cwd: self.project.path().to_owned(),
+            ..task(steps, AgentAccess::CanEdit, AgentMode::Manual)
+        };
+        let agent = ClaudeAgent::new(PathBuf::from(FAKE_AGENT))
+            .with_usage_folder(self.neutral.path().to_owned());
+        start_agent(agent, task, 64)
+    }
+
+    /// A run that answers `done`.
+    fn start_answering(&self) -> Run {
+        self.start(&json!([started("default"), answers("done")]))
+    }
+
+    fn marker(&self) -> PathBuf {
+        self.neutral.path().join("usage_asked.txt")
+    }
+}
+
+/// Whether the process that held the lock ended.
+fn is_free(lock: &Path) -> bool {
+    fs::File::open(lock).is_ok_and(|file| file.try_lock().is_ok())
+}
+
+fn assert_done_without_quota(run: Run) {
+    let (result, events) = run.finish();
+
+    assert_eq!(result.expect("an answer"), "done");
+    assert!(
+        matches!(
+            events.as_slice(),
+            [AgentEvent::Started { .. }, AgentEvent::Finished]
+        ),
+        "{events:?}"
+    );
+}
+
+#[test]
+fn tells_the_limits_after_the_answer() {
+    let report: Value =
+        serde_json::from_str(include_str!("fixtures/claude/usage.json")).expect("a JSON fixture");
+    let setup = UsageSetup::new(&json!([{ "print": report }]));
+
+    let (result, events) = setup.start_answering().finish();
+
+    assert_eq!(result.expect("an answer"), "done");
+    let [
+        AgentEvent::Started { .. },
+        AgentEvent::Quota(quota),
+        AgentEvent::Finished,
+    ] = events.as_slice()
+    else {
+        panic!("unexpected events: {events:?}");
+    };
+    assert_eq!(
+        quota,
+        &[QuotaWindow {
+            kind: WindowKind::Weekly,
+            used_percent: 3,
+            resets_at: Some(ResetTime::Iso8601("2026-12-27T12:00:00+00:00".to_owned())),
+        }]
+    );
+}
+
+/// A skill or command of the project can take the place of `/usage` or `/cost`, and nothing tells
+/// it before it runs. So the question goes to a CLI without customizations and without tools, away
+/// from the project, and the CLI of the task gets nothing after its answer.
+#[test]
+fn asks_the_limits_where_no_custom_item_can_answer() {
+    let setup = UsageSetup::new(&json!([{ "exit": true }]));
+    let extra_input = setup.project.path().join("extra_input.txt");
+    let steps = json!([
+        { "print": {
+            "type": "system", "subtype": "init", "model": "test", "permissionMode": "default",
+            "slash_commands": ["usage", "cost"],
+        } },
+        answers("done"),
+        { "record_next_input": extra_input },
+    ]);
+
+    assert_done_without_quota(setup.start(&steps));
+
+    assert!(!extra_input.exists(), "the task's CLI got another message");
+    let marker = fs::read_to_string(setup.marker()).expect("the limits were asked");
+    let arguments: Vec<String> = serde_json::from_str(&marker).expect("the arguments");
+    assert_eq!(
+        arguments,
+        [
+            "-p",
+            "--input-format",
+            "stream-json",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--safe-mode",
+            "--tools",
+            "",
+            "--strict-mcp-config",
+            "--setting-sources",
+            "user",
+            "--no-session-persistence",
+            "--permission-mode",
+            "default",
+        ]
+    );
+}
+
+#[test]
+fn a_usage_query_that_fails_keeps_the_answer() {
+    let failures = [
+        json!([{ "exit": true }]),
+        json!([{ "print_garbage": true }, { "exit": true }]),
+        json!([says("Unknown command: /usage")]),
+        json!([answers("no report")]),
+    ];
+    for usage_steps in failures {
+        let setup = UsageSetup::new(&usage_steps);
+
+        assert_done_without_quota(setup.start_answering());
+
+        assert!(setup.marker().exists(), "{usage_steps}");
+    }
+}
+
+#[test]
+fn a_usage_query_that_hangs_is_given_up() {
+    let lock_folder = TemporaryFolder::new();
+    let lock = lock_folder.path().join("lock");
+    let setup = UsageSetup::new(&json!([{ "print_garbage": true }, { "hang_holding": lock }]));
+    let start = Instant::now();
+
+    assert_done_without_quota(setup.start_answering());
+
+    // The limit is 10 seconds, and the fake CLI ends by itself only after 60.
+    let waited = start.elapsed();
+    assert!(waited < Duration::from_secs(30), "{waited:?}");
+    assert!(is_free(&lock), "the CLI is still running");
+}
+
+#[test]
+fn a_cancel_during_the_usage_query_returns_quickly() {
+    let lock_folder = TemporaryFolder::new();
+    let lock = lock_folder.path().join("lock");
+    let setup = UsageSetup::new(&json!([{ "hang_holding": lock }]));
+    let run = setup.start_answering();
+    let start = Instant::now();
+    while !lock.exists() {
+        assert!(start.elapsed() < DEADLINE, "the query did not start");
+        thread::sleep(Duration::from_millis(20));
+    }
+
+    let cancelled_at = Instant::now();
+    run.cancel.cancel();
+    let result = run.result();
+
+    assert!(matches!(result, Err(AgentError::Cancelled)), "{result:?}");
+    // Less than the time limit of the query.
+    let waited = cancelled_at.elapsed();
+    assert!(waited < Duration::from_secs(8), "{waited:?}");
+    assert!(is_free(&lock), "the CLI is still running");
+}
+
+#[test]
+fn does_not_ask_for_the_limits_after_a_failed_run() {
+    let setup = UsageSetup::new(&json!([]));
+    let steps = json!([
+        started("default"),
+        { "print": { "type": "result", "subtype": "error_during_execution", "is_error": true } },
+    ]);
+
+    let (result, _) = setup.start(&steps).finish();
+
+    assert!(matches!(result, Err(AgentError::Agent(_))), "{result:?}");
+    assert!(!setup.marker().exists());
 }

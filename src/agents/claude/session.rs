@@ -1,20 +1,23 @@
 //! One turn of Claude: starts the CLI, sends the prompt and follows it until the answer.
 
+use std::env;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::SyncSender;
 
 use super::hook_server::{HookServer, is_already_reported};
+use super::limits::read_claude_usage;
 use super::protocol::{
     AUTOMATIC_MODE, ClaudeSignal, MANUAL_MODE, claude_arguments, parse_claude_message,
     requested_mode, user_message,
 };
-use crate::agents::adapter::{tell, tell_the_end};
+use crate::agents::adapter::{tell, tell_quota, tell_the_end};
 use crate::agents::{Agent, AgentError, AgentEvent, AgentTask, CancelToken, JsonLinesProcess};
 
 /// Runs each task in a new process of the user's own Claude Code CLI.
 #[derive(Debug, Clone)]
 pub struct ClaudeAgent {
     program: PathBuf,
+    usage_folder: PathBuf,
 }
 
 impl ClaudeAgent {
@@ -22,7 +25,22 @@ impl ClaudeAgent {
     /// returns it.
     #[must_use]
     pub fn new(program: PathBuf) -> Self {
-        Self { program }
+        Self {
+            program,
+            usage_folder: env::temp_dir(),
+        }
+    }
+
+    /// Changes the folder where the usage limits are asked, which is the temporary folder of the
+    /// system. It should not be the folder of a task, whose files an agent changes. An agent, or
+    /// another user of the computer, may be able to write in the temporary folder too: that is why
+    /// the settings of the folder are not loaded.
+    #[must_use]
+    pub fn with_usage_folder(self, usage_folder: PathBuf) -> Self {
+        Self {
+            usage_folder,
+            ..self
+        }
     }
 }
 
@@ -40,6 +58,11 @@ impl Agent for ClaudeAgent {
             is_mode_confirmed: false,
         };
         let result = turn.run(&self.program);
+        // Only after the CLI of the task ended, and only for an answer.
+        if result.is_ok() {
+            let usage = read_claude_usage(&self.program, &self.usage_folder, cancel);
+            tell_quota(events, cancel, usage);
+        }
         tell_the_end(events, cancel, result)
     }
 }

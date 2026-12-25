@@ -94,11 +94,32 @@ pub enum WindowKind {
     Weekly,
 }
 
+/// A percentage of a usage limit as a whole number between 0 and 100.
+pub(super) fn whole_percent(percent: f64) -> u8 {
+    let percent = percent.round().clamp(0.0, 100.0);
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the value is between 0 and 100"
+    )]
+    let percent = percent as u8;
+    percent
+}
+
+/// When a usage limit renews, in the format of the source that told it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ResetTime {
+    /// A date and time, such as `2026-12-28T14:25:38Z`.
+    Iso8601(String),
+    /// Seconds since 1970.
+    UnixSeconds(u64),
+}
+
 /// How much of one usage limit was consumed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QuotaWindow {
     pub kind: WindowKind,
     pub used_percent: u8,
-    /// Renewal date as the agent reports it, or `None` when it does not say.
-    pub resets_at: Option<String>,
+    /// When the limit renews, or `None` when the agent does not say.
+    pub resets_at: Option<ResetTime>,
 }

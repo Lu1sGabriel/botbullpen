@@ -1,13 +1,13 @@
 //! Runs [`GeminiAgent`] with `src/bin/fake_agent.rs` in the place of the Antigravity CLI.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, sync_channel};
 use std::time::{Duration, Instant};
 use std::{fs, thread};
 
 use botbullpen::agents::{
     Agent, AgentAccess, AgentError, AgentEvent, AgentMode, AgentTask, CancelToken, Decision,
-    GeminiAgent, PermissionRequest,
+    GeminiAgent, PermissionRequest, QuotaWindow, ResetTime, WindowKind,
 };
 use serde_json::{Value, json};
 
@@ -1020,4 +1020,183 @@ fn a_run_without_a_listener_goes_on_and_denies() {
     let result = result.recv_timeout(DEADLINE).expect("the run ends");
 
     assert_eq!(result.expect("an answer"), selected("deny"));
+}
+
+/// A run that answers `done` and then takes `usage_steps` in `agy usage`.
+fn setup_with_usage(usage_steps: &Value) -> Setup {
+    let script = json!({
+        "session/prompt": [says("done"), ends("end_turn")],
+        "usage": usage_steps,
+    });
+    Setup::new(&script, AgentAccess::CanEdit, AgentMode::Manual)
+}
+
+/// Whether the process that held the lock ended.
+fn is_free(lock: &Path) -> bool {
+    fs::File::open(lock).is_ok_and(|file| file.try_lock().is_ok())
+}
+
+fn assert_done_without_quota(outcome: &Outcome) {
+    assert_eq!(outcome.result.as_deref().expect("an answer"), "done");
+    assert!(
+        matches!(
+            outcome.events.as_slice(),
+            [
+                AgentEvent::Started { .. },
+                AgentEvent::Text(_),
+                AgentEvent::Finished
+            ]
+        ),
+        "{:?}",
+        outcome.events
+    );
+}
+
+#[test]
+fn tells_the_limits_after_the_session_ended() {
+    let usage: Value =
+        serde_json::from_str(include_str!("fixtures/gemini/usage.json")).expect("a JSON fixture");
+    let setup = setup_with_usage(&json!([{ "print": usage }]));
+    let marker = setup.task.cwd.join("usage_asked.txt");
+
+    let run = setup.start();
+    let result = run
+        .result
+        .recv_timeout(DEADLINE)
+        .expect("the run should end");
+    let events: Vec<AgentEvent> = run.events.try_iter().collect();
+
+    assert_eq!(result.expect("an answer"), "done");
+    assert_eq!(
+        fs::read_to_string(marker).expect("the usage was asked"),
+        "true"
+    );
+    let [
+        AgentEvent::Started { .. },
+        AgentEvent::Text(_),
+        AgentEvent::Quota(quota),
+        AgentEvent::Finished,
+    ] = events.as_slice()
+    else {
+        panic!("unexpected events: {events:?}");
+    };
+    assert_eq!(
+        quota,
+        &[
+            QuotaWindow {
+                kind: WindowKind::Weekly,
+                used_percent: 0,
+                resets_at: Some(ResetTime::Iso8601("2026-12-28T14:25:38Z".to_owned())),
+            },
+            QuotaWindow {
+                kind: WindowKind::FiveHour,
+                used_percent: 0,
+                resets_at: Some(ResetTime::Iso8601("2026-12-25T06:45:16Z".to_owned())),
+            },
+        ]
+    );
+}
+
+/// The real CLI takes a moment to exit after it prints the limits.
+#[test]
+fn lets_the_usage_query_exit_by_itself() {
+    let folder = TemporaryFolder::new();
+    let saved = folder.path().join("saved");
+    let usage_steps = json!([{ "print": {} }, { "write_later": saved }]);
+
+    let outcome = setup_with_usage(&usage_steps).start().finish();
+
+    assert_done_without_quota(&outcome);
+    assert!(saved.exists(), "the CLI was ended too early");
+}
+
+#[test]
+fn a_usage_query_that_fails_keeps_the_answer() {
+    let failures = [
+        json!([]),
+        json!([{ "print_garbage": true }]),
+        json!([{ "print": { "status": "ERROR" } }]),
+        json!([{ "unknown_step": true }]),
+    ];
+    for usage_steps in failures {
+        let setup = setup_with_usage(&usage_steps);
+        let marker = setup.task.cwd.join("usage_asked.txt");
+
+        let run = setup.start();
+        let result = run
+            .result
+            .recv_timeout(DEADLINE)
+            .expect("the run should end");
+        let events: Vec<AgentEvent> = run.events.try_iter().collect();
+
+        assert_eq!(result.expect("an answer"), "done");
+        assert!(
+            matches!(
+                events.as_slice(),
+                [
+                    AgentEvent::Started { .. },
+                    AgentEvent::Text(_),
+                    AgentEvent::Finished
+                ]
+            ),
+            "{events:?}"
+        );
+        assert!(marker.exists(), "the limits were not asked: {usage_steps}");
+    }
+}
+
+#[test]
+fn a_usage_query_that_hangs_is_given_up() {
+    let folder = TemporaryFolder::new();
+    let lock = folder.path().join("lock");
+
+    let start = Instant::now();
+
+    let outcome = setup_with_usage(&json!([{ "hang_holding": lock }]))
+        .start()
+        .finish();
+
+    assert_done_without_quota(&outcome);
+    // The limit is 10 seconds, and the fake CLI ends by itself only after 60.
+    let waited = start.elapsed();
+    assert!(waited < Duration::from_secs(30), "{waited:?}");
+    assert!(is_free(&lock), "the CLI is still running");
+}
+
+#[test]
+fn a_cancel_during_the_usage_query_returns_quickly() {
+    let folder = TemporaryFolder::new();
+    let lock = folder.path().join("lock");
+    let run = setup_with_usage(&json!([{ "hang_holding": lock }])).start();
+    let start = Instant::now();
+    while !lock.exists() {
+        assert!(start.elapsed() < DEADLINE, "the query did not start");
+        thread::sleep(Duration::from_millis(20));
+    }
+
+    let cancelled_at = Instant::now();
+    run.cancel.cancel();
+    let result = run.finish().result;
+
+    assert!(matches!(result, Err(AgentError::Cancelled)), "{result:?}");
+    // Less than the time limit of the query.
+    let waited = cancelled_at.elapsed();
+    assert!(waited < Duration::from_secs(8), "{waited:?}");
+    assert!(is_free(&lock), "the CLI is still running");
+}
+
+#[test]
+fn does_not_ask_for_the_limits_after_a_failed_run() {
+    let script = json!({ "session/prompt": [ends("refusal")], "usage": [] });
+    let setup = Setup::new(&script, AgentAccess::CanEdit, AgentMode::Manual);
+    let marker = setup.task.cwd.join("usage_asked.txt");
+
+    let run = setup.start();
+    let result = run
+        .result
+        .recv_timeout(DEADLINE)
+        .expect("the run should end");
+
+    assert!(matches!(result, Err(AgentError::Agent(_))), "{result:?}");
+    assert!(!marker.exists());
 }

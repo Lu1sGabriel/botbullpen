@@ -8,6 +8,8 @@ O adaptador do Claude Code. Usa o programa `claude` que o usuário já tem insta
   `ClaudeSignal`. Não faz entrada nem saída.
 - `hook_server.rs`: servidor HTTP local que recebe os pedidos de permissão (hook `PermissionRequest`) e
   responde com a decisão do usuário.
+- `limits.rs`: pergunta os limites de uso com o comando `/usage`, em um processo à parte, e traduz o
+  `usage_report`.
 - `session.rs`: `ClaudeAgent`, que executa uma tarefa: inicia o hook e o processo, envia o pedido pela
   entrada e segue as mensagens até a resposta.
 
@@ -62,9 +64,45 @@ do programa não conheça o protocolo do Claude.
 - Processo que termina sem `result` é erro, nunca resposta. Resposta antes de `system/init` também,
   porque o modo de permissão não foi confirmado.
 
+## Limites de uso
+- Depois da resposta, e com o processo da tarefa já encerrado, o adaptador roda outro `claude` só para
+  o `/usage`: `--safe-mode --tools "" --strict-mcp-config --setting-sources user
+  --no-session-persistence`, na pasta temporária do sistema (`with_usage_folder` troca a pasta nos
+  testes).
+- **O `/usage` nunca vai para o processo da tarefa.** Medido na 2.1.358, no modo `stream-json`: uma
+  skill ou um comando do projeto chamado `usage` substitui `/usage`, e o `system/init` fica igual; um
+  chamado `cost` substitui o apelido `/cost`. Uma skill com `name: cost` em pasta de outro nome não
+  aparece no `init`, e um item criado durante o turno não aparece no `init` do começo. Em todos esses
+  casos o texto foi para o modelo.
+- Com `--safe-mode`, medido com skill e comando `usage`, comando `cost` e skill `name: cost` no
+  projeto: `/usage` respondeu sem turno do modelo, sem rodar hooks e sem tocar na pasta. Não foi medido
+  com itens na pasta pessoal (`~/.claude`) nem com políticas da empresa.
+- **`--safe-mode` não desliga os arquivos de configuração.** Sem `--setting-sources user`, um
+  `.claude/settings.json` plantado na pasta temporária, nunca marcada como confiável, rodou o
+  `apiKeyHelper` (um comando qualquer) e aplicou o bloco `env`. Com o argumento, nenhum dos dois, o
+  relatório chegou e nenhuma sessão ficou gravada. Medido na 2.1.358 com o arquivo compartilhado
+  (`settings.json`); o local segue a documentação.
+- As configurações do usuário continuam carregadas, para manter o login, e as da empresa também.
+  `--tools ""` tira só as ferramentas embutidas: não impede um comando configurado nelas.
+- A pasta temporária é compartilhada: o agente, ou outro usuário do computador, pode conseguir escrever
+  nela. Um programa plantado nela, que o `claude` achasse antes do verdadeiro, não foi examinado.
+- A resposta é uma mensagem `assistant` com `usage_report.rate_limits.limits[]`: `kind` (`session` é a
+  janela de 5 horas, `weekly_all` a semanal; os outros são ignorados), `percent` e `resets_at`. Não está
+  na documentação. O processo leva de 3,6 a 4 s para responder; uma vez levou 14 s, e aí o limite de 10 s
+  apenas não emite o evento.
+- Na conta observada não veio `session`, só `weekly_all` e um limite por modelo (`weekly_scoped`). O
+  `session` segue o plano do projeto e não foi capturado.
+- A primeira mensagem `assistant` ou `result` encerra a espera, com relatório ou não. O texto do
+  relatório nunca vira evento: ele descreve o uso das sessões do usuário.
+- Documentação: <https://code.claude.com/docs/en/skills> ("Resolve skills that share a name") e
+  <https://code.claude.com/docs/en/cli-reference> (`--safe-mode`, `--setting-sources`,
+  `--no-session-persistence`).
+
 ## Mensagens
 - `rate_limit_event` traz `rateLimitType`, `utilization` e `resetsAt` (segundos desde 1970). O primeiro
-  campo foi observado, mas não está na documentação.
+  campo foi observado, mas não está na documentação. Em uma execução real com status `allowed` (2.1.358),
+  `utilization` não veio no primeiro nível, só em `unifiedWindows`, e então o evento não emite nada: os
+  limites vêm do `/usage`.
 - `tests/fixtures/claude/` tem execuções reais da versão 2.1.358, sem dados pessoais.
 - Documentação: <https://code.claude.com/docs/en/headless>, <https://code.claude.com/docs/en/hooks> e
   <https://code.claude.com/docs/en/agent-sdk/typescript>.

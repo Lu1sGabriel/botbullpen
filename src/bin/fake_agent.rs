@@ -16,6 +16,9 @@ use serde_json::{Value, json};
 /// A hanging helper ends by itself after this time, in case the test that should end it was aborted.
 const LONGEST_HANG: Duration = Duration::from_secs(60);
 
+/// Exists after a fake CLI was asked for the usage limits.
+const USAGE_MARKER: &str = "usage_asked.txt";
+
 fn main() -> io::Result<()> {
     let arguments: Vec<String> = env::args().skip(1).collect();
     let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
@@ -37,8 +40,10 @@ fn main() -> io::Result<()> {
             print_message(&json!({ "type": "ready" }))
         }
         ["wait-for-closed-input"] => wait_for_closed_input(),
+        ["-p", ..] if arguments.contains(&"--safe-mode") => play_claude_usage(&arguments),
         ["-p", ..] => follow_script(&arguments),
         ["acp"] => AcpAgent::start()?.serve(),
+        ["usage", "--json"] => play_usage(),
         _ => Err(io::Error::other("unknown behavior")),
     }
 }
@@ -121,7 +126,21 @@ fn follow_script(arguments: &[&str]) -> io::Result<()> {
     let script = message["message"]["content"].as_str().unwrap_or_default();
     let steps: Vec<Value> = serde_json::from_str(script)?;
 
-    for step in &steps {
+    if take_script_steps(arguments, &steps)? == AfterSteps::Exit {
+        return Ok(());
+    }
+    wait_for_closed_input()
+}
+
+/// What the fake CLI does after its steps.
+#[derive(PartialEq, Eq)]
+enum AfterSteps {
+    Wait,
+    Exit,
+}
+
+fn take_script_steps(arguments: &[&str], steps: &[Value]) -> io::Result<AfterSteps> {
+    for step in steps {
         if let Some(message) = step.get("print") {
             print_message(message)?;
         } else if step.get("describe").is_some() {
@@ -135,14 +154,78 @@ fn follow_script(arguments: &[&str]) -> io::Result<()> {
             while !signal.exists() {
                 thread::sleep(Duration::from_millis(20));
             }
-            return Ok(());
+            return Ok(AfterSteps::Exit);
+        } else if let Some(path) = step.get("record_next_input") {
+            record_next_input(Path::new(path.as_str().unwrap_or_default()))?;
+        } else if let Some(path) = step.get("write_later") {
+            thread::sleep(Duration::from_millis(500));
+            fs::write(path.as_str().unwrap_or_default(), "")?;
+        } else if step.get("print_garbage").is_some() {
+            print_garbage()?;
+        } else if let Some(lock) = step.get("hang_holding") {
+            hang_holding(lock)?;
         } else if step.get("exit").is_some() {
-            return Ok(());
+            return Ok(AfterSteps::Exit);
         } else {
             return Err(io::Error::other("unknown step"));
         }
     }
-    wait_for_closed_input()
+    Ok(AfterSteps::Wait)
+}
+
+/// Writes the file when another message comes.
+fn record_next_input(path: &Path) -> io::Result<()> {
+    let mut line = String::new();
+    if io::stdin().lock().read_line(&mut line)? > 0 {
+        fs::write(path, line)?;
+    }
+    Ok(())
+}
+
+/// Plays the Claude Code CLI that is asked for the usage limits. The file `usage_steps.json`, in the
+/// current folder, says what it does. Without the file it just ends.
+fn play_claude_usage(arguments: &[&str]) -> io::Result<()> {
+    let mut line = String::new();
+    io::stdin().lock().read_line(&mut line)?;
+    let message: Value = serde_json::from_str(&line)?;
+    if message["message"]["content"] != "/usage" {
+        return Err(io::Error::other("not the usage command"));
+    }
+    let Ok(steps) = fs::read_to_string("usage_steps.json") else {
+        return Ok(());
+    };
+    fs::write(USAGE_MARKER, json!(arguments).to_string())?;
+    let steps: Vec<Value> = serde_json::from_str(&steps)?;
+    if take_script_steps(arguments, &steps)? == AfterSteps::Wait {
+        wait_for_closed_input()?;
+    }
+    Ok(())
+}
+
+/// Plays `agy usage --json`. The `usage` steps of `script.json` say what it does, and without them it
+/// prints nothing. The marker tells whether `agy acp` had already ended.
+fn play_usage() -> io::Result<()> {
+    let script: Value = serde_json::from_str(&fs::read_to_string("script.json")?)?;
+    let is_acp_ended = fs::read_to_string("received.jsonl")?.contains("end of input");
+    fs::write(USAGE_MARKER, is_acp_ended.to_string())?;
+    let steps = script["usage"].as_array().map_or(&[][..], Vec::as_slice);
+    take_script_steps(&[], steps)?;
+    Ok(())
+}
+
+/// Prints a line that is not JSON.
+fn print_garbage() -> io::Result<()> {
+    let mut stdout = io::stdout();
+    writeln!(stdout, "Usage: not JSON {{")?;
+    stdout.flush()
+}
+
+/// Says nothing while it holds a lock on the file, so the test can see whether it is alive.
+fn hang_holding(lock: &Value) -> io::Result<()> {
+    let file = File::create(lock.as_str().unwrap_or_default())?;
+    file.lock()?;
+    thread::sleep(LONGEST_HANG);
+    Ok(())
 }
 
 /// Sends a permission request to the hook in the `--settings` argument.

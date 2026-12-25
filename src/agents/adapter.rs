@@ -5,11 +5,15 @@ use std::sync::mpsc::{SyncSender, TrySendError};
 use std::thread;
 use std::time::Duration;
 
-use super::{AgentAccess, AgentError, AgentEvent, AgentMode, CancelToken};
+use super::{AgentAccess, AgentError, AgentEvent, AgentMode, CancelToken, QuotaWindow};
 
 /// How often a full event channel is tried again. The standard library has no send that a cancel can
 /// interrupt.
 const FULL_CHANNEL_RETRY: Duration = Duration::from_millis(20);
+
+/// How long an agent may take to tell the usage limits of the account, after its answer. It took
+/// from 3.3 to 3.9 seconds with both CLIs, and once 14 with Claude.
+pub(super) const USAGE_LIMIT: Duration = Duration::from_secs(10);
 
 /// One piece of work for one agent.
 #[derive(Debug, Clone)]
@@ -91,6 +95,21 @@ pub(super) fn tell(
     match deliver(events, event, || cancel.is_cancelled()) {
         Delivery::Delivered | Delivery::NobodyIsListening => Ok(()),
         Delivery::Stopped => Err(AgentError::Cancelled),
+    }
+}
+
+/// Tells the usage limits, when the query found any. Reading them is best effort: a failed query
+/// says nothing, and the run keeps its answer.
+pub(super) fn tell_quota(
+    events: &SyncSender<AgentEvent>,
+    cancel: &CancelToken,
+    query: Result<Vec<QuotaWindow>, AgentError>,
+) {
+    if let Ok(windows) = query
+        && !windows.is_empty()
+    {
+        // Only a cancel makes it fail, and `tell_the_end` sees the cancel too.
+        let _ = tell(events, cancel, AgentEvent::Quota(windows));
     }
 }
 

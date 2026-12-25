@@ -17,6 +17,17 @@ A camada que conversa com os agentes de IA (Claude Code e Antigravity/Gemini).
 
 Cada protocolo tem um adaptador que traduz as próprias mensagens para os eventos comuns.
 
+## Limites de uso
+- Cada adaptador pergunta os limites da conta (janela de 5 horas e semanal) e emite `AgentEvent::Quota`,
+  antes de `Finished` (cada `limits.rs` explica como).
+- É no melhor esforço: só depois que a resposta é conhecida, com no máximo 10 segundos, e nunca muda o
+  resultado. Falha, demora ou saída desconhecida não emitem nada. Execução que falhou não pergunta.
+- O cancelamento vale também durante a pergunta: a execução termina na hora, com `Cancelled`.
+- Isso aumenta cada execução em 3 a 5 segundos, e no pior caso em 10.
+- `resets_at` diz o formato que veio (`ResetTime`): `Iso8601` (`agy usage` e `/usage`) ou
+  `UnixSeconds` (`rate_limit_event` do Claude). Nada é convertido aqui.
+- Janela que o agente não informa não aparece: não é o mesmo que 0% usado.
+
 ## Por que existe
 Para que a orquestração e a tela não saibam qual agente está por trás: um agente novo entra como
 mais um adaptador, sem refazer a sequência.

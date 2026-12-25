@@ -5,7 +5,8 @@
 
 use serde_json::{Value, json};
 
-use crate::agents::{AgentAccess, AgentMode, AgentTask, QuotaWindow, WindowKind};
+use crate::agents::types::whole_percent;
+use crate::agents::{AgentAccess, AgentMode, AgentTask, QuotaWindow, ResetTime, WindowKind};
 
 pub(super) const AUTOMATIC_MODE: &str = "auto";
 /// The mode that the screen of Claude Code calls "manual".
@@ -142,21 +143,12 @@ fn parse_quota(info: &Value) -> Option<QuotaWindow> {
         "seven_day" => WindowKind::Weekly,
         _ => return None,
     };
-    let percent = (info["utilization"].as_f64()? * 100.0)
-        .round()
-        .clamp(0.0, 100.0);
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "the value is between 0 and 100"
-    )]
-    let used_percent = percent as u8;
+    let used_percent = whole_percent(info["utilization"].as_f64()? * 100.0);
 
     Some(QuotaWindow {
         kind,
         used_percent,
-        // Seconds since 1970.
-        resets_at: info["resetsAt"].as_u64().map(|seconds| seconds.to_string()),
+        resets_at: info["resetsAt"].as_u64().map(ResetTime::UnixSeconds),
     })
 }
 
@@ -374,7 +366,7 @@ mod tests {
         ClaudeSignal::Quota(vec![QuotaWindow {
             kind: WindowKind::Weekly,
             used_percent: 42,
-            resets_at: Some("1800000000".to_owned()),
+            resets_at: Some(ResetTime::UnixSeconds(1_800_000_000)),
         }])
     }
 
