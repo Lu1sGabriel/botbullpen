@@ -33,7 +33,10 @@ A sequência fixa do programa (orquestrar, implementar, revisar) e o que o usuá
   comando.
 - `snapshot_changes.rs`: `changes_between` (o diff e o que ele não mostra) e `unreviewed_staged_files`.
 - `git_command.rs`: como todo `git` deste módulo roda: opções fixas, sem janela, encerrado no
-  cancelamento. `git_program` é o único lugar que decide qual `git` é usado.
+  cancelamento. O `git` usado nunca vem do repositório do projeto (`GitNotFound` se só houver esse), com a
+  mesma busca que acha os agentes.
+- `../process_tree.rs`: um processo que termina com tudo o que iniciou. Fica fora deste módulo porque
+  `agents` também o usa.
 
 ## Por que existe
 Quem garante a ordem dos papéis é o programa, não a memória de um agente.
@@ -57,7 +60,8 @@ Quem garante a ordem dos papéis é o programa, não a memória de um agente.
   contado em `git_changes`, não vira falha. O mesmo vale para um commit feito por um agente.
 - Cancelamento pedido antes de o resultado ser decidido dá sempre `Stopped`, mesmo que os agentes
   devolvam erro. `run_sequence` só retorna depois que todos os agentes terminaram, o que pode levar
-  alguns segundos. O `git` que estiver rodando é encerrado, com os processos dele.
+  alguns segundos. O `git` que estiver rodando é encerrado. No Windows, o que ele iniciou termina junto,
+  também quando ele acaba sozinho: um filtro não deixa nada rodando.
 - Diff maior que `LARGEST_DIFF_BYTES` (400 KB) não vai para nenhum revisor: `DiffTooLarge`, com o
   `changes.diff` guardado. O valor é uma estimativa: a uns 4 bytes por token, ocupa cerca de metade de um
   contexto de 200 mil tokens. Nenhum prompt passa de `LARGEST_PROMPT_BYTES` (500 KB).
@@ -66,8 +70,9 @@ Quem garante a ordem dos papéis é o programa, não a memória de um agente.
   solta. Limite: duas pastas do mesmo repositório não se travam, e cada execução vê o que a outra mudar.
 - Falha leva variante (`RunFailure`, `AgentFailure`), e a tela traduz.
 - Canal de eventos cheio faz a execução esperar, e só o cancelamento interrompe a espera: quem chama lê os
-  eventos em outra thread. Sem ninguém ouvindo, a execução continua, e os pedidos de permissão são
-  negados. `Finished` é o último evento; depois de um cancelamento, com o canal cheio, ele pode se perder,
+  eventos em outra thread. O canal precisa de lugar para pelo menos um evento. Se ninguém mais ouve, a
+  execução para no próximo evento, como em um cancelamento: ninguém veria o que os agentes fazem. Um
+  pedido de permissão que ninguém recebe é negado. `Finished` é o último evento; depois de um cancelamento, com o canal cheio, ele pode se perder,
   mas o resultado também é o retorno da função.
 - Os arquivos de convenção (`CLAUDE.md` em qualquer pasta do projeto e `.claude/rules/**/*.md`) vão no
   prompt pelo nome, ou o prompt diz que não há nenhum. Orquestrador e implementadores os seguem. O revisor
@@ -81,8 +86,11 @@ Quem garante a ordem dos papéis é o programa, não a memória de um agente.
   uma execução nunca é reutilizada.
 - Cada arquivo do registro é gravado assim que o conteúdo existe, no lugar do que um agente tenha deixado
   com o mesmo nome, e todos são gravados de novo no fim, a partir da memória: os agentes podem escrever na
-  pasta. Durante a execução, um revisor pode ler ali a resposta de outro que já terminou. Se não der para
-  gravar, o resultado é `Failed`, nunca uma aprovação; só `Stopped` continua `Stopped`.
+  pasta. Se não der para gravar, o resultado é `Failed`, nunca uma aprovação; só `Stopped` continua
+  `Stopped`.
+- As revisões são a exceção: só vão para o disco no fim, também depois de uma falha ou de um cancelamento.
+  Antes disso, um revisor poderia ler a resposta de outro. Limite: se o BotBullpen for fechado à força
+  durante a revisão, as que já tinham terminado se perdem.
 - O registro nunca segue um link (link simbólico ou junção do Windows): `.botbullpen`, `runs` e a pasta da
   execução têm de ser pastas de verdade, conferidas na criação e antes de cada gravação. Um repositório
   clonado pode trazer um link, e um agente pode criar um. No começo, isso impede a execução sem rodar

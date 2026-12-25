@@ -6,27 +6,18 @@
 use std::cell::Cell;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitStatus, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
-#[cfg(windows)]
-use std::time::Instant;
-use std::{env, fs, io, process, thread};
+use std::{env, fs, io, mem, process, thread};
 
 use super::SnapshotError;
-use crate::agents::CancelToken;
+use crate::agents::{CancelToken, locate_outside_project};
+use crate::process_tree::ProcessTree;
 
 /// How often a running git is checked. The standard library cannot wait for a process and for a
 /// cancel at the same time.
 const EXIT_CHECK_INTERVAL: Duration = Duration::from_millis(2);
-
-/// How long `taskkill` may take. After that, only the process that this program started is ended.
-#[cfg(windows)]
-const TASKKILL_LIMIT: Duration = Duration::from_secs(5);
-
-/// The Windows flag that keeps a console program from opening a window when this program has none.
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// The inherited `GIT_*` variables that are kept. They point to the user's settings files, which hold
 /// the global ignore list: without it, files the user always ignores would enter the diff.
@@ -68,13 +59,18 @@ static NEXT_FOLDER_NUMBER: AtomicU64 = AtomicU64::new(0);
 /// It owns a new folder in the system temp directory, deleted when this value is dropped, also after
 /// an error.
 pub(super) struct GitRunner<'a> {
+    program: PathBuf,
     cancel: &'a CancelToken,
     folder: PathBuf,
     next_command: Cell<u32>,
 }
 
 impl<'a> GitRunner<'a> {
-    pub(super) fn new(cancel: &'a CancelToken) -> Result<Self, SnapshotError> {
+    pub(super) fn new(
+        project_folder: &Path,
+        cancel: &'a CancelToken,
+    ) -> Result<Self, SnapshotError> {
+        let program = git_program(project_folder)?;
         loop {
             let number = NEXT_FOLDER_NUMBER.fetch_add(1, Ordering::Relaxed);
             let name = format!("botbullpen-snapshot-{}-{number}", process::id());
@@ -82,6 +78,7 @@ impl<'a> GitRunner<'a> {
             match fs::create_dir(&folder) {
                 Ok(()) => {
                     return Ok(Self {
+                        program,
                         cancel,
                         folder,
                         next_command: Cell::new(0),
@@ -103,8 +100,7 @@ impl<'a> GitRunner<'a> {
 
     /// A git command that behaves the same whatever the user's language, variables and settings.
     pub(super) fn git(&self, folder: &Path) -> Command {
-        let mut command = Command::new(git_program());
-        without_window(&mut command);
+        let mut command = Command::new(&self.program);
         command
             .current_dir(folder)
             .stdin(Stdio::null())
@@ -151,9 +147,13 @@ impl<'a> GitRunner<'a> {
         let errors = self.temporary_file(&format!("errors-{number}"));
         let status = fs::File::create_new(&output)
             .and_then(|output| Ok((output, fs::File::create_new(&errors)?)))
-            .and_then(|(output, errors)| command.stdout(output).stderr(errors).spawn())
+            .and_then(|(output, errors)| {
+                command.stdout(output).stderr(errors);
+                // A group needs a command of its own, and the caller never uses this one again.
+                ProcessTree::spawn(mem::replace(command, Command::new("")))
+            })
             .map_err(|error| SnapshotError::from_io("run git in the project folder", &error))
-            .and_then(|mut child| self.wait(&mut child))?;
+            .and_then(|git| self.wait(git))?;
 
         let read = |file: &Path| {
             fs::read(file).map_err(|error| SnapshotError::from_io("read the output of git", &error))
@@ -221,18 +221,16 @@ impl<'a> GitRunner<'a> {
         Ok(())
     }
 
-    fn wait(&self, child: &mut Child) -> Result<ExitStatus, SnapshotError> {
+    /// Waits until git ends. What it left running, and git itself after a cancel, ends with `tree`.
+    fn wait(&self, mut tree: ProcessTree) -> Result<ExitStatus, SnapshotError> {
         loop {
-            let status = child
-                .try_wait()
+            let status = tree
+                .exit_status()
                 .map_err(|error| SnapshotError::from_io("wait for git", &error))?;
             if let Some(status) = status {
                 return Ok(status);
             }
-            if self.cancel.is_cancelled() {
-                end(child);
-                return Err(SnapshotError::Cancelled);
-            }
+            self.stop_if_cancelled()?;
             thread::sleep(EXIT_CHECK_INTERVAL);
         }
     }
@@ -246,53 +244,12 @@ impl Drop for GitRunner<'_> {
     }
 }
 
-/// The only place that decides which git runs.
-fn git_program() -> PathBuf {
-    PathBuf::from("git")
-}
-
-fn without_window(command: &mut Command) {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
-    #[cfg(not(windows))]
-    let _ = command;
-}
-
-/// Ends git. On Windows, the `git` in `PATH` is a launcher of the real one, so its descendants have
-/// to end too.
-fn end(child: &mut Child) {
-    #[cfg(windows)]
-    end_descendants_and_process(child.id());
-    // It fails when the process already ended, and then the wait is short.
-    let _ = child.kill();
-    let _ = child.wait();
-}
-
-#[cfg(windows)]
-fn end_descendants_and_process(process_id: u32) {
-    let windows_folder = env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
-    let taskkill = Path::new(&windows_folder).join(r"System32\taskkill.exe");
-    let mut command = Command::new(taskkill);
-    without_window(&mut command);
-    let started = command
-        .args(["/T", "/F", "/PID", &process_id.to_string()])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn();
-    // Without it, the caller still ends the process that it started.
-    let Ok(mut taskkill) = started else { return };
-    let deadline = Instant::now() + TASKKILL_LIMIT;
-    while matches!(taskkill.try_wait(), Ok(None)) {
-        if Instant::now() >= deadline {
-            let _ = taskkill.kill();
-            return;
-        }
-        thread::sleep(EXIT_CHECK_INTERVAL);
-    }
+/// The only place that decides which git runs. An agent could write one in the project.
+fn git_program(project_folder: &Path) -> Result<PathBuf, SnapshotError> {
+    // Without the folder nobody knows which programs are in the project.
+    fs::read_dir(project_folder)
+        .map_err(|error| SnapshotError::from_io("open the project folder", &error))?;
+    locate_outside_project("git", None, project_folder).ok_or(SnapshotError::GitNotFound)
 }
 
 /// The file or folder that git could not read. For a folder it only prints a warning and goes on, so

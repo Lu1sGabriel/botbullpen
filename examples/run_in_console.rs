@@ -759,6 +759,10 @@ fn run_failure_text(failure: &RunFailure) -> String {
 fn snapshot_error_text(error: &SnapshotError) -> String {
     match error {
         SnapshotError::NotAGitRepository => "a pasta não está em um repositório Git.".to_owned(),
+        SnapshotError::GitNotFound => {
+            "o Git não foi encontrado. Instale-o. Um Git de dentro do projeto não é usado."
+                .to_owned()
+        }
         SnapshotError::NotReadable { path } => format!(
             "não foi possível ler um item do projeto. Feche o programa que o usa, ou apague o item se \
              ele não for seu:\n{}",
@@ -1392,6 +1396,7 @@ mod tests {
             (SettingsError::NoImplementer.into(), "um implementador"),
             (SettingsError::NoReviewer.into(), "um revisor"),
             (SnapshotError::NotAGitRepository.into(), "repositório Git"),
+            (SnapshotError::GitNotFound.into(), "Git não foi encontrado"),
             (
                 SnapshotError::NotReadable {
                     path: "a.db".to_owned(),

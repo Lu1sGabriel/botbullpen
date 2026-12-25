@@ -94,6 +94,9 @@ impl Snapshot {
 pub enum SnapshotError {
     #[error("the folder is not inside a Git repository")]
     NotAGitRepository,
+    /// It is not installed, or it is only inside the project, where an agent could have put it.
+    #[error("git was not found outside of the project")]
+    GitNotFound,
     /// The repository itself, not the user, tells git to run a command for each file. It would run
     /// without a request.
     #[error("the repository has an unsafe filter: {setting}")]
@@ -128,7 +131,7 @@ impl SnapshotError {
 
 /// Checks that `project` is in a Git repository, without reading its files.
 pub(super) fn check_repository(project: &Path, cancel: &CancelToken) -> Result<(), SnapshotError> {
-    Repository::find(project, &GitRunner::new(cancel)?).map(drop)
+    Repository::find(project, &GitRunner::new(project, cancel)?).map(drop)
 }
 
 /// Records the current content of the whole repository that contains `project`, before the agents work.
@@ -161,7 +164,7 @@ fn record_project(
     before: Option<&Snapshot>,
     cancel: &CancelToken,
 ) -> Result<Snapshot, SnapshotError> {
-    let runner = GitRunner::new(cancel)?;
+    let runner = GitRunner::new(project, cancel)?;
     let repository = Repository::find(project, &runner)?;
     let references = repository.references(&runner)?;
     let settings = repository.settings(&references, &runner)?;

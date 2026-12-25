@@ -193,5 +193,5 @@ O motivo de cada uma, o que ela traz junto e as alternativas estão em
 - `serde`, `serde_json`: o JSON dos protocolos dos agentes.
 - `thiserror`: a declaração dos erros.
 - `getrandom`: os códigos aleatórios secretos.
-- `process-wrap`: encerra o agente com tudo o que ele iniciou, também quando o BotBullpen é fechado à
+- `process-wrap`: encerra o agente e o Git com tudo o que eles iniciaram, também quando o BotBullpen é fechado à
   força (no Windows).

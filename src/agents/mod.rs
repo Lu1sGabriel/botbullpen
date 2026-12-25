@@ -17,6 +17,7 @@ pub use claude::{
     ClaudeAgent, ClaudeSignal, claude_arguments, parse_claude_message, parse_claude_usage,
 };
 pub use gemini::{GeminiAgent, gemini_mode_id, parse_gemini_usage, permission_result};
+pub(crate) use locate::locate_outside_project;
 pub use locate::locate_program;
 pub use process::JsonLinesProcess;
 pub use types::{

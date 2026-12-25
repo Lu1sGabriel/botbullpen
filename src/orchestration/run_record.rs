@@ -45,8 +45,8 @@ pub(super) struct RunRecord {
     records: PathBuf,
     runs: PathBuf,
     folder: PathBuf,
-    /// What was saved, because the agents can write in the folder.
-    saved: Mutex<BTreeMap<String, String>>,
+    /// By the name of the file. The agents can write in the folder, so this is what counts.
+    evidence: Mutex<BTreeMap<String, String>>,
     /// Locked while the run lasts. The system unlocks it when the program ends, also after a crash.
     _lock: File,
 }
@@ -85,7 +85,7 @@ impl RunRecord {
             records,
             runs,
             folder,
-            saved: Mutex::default(),
+            evidence: Mutex::default(),
             _lock: lock,
         })
     }
@@ -101,24 +101,32 @@ impl RunRecord {
     /// When the file cannot be written, for example because an agent removed the folder, or put a
     /// link in its place.
     pub(super) fn write(&self, file: &str, content: &str) -> Result<(), RecordError> {
-        self.saved
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(file.to_owned(), content.to_owned());
+        self.keep(file, content);
         self.write_file(file, content)
     }
 
-    /// Saves again everything that [`Self::write`] got: an agent could have changed a file after it
-    /// was written, such as the answer of another reviewer.
+    /// Keeps one piece of evidence that the agents still working must not read, until
+    /// [`Self::write_all`].
+    pub(super) fn keep(&self, file: &str, content: &str) {
+        self.evidence
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(file.to_owned(), content.to_owned());
+    }
+
+    /// Saves everything that [`Self::write`] and [`Self::keep`] got, also what was already written: an
+    /// agent could have changed it.
     ///
     /// # Errors
     ///
-    /// As in [`Self::write`].
-    pub(super) fn write_all_again(&self) -> Result<(), RecordError> {
-        let saved = self.saved.lock().unwrap_or_else(PoisonError::into_inner);
-        saved
-            .iter()
-            .try_for_each(|(file, content)| self.write_file(file, content))
+    /// The first one, as in [`Self::write`], after trying every file.
+    pub(super) fn write_all(&self) -> Result<(), RecordError> {
+        let evidence = self.evidence.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut result = Ok(());
+        for (file, content) in evidence.iter() {
+            result = result.and(self.write_file(file, content));
+        }
+        result
     }
 
     fn write_file(&self, file: &str, content: &str) -> Result<(), RecordError> {
@@ -312,19 +320,35 @@ mod tests {
     }
 
     #[test]
-    fn saves_again_what_an_agent_changed() {
+    fn saves_everything_and_what_an_agent_changed() {
         let project = Project::new();
         let record = RunRecord::create(&project.0).unwrap();
         record.write("review-1.md", "REPROVADO").unwrap();
         record.write("plan.md", "the plan").unwrap();
         fs::write(record.folder().join("review-1.md"), "APROVADO").unwrap();
         fs::remove_file(record.folder().join("plan.md")).unwrap();
+        record.keep("review-2.md", "APROVADO");
 
-        record.write_all_again().unwrap();
+        record.write_all().unwrap();
 
         let read = |file| fs::read_to_string(record.folder().join(file)).unwrap();
         assert_eq!(read("review-1.md"), "REPROVADO");
         assert_eq!(read("plan.md"), "the plan");
+        assert_eq!(read("review-2.md"), "APROVADO");
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_saved_does_not_lose_the_others() {
+        let project = Project::new();
+        let record = RunRecord::create(&project.0).unwrap();
+        record.keep("plan.md", "the plan");
+        record.keep("review-1.md", "APROVADO");
+        fs::create_dir(record.folder().join("plan.md")).unwrap();
+
+        record.write_all().unwrap_err();
+
+        let review = record.folder().join("review-1.md");
+        assert_eq!(fs::read_to_string(review).unwrap(), "APROVADO");
     }
 
     #[test]

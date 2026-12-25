@@ -9,7 +9,7 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::process::Command;
     use std::time::{Duration, Instant, SystemTime};
-    use std::{env, fs, thread};
+    use std::{env, fs, iter, thread};
 
     use botbullpen::agents::CancelToken;
     use botbullpen::orchestration::{
@@ -20,6 +20,7 @@ mod tests {
 
     const SECRET: &str = "TOP-SECRET";
     const CHILD_MARKER: &str = "BOTBULLPEN_TEST_CHILD";
+    const PROJECT_VARIABLE: &str = "BOTBULLPEN_TEST_PROJECT";
 
     fn take_snapshot(project: &Path) -> Result<Snapshot, SnapshotError> {
         orchestration::take_snapshot(project, &CancelToken::new())
@@ -1512,74 +1513,136 @@ mod tests {
     }
 
     /// The filter is in the settings of the user, not of the repository.
-    #[test]
-    fn a_cancel_ends_a_git_that_is_working() {
-        if !is_child_process() {
-            let settings = TemporaryFolder::new();
-            let file = settings.path().join("settings");
-            fs::write(
-                &file,
-                "[filter \"slow\"]\n\tclean = \"sleep 30 >/dev/null & sleep 30; cat\"\n",
-            )
-            .unwrap();
-            run_in_child_process(
-                "tests::a_cancel_ends_a_git_that_is_working",
-                &[("GIT_CONFIG_GLOBAL", file.as_os_str())],
-            );
-            return;
-        }
+    /// Runs the test again with a global filter that starts a program and leaves it running, without
+    /// a parent. The program locks the file `left.lock` of the project while it is alive.
+    fn run_with_a_filter_that_leaves_a_program(test: &str, last_command: &str) {
+        let settings = TemporaryFolder::new();
+        let file = settings.path().join("settings");
+        let program = env!("CARGO_BIN_EXE_fake_agent").replace('\\', "/");
+        let filter =
+            format!("'{program}' leave-hanging-child left.lock >/dev/null; {last_command}");
+        fs::write(
+            &file,
+            format!("[filter \"left\"]\n\tclean = \"{filter}\"\n"),
+        )
+        .unwrap();
+        run_in_child_process(test, &[("GIT_CONFIG_GLOBAL", file.as_os_str())]);
+    }
 
+    fn repository_with_a_filtered_file() -> TemporaryRepository {
         let repository = TemporaryRepository::new();
-        repository.write(".gitattributes", "*.slow filter=slow\n");
-        repository.write("a.slow", "text\n");
-        let cancel = CancelToken::new();
-        let start = Instant::now();
+        repository.write(".gitattributes", "*.left filter=left\n");
+        repository.write(".gitignore", "left.lock\n");
+        repository.write("a.left", "text\n");
+        repository
+    }
 
-        let result = thread::scope(|scope| {
-            let snapshot = scope.spawn(|| orchestration::take_snapshot(repository.path(), &cancel));
-            thread::sleep(Duration::from_secs(2));
-            assert!(!snapshot.is_finished(), "the filter should be running");
-            cancel.cancel();
-            snapshot.join().unwrap()
-        });
+    fn is_locked(path: &Path) -> bool {
+        fs::File::open(path).is_ok_and(|file| file.try_lock().is_err())
+    }
 
-        assert_eq!(result.unwrap_err(), SnapshotError::Cancelled);
-        assert!(
-            start.elapsed() < Duration::from_secs(15),
-            "{:?}",
-            start.elapsed()
-        );
+    /// The system may take a moment to unlock the file of a program that ended.
+    #[cfg(windows)]
+    fn assert_the_left_program_ended(repository: &TemporaryRepository) {
+        let lock = repository.path().join("left.lock");
+        assert!(lock.exists(), "the filter should have run");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while is_locked(&lock) {
+            assert!(Instant::now() < deadline, "the program is still running");
+            thread::sleep(Duration::from_millis(20));
+        }
     }
 
     #[test]
-    fn a_program_left_by_a_filter_does_not_hold_the_snapshot() {
+    fn a_cancel_ends_a_git_that_is_working() {
         if !is_child_process() {
-            let settings = TemporaryFolder::new();
-            let file = settings.path().join("settings");
-            fs::write(
-                &file,
-                "[filter \"left\"]\n\tclean = \"sleep 30 >/dev/null & cat\"\n",
-            )
-            .unwrap();
-            run_in_child_process(
-                "tests::a_program_left_by_a_filter_does_not_hold_the_snapshot",
-                &[("GIT_CONFIG_GLOBAL", file.as_os_str())],
-            );
+            let test = "tests::a_cancel_ends_a_git_that_is_working";
+            run_with_a_filter_that_leaves_a_program(test, "sleep 50; cat");
             return;
         }
 
-        let repository = TemporaryRepository::new();
-        repository.write(".gitattributes", "*.left filter=left\n");
-        repository.write("a.left", "text\n");
+        let repository = repository_with_a_filtered_file();
+        let lock = repository.path().join("left.lock");
+        let cancel = CancelToken::new();
+
+        let (result, wait) = thread::scope(|scope| {
+            let snapshot = scope.spawn(|| orchestration::take_snapshot(repository.path(), &cancel));
+            while !is_locked(&lock) {
+                assert!(!snapshot.is_finished(), "the filter should be running");
+                thread::sleep(Duration::from_millis(20));
+            }
+            let start = Instant::now();
+            cancel.cancel();
+            (snapshot.join().unwrap(), start.elapsed())
+        });
+
+        assert_eq!(result.unwrap_err(), SnapshotError::Cancelled);
+        assert!(wait < Duration::from_secs(5), "{wait:?}");
+        #[cfg(windows)]
+        assert_the_left_program_ended(&repository);
+    }
+
+    #[test]
+    fn a_program_left_by_a_filter_does_not_outlive_git() {
+        if !is_child_process() {
+            let test = "tests::a_program_left_by_a_filter_does_not_outlive_git";
+            run_with_a_filter_that_leaves_a_program(test, "cat");
+            return;
+        }
+
+        let repository = repository_with_a_filtered_file();
         let start = Instant::now();
 
         take_snapshot(repository.path()).unwrap();
 
-        assert!(
-            start.elapsed() < Duration::from_secs(15),
-            "{:?}",
-            start.elapsed()
+        // The program would end by itself after one minute.
+        let wait = start.elapsed();
+        assert!(wait < Duration::from_secs(30), "{wait:?}");
+        #[cfg(windows)]
+        assert_the_left_program_ended(&repository);
+    }
+
+    /// Runs the test again with another program as `git` in the project, in the first folder of `PATH`.
+    fn run_with_a_git_in_the_project(test: &str, other_folders: &OsStr) {
+        let repository = TemporaryRepository::new();
+        let programs = repository.path().join("bin");
+        fs::create_dir(&programs).unwrap();
+        let planted = programs.join(format!("git{}", env::consts::EXE_SUFFIX));
+        fs::copy(env!("CARGO_BIN_EXE_fake_agent"), planted).unwrap();
+        let folders = iter::once(programs).chain(env::split_paths(other_folders));
+        let search_path = env::join_paths(folders).unwrap();
+        run_in_child_process(
+            test,
+            &[
+                ("PATH", &search_path),
+                (PROJECT_VARIABLE, repository.path().as_os_str()),
+            ],
         );
+    }
+
+    #[test]
+    fn the_project_never_provides_git() {
+        let Some(project) = env::var_os(PROJECT_VARIABLE) else {
+            let test = "tests::the_project_never_provides_git";
+            run_with_a_git_in_the_project(test, &env::var_os("PATH").unwrap());
+            return;
+        };
+
+        // The other program would fail.
+        take_snapshot(Path::new(&project)).unwrap();
+    }
+
+    #[test]
+    fn a_git_that_is_only_in_the_project_does_not_count() {
+        let Some(project) = env::var_os(PROJECT_VARIABLE) else {
+            let test = "tests::a_git_that_is_only_in_the_project_does_not_count";
+            run_with_a_git_in_the_project(test, OsStr::new(""));
+            return;
+        };
+
+        let error = take_snapshot(Path::new(&project)).unwrap_err();
+
+        assert_eq!(error, SnapshotError::GitNotFound);
     }
 
     #[test]

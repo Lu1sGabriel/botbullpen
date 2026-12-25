@@ -23,13 +23,11 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use process_wrap::std::{ChildWrapper, CommandWrap, KillOnDrop};
-#[cfg(windows)]
-use process_wrap::std::{CreationFlags, JobObject};
 use serde_json::Value;
 
 use super::json_text::parse_json;
 use super::{AgentError, CancelToken};
+use crate::process_tree::ProcessTree;
 
 /// The longest line accepted from an agent, with its line break. Nothing above it is kept in memory.
 const LONGEST_LINE_BYTES: usize = 16 * 1024 * 1024;
@@ -50,12 +48,6 @@ const LAST_OUTPUT_WAIT: Duration = Duration::from_secs(1);
 
 /// How long `receive` waits before it starts to wait again. Any value works.
 const ONE_WAIT: Duration = Duration::from_secs(60);
-
-/// Without it, each console program of an agent would open a window over a program that has no console.
-///
-/// Reference: <https://learn.microsoft.com/windows/win32/procthread/process-creation-flags>.
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// The start of the names of the variables that make an agent believe it runs inside another one, or
 /// inside a program such as Herdr, whose rules would make it open other agents.
@@ -172,11 +164,7 @@ impl JsonLinesProcess {
         cancel: &CancelToken,
         exit_grace: Duration,
     ) -> io::Result<Self> {
-        let (Some(stdin), Some(stdout), Some(stderr)) = (
-            tree.child.stdin().take(),
-            tree.child.stdout().take(),
-            tree.child.stderr().take(),
-        ) else {
+        let Some((stdin, stdout, stderr)) = tree.take_pipes() else {
             return Err(io::Error::other("the process has no input or output"));
         };
         let (output_sender, output) = sync_channel(WAITING_MESSAGES);
@@ -423,38 +411,6 @@ impl Drop for JsonLinesProcess {
     }
 }
 
-/// An agent and, on Windows, everything that it started. None of them outlives this value, nor this
-/// program, even when it is ended by force.
-///
-/// The group is a Job Object of Windows, which ends when its last handle closes, and only this program
-/// has one. The agent joins it before it runs, and what it starts joins too.
-struct ProcessTree {
-    child: Box<dyn ChildWrapper>,
-}
-
-impl ProcessTree {
-    fn spawn(command: Command) -> io::Result<Self> {
-        let mut command = CommandWrap::from(command);
-        #[cfg(windows)]
-        command
-            .wrap(CreationFlags(CREATE_NO_WINDOW))
-            .wrap(JobObject);
-        // The last one, because its drop ends the group of the wrappers before it, and waits for it.
-        command.wrap(KillOnDrop);
-        Ok(Self {
-            child: command.spawn()?,
-        })
-    }
-
-    /// Only the agent matters: the outer wrappers wait for the whole group, and a program that the
-    /// agent left behind would look like an agent that is still working. There are two wrappers on
-    /// Windows and one on other systems, where the agent gives itself as its own inner process.
-    fn has_exited(&mut self) -> io::Result<bool> {
-        let agent = self.child.inner_mut().inner_mut();
-        Ok(agent.try_wait()?.is_some())
-    }
-}
-
 /// Waits for a request to stop or for the exit of the process, and then ends what is left of it.
 ///
 /// After the first request, the process has the time of `exit_grace` to exit by itself. A second
@@ -471,7 +427,7 @@ fn supervise(
         match stop.recv_timeout(EXIT_CHECK_INTERVAL) {
             Err(RecvTimeoutError::Timeout) => {
                 // An error means that the state is unknown, so the process is ended too.
-                if !matches!(tree.has_exited(), Ok(false)) {
+                if !matches!(tree.exit_status(), Ok(None)) {
                     process_exited.store(true, Ordering::Release);
                     break;
                 }

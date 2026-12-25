@@ -261,8 +261,12 @@ impl<Failure: Into<RunFailure>> From<Failure> for StepError {
 /// evidence goes to a new folder in `.botbullpen/runs/` of the project.
 ///
 /// `events` needs a reader in another thread: while the channel is full, the run waits. A cancel
-/// interrupts that wait, and then the last events may be lost. When the receiver is dropped, the run
-/// goes on, and every permission request is denied.
+/// interrupts that wait, and then the last events may be lost. The channel needs room for at least one
+/// event: with zero, a reader that only looks at it from time to time (`try_recv`) gets nothing, and
+/// the run waits until a cancel.
+///
+/// Dropping the receiver is the same as a cancel, noticed at the next event. Every permission request is
+/// denied then.
 pub fn run_sequence(
     request: &str,
     project: &Path,
@@ -324,7 +328,7 @@ fn settle(result: Result<RunOutcome, StepError>, cancel: &CancelToken) -> RunOut
 /// because it tells more than the failure to save it.
 fn save_verdict(record: &RunRecord, outcome: RunOutcome) -> RunOutcome {
     let saved = record
-        .write_all_again()
+        .write_all()
         .and_then(|()| record.write("verdict.txt", &outcome.to_string()));
     let Err(error) = saved else {
         return outcome;
@@ -536,10 +540,11 @@ impl Run<'_> {
         }))
     }
 
-    /// Saves the review at once, so it is not lost when another reviewer never ends.
+    /// The review is saved only at the end of the run: another reviewer that is still working could read
+    /// it and repeat its verdict.
     fn review_once(&self, number: usize, job: &Job) -> Result<Verdict, StepError> {
         let review = self.run_agent(job)?;
-        self.record.write(&format!("review-{number}.md"), &review)?;
+        self.record.keep(&format!("review-{number}.md"), &review);
         Ok(parse_verdict(&review))
     }
 
@@ -594,9 +599,14 @@ impl Run<'_> {
         }
     }
 
-    /// Waits while the channel is full, until a cancel.
+    /// Waits while the channel is full, until a cancel. When nobody is listening anymore, it cancels the
+    /// run: nobody could see what the agents do, or stop them.
     fn tell(&self, event: RunEvent) -> Delivery {
-        deliver(self.events, event, || self.cancel.is_cancelled())
+        let delivery = deliver(self.events, event, || self.cancel.is_cancelled());
+        if delivery == Delivery::NobodyIsListening {
+            self.cancel.cancel();
+        }
+        delivery
     }
 
     fn stop_if_cancelled(&self) -> Result<(), StepError> {
@@ -631,7 +641,7 @@ fn failed(role: Role, error: AgentError) -> StepError {
 ///
 /// # Errors
 ///
-/// When a review could not be saved.
+/// When a reviewer did not start: the run was cancelled, or the system has no resources.
 fn combine_reviews(
     reviews: Vec<Result<Verdict, StepError>>,
     reviewers_changed_files: bool,

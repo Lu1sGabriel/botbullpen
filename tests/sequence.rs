@@ -1431,6 +1431,52 @@ fn cancel_returns_stopped() {
     }
 }
 
+/// A reviewer must decide alone, and a failure or a cancel must not lose what another one answered.
+#[test]
+fn reviews_are_saved_only_after_the_last_reviewer_ended() {
+    #[derive(Clone, Copy, PartialEq)]
+    enum End {
+        Answer,
+        Failure,
+        Cancel,
+    }
+
+    for end in [End::Answer, End::Failure, End::Cancel] {
+        let repository = new_repository();
+        let (first_ended, wait_for_first) = sync_channel(1);
+        let wait_for_first = Mutex::new(wait_for_first);
+        let run = start(repository.path(), settings_for(1, 2), move |call| {
+            match call.role {
+                "reviewer-1" => first_ended.send(()).unwrap(),
+                "reviewer-2" => {
+                    wait_for_first.lock().unwrap().recv().unwrap();
+                    // Time for the program to do something with the answer.
+                    thread::sleep(Duration::from_millis(300));
+                    let record = record_in(&call.task.cwd);
+                    assert!(record.join("changes.diff").exists());
+                    assert!(!record.join("review-1.md").exists(), "it can be read");
+                    match end {
+                        End::Answer => {}
+                        End::Failure => return fail("no answer"),
+                        End::Cancel => call.cancel.cancel(),
+                    }
+                }
+                _ => {}
+            }
+            succeed(call)
+        });
+        let report = run.finish();
+
+        assert_eq!(
+            report.failures_of(Role::Reviewer(2)),
+            [] as [&AgentError; 0]
+        );
+        assert_eq!(report.recorded("review-1.md"), APPROVAL);
+        assert_eq!(report.outcome == RunOutcome::Stopped, end == End::Cancel);
+        assert_eq!(report.outcome == approved(), end == End::Answer);
+    }
+}
+
 #[test]
 fn a_cancel_during_the_review_is_not_an_outcome_of_the_review() {
     let repository = new_repository();
@@ -1553,34 +1599,66 @@ fn a_cancel_ends_an_agent_blocked_by_a_full_channel() {
 }
 
 #[test]
-fn without_a_reader_the_run_goes_on_and_denies_permissions() {
+fn without_a_reader_the_run_stops_and_denies_permissions() {
     let repository = new_repository();
+    let (working, wait_for_work) = channel();
+    let (reader_is_gone, wait_for_reader) = sync_channel(1);
+    let wait_for_reader = Mutex::new(wait_for_reader);
     let (decided, decision) = channel();
     let mut started = start(repository.path(), settings_for(1, 1), move |call| {
+        assert!(!call.role.starts_with("reviewer"), "the run went on");
         if call.role == "implementer-1" {
+            working.send(()).unwrap();
+            wait_for_reader.lock().unwrap().recv().unwrap();
             decided.send(call.ask().recv()).unwrap();
         }
         succeed(call)
     });
 
+    wait_for_work.recv_timeout(DEADLINE).unwrap();
     started.events = sync_channel(1).1;
+    reader_is_gone.send(()).unwrap();
 
-    assert_eq!(started.outcome(), approved());
     assert!(decision.recv_timeout(DEADLINE).unwrap().is_err());
+    assert_eq!(started.outcome(), RunOutcome::Stopped);
+    assert!(started.cancel.is_cancelled());
 }
 
+#[test]
+fn without_a_reader_from_the_start_no_agent_runs() {
+    let repository = new_repository();
+    let (ran, agents_that_ran) = channel();
+    let (events, receiver) = sync_channel(1);
+    drop(receiver);
+
+    let outcome = run_sequence(
+        "request",
+        repository.path(),
+        &settings_for(1, 1),
+        &|_| {
+            ran.send(()).unwrap();
+            Arc::new(GeminiAgent::new(PathBuf::from(FAKE_AGENT)))
+        },
+        &events,
+        &CancelToken::new(),
+    );
+
+    assert_eq!(outcome, RunOutcome::Stopped);
+    assert!(agents_that_ran.try_recv().is_err());
+}
+
+/// The agent says nothing, so only the cancel can end the run.
 #[test]
 fn a_cancel_works_without_a_reader() {
     let repository = new_repository();
     let (working, wait_for_work) = channel();
     let mut started = start(repository.path(), settings_for(1, 1), move |call| {
-        call.say("nobody hears this");
         working.send(()).unwrap();
         call.wait_for_cancel()
     });
 
-    started.events = sync_channel(1).1;
     wait_for_work.recv_timeout(DEADLINE).unwrap();
+    started.events = sync_channel(1).1;
     started.cancel.cancel();
 
     assert_eq!(started.outcome(), RunOutcome::Stopped);
@@ -1612,7 +1690,7 @@ impl RealAgents {
             "orchestrator": claude(&[answers(PLAN)]),
             "implementer-1": claude(&[
                 json!({ "ask_permission": request }),
-                json!({ "write_later": "greeting.txt" }),
+                json!({ "write_if_allowed": "greeting.txt" }),
                 answers("done"),
             ]),
         });

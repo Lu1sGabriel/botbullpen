@@ -10,7 +10,7 @@ foi aprovado em 25/12/2026, com a duplicata que ele traz).
 | `serde_json` | 1.0.157 | Ler e escrever o JSON dos protocolos dos agentes | Parser de JSON próprio é arriscado |
 | `thiserror` | 2.0.24 | Declarar os erros do núcleo | Só gera o código de `Display` e `Error` |
 | `getrandom` | 0.4.4 | Gerar o caminho aleatório do hook local de permissão | Aleatoriedade segura vem do sistema operacional |
-| `process-wrap` | 11.1.0 | Encerrar o agente com tudo o que ele iniciou (Job Object do Windows) | Exigiria código `unsafe` nosso |
+| `process-wrap` | 11.1.0 | Encerrar o agente e o Git com tudo o que eles iniciaram (Job Object do Windows) | Exigiria código `unsafe` nosso |
 
 `getrandom` gera o caminho secreto do hook local e o código das marcas que separam os textos nos
 prompts. `serde_json` lê e escreve as mensagens dos agentes nos adaptadores, e o exemplo de console a

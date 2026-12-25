@@ -39,7 +39,7 @@ pub fn changes_between(
     if before.has_the_same_files(after) {
         return Ok(Changes::default());
     }
-    let runner = GitRunner::new(cancel)?;
+    let runner = GitRunner::new(&after.repository.root, cancel)?;
     let root = &after.repository.root;
     // Git does not check that an object has the content of its name, and an agent can write a false
     // one before the snapshot does.
@@ -121,7 +121,7 @@ pub fn unreviewed_staged_files(
     // To take a file out of the next commit, git stages the content of the last commit again.
     let committed = match &before.git.commit {
         Some(commit) => {
-            let runner = GitRunner::new(cancel)?;
+            let runner = GitRunner::new(&before.repository.root, cancel)?;
             let tree = runner.run(
                 runner
                     .git(&before.repository.root)

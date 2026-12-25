@@ -2,4 +2,5 @@
 
 pub mod agents;
 pub mod orchestration;
+mod process_tree;
 mod secret_files;

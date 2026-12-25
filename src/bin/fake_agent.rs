@@ -227,6 +227,7 @@ enum AfterSteps {
 }
 
 fn take_script_steps(arguments: &[&str], steps: &[Value]) -> io::Result<AfterSteps> {
+    let mut last_decision = String::new();
     for step in steps {
         if let Some(message) = step.get("print") {
             print_message(message)?;
@@ -236,7 +237,13 @@ fn take_script_steps(arguments: &[&str], steps: &[Value]) -> io::Result<AfterSte
             let description = json!({ "arguments": arguments, "folder": env::current_dir()? });
             print_text(&description.to_string())?;
         } else if let Some(hook_input) = step.get("ask_permission") {
-            print_text(&read_decision(send_hook_input(arguments, hook_input)?)?)?;
+            last_decision = read_decision(send_hook_input(arguments, hook_input)?)?;
+            print_text(&last_decision)?;
+        } else if let Some(path) = step.get("write_if_allowed") {
+            // As the CLI, which does not run a tool that was denied.
+            if last_decision == "allow" {
+                fs::write(path.as_str().unwrap_or_default(), "")?;
+            }
         } else if let Some(hook_input) = step.get("ask_permission_and_exit_when_exists") {
             let _connection = send_hook_input(arguments, &hook_input["input"])?;
             let signal = Path::new(hook_input["path"].as_str().unwrap_or_default());
