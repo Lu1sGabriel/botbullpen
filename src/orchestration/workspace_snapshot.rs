@@ -28,15 +28,35 @@ pub struct Snapshot {
     /// What the tree does not have. An item stays here in the next snapshots, also when an agent
     /// changes the ignore rules: what was ignored belongs to the user.
     hidden: HiddenItems,
-    /// The files marked with `git update-index --skip-worktree` that were on disk in this snapshot
-    /// or in an earlier one. A sparse checkout has the same mark in files that never were.
-    skipped_on_disk: HashSet<Vec<u8>>,
+    /// The files that a sparse checkout left out of the disk since the first snapshot. The tree has
+    /// them as they are in the index.
+    left_out_of_disk: HashSet<Vec<u8>>,
 }
 
 impl Snapshot {
     /// Whether nothing changed between them, except what no snapshot has.
     pub(super) fn has_the_same_files(&self, other: &Self) -> bool {
         self.tree_id == other.tree_id
+    }
+
+    /// The paths of the files whose content is not the one of `before`, also the new and the removed
+    /// ones.
+    pub(super) fn changed_files_since(&self, before: &Self) -> BTreeSet<String> {
+        let files = before.files.keys().chain(self.files.keys());
+        files
+            .filter(|path| before.files.get(*path) != self.files.get(*path))
+            .map(|path| String::from_utf8_lossy(path).into_owned())
+            .collect()
+    }
+
+    /// The paths of the files of the project, from its folder. The other ones of the repository are
+    /// not here.
+    pub(super) fn project_files(&self) -> impl Iterator<Item = &str> {
+        let prefix = self.repository.project_prefix.as_bytes();
+        self.files
+            .keys()
+            .filter_map(|path| path.strip_prefix(prefix))
+            .filter_map(|path| str::from_utf8(path).ok())
     }
 
     /// What changed since `before` in the items that no snapshot has.
@@ -106,6 +126,11 @@ impl SnapshotError {
     }
 }
 
+/// Checks that `project` is in a Git repository, without reading its files.
+pub(super) fn check_repository(project: &Path, cancel: &CancelToken) -> Result<(), SnapshotError> {
+    Repository::find(project, &GitRunner::new(cancel)?).map(drop)
+}
+
 /// Records the current content of the whole repository that contains `project`, before the agents work.
 ///
 /// # Errors
@@ -148,10 +173,8 @@ fn record_project(
 
     let index = TemporaryIndex::copy_from_user(&repository, &runner)?;
     let user_entries = index.list()?;
-    let skipped_on_disk = index.clear_user_marks(
-        &user_entries,
-        before.map_or_else(HashSet::new, |before| before.skipped_on_disk.clone()),
-    )?;
+    let left_out_of_disk =
+        index.clear_user_marks(&user_entries, before.map(|before| &before.left_out_of_disk))?;
     index.remove_secret_files()?;
     let links = index.visible_links()?;
     let (entries, behind_links): (Vec<_>, Vec<_>) = user_entries
@@ -189,6 +212,7 @@ fn record_project(
             .collect();
         index.remove(&exposed)?;
     }
+    index.add_filtered_files(&mut hidden, &files)?;
     for path in &links {
         hidden.add(path, NotShownReason::FolderLink, DiskState::Unknown);
     }
@@ -208,7 +232,7 @@ fn record_project(
         },
         repository: repository.clone(),
         hidden,
-        skipped_on_disk,
+        left_out_of_disk,
     })
 }
 

@@ -10,7 +10,7 @@ use std::process::Command;
 use std::{fs, io};
 
 use super::SnapshotError;
-use super::git_command::{GitRunner, git};
+use super::git_command::GitRunner;
 
 /// The commands that `git lfs install --local` writes. Any other command in the settings of the
 /// repository would run without a request, because git runs it for each file of a snapshot.
@@ -48,7 +48,8 @@ impl Repository {
     pub(super) fn find(project: &Path, runner: &GitRunner) -> Result<Self, SnapshotError> {
         let output = runner
             .run(
-                git(project)
+                runner
+                    .git(project)
                     .args(["rev-parse", "--show-cdup"])
                     .args(["--show-prefix", "--path-format=absolute"])
                     .args(["--git-dir", "--git-common-dir"])
@@ -64,7 +65,8 @@ impl Repository {
         let lines: Vec<&str> = utf8(&output)?.lines().collect();
         let [path_to_root, prefix, git_folder, common_folder, index] = lines[..] else {
             return Err(SnapshotError::GitFailed {
-                detail: "unexpected answer about the place of the repository".to_owned(),
+                detail: "the repository has no working folder, or git gave an unexpected answer"
+                    .to_owned(),
             });
         };
         let repository = Self {
@@ -100,7 +102,7 @@ impl Repository {
         references: &References,
         runner: &GitRunner,
     ) -> Result<Settings, SnapshotError> {
-        let mut settings = read_settings(git(&self.root), runner)?;
+        let mut settings = read_settings(runner.git(&self.root), runner)?;
         // The same folder, except in a linked worktree.
         for folder in BTreeSet::from([&self.git_folder, &self.common_folder]) {
             self.read_folder(&folder.join("info"), &mut settings)?;
@@ -144,8 +146,11 @@ impl Repository {
     }
 
     pub(super) fn references(&self, runner: &GitRunner) -> Result<References, SnapshotError> {
-        let output = runner
-            .run(git(&self.root).args(["for-each-ref", "--format=%(refname) %(objectname)"]))?;
+        let output = runner.run(
+            runner
+                .git(&self.root)
+                .args(["for-each-ref", "--format=%(refname) %(objectname)"]),
+        )?;
         Ok(String::from_utf8_lossy(&output)
             .lines()
             .filter_map(|line| line.rsplit_once(' '))

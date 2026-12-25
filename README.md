@@ -48,7 +48,10 @@ cargo run --example run_in_console -- <pasta do projeto> "<pedido>" [--manual]
 - Se a saída do programa não for um terminal (redirecionada para um arquivo, por exemplo), todo pedido
   é negado sem perguntar.
 - Para parar, digite `parar` e Enter. O programa espera os agentes terminarem e mostra o resultado.
-- O código de saída é 0 só quando o resultado é "aprovado" ou "nada mudou".
+- "Aprovado" vale só para o diff. Embaixo do resultado, o programa lista pelo nome o que mudou sem o
+  revisor ver o conteúdo e o que mudou no Git durante a execução. Confira essa lista.
+- O código de saída é 0 só quando o resultado é "aprovado" ou quando não houve diff, mesmo que essa lista
+  não esteja vazia.
 
 ### Use `parar`, não Ctrl+C
 
@@ -78,28 +81,48 @@ O orquestrador e o revisor são sempre só leitura. O modo vale só para o imple
 ## Onde fica o registro
 
 Em `.botbullpen/runs/<número>/`, dentro do projeto: `request.txt`, `plan.md`, `changes.diff`,
-`review-1.md` e `verdict.txt`. A pasta se esconde do Git sozinha. O programa mostra o caminho.
+`review-1.md` e `verdict.txt`. A pasta se esconde do Git sozinha. O programa mostra o caminho. Os agentes
+podem escrever ali, então tudo é gravado de novo no fim.
+
+Só uma execução por vez trabalha em cada pasta de projeto.
 
 Um diff com mais de 400 KB não vai para nenhum revisor, e o resultado é "a revisão não aconteceu". Ele
-fica em `changes.diff`: confira esse arquivo ou divida o pedido em partes.
+fica em `changes.diff`: confira esse arquivo ou divida o pedido em partes. Pedido, plano e listas também
+contam: nenhum agente recebe mais de 500 KB.
 
 ## Limites conhecidos
 
-**O que pode ficar fora do diff, mesmo com o resultado "aprovado":**
+**O que muda e o revisor não vê por inteiro.** O programa lista estes itens pelo nome, no pedido do revisor
+e no resultado:
 
-- Arquivos de segredo (`.env`, `.env.*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa*`, `id_ed25519*`,
-  `*credentials*.json`). Se só eles mudarem, o resultado é "nada mudou". A lista vale para nomes de
-  arquivo: o conteúdo de uma pasta `.env/` entra no diff.
-- Arquivos ignorados pelo Git, inclusive uma pasta nova que traz o próprio `.gitignore` com `*`
-  (ambientes virtuais e caches), e arquivos novos em uma pasta que já era ignorada.
-- O conteúdo de um submódulo ou de um repositório aninhado. De um repositório novo com commits, o
-  revisor vê só a linha `+Subproject commit <id>`; de um que já existia, só a troca de commit. Os
-  arquivos e as edições sem commit dentro dele não aparecem.
-- O que `.git/info/exclude`, `.git/info/attributes` ou um driver de diff configurado esconderem.
-- A exclusão de um arquivo que o agente tenha marcado antes com `skip-worktree`.
+- arquivos binários, e os que o `.gitattributes` do projeto marca com `-diff`;
+- arquivos guardados por um filtro do Git, como o Git LFS (o diff mostra o que o filtro gravou), ou com o
+  atributo `ident`;
+- arquivos de segredo (`.env`, `.env.*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa*`, `id_ed25519*`,
+  `*credentials*.json`). A lista vale para nomes de arquivo: o conteúdo de uma pasta `.env/` entra no diff;
+- arquivos e pastas ignorados pelo Git que surgiram, sumiram ou mudaram. De uma pasta que já era ignorada,
+  o que muda dentro dela **não** é percebido;
+- submódulos e repositórios aninhados;
+- atalhos para outra pasta (junções do Windows). O programa não os segue e os lista em toda execução.
 
-**O que o diff nunca mostra:** o que o agente fizer fora do repositório do projeto, ou dentro de `.git`
-(hooks e configuração, por exemplo). Nada disso é revisado.
+**A revisão não vale** (o resultado é "a revisão não aconteceu") se, durante a execução:
+
+- a configuração do repositório mudar: opções locais, hooks, `info/exclude`, `info/attributes`. Se você
+  mudar uma delas nesse meio tempo, o resultado é o mesmo;
+- um arquivo de texto virar binário;
+- o que está preparado para o próximo commit (`git add`) for diferente do que foi revisado;
+- o Git não conseguir ler um arquivo ou uma pasta. O programa diz qual, quando o Git informa.
+
+**O que ninguém percebe:**
+
+- o que o agente fizer fora do repositório do projeto, ou em outras partes de `.git`;
+- uma mudança em um arquivo ignorado ou de segredo que mantenha o tamanho e a data. O mesmo vale para um
+  arquivo com filtro, se o que o Git guarda dele também não mudar;
+- com `core.autocrlf`, uma mudança só de fim de linha.
+
+**Um repositório com filtro próprio é recusado.** Se a configuração local dele mandar o Git rodar um comando
+em cada arquivo (`filter.*.clean` ou `filter.*.process`), a execução não começa. Os comandos do Git LFS e os
+filtros da sua configuração global são aceitos.
 
 **Arquivos de segredo:**
 
@@ -118,7 +141,8 @@ uma pasta que você nunca marcou como confiável. Por isso, também não valem o
 regras `allow`, `ask` e **`deny`** dele: se você depende de uma regra `deny`, coloque-a nas suas
 configurações pessoais. Pela documentação, também ficam de fora as skills, os comandos e os subagentes
 do projeto, o `CLAUDE.local.md`, o `CLAUDE.md` e os `.claude/rules/*.md`. O programa pede a cada agente
-que leia estes dois últimos e os siga como convenção, nunca como permissão.
+que leia estes dois últimos, pelo nome. Quem planeja e implementa deve segui-los como convenção, nunca como
+permissão; o revisor deve usá-los só como critério. São instruções, não garantia.
 
 **Variáveis de ambiente:** os agentes não recebem as que começam com `CLAUDE`, `ANTHROPIC` e `AI_AGENT`,
 inclusive `ANTHROPIC_API_KEY`: use o login do próprio `claude`. As exceções são `CLAUDE_CONFIG_DIR` e
@@ -128,8 +152,8 @@ inclusive `ANTHROPIC_API_KEY`: use o login do próprio `claude`. As exceções s
 
 - Um comando que se solta sozinho (`cmd &`), ou um programa cujo processo pai já terminou, pode
   continuar rodando depois da resposta, mudar o projeto depois do "aprovado" e sobreviver ao `parar`.
-- `parar` espera o Git terminar a foto do projeto que estiver fazendo. Em projetos muito grandes isso
-  pode demorar.
+- Em projetos grandes, cada execução lê todos os arquivos três vezes para comparar o conteúdo: medido entre
+  3 e 5 segundos por vez, com 20 mil arquivos pequenos.
 - **O "só leitura" não é garantido no `agy`.** A proteção é o programa negar o que o `agy` pergunta, e
   uma regra `allow` ou `toolPermission: "always-proceed"` nas suas configurações libera sem pergunta.
   Se os arquivos mudarem durante a revisão, ela não vale.

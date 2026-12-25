@@ -24,7 +24,8 @@ pub struct NotShown {
 pub enum NotShownReason {
     /// The diff only tells that it changed.
     Binary,
-    /// A Git filter keeps other content in its place, as the pointers of Git LFS.
+    /// Git keeps other content in its place: the pointers of Git LFS, what another filter writes, or the
+    /// file without the text of `$Id: ... $`, when it has the attribute `ident`.
     Filtered,
     /// Its name is one of the [`SECRET_FILE_PATTERNS`](super::SECRET_FILE_PATTERNS).
     SecretFile,

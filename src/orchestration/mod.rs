@@ -18,8 +18,8 @@ pub use git_state::GitChange;
 pub use hidden_items::{NotShown, NotShownReason};
 pub use run_record::RecordError;
 pub use sequence::{
-    AgentFailure, LARGEST_DIFF_BYTES, ReviewFailure, Role, RunEvent, RunFailure, RunOutcome,
-    Unreviewed, run_sequence,
+    AgentFailure, LARGEST_DIFF_BYTES, LARGEST_PROMPT_BYTES, ReviewFailure, Role, RunEvent,
+    RunFailure, RunOutcome, Unreviewed, run_sequence,
 };
 pub use settings::{RoleAssignment, RunSettings, SettingsError};
 pub use snapshot_changes::{Changes, changes_between, unreviewed_staged_files};

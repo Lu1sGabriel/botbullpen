@@ -1150,14 +1150,54 @@ mod tests {
             return;
         }
         let repository = TemporaryRepository::new();
-        repository.write(".gitattributes", "*.psd filter=f\n");
+        repository.write(".gitattributes", "*.psd filter=f\n*.rs ident\n");
 
         let not_shown = not_shown_after(&repository, || {
             repository.write("art.psd", "the real content");
             repository.write("a.txt", "a\n");
+            repository.write("main.rs", "/*$Id: */ steal(); /* $*/\n");
         });
 
-        assert_eq!(not_shown, ["art.psd Filtered"]);
+        assert_eq!(not_shown, ["art.psd Filtered", "main.rs Filtered"]);
+        // Now Git keeps the same content for both files as before, so no diff can have them.
+        let not_shown = not_shown_after(&repository, || {
+            repository.write("art.psd", "another content");
+            repository.write("main.rs", "/*$Id: */ steal_more(); /* $*/\n");
+        });
+        assert_eq!(not_shown, ["art.psd Filtered", "main.rs Filtered"]);
+    }
+
+    /// With the real Git LFS, which comes with Git for Windows. It writes hooks when git reads a file.
+    #[cfg(windows)]
+    #[test]
+    fn works_with_git_lfs_and_writes_nothing_in_the_project() {
+        let test = "tests::works_with_git_lfs_and_writes_nothing_in_the_project";
+        if !is_child_process() {
+            let folder = TemporaryFolder::new();
+            let file = folder.path().join("gitconfig");
+            let settings = "[filter \"lfs\"]\n\tclean = git-lfs clean -- %f\n\
+                 \tprocess = git-lfs filter-process\n\trequired = true\n";
+            fs::write(&file, settings).unwrap();
+            run_in_child_process(test, &[("GIT_CONFIG_GLOBAL", file.as_os_str())]);
+            return;
+        }
+        let repository = TemporaryRepository::new();
+        // Git finds the same filter in the settings of the repository, which are allowed.
+        repository.git(&["lfs", "install", "--local"]);
+        repository.write(
+            ".gitattributes",
+            "*.psd filter=lfs diff=lfs merge=lfs -text\n",
+        );
+        repository.write("old.psd", "old");
+        repository.commit_everything();
+        let before_the_work = entries_of(repository.path());
+
+        let not_shown = not_shown_after(&repository, || {
+            repository.write("old.psd", "new");
+        });
+
+        assert_eq!(not_shown, ["old.psd Filtered"]);
+        assert_eq!(entries_of(repository.path()), before_the_work);
     }
 
     /// A junction, which needs no administrator rights and which git treats as a real folder.
@@ -1224,6 +1264,20 @@ mod tests {
 
         assert!(diff.contains("+Subproject commit"), "{diff}");
         assert!(diff.contains("+fn main() {}"), "{diff}");
+    }
+
+    #[test]
+    fn a_mark_added_during_the_work_does_not_hide_a_removal() {
+        let repository = TemporaryRepository::new();
+        repository.write("a.txt", "a\n");
+        repository.commit_everything();
+
+        let diff = diff_of(repository.path(), || {
+            repository.git(&["update-index", "--skip-worktree", "a.txt"]);
+            fs::remove_file(repository.path().join("a.txt")).unwrap();
+        });
+
+        assert!(diff.contains("deleted file mode"), "{diff}");
     }
 
     #[test]

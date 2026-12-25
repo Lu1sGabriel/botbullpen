@@ -29,9 +29,9 @@ use botbullpen::agents::{
     GeminiAgent, PermissionRequest, QuotaWindow, ResetTime, WindowKind, locate_program,
 };
 use botbullpen::orchestration::{
-    AgentFailure, GitChange, LARGEST_DIFF_BYTES, NotShownReason, RecordError, ReviewFailure, Role,
-    RunEvent, RunFailure, RunOutcome, RunSettings, SettingsError, SnapshotError, Unreviewed,
-    run_sequence,
+    AgentFailure, GitChange, LARGEST_DIFF_BYTES, LARGEST_PROMPT_BYTES, NotShownReason, RecordError,
+    ReviewFailure, Role, RunEvent, RunFailure, RunOutcome, RunSettings, SettingsError,
+    SnapshotError, Unreviewed, run_sequence,
 };
 use serde_json::Value;
 
@@ -550,7 +550,7 @@ fn outcome_text(outcome: &RunOutcome) -> String {
         RunOutcome::ReviewDidNotHappen(failure) => {
             let why = match failure {
                 ReviewFailure::MissingVerdict => {
-                    "faltou o veredito na resposta de um revisor.".to_owned()
+                    "um revisor respondeu sem um veredito claro.".to_owned()
                 }
                 ReviewFailure::ReviewerFailed(failures) => failures
                     .iter()
@@ -561,6 +561,11 @@ fn outcome_text(outcome: &RunOutcome) -> String {
                     "as mudanças passam de {} KB, o máximo que um revisor recebe. Elas estão em \
                      changes.diff, no registro. Confira esse arquivo ou divida o pedido em partes.",
                     LARGEST_DIFF_BYTES / 1024
+                ),
+                ReviewFailure::PromptTooLarge => format!(
+                    "o pedido e as mudanças passam juntos de {} KB, o máximo que um revisor recebe. \
+                     Divida o pedido em partes.",
+                    LARGEST_PROMPT_BYTES / 1024
                 ),
                 ReviewFailure::ReviewerChangedFiles => {
                     "os arquivos do projeto mudaram durante a revisão.".to_owned()
@@ -650,6 +655,21 @@ fn run_failure_text(failure: &RunFailure) -> String {
         }
         RunFailure::Settings(SettingsError::NoReviewer) => {
             "é preciso pelo menos um revisor.".to_owned()
+        }
+        RunFailure::Settings(SettingsError::InvalidModel(model)) => {
+            format!("isto não é o nome de um modelo:\n{}", marked(model))
+        }
+        RunFailure::EmptyRequest => "o pedido está vazio.".to_owned(),
+        RunFailure::RelativeProjectPath => {
+            "o caminho da pasta do projeto precisa ser completo.".to_owned()
+        }
+        RunFailure::PromptTooLarge(role) => format!(
+            "o pedido e o plano passam de {} KB, o máximo que um agente recebe ({}).",
+            LARGEST_PROMPT_BYTES / 1024,
+            role_name(*role)
+        ),
+        RunFailure::Record(RecordError::AnotherRun) => {
+            "outra execução está trabalhando nesta pasta. Espere ela terminar.".to_owned()
         }
         RunFailure::Record(RecordError::NotWritten { item, kind }) => format!(
             "não foi possível gravar uma parte do registro:\n{}",
@@ -1116,6 +1136,7 @@ mod tests {
             not_reviewed(ReviewFailure::ReviewerFailed(vec![boom()])),
             not_reviewed(ReviewFailure::ReviewerChangedFiles),
             not_reviewed(ReviewFailure::DiffTooLarge),
+            not_reviewed(ReviewFailure::PromptTooLarge),
             not_reviewed(ReviewFailure::RepositorySettingsChanged(vec![
                 "hooks/pre-commit\u{1b}".to_owned(),
             ])),
@@ -1183,7 +1204,7 @@ mod tests {
 
     #[test]
     fn tells_why_a_review_did_not_happen() {
-        let texts: Vec<String> = every_outcome()[2..10].iter().map(outcome_text).collect();
+        let texts: Vec<String> = every_outcome()[2..11].iter().map(outcome_text).collect();
 
         assert!(
             texts
@@ -1195,11 +1216,12 @@ mod tests {
         assert!(texts[2].contains("mudaram"), "{}", texts[2]);
         assert!(texts[3].contains("400 KB"), "{}", texts[3]);
         assert!(texts[3].contains("changes.diff"), "{}", texts[3]);
-        assert!(texts[4].contains("hooks/pre-commit"), "{}", texts[4]);
-        assert!(texts[5].contains("a.db"), "{}", texts[5]);
-        assert!(texts[5].contains("continua no projeto"), "{}", texts[5]);
-        assert!(texts[6].contains("main.rs"), "{}", texts[6]);
-        assert!(texts[7].contains("a.rs"), "{}", texts[7]);
+        assert!(texts[4].contains("500 KB"), "{}", texts[4]);
+        assert!(texts[5].contains("hooks/pre-commit"), "{}", texts[5]);
+        assert!(texts[6].contains("a.db"), "{}", texts[6]);
+        assert!(texts[6].contains("continua no projeto"), "{}", texts[6]);
+        assert!(texts[7].contains("main.rs"), "{}", texts[7]);
+        assert!(texts[8].contains("a.rs"), "{}", texts[8]);
     }
 
     #[test]
@@ -1225,6 +1247,14 @@ mod tests {
                 .into(),
                 "filter.x.clean",
             ),
+            (
+                SettingsError::InvalidModel("--yolo".to_owned()).into(),
+                "--yolo",
+            ),
+            (RunFailure::EmptyRequest, "o pedido está vazio"),
+            (RunFailure::RelativeProjectPath, "precisa ser completo"),
+            (RunFailure::PromptTooLarge(Role::Orchestrator), "500 KB"),
+            (RecordError::AnotherRun.into(), "outra execução"),
             (RunFailure::EmptyPlan, "sem um plano"),
             (
                 record(RecordError::Replaced { item: item() }),
@@ -1259,8 +1289,8 @@ mod tests {
     fn only_approved_and_nothing_changed_succeed() {
         let codes: Vec<u8> = every_outcome().iter().map(exit_code).collect();
 
-        // Approved, rejected, the eight reviews that did not happen, nothing changed, stopped, failed.
-        assert_eq!(codes, [0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1]);
+        // Approved, rejected, the nine reviews that did not happen, nothing changed, stopped, failed.
+        assert_eq!(codes, [0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1]);
     }
 
     fn answered_with(answer: &'static str, typed_before: &[&str]) -> (Decision, String) {

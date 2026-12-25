@@ -4,9 +4,11 @@
 //! record, and an agent can create one: the evidence, and the rule that hides it from Git, would go
 //! to another folder.
 
-use std::fs::FileType;
+use std::collections::BTreeMap;
+use std::fs::{File, FileType, TryLockError};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 use std::{fs, io};
 
@@ -23,6 +25,9 @@ pub enum RecordError {
     NotWritten { item: String, kind: io::ErrorKind },
     #[error("{item} of the run record is a link or has the wrong type")]
     Replaced { item: String },
+    /// Two runs at the same time would review the changes of each other.
+    #[error("another run is working in the project")]
+    AnotherRun,
 }
 
 impl RecordError {
@@ -40,6 +45,10 @@ pub(super) struct RunRecord {
     records: PathBuf,
     runs: PathBuf,
     folder: PathBuf,
+    /// What was saved, because the agents can write in the folder.
+    saved: Mutex<BTreeMap<String, String>>,
+    /// Locked while the run lasts. The system unlocks it when the program ends, also after a crash.
+    _lock: File,
 }
 
 impl RunRecord {
@@ -61,6 +70,7 @@ impl RunRecord {
     fn create_at(project: &Path, seconds: u64) -> Result<Self, RecordError> {
         let records = project.join(RECORDS_FOLDER);
         ensure_folder(&records)?;
+        let lock = lock_project(&records)?;
         let runs = records.join("runs");
         ensure_folder(&runs)?;
         hide_from_git(&records)?;
@@ -75,6 +85,8 @@ impl RunRecord {
             records,
             runs,
             folder,
+            saved: Mutex::default(),
+            _lock: lock,
         })
     }
 
@@ -89,6 +101,27 @@ impl RunRecord {
     /// When the file cannot be written, for example because an agent removed the folder, or put a
     /// link in its place.
     pub(super) fn write(&self, file: &str, content: &str) -> Result<(), RecordError> {
+        self.saved
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(file.to_owned(), content.to_owned());
+        self.write_file(file, content)
+    }
+
+    /// Saves again everything that [`Self::write`] got: an agent could have changed a file after it
+    /// was written, such as the answer of another reviewer.
+    ///
+    /// # Errors
+    ///
+    /// As in [`Self::write`].
+    pub(super) fn write_all_again(&self) -> Result<(), RecordError> {
+        let saved = self.saved.lock().unwrap_or_else(PoisonError::into_inner);
+        saved
+            .iter()
+            .try_for_each(|(file, content)| self.write_file(file, content))
+    }
+
+    fn write_file(&self, file: &str, content: &str) -> Result<(), RecordError> {
         for folder in [&self.records, &self.runs, &self.folder] {
             check_type(folder, FileType::is_dir)?;
         }
@@ -96,15 +129,29 @@ impl RunRecord {
     }
 }
 
+/// Takes the lock of the project, or fails when another run has it.
+fn lock_project(records: &Path) -> Result<File, RecordError> {
+    let path = records.join("lock");
+    check_type_if_present(&path, FileType::is_file)?;
+    let lock = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&path)
+        .map_err(|error| RecordError::not_written(&path, &error))?;
+    match lock.try_lock() {
+        Ok(()) => Ok(lock),
+        Err(TryLockError::WouldBlock) => Err(RecordError::AnotherRun),
+        Err(TryLockError::Error(error)) => Err(RecordError::not_written(&path, &error)),
+    }
+}
+
 /// Writes the ignore rule, whatever the file had: the record must never enter the diff or a commit.
 fn hide_from_git(records: &Path) -> Result<(), RecordError> {
     let gitignore = records.join(".gitignore");
-    match check_type(&gitignore, FileType::is_file) {
-        Err(RecordError::NotWritten {
-            kind: io::ErrorKind::NotFound,
-            ..
-        }) => {}
-        other => other?,
+    check_type_if_present(&gitignore, FileType::is_file)?;
+    if fs::read_to_string(&gitignore).is_ok_and(|content| content == IGNORE_EVERYTHING) {
+        return Ok(());
     }
     replace_file(&gitignore, IGNORE_EVERYTHING)
 }
@@ -139,6 +186,19 @@ fn check_type(path: &Path, is_expected: fn(&FileType) -> bool) -> Result<(), Rec
         Err(RecordError::Replaced {
             item: name_of(path),
         })
+    }
+}
+
+fn check_type_if_present(
+    path: &Path,
+    is_expected: fn(&FileType) -> bool,
+) -> Result<(), RecordError> {
+    match check_type(path, is_expected) {
+        Err(RecordError::NotWritten {
+            kind: io::ErrorKind::NotFound,
+            ..
+        }) => Ok(()),
+        other => other,
     }
 }
 
@@ -194,16 +254,17 @@ mod tests {
         let project = Project::new();
         let runs = project.0.join(".botbullpen").join("runs");
 
-        let first = RunRecord::create_at(&project.0, 1_700_000_000).unwrap();
-        first.write("verdict.txt", "rejected").unwrap();
-        let second = RunRecord::create_at(&project.0, 1_700_000_000).unwrap();
-        second.write("verdict.txt", "approved").unwrap();
-        let third = RunRecord::create_at(&project.0, 1_700_000_000).unwrap();
+        for (expected, verdict) in [
+            ("1700000000", "rejected"),
+            ("1700000000-2", "approved"),
+            ("1700000000-3", "approved"),
+        ] {
+            let record = RunRecord::create_at(&project.0, 1_700_000_000).unwrap();
+            record.write("verdict.txt", verdict).unwrap();
+            assert_eq!(record.folder(), runs.join(expected));
+        }
 
-        assert_eq!(first.folder(), runs.join("1700000000"));
-        assert_eq!(second.folder(), runs.join("1700000000-2"));
-        assert_eq!(third.folder(), runs.join("1700000000-3"));
-        let kept = fs::read_to_string(first.folder().join("verdict.txt")).unwrap();
+        let kept = fs::read_to_string(runs.join("1700000000").join("verdict.txt")).unwrap();
         assert_eq!(kept, "rejected");
     }
 
@@ -217,6 +278,53 @@ mod tests {
         RunRecord::create_at(&project.0, 1).unwrap();
 
         assert_eq!(fs::read_to_string(&gitignore).unwrap(), "*\n");
+    }
+
+    #[test]
+    fn only_one_run_at_a_time_has_the_project() {
+        let project = Project::new();
+        let first = RunRecord::create(&project.0).unwrap();
+
+        let error = RunRecord::create(&project.0).unwrap_err();
+        assert_eq!(error, RecordError::AnotherRun);
+
+        drop(first);
+        RunRecord::create(&project.0).unwrap();
+    }
+
+    /// Another program, such as an editor, may have the file open.
+    #[test]
+    fn leaves_a_correct_ignore_rule_alone() {
+        let project = Project::new();
+        drop(RunRecord::create(&project.0).unwrap());
+        let gitignore = project.0.join(".botbullpen").join(".gitignore");
+        let written = fs::metadata(&gitignore).unwrap().created().unwrap();
+        let mut permissions = fs::metadata(&gitignore).unwrap().permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(&gitignore, permissions).unwrap();
+
+        RunRecord::create(&project.0).unwrap();
+
+        assert_eq!(
+            fs::metadata(&gitignore).unwrap().created().unwrap(),
+            written
+        );
+    }
+
+    #[test]
+    fn saves_again_what_an_agent_changed() {
+        let project = Project::new();
+        let record = RunRecord::create(&project.0).unwrap();
+        record.write("review-1.md", "REPROVADO").unwrap();
+        record.write("plan.md", "the plan").unwrap();
+        fs::write(record.folder().join("review-1.md"), "APROVADO").unwrap();
+        fs::remove_file(record.folder().join("plan.md")).unwrap();
+
+        record.write_all_again().unwrap();
+
+        let read = |file| fs::read_to_string(record.folder().join(file)).unwrap();
+        assert_eq!(read("review-1.md"), "REPROVADO");
+        assert_eq!(read("plan.md"), "the plan");
     }
 
     #[test]

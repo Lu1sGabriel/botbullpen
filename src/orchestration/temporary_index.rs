@@ -6,7 +6,7 @@ use std::process::Command;
 use std::time::{Duration, SystemTime};
 use std::{fs, io};
 
-use super::git_command::{GitRunner, git};
+use super::git_command::GitRunner;
 use super::git_state::Objects;
 use super::hidden_items::{
     DiskState, HiddenItems, NotShownReason, followed_links, with_folders_above,
@@ -132,7 +132,7 @@ impl<'a> TemporaryIndex<'a> {
 
     /// A git command that uses this index instead of the user's.
     fn git(&self) -> Command {
-        let mut command = git(self.root);
+        let mut command = self.runner.git(self.root);
         command.env("GIT_INDEX_FILE", self.path());
         command
     }
@@ -200,32 +200,35 @@ impl<'a> TemporaryIndex<'a> {
     /// Makes git look at the files the user told it to ignore with `git update-index`
     /// (`--assume-unchanged` and `--skip-worktree`): a change to them must be in the diff.
     ///
-    /// The skip-worktree files that never were on disk keep the mark, or a sparse checkout would
-    /// look like deletions. Returns the others, added to `skipped_on_disk`.
+    /// A sparse checkout has the skip-worktree mark in the files that it left out of the disk, and
+    /// without it they would look like deletions. They keep the mark, but only the ones that were
+    /// `left_out_before`, when there is a snapshot from before: an agent can mark a file and remove it.
+    /// Returns the files that kept the mark.
     pub(super) fn clear_user_marks(
         &self,
         entries: &[Entry],
-        mut skipped_on_disk: HashSet<Vec<u8>>,
+        left_out_before: Option<&HashSet<Vec<u8>>>,
     ) -> Result<HashSet<Vec<u8>>, SnapshotError> {
         let mut assume_unchanged = Vec::new();
         let mut skip_worktree = Vec::new();
+        let mut left_out = HashSet::new();
         for Entry { tag, path, .. } in entries {
             // Lowercase means assume-unchanged, and the letter S means skip-worktree.
             if tag.is_ascii_lowercase() {
                 assume_unchanged.push(path.as_slice());
             }
             if tag.eq_ignore_ascii_case(&b'S') {
-                if self.is_on_disk(path)? {
-                    skipped_on_disk.insert(path.clone());
-                }
-                if skipped_on_disk.contains(path) {
+                let was_left_out = left_out_before.is_none_or(|before| before.contains(path));
+                if was_left_out && !self.is_on_disk(path)? {
+                    left_out.insert(path.clone());
+                } else {
                     skip_worktree.push(path.as_slice());
                 }
             }
         }
         self.update(&["--no-assume-unchanged", "--stdin"], &assume_unchanged)?;
         self.update(&["--no-skip-worktree", "--stdin"], &skip_worktree)?;
-        Ok(skipped_on_disk)
+        Ok(left_out)
     }
 
     pub(super) fn status(&self, left_out: &[Vec<u8>]) -> Result<Status, SnapshotError> {
@@ -309,6 +312,20 @@ impl<'a> TemporaryIndex<'a> {
         Ok(())
     }
 
+    /// The files that git changes before it stores them. When what it stores stays the same, no diff
+    /// tells that the file on disk is another one.
+    pub(super) fn add_filtered_files(
+        &self,
+        hidden: &mut HiddenItems,
+        files: &Objects,
+    ) -> Result<(), SnapshotError> {
+        let paths: Vec<&[u8]> = files.keys().map(Vec::as_slice).collect();
+        for path in self.runner.filtered_files_among(&mut self.git(), &paths)? {
+            hidden.add_from_disk(self.root, &path, NotShownReason::Filtered)?;
+        }
+        Ok(())
+    }
+
     /// The secret files are the ones that git knows, by the index or as untracked files, and that
     /// [`Self::add_everything`] left out of `files`.
     pub(super) fn add_secret_files<'path>(
@@ -336,7 +353,7 @@ impl<'a> TemporaryIndex<'a> {
         }
         // Without its own `.git`, git would look for the repository around it.
         let nested_git = || {
-            let mut command = git(&folder);
+            let mut command = self.runner.git(&folder);
             command
                 .env("GIT_CEILING_DIRECTORIES", self.root)
                 // The index of that repository belongs to the user too.

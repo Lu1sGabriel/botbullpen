@@ -4,6 +4,7 @@
 //! another one running that keeps a pipe open, and reading a pipe to its end would wait for it.
 
 use std::cell::Cell;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -52,8 +53,7 @@ const FIXED_SETTINGS: &[&str] = &[
     // The default. With a smaller one, git shows text files as binary ones.
     "core.bigFileThreshold=512m",
     "diff.suppressBlankEmpty=false",
-    // The hooks of the user, from a file and from the settings: they could change the project.
-    "core.hooksPath=/dev/null",
+    // The hooks of the user could change the project. The ones from files are in `GitRunner::git`.
     "hook.post-index-change.enabled=false",
     // Otherwise a sparse checkout hides the skip-worktree mark of the files that are on disk.
     "sparse.expectFilesOutsideOfPatterns=true",
@@ -99,6 +99,34 @@ impl<'a> GitRunner<'a> {
     /// The path of a file in the temporary folder.
     pub(super) fn temporary_file(&self, name: &str) -> PathBuf {
         self.folder.join(name)
+    }
+
+    /// A git command that behaves the same whatever the user's language, variables and settings.
+    pub(super) fn git(&self, folder: &Path) -> Command {
+        let mut command = Command::new(git_program());
+        without_window(&mut command);
+        command
+            .current_dir(folder)
+            .stdin(Stdio::null())
+            .env("LC_ALL", "C");
+        for (name, _) in env::vars_os() {
+            // Windows ignores the case of variable names.
+            let upper_name = name.to_string_lossy().to_uppercase();
+            if upper_name.starts_with("GIT_") && !KEPT_VARIABLES.contains(&upper_name.as_str()) {
+                command.env_remove(name);
+            }
+        }
+        // Otherwise `git replace` shows the content of another object.
+        command.env("GIT_NO_REPLACE_OBJECTS", "1");
+        for setting in FIXED_SETTINGS {
+            command.args(["-c", setting]);
+        }
+        // Not `/dev/null`: Git LFS writes its hooks in this folder while git reads a file, and in Windows
+        // that name is a folder inside the project.
+        let mut hooks = OsString::from("core.hooksPath=");
+        hooks.push(self.temporary_file("hooks"));
+        command.arg("-c").arg(hooks);
+        command
     }
 
     /// Runs the command and returns what it printed.
@@ -161,6 +189,27 @@ impl<'a> GitRunner<'a> {
             .map_err(|error| SnapshotError::from_io("write the input of git", &error))
     }
 
+    /// The ones that git changes before it stores them: with a filter, or with `ident`, which takes out
+    /// what is written in `$Id: ... $`. The `git` command decides where the attributes come from.
+    pub(super) fn filtered_files_among(
+        &self,
+        git: &mut Command,
+        paths: &[&[u8]],
+    ) -> Result<Vec<Vec<u8>>, SnapshotError> {
+        let listing = self.run(
+            git.args(["check-attr", "--stdin", "-z", "filter", "ident"])
+                .stdin(self.input_file(paths)?),
+        )?;
+        // Each entry is the path, the name of the attribute and its value.
+        let fields: Vec<&[u8]> = listing.split(|byte| *byte == 0).collect();
+        let (entries, _) = fields.as_chunks::<3>();
+        Ok(entries
+            .iter()
+            .filter(|[_, _, value]| !matches!(*value, b"unspecified" | b"unset"))
+            .map(|[path, _, _]| path.to_vec())
+            .collect())
+    }
+
     pub(super) fn is_cancelled(&self) -> bool {
         self.cancel.is_cancelled()
     }
@@ -195,29 +244,6 @@ impl Drop for GitRunner<'_> {
         // system temp directory.
         let _ = fs::remove_dir_all(&self.folder);
     }
-}
-
-/// A git command that behaves the same whatever the user's language, variables and settings.
-pub(super) fn git(folder: &Path) -> Command {
-    let mut command = Command::new(git_program());
-    without_window(&mut command);
-    command
-        .current_dir(folder)
-        .stdin(Stdio::null())
-        .env("LC_ALL", "C");
-    for (name, _) in env::vars_os() {
-        // Windows ignores the case of variable names.
-        let upper_name = name.to_string_lossy().to_uppercase();
-        if upper_name.starts_with("GIT_") && !KEPT_VARIABLES.contains(&upper_name.as_str()) {
-            command.env_remove(name);
-        }
-    }
-    // Otherwise `git replace` shows the content of another object.
-    command.env("GIT_NO_REPLACE_OBJECTS", "1");
-    for setting in FIXED_SETTINGS {
-        command.args(["-c", setting]);
-    }
-    command
 }
 
 /// The only place that decides which git runs.

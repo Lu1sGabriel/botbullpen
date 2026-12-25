@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use super::git_command::{GitRunner, git};
+use super::git_command::GitRunner;
 use super::git_state::Objects;
 use super::hidden_items::{NotShown, NotShownReason};
 use super::repository::utf8;
@@ -45,7 +45,8 @@ pub fn changes_between(
     // one before the snapshot does.
     for (new, old) in [(after, before), (before, after)] {
         runner.run(
-            git(root)
+            runner
+                .git(root)
                 .args(["rev-list", "--objects", "--verify-objects", "--quiet"])
                 .args([&new.tree_id, "--not", &old.tree_id]),
         )?;
@@ -122,7 +123,8 @@ pub fn unreviewed_staged_files(
         Some(commit) => {
             let runner = GitRunner::new(cancel)?;
             let tree = runner.run(
-                git(&before.repository.root)
+                runner
+                    .git(&before.repository.root)
                     .args(["ls-tree", "-r", "-z"])
                     // The format of `git ls-files --stage`.
                     .args(["--format=%(objectmode) %(objectname) 0%x09%(path)", commit]),
@@ -148,7 +150,8 @@ struct Comparison<'a> {
 impl Comparison<'_> {
     fn run(&self, options: &[&str], paths: &[&str]) -> Result<Vec<u8>, SnapshotError> {
         self.runner.run(
-            git(&self.before.repository.root)
+            self.runner
+                .git(&self.before.repository.root)
                 // Only the attributes of the project count, not the ones of this machine, and they
                 // come from the old snapshot: an agent could add one that hides what it did.
                 .env("GIT_ATTR_NOSYSTEM", "1")
@@ -175,7 +178,7 @@ impl Comparison<'_> {
         // From an empty input, git makes the tree without files.
         let empty = self
             .runner
-            .run(git(&self.before.repository.root).arg("mktree"))?;
+            .run(self.runner.git(&self.before.repository.root).arg("mktree"))?;
         let empty = String::from_utf8_lossy(&empty).trim().to_owned();
         let mut text_files = Vec::new();
         for some_paths in paths.chunks(PATHS_IN_A_COMMAND) {
@@ -192,27 +195,18 @@ impl Comparison<'_> {
         Ok(text_files)
     }
 
-    /// The ones that git stores through a filter, by the attributes of the new snapshot.
+    /// The ones that git changes before it stores them, by the attributes of the new snapshot.
     fn filtered_files_among(
         &self,
         paths: &[&[u8]],
         after: &Snapshot,
     ) -> Result<Vec<Vec<u8>>, SnapshotError> {
-        let input = self.runner.input_file(paths)?;
-        let listing = self.runner.run(
-            git(&after.repository.root)
-                .env("GIT_ATTR_SOURCE", &after.tree_id)
-                .args(["check-attr", "--stdin", "-z", "filter"])
-                .stdin(input),
-        )?;
-        // Each entry is the path, the name of the attribute and its value.
-        let fields: Vec<&[u8]> = listing.split(|byte| *byte == 0).collect();
-        let (entries, _) = fields.as_chunks::<3>();
-        Ok(entries
-            .iter()
-            .filter(|[_, _, value]| !matches!(*value, b"unspecified" | b"unset"))
-            .map(|[path, _, _]| path.to_vec())
-            .collect())
+        self.runner.filtered_files_among(
+            self.runner
+                .git(&after.repository.root)
+                .env("GIT_ATTR_SOURCE", &after.tree_id),
+            paths,
+        )
     }
 }
 

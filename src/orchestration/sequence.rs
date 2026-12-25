@@ -5,19 +5,22 @@
 //! agent can come after its step.
 
 use std::collections::BTreeSet;
-use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::thread;
 use std::time::{Duration, Instant};
+use std::{fmt, io};
 
-use super::prompts::{QueuePosition, implementer_prompt, orchestrator_prompt, reviewer_prompt};
+use super::prompts::{
+    MAIN_CONVENTION_FILE, QueuePosition, ReviewMaterial, gives_instructions_to_agents,
+    implementer_prompt, is_convention_file, orchestrator_prompt, reviewer_prompt,
+};
 use super::run_record::{RecordError, RunRecord};
 use super::{
     GitChange, NotShown, RoleAssignment, RunSettings, SettingsError, Snapshot, SnapshotError,
     Verdict, changes_between, combine_verdicts, parse_verdict, take_snapshot, take_snapshot_since,
-    unreviewed_staged_files,
+    unreviewed_staged_files, workspace_snapshot::check_repository,
 };
 use crate::agents::{
     Agent, AgentAccess, AgentError, AgentEvent, AgentKind, AgentTask, CancelToken, Delivery,
@@ -35,6 +38,10 @@ const LAST_EVENT_WAIT: Duration = Duration::from_secs(2);
 /// estimate, it takes some 100 thousand tokens: half of a context of 200 thousand, so the request and
 /// the files that the reviewer opens still fit. A diff that does not fit could be approved unread.
 pub const LARGEST_DIFF_BYTES: usize = 400 * 1024;
+
+/// The largest prompt, with every text in it. The rest over the largest diff is for the request, the
+/// plan and the lists of files.
+pub const LARGEST_PROMPT_BYTES: usize = 500 * 1024;
 
 /// Gives the agent of each kind.
 type Agents<'a> = &'a dyn Fn(AgentKind) -> Arc<dyn Agent>;
@@ -109,6 +116,14 @@ pub enum RunFailure {
     Record(#[from] RecordError),
     #[error(transparent)]
     Snapshot(#[from] SnapshotError),
+    #[error("the request is empty")]
+    EmptyRequest,
+    /// Each agent would find a relative path from its own folder.
+    #[error("the path of the project is not absolute")]
+    RelativeProjectPath,
+    /// The prompt of this role has more than [`LARGEST_PROMPT_BYTES`].
+    #[error("the prompt of the {0} is too large")]
+    PromptTooLarge(Role),
     #[error("the orchestrator answered without a plan")]
     EmptyPlan,
     #[error(transparent)]
@@ -137,6 +152,10 @@ pub struct AgentFailure {
 pub enum ReviewFailure {
     /// The diff has more than [`LARGEST_DIFF_BYTES`], so no reviewer got it.
     DiffTooLarge,
+    /// The diff fits, but not with the request and the lists: the prompt of a reviewer has more than
+    /// [`LARGEST_PROMPT_BYTES`].
+    PromptTooLarge,
+    /// A reviewer ended without a verdict, or with the two verdicts.
     MissingVerdict,
     /// One for each reviewer that failed.
     ReviewerFailed(Vec<AgentFailure>),
@@ -190,6 +209,7 @@ impl fmt::Display for ReviewFailure {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::DiffTooLarge => write!(formatter, "diff_too_large"),
+            Self::PromptTooLarge => write!(formatter, "prompt_too_large"),
             Self::MissingVerdict => write!(formatter, "missing_verdict"),
             Self::ReviewerFailed(failures) => {
                 write!(formatter, "reviewer_failed")?;
@@ -251,7 +271,7 @@ pub fn run_sequence(
     events: &SyncSender<RunEvent>,
     cancel: &CancelToken,
 ) -> RunOutcome {
-    let outcome = match open_record(project, settings) {
+    let outcome = match open_record(request, project, settings, cancel) {
         Ok(record) => {
             let run = Run {
                 request,
@@ -269,8 +289,22 @@ pub fn run_sequence(
     outcome
 }
 
-fn open_record(project: &Path, settings: &RunSettings) -> Result<RunRecord, StepError> {
+/// The record is the first thing that the program writes in the folder, so a run that cannot start
+/// leaves nothing there.
+fn open_record(
+    request: &str,
+    project: &Path,
+    settings: &RunSettings,
+    cancel: &CancelToken,
+) -> Result<RunRecord, StepError> {
     settings.validate()?;
+    if request.trim().is_empty() {
+        return Err(RunFailure::EmptyRequest.into());
+    }
+    if !project.is_absolute() {
+        return Err(RunFailure::RelativeProjectPath.into());
+    }
+    check_repository(project, cancel)?;
     Ok(RunRecord::create(project)?)
 }
 
@@ -289,7 +323,10 @@ fn settle(result: Result<RunOutcome, StepError>, cancel: &CancelToken) -> RunOut
 /// An outcome without its evidence is a failure. One that is already bad news stays as it is,
 /// because it tells more than the failure to save it.
 fn save_verdict(record: &RunRecord, outcome: RunOutcome) -> RunOutcome {
-    let Err(error) = record.write("verdict.txt", &outcome.to_string()) else {
+    let saved = record
+        .write_all_again()
+        .and_then(|()| record.write("verdict.txt", &outcome.to_string()));
+    let Err(error) = saved else {
         return outcome;
     };
     match outcome {
@@ -330,9 +367,10 @@ impl Run<'_> {
         self.tell(RunEvent::RecordCreated(self.record.folder().to_owned()));
         self.record.write("request.txt", self.request)?;
         let before = take_snapshot(self.project, self.cancel)?;
+        let conventions = self.convention_files(&before);
 
-        let plan = self.orchestrate(agents)?;
-        self.implement(agents, &plan)?;
+        let plan = self.orchestrate(agents, &conventions)?;
+        self.implement(agents, &plan, &conventions)?;
 
         let after = self.snapshot_since(&before)?;
         let changes = changes_between(&before, &after, self.cancel).map_err(not_reviewed)?;
@@ -354,8 +392,17 @@ impl Run<'_> {
         }
 
         let not_shown_with = |hidden: BTreeSet<NotShown>| &hidden | &changes.not_shown;
-        let not_shown = not_shown_with(after.hidden_changes_since(&before));
-        let reviews = self.review(agents, &changes.diff, &not_shown)?;
+        let material = ReviewMaterial {
+            diff: &changes.diff,
+            not_shown: &not_shown_with(after.hidden_changes_since(&before)),
+            changed_instructions: &after
+                .changed_files_since(&before)
+                .into_iter()
+                .filter(|path| gives_instructions_to_agents(path))
+                .collect(),
+            conventions: &self.convention_files(&after),
+        };
+        let reviews = self.review(agents, &material)?;
 
         let after_review = self.snapshot_since(&after)?;
         self.refuse_unreviewed_staged_files(&before, &after, &after_review)?;
@@ -367,6 +414,20 @@ impl Run<'_> {
                 git_changes: after_review.git_changes_since(&before),
             },
         )
+    }
+
+    /// The files that every role gets by name. Claude does not load them by itself, because the adapter
+    /// leaves the settings of the project out.
+    fn convention_files(&self, snapshot: &Snapshot) -> BTreeSet<String> {
+        // Git may ignore this one, and then no snapshot has it.
+        let main_file = MAIN_CONVENTION_FILE.to_owned();
+        let main_file = self.project.join(&main_file).is_file().then_some(main_file);
+        snapshot
+            .project_files()
+            .filter(|path| is_convention_file(path))
+            .map(str::to_owned)
+            .chain(main_file)
+            .collect()
     }
 
     /// A snapshot after an agent worked.
@@ -390,9 +451,13 @@ impl Run<'_> {
         ))
     }
 
-    fn orchestrate(&self, agents: Agents) -> Result<String, StepError> {
+    fn orchestrate(
+        &self,
+        agents: Agents,
+        conventions: &BTreeSet<String>,
+    ) -> Result<String, StepError> {
         let assignment = &self.settings.orchestrator;
-        let prompt = orchestrator_prompt(&assignment.instructions, self.request)?;
+        let prompt = orchestrator_prompt(&assignment.instructions, self.request, conventions)?;
         let plan = self.run_agent(&Job {
             role: Role::Orchestrator,
             agent: agents(assignment.agent),
@@ -406,12 +471,22 @@ impl Run<'_> {
     }
 
     /// One at a time, because they all edit the same folder.
-    fn implement(&self, agents: Agents, plan: &str) -> Result<(), StepError> {
+    fn implement(
+        &self,
+        agents: Agents,
+        plan: &str,
+        conventions: &BTreeSet<String>,
+    ) -> Result<(), StepError> {
         let total = self.settings.implementers.len();
         for (number, assignment) in (1..).zip(&self.settings.implementers) {
             let position = QueuePosition { number, total };
-            let prompt =
-                implementer_prompt(&assignment.instructions, self.request, plan, position)?;
+            let prompt = implementer_prompt(
+                &assignment.instructions,
+                self.request,
+                plan,
+                position,
+                conventions,
+            )?;
             self.run_agent(&Job {
                 role: Role::Implementer(number),
                 agent: agents(assignment.agent),
@@ -425,12 +500,14 @@ impl Run<'_> {
     fn review(
         &self,
         agents: Agents,
-        diff: &str,
-        not_shown: &BTreeSet<NotShown>,
+        material: &ReviewMaterial,
     ) -> Result<Vec<Result<Verdict, StepError>>, StepError> {
         let mut jobs = Vec::with_capacity(self.settings.reviewers.len());
         for (number, assignment) in (1..).zip(&self.settings.reviewers) {
-            let prompt = reviewer_prompt(&assignment.instructions, self.request, diff, not_shown)?;
+            let prompt = reviewer_prompt(&assignment.instructions, self.request, material)?;
+            if prompt.len() > LARGEST_PROMPT_BYTES {
+                return Err(StepError::NotReviewed(ReviewFailure::PromptTooLarge));
+            }
             jobs.push(Job {
                 role: Role::Reviewer(number),
                 agent: agents(assignment.agent),
@@ -441,12 +518,17 @@ impl Run<'_> {
         Ok(thread::scope(|scope| {
             let reviews: Vec<_> = (1..)
                 .zip(&jobs)
-                .map(|(number, job)| (job.role, scope.spawn(move || self.review_once(number, job))))
+                .map(|(number, job)| {
+                    let review = thread::Builder::new()
+                        .spawn_scoped(scope, move || self.review_once(number, job))
+                        .map_err(|error| no_thread(&error));
+                    (job.role, review)
+                })
                 .collect();
             reviews
                 .into_iter()
                 .map(|(role, review)| {
-                    review
+                    review?
                         .join()
                         .unwrap_or_else(|_| Err(failed(role, AgentError::Panicked)))
                 })
@@ -476,13 +558,20 @@ impl Run<'_> {
     /// Runs one agent until it returns, unless the run is already cancelled.
     fn run_agent(&self, job: &Job) -> Result<String, StepError> {
         self.stop_if_cancelled()?;
+        if job.task.prompt.len() > LARGEST_PROMPT_BYTES {
+            return Err(RunFailure::PromptTooLarge(job.role).into());
+        }
         let (sender, events) = sync_channel(AGENT_EVENTS_CAPACITY);
         let answer = thread::scope(|scope| {
             // The sender moves to the thread, so the channel closes when the agent ends.
-            let agent = scope.spawn(move || job.agent.run(&job.task, &sender, self.cancel));
+            let agent = thread::Builder::new()
+                .spawn_scoped(scope, move || {
+                    job.agent.run(&job.task, &sender, self.cancel)
+                })
+                .map_err(|error| no_thread(&error))?;
             self.pass_on(job.role, events);
-            agent.join()
-        });
+            Ok::<_, StepError>(agent.join())
+        })?;
         let answer = answer.unwrap_or_else(|_| {
             // The agent could not tell its own end.
             self.tell(RunEvent::Agent {
@@ -527,6 +616,11 @@ fn not_reviewed(error: SnapshotError) -> StepError {
         }
         other => StepError::NotReviewed(ReviewFailure::ProjectNotReadable(other)),
     }
+}
+
+/// The system has no resources for one more thread.
+fn no_thread(error: &io::Error) -> StepError {
+    RunFailure::Other(format!("could not start a thread: {}", error.kind())).into()
 }
 
 fn failed(role: Role, error: AgentError) -> StepError {

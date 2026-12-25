@@ -69,7 +69,8 @@ impl RunSettings {
     ///
     /// # Errors
     ///
-    /// Returns [`SettingsError`] when there is no implementer or no reviewer.
+    /// Returns [`SettingsError`] when there is no implementer or no reviewer, or when the name of a
+    /// model would not reach the agent as a name.
     pub fn validate(&self) -> Result<(), SettingsError> {
         if self.implementers.is_empty() {
             return Err(SettingsError::NoImplementer);
@@ -77,17 +78,29 @@ impl RunSettings {
         if self.reviewers.is_empty() {
             return Err(SettingsError::NoReviewer);
         }
+        let roles = [&self.orchestrator]
+            .into_iter()
+            .chain(&self.implementers)
+            .chain(&self.reviewers);
+        for model in roles.filter_map(|role| role.model.as_ref()) {
+            // The agents get it in their command line, where a dash starts an option.
+            if model.trim().is_empty() || model.trim_start().starts_with('-') {
+                return Err(SettingsError::InvalidModel(model.clone()));
+            }
+        }
         Ok(())
     }
 }
 
 /// Why a run cannot start.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SettingsError {
     #[error("at least one implementer is required")]
     NoImplementer,
     #[error("at least one reviewer is required")]
     NoReviewer,
+    #[error("not the name of a model: {0:?}")]
+    InvalidModel(String),
 }
 
 #[cfg(test)]
@@ -134,6 +147,36 @@ mod tests {
         };
 
         assert_eq!(settings.validate(), Err(SettingsError::NoReviewer));
+    }
+
+    #[test]
+    fn rejects_a_model_that_is_not_a_name() {
+        for model in ["", "  ", "--dangerously-skip-permissions", " -p"] {
+            let invalid = RoleAssignment {
+                model: Some(model.to_owned()),
+                ..RoleAssignment::new(AgentKind::Claude, "Instruções.")
+            };
+            let settings = RunSettings::default;
+            for settings in [
+                RunSettings {
+                    orchestrator: invalid.clone(),
+                    ..settings()
+                },
+                RunSettings {
+                    implementers: vec![invalid.clone()],
+                    ..settings()
+                },
+                RunSettings {
+                    reviewers: vec![invalid.clone()],
+                    ..settings()
+                },
+            ] {
+                assert_eq!(
+                    settings.validate(),
+                    Err(SettingsError::InvalidModel(model.to_owned()))
+                );
+            }
+        }
     }
 
     #[test]
