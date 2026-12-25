@@ -16,8 +16,8 @@ const RECORDS_FOLDER: &str = ".botbullpen";
 const IGNORE_EVERYTHING: &str = "*\n";
 
 /// Why the evidence could not be saved.
-#[derive(Debug, thiserror::Error)]
-pub(super) enum RecordError {
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum RecordError {
     /// It keeps the kind of the error, because the message comes in the language of the system.
     #[error("could not write {item} of the run record: {kind}")]
     NotWritten { item: String, kind: io::ErrorKind },

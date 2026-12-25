@@ -1,5 +1,6 @@
 //! Types shared by every agent adapter. Nothing here depends on a specific protocol.
 
+use std::io;
 use std::sync::mpsc::SyncSender;
 
 use serde::{Deserialize, Serialize};
@@ -36,12 +37,19 @@ pub enum Decision {
 }
 
 /// Why an agent could not finish its task.
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum AgentError {
     #[error("agent program not found")]
     ProgramNotFound,
-    #[error("could not start the agent process")]
-    Spawn(#[source] std::io::Error),
+    /// It keeps the kind of the error, because the message comes in the language of the system.
+    #[error("could not start the agent process: {0}")]
+    Spawn(io::ErrorKind),
+    /// `found` is `None` when the agent did not tell its version.
+    #[error("the agent must have version {minimum} or newer, and it has {found:?}")]
+    UnsupportedVersion {
+        found: Option<String>,
+        minimum: &'static str,
+    },
     #[error("the agent process exited before finishing")]
     ExitedEarly,
     #[error("the run was cancelled")]
@@ -52,6 +60,9 @@ pub enum AgentError {
     Protocol(String),
     #[error("the agent reported an error: {0}")]
     Agent(String),
+    /// A bug of the adapter.
+    #[error("the agent thread panicked")]
+    Panicked,
 }
 
 /// A tool call waiting for the user. Dropping `reply` without answering must be treated as
@@ -84,7 +95,7 @@ pub enum AgentEvent {
     Permission(PermissionRequest),
     Quota(Vec<QuotaWindow>),
     Finished,
-    Failed(String),
+    Failed(AgentError),
 }
 
 /// The two usage limits of an agent account.

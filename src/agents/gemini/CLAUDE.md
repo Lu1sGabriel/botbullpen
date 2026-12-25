@@ -65,8 +65,8 @@ do programa não conheça o protocolo do `agy`. Por padrão o Gemini é o reviso
   meio de um turno, o trabalho para, mas a conversa fica marcada como interrompida.
 
 ## Limites de uso
-- Depois de uma resposta, e com a conversa já encerrada, o adaptador roda `agy usage --json` na pasta da
-  tarefa. Ele não cria conversa nem gasta tokens. Levou de 3 a 4 segundos.
+- Depois de uma resposta ou de um erro do agente, e com a conversa já encerrada, o adaptador roda
+  `agy usage --json` na pasta da tarefa. Ele não cria conversa nem gasta tokens. Levou de 3 a 4 segundos.
 - A saída é uma linha: `command.data.groups[].buckets[]`, com `window` (`5h` ou `weekly`),
   `remaining_fraction` e `reset_time`, que pode faltar. Só vale o grupo `Gemini Models`. Usado = 100 menos
   o restante. Data vazia ou de 1970 é sem data.

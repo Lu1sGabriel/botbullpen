@@ -2,3 +2,4 @@
 
 pub mod agents;
 pub mod orchestration;
+mod secret_files;

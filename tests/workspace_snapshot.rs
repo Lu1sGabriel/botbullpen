@@ -434,6 +434,50 @@ mod tests {
         assert!(diff.contains("-before\n+after"), "{diff}");
     }
 
+    /// Runs git in a repository inside the project.
+    fn git_in(repository: &TemporaryRepository, folder: &str, arguments: &[&str]) {
+        let identity = [
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+        ];
+        repository.git(&[&["-C", folder], &identity[..], arguments].concat());
+    }
+
+    #[test]
+    fn includes_another_commit_of_a_submodule_that_is_told_to_be_ignored() {
+        let repository = TemporaryRepository::new();
+        for folder in ["module ação", "untouched"] {
+            repository.git(&["init", "--quiet", folder]);
+            git_in(
+                &repository,
+                folder,
+                &["commit", "--quiet", "--allow-empty", "-m", "1"],
+            );
+        }
+        repository.write(
+            ".gitmodules",
+            "[submodule \"one\"]\n\tpath = module ação\n\turl = ./one\n\tignore = all\n\
+             [submodule \"two\"]\n\tpath = untouched\n\turl = ./two\n\tignore = all\n",
+        );
+        repository.commit_everything();
+
+        assert_eq!(diff_of(repository.path(), || {}), "");
+        let diff = diff_of(repository.path(), || {
+            let commit = ["commit", "--quiet", "--allow-empty", "-m", "2"];
+            git_in(&repository, "module ação", &commit);
+        });
+
+        assert_eq!(diff.matches("+Subproject commit ").count(), 1, "{diff}");
+        assert!(diff.contains("+++ b/module ação"), "{diff}");
+
+        // Only a sparse checkout keeps a submodule that is not on disk.
+        repository.git(&["update-index", "--skip-worktree", "untouched"]);
+        fs::remove_dir_all(repository.path().join("untouched")).unwrap();
+        assert_eq!(diff_of(repository.path(), || {}), "");
+    }
+
     #[test]
     fn works_in_a_sparse_checkout() {
         let repository = TemporaryRepository::new();

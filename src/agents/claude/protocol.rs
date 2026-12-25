@@ -12,10 +12,16 @@ pub(super) const AUTOMATIC_MODE: &str = "auto";
 /// The mode that the screen of Claude Code calls "manual".
 pub(super) const MANUAL_MODE: &str = "default";
 
+/// The first version that denies when the hook does not answer (`onFailure: "block"`). An older one
+/// would go on as if there was no hook.
+pub(super) const MINIMUM_VERSION: &str = "2.1.295";
+
 /// What one message of Claude means for the run.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClaudeSignal {
     Started {
+        /// `None` when the message does not bring it.
+        version: Option<String>,
         model: Option<String>,
         permission_mode: String,
     },
@@ -37,7 +43,9 @@ pub enum ClaudeSignal {
 
 /// The arguments of the CLI for one task. The prompt is not one of them: it goes through the input.
 ///
-/// The settings of the user are loaded too, so their own rules keep working.
+/// The settings of the user are loaded too, so their own rules keep working. The ones of the project
+/// are not: their hooks, `env` and helpers run commands without a click, even in a folder that the
+/// user never trusted, and an agent could write them for the next one.
 #[must_use]
 pub fn claude_arguments(task: &AgentTask, hook_settings: &str) -> Vec<String> {
     let tools = match task.access {
@@ -53,6 +61,8 @@ pub fn claude_arguments(task: &AgentTask, hook_settings: &str) -> Vec<String> {
         "--verbose",
         "--settings",
         hook_settings,
+        "--setting-sources",
+        "user",
         "--tools",
         tools,
         "--permission-mode",
@@ -90,6 +100,7 @@ pub(super) fn user_message(prompt: &str) -> Value {
 pub fn parse_claude_message(value: &Value) -> Vec<ClaudeSignal> {
     match (value["type"].as_str(), value["subtype"].as_str()) {
         (Some("system"), Some("init")) => vec![ClaudeSignal::Started {
+            version: value["claude_code_version"].as_str().map(str::to_owned),
             model: value["model"].as_str().map(str::to_owned),
             permission_mode: text_of(&value["permissionMode"]),
         }],
@@ -110,6 +121,17 @@ pub fn parse_claude_message(value: &Value) -> Vec<ClaudeSignal> {
         (Some("result"), subtype) => vec![parse_result(value, subtype)],
         _ => Vec::new(),
     }
+}
+
+/// Whether the version is [`MINIMUM_VERSION`] or newer. One that cannot be read is not.
+pub(super) fn is_supported_version(version: &str) -> bool {
+    version_numbers(version) >= version_numbers(MINIMUM_VERSION)
+}
+
+/// `None`, which is less than any version, when the text is not three numbers.
+fn version_numbers(version: &str) -> Option<[u64; 3]> {
+    let numbers: Option<Vec<u64>> = version.split('.').map(|part| part.parse().ok()).collect();
+    numbers?.try_into().ok()
 }
 
 fn text_of(value: &Value) -> String {
@@ -302,7 +324,8 @@ mod tests {
             assert!(arguments.contains(&"--verbose".to_owned()));
             assert_eq!(value_of(&arguments, "--settings"), Some(HOOK_SETTINGS));
             assert_eq!(value_of(&arguments, "--model"), task.model.as_deref());
-            assert!(!arguments.contains(&"--setting-sources".to_owned()));
+            // The settings of the project could run commands without a click.
+            assert_eq!(value_of(&arguments, "--setting-sources"), Some("user"));
         }
     }
 
@@ -344,8 +367,31 @@ mod tests {
             .collect()
     }
 
+    /// The versions around the first one where a hook that does not answer denies.
+    #[test]
+    fn accepts_only_versions_that_deny_when_the_hook_does_not_answer() {
+        for version in ["2.1.295", "2.1.358", "2.1.1000", "2.10.0", "10.0.0"] {
+            assert!(is_supported_version(version), "{version}");
+        }
+        for version in [
+            "2.1.294",
+            "2.1.30",
+            "2.0.999",
+            "1.9.999",
+            "2.1",
+            "2.1.295.1",
+            "2.1.295-beta",
+            "2.1.x",
+            " 2.1.358",
+            "",
+        ] {
+            assert!(!is_supported_version(version), "{version}");
+        }
+    }
+
     fn started(model: &str, permission_mode: &str) -> ClaudeSignal {
         ClaudeSignal::Started {
+            version: Some("2.1.358".to_owned()),
             model: Some(model.to_owned()),
             permission_mode: permission_mode.to_owned(),
         }

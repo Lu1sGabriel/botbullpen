@@ -1185,18 +1185,52 @@ fn a_cancel_during_the_usage_query_returns_quickly() {
     assert!(is_free(&lock), "the CLI is still running");
 }
 
+/// The reason may be that the limits are over.
 #[test]
-fn does_not_ask_for_the_limits_after_a_failed_run() {
-    let script = json!({ "session/prompt": [ends("refusal")], "usage": [] });
+fn tells_the_limits_after_an_error_of_the_agent() {
+    let usage: Value =
+        serde_json::from_str(include_str!("fixtures/gemini/usage.json")).expect("a JSON fixture");
+    for (usage_steps, quotas) in [(json!([{ "print": usage }]), 1), (json!([]), 0)] {
+        let script = json!({ "session/prompt": [ends("refusal")], "usage": usage_steps });
+        let setup = Setup::new(&script, AgentAccess::CanEdit, AgentMode::Manual);
+        let marker = setup.task.cwd.join("usage_asked.txt");
+
+        let run = setup.start();
+        let result = run
+            .result
+            .recv_timeout(DEADLINE)
+            .expect("the run should end");
+        let events: Vec<AgentEvent> = run.events.try_iter().collect();
+
+        assert!(
+            matches!(&result, Err(AgentError::Agent(reason)) if reason.contains("refusal")),
+            "{result:?}"
+        );
+        assert!(marker.exists());
+        let told = events
+            .iter()
+            .filter(|event| matches!(event, AgentEvent::Quota(_)))
+            .count();
+        assert_eq!(told, quotas, "{events:?}");
+        assert!(matches!(events.last(), Some(AgentEvent::Failed(_))));
+    }
+}
+
+#[test]
+fn does_not_ask_for_the_limits_after_other_failures() {
+    let script = json!({ "session/prompt": [{ "result": {} }], "usage": [] });
     let setup = Setup::new(&script, AgentAccess::CanEdit, AgentMode::Manual);
     let marker = setup.task.cwd.join("usage_asked.txt");
-
     let run = setup.start();
-    let result = run
-        .result
-        .recv_timeout(DEADLINE)
-        .expect("the run should end");
+    let result = run.result.recv_timeout(DEADLINE).expect("the run ends");
+    assert!(matches!(result, Err(AgentError::Protocol(_))), "{result:?}");
+    assert!(!marker.exists());
 
-    assert!(matches!(result, Err(AgentError::Agent(_))), "{result:?}");
+    let run = start_manual(&json!([asks_permission("ask-1", "Edit")]));
+    let marker = run.folder.path().join("usage_asked.txt");
+    let _request = run.next_permission();
+    run.cancel.cancel();
+    let result = run.result.recv_timeout(DEADLINE).expect("the run ends");
+    assert!(matches!(result, Err(AgentError::Cancelled)), "{result:?}");
     assert!(!marker.exists());
 }

@@ -24,6 +24,7 @@ use serde_json::{Value, json};
 
 use crate::agents::adapter::{Delivery, deliver};
 use crate::agents::{AgentAccess, AgentEvent, CancelToken, Decision, PermissionRequest};
+use crate::secret_files::SECRET_FILE_PATTERNS;
 
 /// How long Claude waits for the answer of the hook.
 const HOOK_TIMEOUT_SECONDS: u32 = 600;
@@ -116,8 +117,11 @@ impl HookServer {
     ///
     /// It also turns off the work in the background: the run ends at the first result, and a command
     /// that was still running would be lost.
-    pub(super) fn settings(&self) -> String {
-        json!({
+    ///
+    /// A read-only task cannot open the secret files with the tools that read. Claude only promises
+    /// its best effort for the ones that search.
+    pub(super) fn settings(&self, access: AgentAccess) -> String {
+        let mut settings = json!({
             "env": { "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1" },
             "hooks": { "PermissionRequest": [{
                 "matcher": "*",
@@ -128,8 +132,16 @@ impl HookServer {
                     "onFailure": "block",
                 }],
             }] },
-        })
-        .to_string()
+        });
+        if access == AgentAccess::ReadOnly {
+            // `//` is the root of the file system, on every drive.
+            let rules: Vec<String> = SECRET_FILE_PATTERNS
+                .iter()
+                .map(|pattern| format!("Read(//**/{pattern})"))
+                .collect();
+            settings["permissions"] = json!({ "deny": rules });
+        }
+        settings.to_string()
     }
 
     /// Removes the secret from a message of Claude, which repeats the address of a hook that failed.
@@ -895,7 +907,7 @@ mod tests {
         let address = setup.server.address;
         assert!(address.ip().is_loopback());
 
-        let settings: Value = serde_json::from_str(&setup.server.settings()).expect("JSON");
+        let settings = settings_of(&setup.server, AgentAccess::CanEdit);
 
         assert_eq!(
             settings,
@@ -909,6 +921,25 @@ mod tests {
                 }] }] },
             })
         );
+    }
+
+    fn settings_of(server: &HookServer, access: AgentAccess) -> Value {
+        serde_json::from_str(&server.settings(access)).expect("JSON")
+    }
+
+    #[test]
+    fn a_read_only_task_cannot_read_secret_files() {
+        let server = start(AgentAccess::ReadOnly).server;
+
+        let read_only = settings_of(&server, AgentAccess::ReadOnly);
+        let can_edit = settings_of(&server, AgentAccess::CanEdit);
+
+        let rules = read_only["permissions"]["deny"].as_array().expect("rules");
+        assert_eq!(rules.len(), SECRET_FILE_PATTERNS.len());
+        assert!(rules.contains(&json!("Read(//**/.env)")), "{rules:?}");
+        assert!(rules.contains(&json!("Read(//**/*.pem)")), "{rules:?}");
+        assert_eq!(read_only["hooks"], can_edit["hooks"]);
+        assert_eq!(read_only["env"], can_edit["env"]);
     }
 
     /// Claude puts the address of a hook that failed in its messages (see `hook_failure_run.jsonl`).

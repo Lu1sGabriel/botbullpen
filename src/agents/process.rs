@@ -46,6 +46,10 @@ const ONE_WAIT: Duration = Duration::from_secs(60);
 /// The start of the names of the variables that make an agent believe it runs inside another one.
 const AGENT_VARIABLE_PREFIXES: &[&str] = &["CLAUDE", "ANTHROPIC", "AI_AGENT"];
 
+/// Kept in spite of their prefix: they only tell where the settings and the login of the user and
+/// Git Bash are, and without them Claude would use another account or not start.
+const KEPT_VARIABLES: &[&str] = &["CLAUDE_CONFIG_DIR", "CLAUDE_CODE_GIT_BASH_PATH"];
+
 /// A running agent. It ends when the run is cancelled and when this value is dropped.
 ///
 /// When this program ends it, on Windows its descendants end too, except the ones whose parent
@@ -137,11 +141,12 @@ impl JsonLinesProcess {
             if error.kind() == io::ErrorKind::NotFound && !program.exists() {
                 AgentError::ProgramNotFound
             } else {
-                AgentError::Spawn(error)
+                AgentError::Spawn(error.kind())
             }
         })?;
 
-        Self::serve(ProcessTree { child }, cancel, exit_grace).map_err(AgentError::Spawn)
+        Self::serve(ProcessTree { child }, cancel, exit_grace)
+            .map_err(|error| AgentError::Spawn(error.kind()))
     }
 
     /// Starts the threads. When one of them cannot start, `tree` is dropped and the process ends.
@@ -538,13 +543,7 @@ fn spawn_thread(name: &str, work: impl FnOnce() + Send + 'static) -> io::Result<
 
 /// The variables without the ones that would make an agent believe it runs inside another agent.
 ///
-/// The case of the names does not matter.
-#[must_use]
-pub fn child_environment(vars: impl Iterator<Item = (String, String)>) -> Vec<(String, String)> {
-    without_agent_variables(vars).collect()
-}
-
-/// The same as [`child_environment`], also for values that are not Unicode.
+/// The case of the names does not matter, and the values do not need to be Unicode.
 fn without_agent_variables<Text: AsRef<OsStr>>(
     variables: impl Iterator<Item = (Text, Text)>,
 ) -> impl Iterator<Item = (Text, Text)> {
@@ -553,9 +552,10 @@ fn without_agent_variables<Text: AsRef<OsStr>>(
 
 fn is_agent_variable(name: &OsStr) -> bool {
     let name = name.to_string_lossy().to_ascii_uppercase();
-    AGENT_VARIABLE_PREFIXES
+    let has_agent_prefix = AGENT_VARIABLE_PREFIXES
         .iter()
-        .any(|prefix| name.starts_with(prefix))
+        .any(|prefix| name.starts_with(prefix));
+    has_agent_prefix && !KEPT_VARIABLES.contains(&name.as_str())
 }
 
 #[cfg(test)]
@@ -603,6 +603,27 @@ mod tests {
         let mut rest = String::new();
         reader.read_to_string(&mut rest).expect("the rest");
         assert_eq!(rest, "\nnext\n");
+    }
+
+    #[test]
+    fn leaves_out_the_variables_of_another_agent() {
+        let variables = [
+            "PATH",
+            "MY_CLAUDE",
+            "CLAUDE_CONFIG_DIR",
+            "Claude_Code_Git_Bash_Path",
+            "CLAUDECODE",
+            "Claude_Code_Entrypoint",
+            "CLAUDE_CONFIG_DIR_2",
+            "ANTHROPIC_API_KEY",
+            "anthropic_base_url",
+            "AI_AGENT",
+        ]
+        .map(|name| (name, "value"));
+
+        let kept: Vec<_> = without_agent_variables(variables.into_iter()).collect();
+
+        assert_eq!(kept, variables[..4]);
     }
 
     #[cfg(windows)]

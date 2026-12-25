@@ -11,8 +11,7 @@ const IMPLEMENTER_INSTRUCTIONS: &str = "Você é o implementador. Execute o plan
     altere somente o que o pedido exige e, ao terminar, resuma o que fez.";
 
 const REVIEWER_INSTRUCTIONS: &str = "Você é o revisor. Sem alterar nenhum arquivo, confira se o \
-    diff atende ao pedido e aponte os problemas. \
-    Termine a resposta com uma linha contendo apenas APROVADO ou REPROVADO.";
+    diff atende ao pedido e aponte os problemas.";
 
 /// The agent chosen for one role and what it is told to do.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -103,11 +102,6 @@ mod tests {
         assert_eq!(settings.orchestrator.agent, AgentKind::Claude);
         assert_eq!(agents_of(&settings.implementers), [AgentKind::Claude]);
         assert_eq!(agents_of(&settings.reviewers), [AgentKind::Gemini]);
-        assert!(
-            settings.reviewers[0].instructions.ends_with(
-                "Termine a resposta com uma linha contendo apenas APROVADO ou REPROVADO."
-            )
-        );
         assert_eq!(settings.validate(), Ok(()));
     }
 

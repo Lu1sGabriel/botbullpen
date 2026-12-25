@@ -16,7 +16,7 @@ pub use claude::{
 };
 pub use gemini::{GeminiAgent, gemini_mode_id, parse_gemini_usage, permission_result};
 pub use locate::locate_program;
-pub use process::{JsonLinesProcess, child_environment};
+pub use process::JsonLinesProcess;
 pub use types::{
     AgentAccess, AgentError, AgentEvent, AgentKind, AgentMode, Decision, PermissionRequest,
     QuotaWindow, ResetTime, WindowKind,

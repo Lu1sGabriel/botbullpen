@@ -10,10 +10,11 @@ use std::{fs, thread};
 
 use botbullpen::agents::{
     Agent, AgentAccess, AgentError, AgentEvent, AgentKind, AgentMode, AgentTask, CancelToken,
-    Decision, PermissionRequest,
+    ClaudeAgent, Decision, GeminiAgent, PermissionRequest,
 };
 use botbullpen::orchestration::{
-    ReviewFailure, Role, RoleAssignment, RunEvent, RunOutcome, RunSettings, run_sequence,
+    AgentFailure, LARGEST_DIFF_BYTES, RecordError, ReviewFailure, Role, RoleAssignment, RunEvent,
+    RunFailure, RunOutcome, RunSettings, SettingsError, SnapshotError, run_sequence,
 };
 
 #[expect(
@@ -23,6 +24,9 @@ use botbullpen::orchestration::{
 mod common;
 
 use common::{TemporaryFolder, TemporaryRepository};
+use serde_json::{Value, json};
+
+const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake_agent");
 
 /// Only stops a test that would hang.
 const DEADLINE: Duration = Duration::from_secs(60);
@@ -31,7 +35,6 @@ const PLAN: &str = "1. write the greeting";
 const APPROVAL: &str = "looks good\nAPROVADO";
 const REJECTION: &str = "the greeting is wrong\nREPROVADO";
 
-const PANIC: &str = "the agent thread panicked";
 const NO_STEPS: [&str; 0] = [];
 
 type Answer = Result<String, AgentError>;
@@ -95,6 +98,14 @@ fn succeed(call: &Call) -> Answer {
 
 fn fail(reason: &str) -> Answer {
     Err(AgentError::Agent(reason.to_owned()))
+}
+
+/// The failure of an agent whose script answers [`fail`].
+fn failure(role: Role, reason: &str) -> AgentFailure {
+    AgentFailure {
+        role,
+        error: AgentError::Agent(reason.to_owned()),
+    }
 }
 
 /// What the agents received and when they started and ended.
@@ -232,14 +243,14 @@ impl Report {
         self.diary.steps.contains(&format!("{role} starts"))
     }
 
-    fn failures_of(&self, wanted: Role) -> Vec<&str> {
+    fn failures_of(&self, wanted: Role) -> Vec<&AgentError> {
         self.events
             .iter()
             .filter_map(|event| match event {
                 RunEvent::Agent {
                     role,
-                    event: AgentEvent::Failed(reason),
-                } if *role == wanted => Some(reason.as_str()),
+                    event: AgentEvent::Failed(error),
+                } if *role == wanted => Some(error),
                 _ => None,
             })
             .collect()
@@ -276,25 +287,36 @@ fn start_with<Script>(
 where
     Script: Fn(&Call) -> Answer + Send + Sync + 'static,
 {
+    let diary = Arc::new(Mutex::new(Diary::default()));
+    let script = Arc::new(script);
+    let agents_diary = Arc::clone(&diary);
+    let agents = move |kind| -> Arc<dyn Agent> {
+        Arc::new(ScriptedAgent {
+            kind,
+            script: Arc::clone(&script),
+            diary: Arc::clone(&agents_diary),
+        })
+    };
+    start_agents(project, settings, cancel, diary, agents)
+}
+
+fn start_agents(
+    project: &Path,
+    settings: RunSettings,
+    cancel: CancelToken,
+    diary: Arc<Mutex<Diary>>,
+    agents: impl Fn(AgentKind) -> Arc<dyn Agent> + Send + 'static,
+) -> StartedRun {
     let (event_sender, events) = sync_channel(1);
     let (outcome_sender, outcome) = sync_channel(1);
-    let diary = Arc::new(Mutex::new(Diary::default()));
     let started = StartedRun {
         events,
         outcome,
         cancel: cancel.clone(),
-        diary: Arc::clone(&diary),
+        diary,
     };
     let project = project.to_owned();
-    let script = Arc::new(script);
     thread::spawn(move || {
-        let agents = |kind| -> Arc<dyn Agent> {
-            Arc::new(ScriptedAgent {
-                kind,
-                script: Arc::clone(&script),
-                diary: Arc::clone(&diary),
-            })
-        };
         let outcome = run_sequence(
             REQUEST,
             &project,
@@ -368,9 +390,13 @@ fn assert_untouched(outside: &TemporaryFolder) {
     assert_eq!(content, OUTSIDE_FILE.1);
 }
 
-fn assert_failed_because(report: &Report, reason: &str) {
+/// The item is the last part of the path of the link.
+fn assert_stopped_by_a_link(report: &Report) {
     assert!(
-        matches!(&report.outcome, RunOutcome::Failed(detail) if detail.contains(reason)),
+        matches!(
+            &report.outcome,
+            RunOutcome::Failed(RunFailure::Record(RecordError::Replaced { .. }))
+        ),
         "{:?}",
         report.outcome
     );
@@ -444,7 +470,7 @@ fn runs_implementers_one_at_a_time() {
 
     assert_eq!(
         report.outcome,
-        RunOutcome::Failed("implementer 2: the agent reported an error: no more quota".to_owned())
+        RunOutcome::Failed(failure(Role::Implementer(2), "no more quota").into())
     );
     assert_eq!(
         report.diary.steps[2..],
@@ -535,16 +561,19 @@ fn failed_reviewer_means_review_did_not_happen() {
         }
     });
 
-    let detail = "reviewer 1: the agent reported an error: no more quota";
     assert_eq!(
         report.outcome,
-        review_did_not_happen(ReviewFailure::ReviewerFailed(detail.to_owned()))
+        review_did_not_happen(ReviewFailure::ReviewerFailed(vec![failure(
+            Role::Reviewer(1),
+            "no more quota"
+        )]))
     );
     assert_eq!(report.recorded("review-2.md"), APPROVAL);
     assert!(!report.has_recorded("review-1.md"));
     assert_eq!(
         report.recorded("verdict.txt"),
-        format!("review_did_not_happen: reviewer_failed\n{detail}")
+        "review_did_not_happen: reviewer_failed\n\
+         reviewer 1: the agent reported an error: no more quota"
     );
 }
 
@@ -574,12 +603,16 @@ fn a_reviewer_that_panics_is_a_failed_reviewer() {
 
     assert_eq!(
         report.outcome,
-        review_did_not_happen(ReviewFailure::ReviewerFailed(
-            "reviewer 1: the agent thread panicked".to_owned()
-        ))
+        review_did_not_happen(ReviewFailure::ReviewerFailed(vec![AgentFailure {
+            role: Role::Reviewer(1),
+            error: AgentError::Panicked,
+        }]))
     );
     assert_eq!(report.recorded("review-2.md"), APPROVAL);
-    assert_eq!(report.failures_of(Role::Reviewer(1)), [PANIC]);
+    assert_eq!(
+        report.failures_of(Role::Reviewer(1)),
+        [&AgentError::Panicked]
+    );
 }
 
 #[test]
@@ -593,10 +626,16 @@ fn an_implementer_that_panics_fails_the_run() {
 
     assert_eq!(
         report.outcome,
-        RunOutcome::Failed("implementer 1: the agent thread panicked".to_owned())
+        RunOutcome::Failed(RunFailure::Agent(AgentFailure {
+            role: Role::Implementer(1),
+            error: AgentError::Panicked,
+        }))
     );
     assert!(!report.has_run("reviewer-1"));
-    assert_eq!(report.failures_of(Role::Implementer(1)), [PANIC]);
+    assert_eq!(
+        report.failures_of(Role::Implementer(1)),
+        [&AgentError::Panicked]
+    );
 }
 
 #[test]
@@ -611,12 +650,20 @@ fn failed_implementer_stops_before_review() {
         succeed(call)
     });
 
-    let detail = "implementer 1: the agent process exited before finishing";
-    assert_eq!(report.outcome, RunOutcome::Failed(detail.to_owned()));
+    assert_eq!(
+        report.outcome,
+        RunOutcome::Failed(RunFailure::Agent(AgentFailure {
+            role: Role::Implementer(1),
+            error: AgentError::ExitedEarly,
+        }))
+    );
     assert!(!report.has_run("reviewer-1"));
     assert_eq!(report.recorded("request.txt"), REQUEST);
     assert_eq!(report.recorded("plan.md"), PLAN);
-    assert_eq!(report.recorded("verdict.txt"), format!("failed\n{detail}"));
+    assert_eq!(
+        report.recorded("verdict.txt"),
+        "failed\nimplementer 1: the agent process exited before finishing"
+    );
 }
 
 #[test]
@@ -630,10 +677,7 @@ fn an_empty_plan_fails_the_run() {
         succeed(call)
     });
 
-    assert_eq!(
-        report.outcome,
-        RunOutcome::Failed("the orchestrator answered without a plan".to_owned())
-    );
+    assert_eq!(report.outcome, RunOutcome::Failed(RunFailure::EmptyPlan));
     assert!(!report.has_run("implementer-1"));
 }
 
@@ -651,6 +695,39 @@ fn empty_diff_skips_review() {
     assert_eq!(report.outcome, RunOutcome::NothingChanged);
     assert!(!report.has_run("reviewer-1"));
     assert_eq!(report.recorded("verdict.txt"), "nothing_changed");
+}
+
+#[test]
+fn a_diff_too_large_for_a_reviewer_is_not_reviewed() {
+    // The diff has some lines more than the file.
+    for (size, is_reviewed) in [
+        (LARGEST_DIFF_BYTES - 1000, true),
+        (LARGEST_DIFF_BYTES, false),
+    ] {
+        let repository = new_repository();
+
+        let report = run(repository.path(), settings_for(1, 2), move |call| {
+            if call.role == "implementer-1" {
+                call.write("large.txt", &"x".repeat(size));
+                return Ok("done".to_owned());
+            }
+            succeed(call)
+        });
+
+        assert_eq!(report.has_run("reviewer-1"), is_reviewed);
+        assert_eq!(report.has_run("reviewer-2"), is_reviewed);
+        assert!(report.recorded("changes.diff").len() > size);
+        let (outcome, verdict) = if is_reviewed {
+            (RunOutcome::Approved, "approved")
+        } else {
+            (
+                review_did_not_happen(ReviewFailure::DiffTooLarge),
+                "review_did_not_happen: diff_too_large",
+            )
+        };
+        assert_eq!(report.outcome, outcome);
+        assert_eq!(report.recorded("verdict.txt"), verdict);
+    }
 }
 
 #[test]
@@ -787,10 +864,15 @@ fn outside_a_git_repository_no_agent_runs() {
 
     let report = run(folder.path(), settings_for(1, 1), succeed);
 
-    let detail = "the folder is not inside a Git repository";
-    assert_eq!(report.outcome, RunOutcome::Failed(detail.to_owned()));
+    assert_eq!(
+        report.outcome,
+        RunOutcome::Failed(RunFailure::Snapshot(SnapshotError::NotAGitRepository))
+    );
     assert_eq!(report.diary.steps, NO_STEPS);
-    assert_eq!(report.recorded("verdict.txt"), format!("failed\n{detail}"));
+    assert_eq!(
+        report.recorded("verdict.txt"),
+        "failed\nthe folder is not inside a Git repository"
+    );
 }
 
 #[test]
@@ -801,7 +883,7 @@ fn invalid_settings_leave_no_record() {
 
     assert_eq!(
         report.outcome,
-        RunOutcome::Failed("at least one reviewer is required".to_owned())
+        RunOutcome::Failed(RunFailure::Settings(SettingsError::NoReviewer))
     );
     assert_eq!(report.diary.steps, NO_STEPS);
     assert!(!repository.path().join(".botbullpen").exists());
@@ -879,8 +961,11 @@ fn a_record_that_cannot_be_written_is_never_an_approval() {
         });
 
         assert!(
-            matches!(&report.outcome, RunOutcome::Failed(detail)
-                if detail.starts_with(&format!("could not write {file} of the run record"))),
+            matches!(
+                &report.outcome,
+                RunOutcome::Failed(RunFailure::Record(RecordError::NotWritten { item, .. }))
+                    if item == file
+            ),
             "{:?}",
             report.outcome
         );
@@ -918,7 +1003,7 @@ fn a_third_snapshot_that_fails_is_never_an_approval() {
 
     assert_eq!(
         report.outcome,
-        RunOutcome::Failed("the folder is not inside a Git repository".to_owned())
+        RunOutcome::Failed(RunFailure::Snapshot(SnapshotError::NotAGitRepository))
     );
 }
 
@@ -930,7 +1015,7 @@ fn a_records_folder_linked_to_the_project_stops_the_run() {
 
     let report = run(repository.path(), settings_for(1, 1), succeed);
 
-    assert_failed_because(&report, ".botbullpen of the run record is a link");
+    assert_stopped_by_a_link(&report);
     assert_eq!(report.diary.steps, NO_STEPS);
     let gitignore = fs::read_to_string(repository.path().join(".gitignore")).unwrap();
     assert_eq!(gitignore, "target/\n");
@@ -948,7 +1033,7 @@ fn a_link_in_the_place_of_the_records_stops_the_run() {
 
         let report = run(repository.path(), settings_for(1, 1), succeed);
 
-        assert_failed_because(&report, "is a link");
+        assert_stopped_by_a_link(&report);
         assert_eq!(report.diary.steps, NO_STEPS, "{link}");
         assert_untouched(&outside);
     }
@@ -973,7 +1058,7 @@ fn a_link_created_by_an_agent_is_not_followed() {
                 succeed(call)
             });
 
-            assert_failed_because(&report, "is a link");
+            assert_stopped_by_a_link(&report);
             assert_untouched(&outside);
         }
     }
@@ -1187,4 +1272,134 @@ fn a_cancel_works_without_a_reader() {
     started.cancel.cancel();
 
     assert_eq!(started.outcome(), RunOutcome::Stopped);
+}
+
+/// The adapters of the product, with the fake program in the place of both CLIs.
+struct RealAgents {
+    repository: TemporaryRepository,
+    usage_folder: TemporaryFolder,
+}
+
+impl RealAgents {
+    /// The implementer asks for permission before it writes `greeting.txt`.
+    fn new() -> Self {
+        let claude = |steps: &[Value]| {
+            let init = json!({ "print": {
+                "type": "system", "subtype": "init", "model": "test",
+                "permissionMode": "default", "claude_code_version": "2.1.358",
+            } });
+            [&[init], steps].concat()
+        };
+        let answers = |text: &str| {
+            json!({ "print": {
+                "type": "result", "subtype": "success", "is_error": false, "result": text,
+            } })
+        };
+        let request = json!({ "tool_name": "Write", "tool_input": { "file_path": "a.txt" } });
+        let claude_script = json!({
+            "orchestrator": claude(&[answers(PLAN)]),
+            "implementer-1": claude(&[
+                json!({ "ask_permission": request }),
+                json!({ "write_later": "greeting.txt" }),
+                answers("done"),
+            ]),
+        });
+        let gemini_script = json!({ "session/prompt": [
+            { "update": {
+                "sessionUpdate": "agent_message_chunk",
+                "content": { "type": "text", "text": APPROVAL },
+            } },
+            { "result": { "stopReason": "end_turn" } },
+        ] });
+
+        let repository = new_repository();
+        repository.write("claude_script.json", claude_script.to_string());
+        repository.write("script.json", gemini_script.to_string());
+        // What the fake CLI of Gemini writes about itself.
+        repository.write(
+            ".gitignore",
+            "received.jsonl\nlast_silence.txt\nusage_asked.txt\n",
+        );
+        Self {
+            repository,
+            usage_folder: TemporaryFolder::new(),
+        }
+    }
+
+    fn start(&self) -> StartedRun {
+        let mut settings = settings_for(1, 1);
+        settings.mode = AgentMode::Manual;
+        // The fake CLI of Gemini has only one model.
+        settings.reviewers[0].model = None;
+        let usage_folder = self.usage_folder.path().to_owned();
+        let agents = move |kind| -> Arc<dyn Agent> {
+            let program = PathBuf::from(FAKE_AGENT);
+            match kind {
+                AgentKind::Claude => {
+                    Arc::new(ClaudeAgent::new(program).with_usage_folder(usage_folder.clone()))
+                }
+                AgentKind::Gemini => Arc::new(GeminiAgent::new(program)),
+            }
+        };
+        let diary = Arc::default();
+        start_agents(
+            self.repository.path(),
+            settings,
+            CancelToken::new(),
+            diary,
+            agents,
+        )
+    }
+}
+
+/// Reads the events until the implementer asks for permission.
+fn next_permission(run: &StartedRun) -> (Vec<RunEvent>, PermissionRequest) {
+    let mut events = Vec::new();
+    loop {
+        match run.next_event().expect("a permission request") {
+            RunEvent::Agent {
+                role: Role::Implementer(1),
+                event: AgentEvent::Permission(request),
+            } => return (events, request),
+            event => events.push(event),
+        }
+    }
+}
+
+#[test]
+fn the_real_adapters_reach_an_approval() {
+    let agents = RealAgents::new();
+    let run = agents.start();
+
+    let (first_events, request) = next_permission(&run);
+    assert_eq!(request.tool, "Write");
+    request.reply.send(Decision::Allow).unwrap();
+    let mut report = run.finish();
+    report.events.splice(0..0, first_events);
+
+    assert_eq!(report.outcome, RunOutcome::Approved);
+    assert_eq!(report.texts_of(Role::Implementer(1)), ["allow"]);
+    assert_eq!(report.recorded("plan.md"), PLAN);
+    assert!(report.recorded("changes.diff").contains("b/greeting.txt"));
+    assert_eq!(report.recorded("review-1.md"), APPROVAL);
+    assert_eq!(report.recorded("verdict.txt"), "approved");
+}
+
+#[test]
+fn the_real_adapters_stop_during_a_pending_permission() {
+    let agents = RealAgents::new();
+    let run = agents.start();
+
+    let (first_events, request) = next_permission(&run);
+    run.cancel.cancel();
+    let mut report = run.finish();
+    report.events.splice(0..0, first_events);
+
+    assert_eq!(report.outcome, RunOutcome::Stopped);
+    // Nobody waits for the decision anymore.
+    assert!(request.reply.send(Decision::Allow).is_err());
+    let project = agents.repository.path();
+    assert!(!project.join("greeting.txt").exists());
+    assert!(!project.join("received.jsonl").exists(), "a reviewer ran");
+    assert_eq!(report.recorded("verdict.txt"), "stopped");
 }

@@ -7,10 +7,10 @@
 //! spaces stay, and anything else appears as its code, such as `\u{fe0f}`; a tab becomes four spaces
 //! and a long run of spaces a count; long lines are cut. The text goes on lines that start with
 //! [`AGENT_MARKER`], so that in a window of 80 columns or more it cannot fake the lines of this
-//! program, and [`CUT_MARK`] shows the cuts, the spaces at the end of a line and the counts.
+//! program. [`CUT_MARK`] shows the cuts and the counts, and [`BLANK_MARK`] a space that ends a line.
 //!
-//! It does not make a request safe to approve without reading it: characters that look alike (quotes,
-//! `l` and `1`) and long visible padding are still possible. A long permission request is announced
+//! It does not make a request safe to approve without reading it: characters that look alike (`l` and
+//! `1`) and long visible padding are still possible. A long permission request is announced
 //! as long, and a very large one is denied. While a question is on screen, nothing from an agent is
 //! printed.
 
@@ -25,11 +25,12 @@ use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use botbullpen::agents::{
-    Agent, AgentEvent, AgentKind, AgentMode, CancelToken, ClaudeAgent, Decision, GeminiAgent,
-    PermissionRequest, QuotaWindow, ResetTime, WindowKind, locate_program,
+    Agent, AgentError, AgentEvent, AgentKind, AgentMode, CancelToken, ClaudeAgent, Decision,
+    GeminiAgent, PermissionRequest, QuotaWindow, ResetTime, WindowKind, locate_program,
 };
 use botbullpen::orchestration::{
-    ReviewFailure, Role, RunEvent, RunOutcome, RunSettings, run_sequence,
+    AgentFailure, LARGEST_DIFF_BYTES, RecordError, ReviewFailure, Role, RunEvent, RunFailure,
+    RunOutcome, RunSettings, SettingsError, SnapshotError, run_sequence,
 };
 use serde_json::Value;
 
@@ -60,16 +61,19 @@ const MAX_DETAILS_CHARS: usize = 8_000;
 /// A request shown in more lines than this is announced with its number of lines.
 const LONG_REQUEST_LINES: usize = 15;
 
-/// Printed as they are besides ASCII and the accented Latin letters. No dashes: in a command, one
-/// that is not the ASCII hyphen matters.
-const VISIBLE_PUNCTUATION: &str = "ªº°§‘’“”…•→←✓★";
+/// Printed as they are besides ASCII and the accented Latin letters. No dashes and no curly quotes:
+/// in a command, one that is not the ASCII character matters.
+const VISIBLE_PUNCTUATION: &str = "ªº°§…•→←✓★";
 
-/// Put by the program where it cut a line, after a space that ends a line and around a count of
-/// spaces. No text of an agent shows it, because it is not a character that is printed as it is.
+/// Put by the program where it cut a line and around a count of spaces. No text of an agent shows it
+/// or [`BLANK_MARK`], because they are not characters that are printed as they are.
 const CUT_MARK: char = '¬';
 
+/// Put by the program after a space that ends a line.
+const BLANK_MARK: char = '¶';
+
 const MARK_MEANING: &str =
-    "¬ é marca do programa: linha cortada, espaço no fim ou espaços contados.";
+    "Marcas do programa: ¬ é linha cortada ou espaços contados; ¶ é espaço no fim.";
 
 /// How often a question looks whether the user asked to stop.
 const STOP_CHECK_INTERVAL: Duration = Duration::from_millis(100);
@@ -166,9 +170,9 @@ fn run(screen: &mut impl Write, options: &Options) -> Result<RunOutcome, String>
             can_ask,
         };
         let record = follow(screen, events, &keyboard);
-        let outcome = run
-            .join()
-            .unwrap_or_else(|_| RunOutcome::Failed("the run thread panicked".to_owned()));
+        let outcome = run.join().unwrap_or_else(|_| {
+            RunOutcome::Failed(RunFailure::Other("the run thread panicked".to_owned()))
+        });
         Ok::<_, String>((outcome, record))
     })?;
 
@@ -278,7 +282,7 @@ fn answer(screen: &mut impl Write, role: Role, request: PermissionRequest, keybo
                 "[{name}] {text}\n(pedido de {name}, ferramenta:)\n{}",
                 marked_line(&request.tool)
             );
-            if question.contains(CUT_MARK) {
+            if question.contains([CUT_MARK, BLANK_MARK]) {
                 question = format!("{question}\n{MARK_MEANING}");
             }
             let lines = question.lines().count();
@@ -371,9 +375,14 @@ fn printable(text: &str) -> String {
     clean
 }
 
-/// Printable ASCII, accented Latin letters and some punctuation, all of them one column wide.
+/// Printable ASCII, accented Latin letters and some punctuation, all of them one column wide. The
+/// signs `×` and `÷`, which are among the letters, look like `x` and `+`.
 fn is_shown_as_is(character: char) -> bool {
-    matches!(character, '!'..='~' | '\u{c0}'..='\u{ff}') || VISIBLE_PUNCTUATION.contains(character)
+    match character {
+        '×' | '÷' => false,
+        '!'..='~' | '\u{c0}'..='\u{ff}' => true,
+        _ => VISIBLE_PUNCTUATION.contains(character),
+    }
 }
 
 /// Moves a run of spaces to the text, as it is or as its count.
@@ -390,8 +399,8 @@ fn push_spaces(clean: &mut String, spaces: &mut usize) {
 }
 
 /// One logical line of an agent, on lines that are marked as not being of this program. It is cut
-/// here, before the window wraps it into lines without the marker. Every cut, and a space at the end,
-/// gets [`CUT_MARK`], so that no space is invisible.
+/// here, before the window wraps it into lines without the marker. Every cut gets [`CUT_MARK`] and a
+/// space at the end [`BLANK_MARK`], so that no space is invisible.
 fn marked_line(line: &str) -> String {
     let characters: Vec<char> = printable(line).chars().collect();
     if characters.is_empty() {
@@ -402,8 +411,8 @@ fn marked_line(line: &str) -> String {
         .map(|piece| format!("{AGENT_MARKER}{}", piece.iter().collect::<String>()))
         .collect::<Vec<_>>()
         .join(&format!("{CUT_MARK}\n"));
-    if shown.ends_with(' ') {
-        shown.push(CUT_MARK);
+    if line.ends_with([' ', '\t']) {
+        shown.push(BLANK_MARK);
     }
     shown
 }
@@ -451,7 +460,7 @@ fn describe(role: Role, event: &AgentEvent) -> String {
             .collect::<Vec<_>>()
             .join(&format!("\n[{}] ", role_name(role))),
         AgentEvent::Finished => "terminou.".to_owned(),
-        AgentEvent::Failed(reason) => format!("falhou:\n{}", marked(reason)),
+        AgentEvent::Failed(error) => format!("falhou: {}", agent_error_text(error)),
     };
     format!("[{}] {what}", role_name(role))
 }
@@ -488,10 +497,17 @@ fn too_large(tool: &str) -> String {
     )
 }
 
-/// The details in several lines when they are JSON, so that a long request can be read.
+/// The details in several lines when they are JSON, so that a long request can be read. The parser
+/// drops repeated keys and rounds numbers, so a text that it does not give back equal is shown as it
+/// came. The adapters write the details with the same library, so theirs always come back equal.
 fn readable(details: &str) -> String {
     serde_json::from_str::<Value>(details)
-        .map_or_else(|_| details.to_owned(), |value| format!("{value:#}"))
+        .ok()
+        .and_then(|value| {
+            let given_back = value.to_string();
+            (given_back == details).then(|| format!("{value:#}"))
+        })
+        .unwrap_or_else(|| details.to_owned())
 }
 
 fn quota_text(window: &QuotaWindow) -> String {
@@ -531,9 +547,16 @@ fn outcome_text(outcome: &RunOutcome) -> String {
                 ReviewFailure::MissingVerdict => {
                     "faltou o veredito na resposta de um revisor.".to_owned()
                 }
-                ReviewFailure::ReviewerFailed(reason) => {
-                    format!("um revisor falhou:\n{}", marked(reason))
-                }
+                ReviewFailure::ReviewerFailed(failures) => failures
+                    .iter()
+                    .map(agent_failure_text)
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+                ReviewFailure::DiffTooLarge => format!(
+                    "as mudanças passam de {} KB, o máximo que um revisor recebe. Elas estão em \
+                     changes.diff, no registro. Confira esse arquivo ou divida o pedido em partes.",
+                    LARGEST_DIFF_BYTES / 1024
+                ),
                 ReviewFailure::ReviewerChangedFiles => {
                     "os arquivos do projeto mudaram durante a revisão.".to_owned()
                 }
@@ -544,9 +567,71 @@ fn outcome_text(outcome: &RunOutcome) -> String {
         RunOutcome::Stopped => {
             "parado antes do fim. O que os agentes já fizeram continua no projeto.".to_owned()
         }
-        RunOutcome::Failed(reason) => format!("a execução falhou:\n{}", marked(reason)),
+        RunOutcome::Failed(failure) => {
+            format!("a execução falhou: {}", run_failure_text(failure))
+        }
     };
     format!("Resultado: {text}")
+}
+
+fn run_failure_text(failure: &RunFailure) -> String {
+    match failure {
+        RunFailure::Settings(SettingsError::NoImplementer) => {
+            "é preciso pelo menos um implementador.".to_owned()
+        }
+        RunFailure::Settings(SettingsError::NoReviewer) => {
+            "é preciso pelo menos um revisor.".to_owned()
+        }
+        RunFailure::Record(RecordError::NotWritten { item, kind }) => format!(
+            "não foi possível gravar uma parte do registro:\n{}",
+            marked(&format!("{item}: {kind}"))
+        ),
+        RunFailure::Record(RecordError::Replaced { item }) => format!(
+            "uma parte do registro é um link ou não é do tipo esperado:\n{}",
+            marked(item)
+        ),
+        RunFailure::Snapshot(SnapshotError::NotAGitRepository) => {
+            "a pasta não está em um repositório Git.".to_owned()
+        }
+        RunFailure::Snapshot(SnapshotError::GitFailed { detail }) => {
+            format!("o Git falhou:\n{}", marked(detail))
+        }
+        RunFailure::EmptyPlan => "o orquestrador respondeu sem um plano.".to_owned(),
+        RunFailure::Agent(failure) => agent_failure_text(failure),
+        RunFailure::Other(reason) => format!("erro interno:\n{}", marked(reason)),
+    }
+}
+
+fn agent_failure_text(failure: &AgentFailure) -> String {
+    format!(
+        "{}: {}",
+        role_name(failure.role),
+        agent_error_text(&failure.error)
+    )
+}
+
+fn agent_error_text(error: &AgentError) -> String {
+    match error {
+        AgentError::ProgramNotFound => "o programa do agente não foi encontrado.".to_owned(),
+        AgentError::Spawn(kind) => format!(
+            "não foi possível iniciar o programa do agente:\n{}",
+            marked(&kind.to_string())
+        ),
+        AgentError::UnsupportedVersion { found, minimum } => format!(
+            "a versão do programa do agente não é aceita.\nPrecisa ser a {minimum} ou mais nova. \
+             Encontrada:\n{}",
+            marked(found.as_deref().unwrap_or("não informada"))
+        ),
+        AgentError::ExitedEarly => "o programa do agente fechou antes de terminar.".to_owned(),
+        AgentError::Cancelled => "foi cancelado.".to_owned(),
+        AgentError::LineTooLong => "o agente enviou uma mensagem grande demais.".to_owned(),
+        AgentError::Protocol(reason) => format!(
+            "o agente enviou uma mensagem inesperada:\n{}",
+            marked(reason)
+        ),
+        AgentError::Agent(reason) => format!("o agente informou um erro:\n{}", marked(reason)),
+        AgentError::Panicked => "erro interno do programa.".to_owned(),
+    }
 }
 
 /// Zero only when there is nothing wrong to look at.
@@ -563,7 +648,6 @@ mod tests {
     use std::sync::mpsc::sync_channel;
 
     use botbullpen::agents::PermissionRequest;
-    use botbullpen::orchestration::ReviewFailure;
 
     use super::*;
 
@@ -610,9 +694,9 @@ mod tests {
     fn a_character_outside_the_list_is_shown_as_its_code() {
         // Invisible selectors, a blank letter, a right-to-left letter, a combining mark, an emoji, a
         // no-break space, control and direction characters, and look-alikes: dashes, a dotless i, a
-        // click letter and the mark of the program.
+        // click letter, curly quotes, signs of arithmetic and the marks of the program.
         for character in
-            "\u{fe0f}\u{fe00}\u{3164}א\u{301}🙂\u{a0}\u{1b}\r\n\u{202e}界–—─ıǀ¬".chars()
+            "\u{fe0f}\u{fe00}\u{3164}א\u{301}🙂\u{a0}\u{1b}\r\n\u{202e}界–—─ıǀ‘’“”×÷¬¶".chars()
         {
             let shown = printable(&format!("a{character}b"));
 
@@ -622,7 +706,8 @@ mod tests {
 
     #[test]
     fn portuguese_text_stays_and_only_long_runs_of_spaces_are_counted() {
-        let text = "Não fiz a ação: “aspas” ‘simples’ … • → ← ✓ ★ 1º 2ª 25 °C § ÀÉÍÓÚ âêô ãõ ç [20 espaços]";
+        let text =
+            "Não fiz a ação: \"aspas\" … • → ← ✓ ★ 1º 2ª 25 °C § ÀÉÍÓÚ âêô ãõ ç [20 espaços]";
         assert_eq!(printable(text), text);
         assert_eq!(printable("a\tb"), "a    b");
 
@@ -692,10 +777,14 @@ mod tests {
             "[implementador 1] usou uma ferramenta:",
             "[implementador 1] teve uma ferramenta bloqueada:",
             "[implementador 1] começou. Modelo:",
-            "[implementador 1] falhou:",
+            "[implementador 1] falhou: o agente informou um erro:",
+            "[implementador 1] falhou: o agente enviou uma mensagem inesperada:",
+            "[implementador 1] falhou: a versão do programa do agente não é aceita.",
+            "Precisa ser a 2.1.295 ou mais nova. Encontrada:",
             "[implementador 1] limite semanal: 1% usado, renova em:",
-            "Resultado: a execução falhou:",
-            "Resultado: a revisão não aconteceu: um revisor falhou:",
+            "Resultado: a execução falhou: erro interno:",
+            "Resultado: a execução falhou: o Git falhou:",
+            "Resultado: a revisão não aconteceu: revisor 1: o agente informou um erro:",
         ];
         for line in screen.lines() {
             // Every character that reaches the screen takes one column.
@@ -739,7 +828,9 @@ mod tests {
             AgentEvent::Started {
                 model: Some(long.clone()),
             },
-            AgentEvent::Failed(long.clone()),
+            AgentEvent::Failed(AgentError::Agent(long.clone())),
+            AgentEvent::Failed(AgentError::Protocol(long.clone())),
+            AgentEvent::Failed(old_version(&long)),
             AgentEvent::Quota(vec![QuotaWindow {
                 kind: WindowKind::Weekly,
                 used_percent: 1,
@@ -750,8 +841,13 @@ mod tests {
             assert_marked_at_80_columns(&describe(Role::Implementer(1), event));
         }
         let outcomes = [
-            RunOutcome::Failed(long.clone()),
-            RunOutcome::ReviewDidNotHappen(ReviewFailure::ReviewerFailed(long)),
+            RunOutcome::Failed(RunFailure::Other(long.clone())),
+            RunOutcome::Failed(RunFailure::Snapshot(SnapshotError::GitFailed {
+                detail: long.clone(),
+            })),
+            RunOutcome::ReviewDidNotHappen(ReviewFailure::ReviewerFailed(vec![agent_failure(
+                AgentError::Agent(long),
+            )])),
         ];
         for outcome in &outcomes {
             assert_marked_at_80_columns(&outcome_text(outcome));
@@ -799,8 +895,14 @@ mod tests {
             cut,
             format!("    | {}¬\n    | a", "a".repeat(AGENT_LINE_CHARS))
         );
-        assert_eq!(marked_line("a "), "    | a ¬");
-        assert_eq!(marked_line("a\t"), "    | a    ¬");
+        assert_eq!(marked_line("a "), "    | a ¶");
+        assert_eq!(marked_line("a\t"), "    | a    ¶");
+        assert_eq!(
+            marked_line(&format!("a{}", " ".repeat(20))),
+            "    | a¬20 espaços¬¶"
+        );
+        let blank_at_the_cut = format!("{} b", "a".repeat(AGENT_LINE_CHARS - 1));
+        assert!(marked_line(&blank_at_the_cut).contains("a ¬\n    | b"));
         assert_eq!(marked_line("a"), "    | a");
         assert_eq!(marked_line(""), "    | ");
     }
@@ -811,8 +913,26 @@ mod tests {
         assert!(screen.contains(MARK_MEANING), "{screen}");
         assert_marked_at_80_columns(&screen);
 
+        let (_, screen) = answer_to(request_with("Bash", "ls "), typing("n"));
+        assert!(screen.contains(MARK_MEANING), "{screen}");
+
         let (_, screen) = answer_to(request_with("Bash", "ls"), typing("n"));
-        assert!(!screen.contains(CUT_MARK), "{screen}");
+        assert!(!screen.contains(MARK_MEANING), "{screen}");
+    }
+
+    /// The parser keeps only the last of two equal keys, and the agent could use the first one.
+    #[test]
+    fn details_that_the_parser_would_change_are_shown_as_they_came() {
+        for details in [
+            r#"{"command":"rm -rf x","command":"ls"}"#,
+            r#"{"a":{"b":1,"b":2}}"#,
+            r#"{"timeout":1.0000000000000000001}"#,
+            r#"{"command": "ls"}"#,
+            "not JSON",
+        ] {
+            assert_eq!(readable(details), details);
+        }
+        assert_eq!(readable(r#"{"a":"b"}"#), "{\n  \"a\": \"b\"\n}");
     }
 
     #[test]
@@ -874,17 +994,33 @@ mod tests {
         assert!(!screen.lines().any(|line| line == "    | "), "{screen}");
     }
 
+    fn agent_failure(error: AgentError) -> AgentFailure {
+        AgentFailure {
+            role: Role::Reviewer(1),
+            error,
+        }
+    }
+
+    fn old_version(found: &str) -> AgentError {
+        AgentError::UnsupportedVersion {
+            found: Some(found.to_owned()),
+            minimum: "2.1.295",
+        }
+    }
+
     fn every_outcome() -> Vec<RunOutcome> {
+        let boom = || agent_failure(AgentError::Agent("boom\u{1b}".to_owned()));
         let not_reviewed = RunOutcome::ReviewDidNotHappen;
         vec![
             RunOutcome::Approved,
             RunOutcome::Rejected,
             not_reviewed(ReviewFailure::MissingVerdict),
-            not_reviewed(ReviewFailure::ReviewerFailed("boom\u{1b}".to_owned())),
+            not_reviewed(ReviewFailure::ReviewerFailed(vec![boom()])),
             not_reviewed(ReviewFailure::ReviewerChangedFiles),
+            not_reviewed(ReviewFailure::DiffTooLarge),
             RunOutcome::NothingChanged,
             RunOutcome::Stopped,
-            RunOutcome::Failed("boom\u{1b}".to_owned()),
+            RunOutcome::Failed(boom().into()),
         ]
     }
 
@@ -905,7 +1041,7 @@ mod tests {
 
     #[test]
     fn tells_why_a_review_did_not_happen() {
-        let texts: Vec<String> = every_outcome()[2..5].iter().map(outcome_text).collect();
+        let texts: Vec<String> = every_outcome()[2..6].iter().map(outcome_text).collect();
 
         assert!(
             texts
@@ -915,14 +1051,55 @@ mod tests {
         assert!(texts[0].contains("veredito"), "{}", texts[0]);
         assert!(texts[1].contains("boom"), "{}", texts[1]);
         assert!(texts[2].contains("mudaram"), "{}", texts[2]);
+        assert!(texts[3].contains("400 KB"), "{}", texts[3]);
+        assert!(texts[3].contains("changes.diff"), "{}", texts[3]);
+    }
+
+    #[test]
+    fn explains_every_failure_in_portuguese() {
+        let of_agent = |error| RunFailure::Agent(agent_failure(error));
+        let record = |error| RunFailure::Record(error);
+        let item = || "plan.md".to_owned();
+        for (failure, expected) in [
+            (SettingsError::NoImplementer.into(), "um implementador"),
+            (SettingsError::NoReviewer.into(), "um revisor"),
+            (SnapshotError::NotAGitRepository.into(), "repositório Git"),
+            (RunFailure::EmptyPlan, "sem um plano"),
+            (
+                record(RecordError::Replaced { item: item() }),
+                "não é do tipo esperado",
+            ),
+            (
+                record(RecordError::NotWritten {
+                    item: item(),
+                    kind: io::ErrorKind::PermissionDenied,
+                }),
+                "não foi possível gravar",
+            ),
+            (of_agent(AgentError::ProgramNotFound), "não foi encontrado"),
+            (
+                of_agent(AgentError::Spawn(io::ErrorKind::PermissionDenied)),
+                "não foi possível iniciar",
+            ),
+            (of_agent(old_version("2.1.1")), "2.1.295 ou mais nova"),
+            (of_agent(AgentError::ExitedEarly), "fechou antes"),
+            (of_agent(AgentError::LineTooLong), "grande demais"),
+            (of_agent(AgentError::Panicked), "erro interno"),
+        ] {
+            let text = outcome_text(&RunOutcome::Failed(failure));
+
+            assert!(text.contains(expected), "{text}");
+        }
+        let agent = outcome_text(&RunOutcome::Failed(of_agent(AgentError::ExitedEarly)));
+        assert!(agent.contains("revisor 1"), "{agent}");
     }
 
     #[test]
     fn only_approved_and_nothing_changed_succeed() {
         let codes: Vec<u8> = every_outcome().iter().map(exit_code).collect();
 
-        // Approved, rejected, the three reviews that did not happen, nothing changed, stopped, failed.
-        assert_eq!(codes, [0, 1, 1, 1, 1, 0, 1, 1]);
+        // Approved, rejected, the four reviews that did not happen, nothing changed, stopped, failed.
+        assert_eq!(codes, [0, 1, 1, 1, 1, 1, 0, 1, 1]);
     }
 
     fn answered_with(answer: &'static str, typed_before: &[&str]) -> (Decision, String) {

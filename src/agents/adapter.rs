@@ -98,8 +98,15 @@ pub(super) fn tell(
     }
 }
 
+/// Whether the usage limits are worth asking for: the agent answered, or told an error of its own,
+/// which may be that the limits are over. In the other cases there is no agent to ask, or the user
+/// asked to stop.
+pub(super) fn may_tell_quota(result: &Result<String, AgentError>) -> bool {
+    matches!(result, Ok(_) | Err(AgentError::Agent(_)))
+}
+
 /// Tells the usage limits, when the query found any. Reading them is best effort: a failed query
-/// says nothing, and the run keeps its answer.
+/// says nothing, and the run keeps its result.
 pub(super) fn tell_quota(
     events: &SyncSender<AgentEvent>,
     cancel: &CancelToken,
@@ -126,7 +133,7 @@ pub(super) fn tell_the_end(
     match &result {
         Ok(_) => tell(events, cancel, AgentEvent::Finished)?,
         Err(AgentError::Cancelled) => {}
-        Err(error) => tell(events, cancel, AgentEvent::Failed(error.to_string()))?,
+        Err(error) => tell(events, cancel, AgentEvent::Failed(error.clone()))?,
     }
     result
 }

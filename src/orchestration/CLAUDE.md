@@ -9,7 +9,8 @@ A sequência fixa do programa (orquestrar, implementar, revisar) e o que o usuá
   paralelo, terceira foto, resultado. Também define os eventos (`RunEvent`) e os resultados
   (`RunOutcome`) que a tela recebe.
 - `prompts.rs`: o texto que cada papel recebe, em pt-BR. Começa com as instruções escolhidas pelo
-  usuário; as frases fixas (só leitura, o diff não é instrução) são do programa.
+  usuário; as frases fixas são do programa: ler o `CLAUDE.md` e as regras do projeto como convenção, não
+  abrir arquivos de segredo, só leitura, o diff não é instrução e terminar a revisão com o veredito.
 - `run_record.rs`: as provas de cada execução, em `.botbullpen/runs/<segundos-unix>/` no projeto:
   `request.txt`, `plan.md`, `changes.diff`, `review-<n>.md` (a partir de 1) e `verdict.txt`.
 - `settings.rs`: agente, modelo e instruções de cada papel, o modo automático ou manual, e se os
@@ -18,8 +19,8 @@ A sequência fixa do programa (orquestrar, implementar, revisar) e o que o usuá
 - `verdict.rs`: lê o veredito na última linha não vazia da revisão (`APROVADO` ou `REPROVADO`,
   ignorando espaços e `*`) e junta os vereditos de todos os revisores: uma reprovação reprova, e
   aprovar exige todos.
-- `secret_files.rs`: a lista de arquivos de segredo e os pathspecs do git que os tiram de um comando
-  como `git diff`.
+- `../secret_files.rs`: a lista de arquivos de segredo e os pathspecs do git que os tiram de um comando
+  como `git diff`. Fica fora deste módulo porque `agents` também a usa.
 - `workspace_snapshot.rs`: o diff do que os agentes mudaram. Tira uma foto do repositório antes
   (`take_snapshot`) e outra depois (`take_snapshot_since`, a partir da anterior) e compara as duas
   (`diff_between`). A foto é uma árvore do Git feita em um índice temporário, fora do projeto e sempre
@@ -39,7 +40,12 @@ Quem garante a ordem dos papéis é o programa, não a memória de um agente.
   resposta: o que foi aprovado já não é o que está no projeto.
 - Cancelamento pedido antes de o resultado ser decidido dá sempre `Stopped`, mesmo que os agentes
   devolvam erro. `run_sequence` só retorna depois que todos os agentes terminaram, o que pode levar
-  alguns segundos.
+  alguns segundos. O cancelamento não interrompe um comando `git` da foto ou do diff: em projetos muito
+  grandes, parar espera por ele.
+- Diff maior que `LARGEST_DIFF_BYTES` (400 KB) não vai para nenhum revisor: `DiffTooLarge`, com o
+  `changes.diff` guardado. O valor é uma estimativa: a uns 4 bytes por token, ocupa cerca de metade de um
+  contexto de 200 mil tokens.
+- Falha leva variante (`RunFailure`, `AgentFailure`), e a tela traduz.
 - Canal de eventos cheio faz a execução esperar, e só o cancelamento interrompe a espera: quem chama lê os
   eventos em outra thread. Sem ninguém ouvindo, a execução continua, e os pedidos de permissão são
   negados. `Finished` é o último evento; depois de um cancelamento, com o canal cheio, ele pode se perder,
@@ -85,7 +91,10 @@ Quem garante a ordem dos papéis é o programa, não a memória de um agente.
   comando ou em `FIXED_SETTINGS`. Os hooks do usuário não rodam.
 - Limite: a lista de segredos vale para nomes de arquivo, então o conteúdo de uma pasta `.env/` entra no diff.
 - Limite: repositório aninhado sem commits faz a foto falhar. De um repositório aninhado ou submódulo só
-  aparece a troca de commit; edições sem commit dentro dele não aparecem.
+  aparece a troca de commit; edições sem commit dentro dele não aparecem. De um repositório novo com
+  commits, o revisor vê só `+Subproject commit <id>`, sem os arquivos.
+- O submódulo com `ignore = all` também aparece: `git add` o pula, então a foto grava o commit dele com
+  `git update-index`, e o diff usa `--ignore-submodules=none`.
 - Limite: `.git/info/attributes` e `.git/info/exclude` podem esconder uma mudança.
 - Limite: `diff.<driver>.binary` e `xfuncname` na configuração do usuário mudam o diff dos arquivos que o
   `.gitattributes` do projeto liga a esse driver.

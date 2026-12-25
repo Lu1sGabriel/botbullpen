@@ -7,10 +7,10 @@ use std::sync::mpsc::SyncSender;
 use super::hook_server::{HookServer, is_already_reported};
 use super::limits::read_claude_usage;
 use super::protocol::{
-    AUTOMATIC_MODE, ClaudeSignal, MANUAL_MODE, claude_arguments, parse_claude_message,
-    requested_mode, user_message,
+    AUTOMATIC_MODE, ClaudeSignal, MANUAL_MODE, MINIMUM_VERSION, claude_arguments,
+    is_supported_version, parse_claude_message, requested_mode, user_message,
 };
-use crate::agents::adapter::{tell, tell_quota, tell_the_end};
+use crate::agents::adapter::{may_tell_quota, tell, tell_quota, tell_the_end};
 use crate::agents::{Agent, AgentError, AgentEvent, AgentTask, CancelToken, JsonLinesProcess};
 
 /// Runs each task in a new process of the user's own Claude Code CLI.
@@ -58,8 +58,8 @@ impl Agent for ClaudeAgent {
             is_mode_confirmed: false,
         };
         let result = turn.run(&self.program);
-        // Only after the CLI of the task ended, and only for an answer.
-        if result.is_ok() {
+        // Only after the CLI of the task ended.
+        if may_tell_quota(&result) {
             let usage = read_claude_usage(&self.program, &self.usage_folder, cancel);
             tell_quota(events, cancel, usage);
         }
@@ -78,13 +78,15 @@ struct Turn<'a> {
 
 impl Turn<'_> {
     /// The CLI keeps running after the answer, waiting for more input, and dropping the process ends
-    /// it. The settings of the hook turn off the work in the background, so the first result is the
-    /// whole answer. A program that a command left behind ends too on Windows, except when its parent
-    /// already exited, but not on other systems (see [`JsonLinesProcess`]).
+    /// it. The settings of the hook turn off the background work of the shell tool and of subagents, so
+    /// the first result has their results. Two things may still be running: a command that detached
+    /// itself (`cmd &`) and, when the MCP servers are on, an MCP task. A program that a command left
+    /// behind ends too on Windows, except when its parent already exited, but not on other systems (see
+    /// [`JsonLinesProcess`]).
     fn run(&mut self, program: &Path) -> Result<String, AgentError> {
         let hook = HookServer::start(self.task.access, self.events.clone(), self.cancel.clone())
-            .map_err(AgentError::Spawn)?;
-        let arguments = claude_arguments(self.task, &hook.settings());
+            .map_err(|error| AgentError::Spawn(error.kind()))?;
+        let arguments = claude_arguments(self.task, &hook.settings(self.task.access));
         // Declared after the hook, so it ends first: no request can come when the hook is gone.
         let mut process =
             JsonLinesProcess::start(program, &arguments, &self.task.cwd, self.cancel)?;
@@ -105,9 +107,13 @@ impl Turn<'_> {
     fn handle(&mut self, signal: ClaudeSignal) -> Result<Option<String>, AgentError> {
         match signal {
             ClaudeSignal::Started {
+                version,
                 model,
                 permission_mode,
-            } => self.start(model, &permission_mode)?,
+            } => {
+                check_version(version)?;
+                self.start(model, &permission_mode)?;
+            }
             ClaudeSignal::Text(text) => self.tell(AgentEvent::Text(text))?,
             ClaudeSignal::ToolUse { name, summary } => {
                 self.tell(AgentEvent::ToolUse { name, summary })?;
@@ -152,4 +158,18 @@ impl Turn<'_> {
     fn tell(&self, event: AgentEvent) -> Result<(), AgentError> {
         tell(self.events, self.cancel, event)
     }
+}
+
+/// Refuses a CLI that could run a tool when the hook does not answer.
+///
+/// The CLI tells its version only after it gets the prompt, so the prompt goes first. The version comes
+/// in the first message of the turn, before the model answers, and the error ends the process at once.
+fn check_version(version: Option<String>) -> Result<(), AgentError> {
+    if version.as_deref().is_some_and(is_supported_version) {
+        return Ok(());
+    }
+    Err(AgentError::UnsupportedVersion {
+        found: version,
+        minimum: MINIMUM_VERSION,
+    })
 }

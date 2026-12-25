@@ -18,7 +18,8 @@ use super::{
     diff_between, parse_verdict, take_snapshot, take_snapshot_since,
 };
 use crate::agents::{
-    Agent, AgentAccess, AgentEvent, AgentKind, AgentTask, CancelToken, Delivery, deliver,
+    Agent, AgentAccess, AgentError, AgentEvent, AgentKind, AgentTask, CancelToken, Delivery,
+    deliver,
 };
 
 /// The channel between one agent and the sequence. A full one only makes the agent wait.
@@ -28,7 +29,10 @@ const AGENT_EVENTS_CAPACITY: usize = 16;
 /// that comes after this time ends the wait at once.
 const LAST_EVENT_WAIT: Duration = Duration::from_secs(2);
 
-const PANIC_REASON: &str = "the agent thread panicked";
+/// The largest diff that goes to a reviewer. At about 4 bytes for each token, which is only an
+/// estimate, it takes some 100 thousand tokens: half of a context of 200 thousand, so the request and
+/// the files that the reviewer opens still fit. A diff that does not fit could be approved unread.
+pub const LARGEST_DIFF_BYTES: usize = 400 * 1024;
 
 /// Gives the agent of each kind.
 type Agents<'a> = &'a dyn Fn(AgentKind) -> Arc<dyn Agent>;
@@ -76,16 +80,49 @@ pub enum RunOutcome {
     NothingChanged,
     /// The user cancelled before the outcome was known.
     Stopped,
-    /// The technical reason, in English, for logs.
-    Failed(String),
+    Failed(RunFailure),
+}
+
+/// Why a run could not reach the review, or save its evidence. The texts are in English, for logs.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum RunFailure {
+    #[error(transparent)]
+    Settings(#[from] SettingsError),
+    #[error(transparent)]
+    Record(#[from] RecordError),
+    #[error(transparent)]
+    Snapshot(#[from] SnapshotError),
+    #[error("the orchestrator answered without a plan")]
+    EmptyPlan,
+    #[error(transparent)]
+    Agent(#[from] AgentFailure),
+    /// Something that the user cannot fix, with the technical reason.
+    #[error("{0}")]
+    Other(String),
+}
+
+impl From<getrandom::Error> for RunFailure {
+    fn from(error: getrandom::Error) -> Self {
+        Self::Other(format!("could not write the prompt: {error}"))
+    }
+}
+
+/// Which agent failed, and why.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{role}: {error}")]
+pub struct AgentFailure {
+    pub role: Role,
+    pub error: AgentError,
 }
 
 /// Why there is no valid review.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReviewFailure {
+    /// The diff has more than [`LARGEST_DIFF_BYTES`], so no reviewer got it.
+    DiffTooLarge,
     MissingVerdict,
-    /// The technical reason, in English, for logs.
-    ReviewerFailed(String),
+    /// One for each reviewer that failed.
+    ReviewerFailed(Vec<AgentFailure>),
     /// The reviewed diff is no longer what is in the project.
     ReviewerChangedFiles,
 }
@@ -111,30 +148,30 @@ impl fmt::Display for RunOutcome {
 impl fmt::Display for ReviewFailure {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::DiffTooLarge => write!(formatter, "diff_too_large"),
             Self::MissingVerdict => write!(formatter, "missing_verdict"),
-            Self::ReviewerFailed(reason) => write!(formatter, "reviewer_failed\n{reason}"),
+            Self::ReviewerFailed(failures) => {
+                write!(formatter, "reviewer_failed")?;
+                failures
+                    .iter()
+                    .try_for_each(|failure| write!(formatter, "\n{failure}"))
+            }
             Self::ReviewerChangedFiles => write!(formatter, "reviewer_changed_files"),
         }
     }
 }
 
 /// Why the sequence stopped before an outcome.
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug)]
 enum StepError {
-    #[error("the run was cancelled")]
     Cancelled,
-    #[error(transparent)]
-    Settings(#[from] SettingsError),
-    #[error(transparent)]
-    Record(#[from] RecordError),
-    #[error(transparent)]
-    Snapshot(#[from] SnapshotError),
-    #[error("could not write the prompt: {0}")]
-    Prompt(#[from] getrandom::Error),
-    #[error("the orchestrator answered without a plan")]
-    EmptyPlan,
-    #[error("{role}: {reason}")]
-    Agent { role: Role, reason: String },
+    Failed(RunFailure),
+}
+
+impl<Failure: Into<RunFailure>> From<Failure> for StepError {
+    fn from(failure: Failure) -> Self {
+        Self::Failed(failure.into())
+    }
 }
 
 /// Runs the whole sequence in `project` and returns how it ended, which is also the last event.
@@ -179,10 +216,12 @@ fn open_record(project: &Path, settings: &RunSettings) -> Result<RunRecord, Step
 /// Decides the outcome. After a cancel it is always the same, because the cancel also makes agents
 /// fail and reviews end without a verdict.
 fn settle(result: Result<RunOutcome, StepError>, cancel: &CancelToken) -> RunOutcome {
-    if cancel.is_cancelled() {
-        return RunOutcome::Stopped;
+    match result {
+        _ if cancel.is_cancelled() => RunOutcome::Stopped,
+        Ok(outcome) => outcome,
+        Err(StepError::Cancelled) => RunOutcome::Stopped,
+        Err(StepError::Failed(failure)) => RunOutcome::Failed(failure),
     }
-    result.unwrap_or_else(|error| RunOutcome::Failed(error.to_string()))
 }
 
 /// An outcome without its evidence is a failure. One that is already bad news stays as it is,
@@ -193,7 +232,7 @@ fn save_verdict(record: &RunRecord, outcome: RunOutcome) -> RunOutcome {
     };
     match outcome {
         RunOutcome::Stopped | RunOutcome::Failed(_) => outcome,
-        _ => RunOutcome::Failed(error.to_string()),
+        _ => RunOutcome::Failed(error.into()),
     }
 }
 
@@ -240,6 +279,9 @@ impl Run<'_> {
             return Ok(RunOutcome::NothingChanged);
         }
         self.record.write("changes.diff", &diff)?;
+        if diff.len() > LARGEST_DIFF_BYTES {
+            return Ok(RunOutcome::ReviewDidNotHappen(ReviewFailure::DiffTooLarge));
+        }
 
         let reviews = self.review(agents, &diff)?;
 
@@ -258,7 +300,7 @@ impl Run<'_> {
             task: self.task(assignment, AgentAccess::ReadOnly, prompt),
         })?;
         if plan.trim().is_empty() {
-            return Err(StepError::EmptyPlan);
+            return Err(RunFailure::EmptyPlan.into());
         }
         self.record.write("plan.md", &plan)?;
         Ok(plan)
@@ -303,7 +345,11 @@ impl Run<'_> {
                 .collect();
             reviews
                 .into_iter()
-                .map(|(role, review)| review.join().unwrap_or_else(|_| Err(panicked(role))))
+                .map(|(role, review)| {
+                    review
+                        .join()
+                        .unwrap_or_else(|_| Err(failed(role, AgentError::Panicked)))
+                })
                 .collect()
         }))
     }
@@ -337,21 +383,15 @@ impl Run<'_> {
             self.pass_on(job.role, events);
             agent.join()
         });
-        match answer {
-            Ok(Ok(answer)) => Ok(answer),
-            Ok(Err(error)) => Err(StepError::Agent {
+        let answer = answer.unwrap_or_else(|_| {
+            // The agent could not tell its own end.
+            self.tell(RunEvent::Agent {
                 role: job.role,
-                reason: error.to_string(),
-            }),
-            Err(_) => {
-                // The agent could not tell its own end.
-                self.tell(RunEvent::Agent {
-                    role: job.role,
-                    event: AgentEvent::Failed(PANIC_REASON.to_owned()),
-                });
-                Err(panicked(job.role))
-            }
-        }
+                event: AgentEvent::Failed(AgentError::Panicked),
+            });
+            Err(AgentError::Panicked)
+        });
+        answer.map_err(|error| failed(job.role, error))
     }
 
     /// Passes the events of one agent on until it ends. When that is not possible anymore, it drops
@@ -378,11 +418,8 @@ impl Run<'_> {
     }
 }
 
-fn panicked(role: Role) -> StepError {
-    StepError::Agent {
-        role,
-        reason: PANIC_REASON.to_owned(),
-    }
+fn failed(role: Role, error: AgentError) -> StepError {
+    AgentFailure { role, error }.into()
 }
 
 /// Joins what the reviewers answered. A reviewer that failed counts as one without a verdict.
@@ -399,9 +436,9 @@ fn combine_reviews(
     for review in reviews {
         match review {
             Ok(verdict) => verdicts.push(verdict),
-            Err(failure @ StepError::Agent { .. }) => {
+            Err(StepError::Failed(RunFailure::Agent(failure))) => {
                 verdicts.push(Verdict::Missing);
-                failures.push(failure.to_string());
+                failures.push(failure);
             }
             Err(error) => return Err(error),
         }
@@ -418,8 +455,6 @@ fn combine_reviews(
         Verdict::Missing if failures.is_empty() => {
             RunOutcome::ReviewDidNotHappen(ReviewFailure::MissingVerdict)
         }
-        Verdict::Missing => {
-            RunOutcome::ReviewDidNotHappen(ReviewFailure::ReviewerFailed(failures.join("; ")))
-        }
+        Verdict::Missing => RunOutcome::ReviewDidNotHappen(ReviewFailure::ReviewerFailed(failures)),
     })
 }

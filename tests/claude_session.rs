@@ -100,6 +100,7 @@ impl Run {
 fn started(permission_mode: &str) -> Value {
     json!({ "print": {
         "type": "system", "subtype": "init", "model": "test", "permissionMode": permission_mode,
+        "claude_code_version": "2.1.358",
     } })
 }
 
@@ -281,6 +282,33 @@ fn stops_when_the_permission_mode_is_not_the_requested_one() {
     }
 }
 
+/// The CLI tells its version after it gets the prompt and before the turn starts.
+#[test]
+fn a_version_that_is_not_accepted_ends_the_run_before_the_turn() {
+    for version in [json!("2.1.294"), json!(null), json!("newest")] {
+        let setup = UsageSetup::new(&json!([]));
+        let lock = setup.project.path().join("lock");
+        let mut init = started("default");
+        init["print"]["claude_code_version"] = version.clone();
+        let steps = json!([init, { "hang_holding": lock }]);
+
+        let (result, events) = setup.start(&steps).finish();
+
+        let expected = AgentError::UnsupportedVersion {
+            found: version.as_str().map(str::to_owned),
+            minimum: "2.1.295",
+        };
+        assert_eq!(result, Err(expected.clone()));
+        assert!(
+            matches!(events.as_slice(), [AgentEvent::Failed(error)] if *error == expected),
+            "{events:?}"
+        );
+        // It may end before it takes the lock.
+        assert!(!lock.exists() || is_free(&lock), "the CLI is still running");
+        assert!(!setup.marker().exists(), "the limits were asked");
+    }
+}
+
 /// Without the first message, nobody knows which permission mode the answer was made in.
 #[test]
 fn an_answer_without_a_confirmed_permission_mode_is_an_error() {
@@ -325,7 +353,10 @@ fn reports_a_missing_program() {
     let result = agent.run(&task, &sender, &CancelToken::new());
 
     assert!(matches!(result, Err(AgentError::ProgramNotFound)));
-    assert!(matches!(events.try_recv(), Ok(AgentEvent::Failed(_))));
+    assert!(matches!(
+        events.try_recv(),
+        Ok(AgentEvent::Failed(AgentError::ProgramNotFound))
+    ));
 }
 
 #[test]
@@ -570,7 +601,7 @@ fn asks_the_limits_where_no_custom_item_can_answer() {
     let steps = json!([
         { "print": {
             "type": "system", "subtype": "init", "model": "test", "permissionMode": "default",
-            "slash_commands": ["usage", "cost"],
+            "claude_code_version": "2.1.358", "slash_commands": ["usage", "cost"],
         } },
         answers("done"),
         { "record_next_input": extra_input },
@@ -658,16 +689,60 @@ fn a_cancel_during_the_usage_query_returns_quickly() {
     assert!(is_free(&lock), "the CLI is still running");
 }
 
+fn fails_with(reason: &str) -> Value {
+    json!({ "print": {
+        "type": "result", "subtype": "success", "is_error": true, "result": reason,
+    } })
+}
+
+/// The reason may be that the limits are over.
 #[test]
-fn does_not_ask_for_the_limits_after_a_failed_run() {
+fn tells_the_limits_after_an_error_of_the_agent() {
+    let report: Value =
+        serde_json::from_str(include_str!("fixtures/claude/usage.json")).expect("a JSON fixture");
+    for (usage_steps, quotas) in [
+        (json!([{ "print": report }]), 1),
+        (json!([{ "exit": true }]), 0),
+    ] {
+        let setup = UsageSetup::new(&usage_steps);
+
+        let (result, events) = setup
+            .start(&json!([started("default"), fails_with("no more quota")]))
+            .finish();
+
+        assert!(
+            matches!(&result, Err(AgentError::Agent(reason)) if reason == "no more quota"),
+            "{result:?}"
+        );
+        assert!(setup.marker().exists());
+        let told = events
+            .iter()
+            .filter(|event| matches!(event, AgentEvent::Quota(_)))
+            .count();
+        assert_eq!(told, quotas, "{events:?}");
+        assert!(matches!(events.last(), Some(AgentEvent::Failed(_))));
+    }
+}
+
+#[test]
+fn does_not_ask_for_the_limits_after_other_failures() {
+    let failures = [
+        json!([started("auto"), answers("done")]),
+        json!([started("default"), { "exit": true }]),
+    ];
+    for steps in failures {
+        let setup = UsageSetup::new(&json!([]));
+
+        let (result, _) = setup.start(&steps).finish();
+
+        assert!(result.is_err(), "{result:?}");
+        assert!(!setup.marker().exists(), "{steps}");
+    }
+
     let setup = UsageSetup::new(&json!([]));
-    let steps = json!([
-        started("default"),
-        { "print": { "type": "result", "subtype": "error_during_execution", "is_error": true } },
-    ]);
-
-    let (result, _) = setup.start(&steps).finish();
-
-    assert!(matches!(result, Err(AgentError::Agent(_))), "{result:?}");
+    let run = setup.start(&json!([started("default"), { "ask_permission": write_request() }]));
+    let _request = run.next_permission();
+    run.cancel.cancel();
+    assert!(matches!(run.result(), Err(AgentError::Cancelled)));
     assert!(!setup.marker().exists());
 }

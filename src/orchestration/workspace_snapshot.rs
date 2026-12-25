@@ -10,7 +10,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::{env, fs, io, process};
 
-use super::secret_files::{git_exclude_pathspecs, git_secret_pathspecs};
+use crate::secret_files::{git_exclude_pathspecs, git_secret_pathspecs};
 
 /// The inherited `GIT_*` variables that are kept. They point to the user's settings files, which hold
 /// the global ignore list: without it, files the user always ignores would enter the diff.
@@ -145,6 +145,7 @@ pub fn diff_between(
         .args(["-c", "core.attributesFile=", "-c", "attr.tree="])
         .args(["diff-tree", "-p", "-r", "--full-index"])
         .args(["--no-ext-diff", "--no-textconv", "--no-color"])
+        .arg("--ignore-submodules=none")
         .args([&before.tree_id, &after.tree_id]))?;
     Ok(String::from_utf8_lossy(&diff).into_owned())
 }
@@ -370,7 +371,28 @@ impl TemporaryIndex {
             .git()
             .args(["add", "--all", "--sparse", "--"])
             .args(git_exclude_pathspecs()))?;
-        Ok(())
+        self.update_nested_repositories()
+    }
+
+    /// Records the current commit of each submodule and nested repository. `git add` leaves out the
+    /// submodules with `ignore = all` in the settings, which `git update-index` does not read.
+    fn update_nested_repositories(&self) -> Result<(), SnapshotError> {
+        let listing = run(self.git().args(["ls-files", "--stage", "-z"]))?;
+        let mut on_disk = Vec::new();
+        // Each entry is `mode id stage`, a tab and the path. This mode is the one of a repository.
+        let nested = listing
+            .split(|byte| *byte == 0)
+            .filter_map(|entry| entry.strip_prefix(b"160000 "))
+            .filter_map(|entry| entry.splitn(2, |byte| *byte == b'\t').nth(1));
+        for path in nested {
+            // The ones that a sparse checkout left out stay as they are.
+            if is_on_disk(&self.root.join(utf8(path)?))
+                .map_err(|error| SnapshotError::from_io("look for a file", &error))?
+            {
+                on_disk.push(path);
+            }
+        }
+        self.update(&["--stdin"], &on_disk)
     }
 
     /// Takes out what the agents exposed by changing the ignore rules or with `git add --force`.

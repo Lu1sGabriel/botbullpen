@@ -7,7 +7,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 use std::{env, thread};
 
-use botbullpen::agents::{AgentError, CancelToken, JsonLinesProcess, child_environment};
+use botbullpen::agents::{AgentError, CancelToken, JsonLinesProcess};
 use serde_json::{Value, json};
 
 #[expect(
@@ -206,6 +206,75 @@ fn cancel_wakes_a_send_that_the_agent_does_not_read() {
 
     assert!(matches!(result, Err(AgentError::Cancelled)));
     life.assert_released_within_deadline();
+}
+
+/// An agent that waits, after starting a process whose parent already exited. Ending the agent does
+/// not end that one, which keeps the input and the output open and uses neither of them. So nothing
+/// but the wake of the cancel can end a wait of the owner.
+struct AgentWithOrphan {
+    agent: Option<JsonLinesProcess>,
+    end_of_orphan: PathBuf,
+    /// Removed after `drop` creates the file. The orphan ends when it sees the file, or that the folder
+    /// is gone.
+    _folder: TemporaryFolder,
+}
+
+impl AgentWithOrphan {
+    fn start(cancel: &CancelToken) -> Self {
+        let folder = TemporaryFolder::new();
+        let life = LifeLock::new(&folder, "agent.lock");
+        let end_of_orphan = folder.path().join("end");
+        let signal = end_of_orphan.to_str().expect("the path should be Unicode");
+        let mut agent = start(&["hang-with-orphan", life.argument(), signal], cancel);
+        agent.receive().expect("the agent should be ready");
+        Self {
+            agent: Some(agent),
+            end_of_orphan,
+            _folder: folder,
+        }
+    }
+
+    /// What `wait` returns when the run is cancelled while it waits.
+    fn cancel_during<T: Send + 'static>(
+        &mut self,
+        cancel: &CancelToken,
+        wait: impl FnOnce(&mut JsonLinesProcess) -> T + Send + 'static,
+    ) -> T {
+        let mut agent = self.agent.take().expect("one wait for each agent");
+        let canceller = cancel.clone();
+        thread::spawn(move || {
+            thread::sleep(TIME_TO_BLOCK);
+            canceller.cancel();
+        });
+        within_deadline(move || wait(&mut agent))
+    }
+}
+
+impl Drop for AgentWithOrphan {
+    fn drop(&mut self) {
+        // Without the file, the orphan ends when the folder is removed.
+        let _ = File::create(&self.end_of_orphan);
+    }
+}
+
+#[test]
+fn cancel_wakes_a_receive_when_an_orphan_keeps_the_output_open() {
+    let cancel = CancelToken::new();
+
+    let result = AgentWithOrphan::start(&cancel).cancel_during(&cancel, JsonLinesProcess::receive);
+
+    assert!(matches!(result, Err(AgentError::Cancelled)), "{result:?}");
+}
+
+#[test]
+fn cancel_wakes_a_send_when_an_orphan_keeps_the_input_open() {
+    let cancel = CancelToken::new();
+    let message = json!({ "text": "x".repeat(1024 * 1024) });
+
+    let result =
+        AgentWithOrphan::start(&cancel).cancel_during(&cancel, move |agent| agent.send(&message));
+
+    assert!(matches!(result, Err(AgentError::Cancelled)), "{result:?}");
 }
 
 /// Other systems end only the agent itself.
@@ -449,28 +518,6 @@ fn passes_arguments_and_folder_unchanged() {
     );
 }
 
-#[test]
-fn removes_inherited_agent_variables() {
-    let variables = [
-        "PATH",
-        "CLAUDECODE",
-        "Claude_Code_Entrypoint",
-        "ANTHROPIC_API_KEY",
-        "anthropic_base_url",
-        "AI_AGENT",
-        "MY_CLAUDE",
-    ];
-
-    let kept = child_environment(
-        variables
-            .iter()
-            .map(|name| ((*name).to_owned(), "value".to_owned())),
-    );
-
-    let expected = ["PATH", "MY_CLAUDE"].map(|name| (name.to_owned(), "value".to_owned()));
-    assert_eq!(kept, expected);
-}
-
 /// The variables of the test process cannot change safely, so the test runs itself again with them.
 #[test]
 fn the_agent_process_does_not_inherit_agent_variables() {
@@ -483,6 +530,7 @@ fn the_agent_process_does_not_inherit_agent_variables() {
             .env(MARKER, "1")
             .env("CLAUDECODE", "1")
             .env("anthropic_api_key", "fake")
+            .env("CLAUDE_CONFIG_DIR", "fake")
             .output()
             .expect("the test program should start");
         let text = String::from_utf8_lossy(&output.stdout);
@@ -502,7 +550,9 @@ fn the_agent_process_does_not_inherit_agent_variables() {
         .map(|name| name.as_str().expect("a name").to_ascii_uppercase())
         .collect();
 
-    assert!(names.contains(&MARKER.to_owned()));
+    for kept in [MARKER, "CLAUDE_CONFIG_DIR"] {
+        assert!(names.contains(&kept.to_owned()), "{kept} was removed");
+    }
     for removed in ["CLAUDECODE", "ANTHROPIC_API_KEY"] {
         assert!(!names.contains(&removed.to_owned()), "{removed} was kept");
     }

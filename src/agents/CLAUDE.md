@@ -20,8 +20,10 @@ Cada protocolo tem um adaptador que traduz as próprias mensagens para os evento
 ## Limites de uso
 - Cada adaptador pergunta os limites da conta (janela de 5 horas e semanal) e emite `AgentEvent::Quota`,
   antes de `Finished` (cada `limits.rs` explica como).
-- É no melhor esforço: só depois que a resposta é conhecida, com no máximo 10 segundos, e nunca muda o
-  resultado. Falha, demora ou saída desconhecida não emitem nada. Execução que falhou não pergunta.
+- É no melhor esforço: só depois que o resultado é conhecido, com no máximo 10 segundos, e nunca muda o
+  resultado. Falha, demora ou saída desconhecida não emitem nada. Pergunta depois de uma resposta e de
+  `AgentError::Agent` (a cota pode ter acabado); nunca depois de cancelamento, programa que falta, versão
+  antiga ou erro de protocolo.
 - O cancelamento vale também durante a pergunta: a execução termina na hora, com `Cancelled`.
 - Isso aumenta cada execução em 3 a 5 segundos, e no pior caso em 10.
 - `resets_at` diz o formato que veio (`ResetTime`): `Iso8601` (`agy usage` e `/usage`) ou
@@ -40,7 +42,8 @@ mais um adaptador, sem refazer a sequência.
 - `run` não deixa nenhuma cópia do canal de eventos viva ao retornar: a orquestração espera o canal fechar.
 - Canal de eventos cheio faz o agente esperar. Sem ninguém ouvindo, a execução continua, e todo pedido
   de permissão é negado.
-- Os erros levam variantes, não textos de tela (a tradução fica na interface).
+- Os erros levam variantes, não textos de tela (a tradução fica na interface). `AgentEvent::Failed` leva o
+  próprio `AgentError`.
 - O processo termina no cancelamento e no `Drop`. Quando é o programa que o encerra, no Windows vão junto
   os descendentes (`taskkill /T`), menos aqueles cujo pai já saiu; nos outros sistemas, só o próprio
   agente.
@@ -55,12 +58,13 @@ mais um adaptador, sem refazer a sequência.
   antes de sair ainda é entregue.
 - O stderr do agente é descartado: ninguém o lê, e um canal cheio travaria o agente.
 - Linha de até 16 MiB; acima disso é erro. Linha que não é JSON é ignorada.
-- O agente não herda as variáveis `CLAUDE*`, `ANTHROPIC*` e `AI_AGENT*`: elas o fariam achar que roda
-  dentro de outro agente.
+- O agente não herda as variáveis `CLAUDE*`, `ANTHROPIC*` (inclusive `ANTHROPIC_API_KEY`) e `AI_AGENT*`:
+  elas o fariam achar que roda dentro de outro agente. Exceções: `CLAUDE_CONFIG_DIR` e
+  `CLAUDE_CODE_GIT_BASH_PATH`, que só dizem onde estão a conta do usuário e o Git Bash.
 - Caminho configurado que não existe não é trocado por outro programa. Caminho relativo nunca vale, e no
   Windows só `.exe`.
 - Limite: se o agente sair sozinho, também depois de `end_gracefully`, encerrar o que ele iniciou é
   responsabilidade dele. O que ele deixar aberto não é encerrado. O `agy` 1.6.4 encerra (medições no
   CLAUDE.md de `gemini/`).
 - `src/bin/fake_agent.rs` é só ajudante dos testes de `tests/agent_process.rs`,
-  `tests/claude_session.rs` e `tests/gemini_session.rs`.
+  `tests/claude_session.rs`, `tests/gemini_session.rs` e `tests/sequence.rs`.

@@ -1,7 +1,8 @@
 //! Test helper, not part of the product: a small program that behaves like an agent process.
 //!
 //! The first argument chooses the behavior. `tests/agent_process.rs` starts it, and
-//! `tests/claude_session.rs` and `tests/gemini_session.rs` start it in the place of the real CLIs.
+//! `tests/claude_session.rs`, `tests/gemini_session.rs` and `tests/sequence.rs` start it in the place of
+//! the real CLIs.
 
 use std::fs::{self, File};
 use std::io::{self, BufRead, Read, Write};
@@ -34,6 +35,15 @@ fn main() -> io::Result<()> {
         ["hang-with-child", lock, child_lock] => {
             start_itself(&["hang", child_lock])?;
             hang(Path::new(lock))
+        }
+        ["hang-with-orphan", lock, signal] => {
+            start_itself(&["leave-orphan", signal])?.wait()?;
+            hang(Path::new(lock))
+        }
+        ["leave-orphan", signal] => start_itself(&["wait-for-file", signal]).map(drop),
+        ["wait-for-file", signal] => {
+            wait_for_file(Path::new(signal));
+            Ok(())
         }
         ["leave-child-behind"] => {
             start_itself(&["wait-for-closed-input"])?;
@@ -109,6 +119,18 @@ fn wait_for_closed_input() -> io::Result<()> {
     Ok(())
 }
 
+/// Never reads its input. It also ends when the folder of the file is gone, because the test may delete
+/// it before this process sees the file, and it gives up after [`LONGEST_HANG`].
+fn wait_for_file(path: &Path) {
+    let start = Instant::now();
+    while path.parent().is_some_and(Path::exists)
+        && !path.exists()
+        && start.elapsed() < LONGEST_HANG
+    {
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
 /// Starts another copy of this program that shares its stdin and stdout.
 fn start_itself(arguments: &[&str]) -> io::Result<Child> {
     Command::new(env::current_exe()?)
@@ -118,13 +140,20 @@ fn start_itself(arguments: &[&str]) -> io::Result<Child> {
 }
 
 /// Plays the Claude Code CLI. The prompt is a JSON list of steps, and each step is an object with one
-/// field. After the last step it waits for more input, as the CLI does.
+/// field. For the prompt of a role, the steps are in `claude_script.json`, in the current folder, under
+/// the first line of the prompt. After the last step it waits for more input, as the CLI does.
 fn follow_script(arguments: &[&str]) -> io::Result<()> {
     let mut line = String::new();
     io::stdin().lock().read_line(&mut line)?;
     let message: Value = serde_json::from_str(&line)?;
-    let script = message["message"]["content"].as_str().unwrap_or_default();
-    let steps: Vec<Value> = serde_json::from_str(script)?;
+    let prompt = message["message"]["content"].as_str().unwrap_or_default();
+    let steps: Vec<Value> = if let Ok(script) = fs::read_to_string("claude_script.json") {
+        let mut script: Value = serde_json::from_str(&script)?;
+        let role = prompt.lines().next().unwrap_or_default();
+        serde_json::from_value(script[role].take())?
+    } else {
+        serde_json::from_str(prompt)?
+    };
 
     if take_script_steps(arguments, &steps)? == AfterSteps::Exit {
         return Ok(());
