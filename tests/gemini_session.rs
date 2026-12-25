@@ -7,7 +7,7 @@ use std::{fs, thread};
 
 use botbullpen::agents::{
     Agent, AgentAccess, AgentError, AgentEvent, AgentMode, AgentTask, CancelToken, Decision,
-    GeminiAgent, PermissionRequest, QuotaWindow, ResetTime, WindowKind,
+    GeminiAgent, Notice, PermissionRequest, QuotaWindow, ResetTime, WindowKind,
 };
 use serde_json::{Value, json};
 
@@ -193,10 +193,22 @@ fn says(text: &str) -> Value {
 }
 
 fn uses_a_tool() -> Value {
-    json!({ "update": {
-        "sessionUpdate": "tool_call", "toolCallId": "call_1", "name": "run_command",
-        "kind": "execute", "title": "echo one", "status": "in_progress",
-    } })
+    tool_update(
+        "tool_call",
+        &json!({ "kind": "execute", "title": "echo one", "status": "in_progress" }),
+    )
+}
+
+/// A `tool_call` or a `tool_call_update` of the tool call `call_1`.
+fn tool_update(session_update: &str, fields: &Value) -> Value {
+    let mut update = json!({ "sessionUpdate": session_update, "toolCallId": "call_1" });
+    if session_update == "tool_call" {
+        update["name"] = json!("run_command");
+    }
+    for (field, value) in fields.as_object().expect("an object") {
+        update[field] = value.clone();
+    }
+    json!({ "update": update })
 }
 
 fn changes_mode(mode: &str) -> Value {
@@ -312,6 +324,7 @@ fn prepares_the_session_before_the_prompt_and_closes_it_after() {
             "clientCapabilities": {
                 "fs": { "readTextFile": false, "writeTextFile": false },
                 "terminal": false,
+                "session": { "notices": {}, "compaction": {} },
             },
         })
     );
@@ -366,7 +379,7 @@ fn a_model_that_cannot_be_chosen_is_an_error() {
         ],
     }));
     assert!(
-        matches!(&refused.result, Err(AgentError::Agent(reason)) if reason.contains("Unknown")),
+        matches!(refused.result, Err(AgentError::ModelNotAvailable)),
         "{:?}",
         refused.result
     );
@@ -377,7 +390,7 @@ fn a_model_that_cannot_be_chosen_is_an_error() {
         ],
     }));
     assert!(
-        matches!(not_offered.result, Err(AgentError::Protocol(_))),
+        matches!(not_offered.result, Err(AgentError::ModelNotAvailable)),
         "{:?}",
         not_offered.result
     );
@@ -401,10 +414,7 @@ fn does_not_go_on_with_another_model() {
     let outcome = run_with_model(reports_model("test-model", "high"));
 
     assert!(
-        matches!(
-            &outcome.result,
-            Err(AgentError::Protocol(reason)) if reason.contains("test-model")
-        ),
+        matches!(outcome.result, Err(AgentError::ModelNotAvailable)),
         "{:?}",
         outcome.result
     );
@@ -443,7 +453,7 @@ fn a_cli_that_goes_silent_before_the_prompt_is_an_error() {
         let outcome = run.finish();
 
         assert!(
-            matches!(&outcome.result, Err(AgentError::Protocol(reason)) if reason.contains("time")),
+            matches!(outcome.result, Err(AgentError::NotReadyInTime)),
             "{:?}",
             outcome.result
         );
@@ -572,16 +582,96 @@ fn does_not_send_the_prompt_in_another_mode() {
 
 #[test]
 fn a_change_of_mode_during_the_turn_is_an_error() {
-    let steps = json!([changes_mode("auto"), says("APROVADO"), ends("end_turn")]);
+    // The protocol has two ways to tell it.
+    let changes_option = json!({ "update": {
+        "sessionUpdate": "config_option_update",
+        "configOptions": [{ "id": "mode", "category": "mode", "currentValue": "auto" }],
+    } });
+    for change in [changes_mode("auto"), changes_option] {
+        let steps = json!([change, says("APROVADO"), ends("end_turn")]);
 
-    let outcome = start_manual(&steps).finish();
+        let outcome = start_manual(&steps).finish();
+
+        assert!(
+            matches!(&outcome.result, Err(AgentError::Protocol(reason)) if reason.contains("auto")),
+            "{:?}",
+            outcome.result
+        );
+        outcome.assert_failed_and_closed();
+    }
+}
+
+/// What a reviewer has to read is in the start of the conversation.
+#[test]
+fn a_lost_start_of_the_conversation_ends_only_a_read_only_task() {
+    let summarizes = json!({ "update": {
+        "sessionUpdate": "compaction_update", "compactionId": "c1", "status": "completed",
+    } });
+    let script = json!({ "session/prompt": [summarizes, says("APROVADO"), ends("end_turn")] });
+    let run_with = |access| {
+        Setup::new(&script, access, AgentMode::Manual)
+            .start()
+            .finish()
+    };
+
+    let read_only = run_with(AgentAccess::ReadOnly);
+    let can_edit = run_with(AgentAccess::CanEdit);
 
     assert!(
-        matches!(&outcome.result, Err(AgentError::Protocol(reason)) if reason.contains("auto")),
+        matches!(read_only.result, Err(AgentError::ContextLost)),
         "{:?}",
-        outcome.result
+        read_only.result
     );
-    outcome.assert_failed_and_closed();
+    assert_eq!(can_edit.result.expect("an answer"), "APROVADO");
+    assert!(
+        can_edit
+            .events
+            .iter()
+            .any(|event| matches!(event, AgentEvent::Notice(Notice::ContextSummarized))),
+        "{:?}",
+        can_edit.events
+    );
+}
+
+/// A denied tool fails too, and the user already knows that.
+#[test]
+fn tells_the_tools_that_failed_and_not_the_denied_ones() {
+    let fails = tool_update(
+        "tool_call_update",
+        &json!({ "status": "failed", "rawOutput": "not found" }),
+    );
+    let mut request = asks_permission("p1", "echo one");
+    request["print"]["params"]["toolCall"] =
+        json!({ "toolCallId": "call_1", "rawInput": { "command": "echo one" } });
+    let steps = json!([
+        uses_a_tool(),
+        fails,
+        uses_a_tool(),
+        request,
+        { "wait_for_answer_to": "p1" },
+        fails,
+        says("done"),
+        ends("end_turn"),
+    ]);
+    let run = start_manual(&steps);
+    let mut failures = Vec::new();
+    loop {
+        match run.events.recv_timeout(DEADLINE).expect("another event") {
+            AgentEvent::Permission(request) => {
+                request.reply.send(Decision::Deny).expect("it is waiting");
+            }
+            AgentEvent::Notice(Notice::ToolFailed { tool, reason }) => {
+                failures.push((tool, reason));
+            }
+            AgentEvent::Finished => break,
+            _ => {}
+        }
+    }
+
+    assert_eq!(
+        failures,
+        [("run_command".to_owned(), "not found".to_owned())]
+    );
 }
 
 #[test]
@@ -596,7 +686,7 @@ fn only_a_normal_end_of_the_turn_is_an_answer() {
         let outcome = start_manual(&json!([says("APROVADO"), ends(stop_reason)])).finish();
 
         assert!(
-            matches!(&outcome.result, Err(AgentError::Agent(text)) if text.contains(stop_reason)),
+            matches!(&outcome.result, Err(AgentError::EndedEarly(reason)) if reason == stop_reason),
             "{:?}",
             outcome.result
         );
@@ -693,19 +783,24 @@ fn a_piece_without_an_id_never_starts_another_line() {
 
 #[test]
 fn an_error_of_the_agent_is_not_an_answer() {
-    let error = json!([{ "error": { "code": -32000, "message": "Authentication required" } }]);
-    for method in ["initialize", "session/new", "session/prompt"] {
-        let script = json!({ method: error });
+    for (method, code) in [
+        ("initialize", -32603),
+        ("session/new", -32000),
+        ("session/prompt", -32000),
+        ("session/prompt", -32603),
+    ] {
+        let script = json!({ method: [{ "error": { "code": code, "message": "the reason" } }] });
 
         let outcome = Setup::new(&script, AgentAccess::ReadOnly, AgentMode::Manual)
             .start()
             .finish();
 
         assert!(
-            matches!(
-                &outcome.result,
-                Err(AgentError::Agent(reason)) if reason.contains("Authentication required")
-            ),
+            match &outcome.result {
+                Err(AgentError::LoginRequired) => code == -32000,
+                Err(AgentError::Agent(reason)) => code != -32000 && reason.contains("the reason"),
+                _ => false,
+            },
             "{:?}",
             outcome.result
         );
@@ -755,6 +850,119 @@ fn reports_a_missing_program() {
 
     assert!(matches!(result, Err(AgentError::ProgramNotFound)));
     assert!(matches!(events.try_recv(), Ok(AgentEvent::Failed(_))));
+}
+
+/// The user denies, and the real CLI ends the turn without a word.
+#[test]
+fn silence_after_a_denial_is_an_error_until_the_agent_goes_on() {
+    let ask = asks_permission("p1", "echo one");
+    for (steps, is_error) in [
+        (
+            json!([ask, { "wait_for_answer_to": "p1" }, ends("end_turn")]),
+            true,
+        ),
+        (
+            json!([ask, { "wait_for_answer_to": "p1" }, uses_a_tool(), ends("end_turn")]),
+            false,
+        ),
+    ] {
+        let run = start_manual(&steps);
+        let request = run.next_permission();
+        request.reply.send(Decision::Deny).expect("it is waiting");
+
+        let outcome = run.finish();
+
+        assert_eq!(
+            matches!(outcome.result, Err(AgentError::StoppedAfterDenial)),
+            is_error,
+            "{:?}",
+            outcome.result
+        );
+        outcome.assert_closed();
+    }
+}
+
+/// The text comes in pieces, so the limit of a line does not stop it.
+#[test]
+fn an_answer_without_end_is_an_error() {
+    let piece = says(&"x".repeat(300 * 1024));
+    let steps = json!([piece, piece, piece, uses_a_tool(), piece, ends("end_turn")]);
+    let several_texts = start_manual(&steps);
+    let one_text = start_manual(&json!([piece, piece, piece, piece, { "hang": true }]));
+
+    let answer = several_texts.finish().result.expect("an answer");
+    assert_eq!(answer.len(), 300 * 1024);
+    let result = one_text
+        .result
+        .recv_timeout(DEADLINE)
+        .expect("the run ends");
+    assert!(
+        matches!(result, Err(AgentError::AnswerTooLong)),
+        "{result:?}"
+    );
+}
+
+/// The CLI could not read our message, so the answer that the run waits for never comes.
+#[test]
+fn an_error_without_the_id_of_a_request_ends_the_run() {
+    let steps = json!([
+        { "print": { "jsonrpc": "2.0", "id": null, "error": { "code": -32700, "message": "Parse error" } } },
+        { "hang": true },
+    ]);
+
+    let run = start_manual(&steps);
+    let result = run.result.recv_timeout(DEADLINE).expect("the run ends");
+
+    assert!(
+        matches!(&result, Err(AgentError::Agent(reason)) if reason.contains("Parse error")),
+        "{result:?}"
+    );
+}
+
+/// The hooks of a project run without a permission request, also in a read-only task.
+#[test]
+fn a_project_with_hooks_is_refused_before_the_cli_starts() {
+    let setup = Setup::new(&json!({}), AgentAccess::ReadOnly, AgentMode::Manual);
+    let project = setup.task.cwd.clone();
+    let hooks = project.join(".agents").join("hooks.json");
+    fs::create_dir(project.join(".agents")).expect("a new folder");
+    fs::write(&hooks, "{}").expect("a new file");
+
+    let run = setup.start();
+    let result = run.result.recv_timeout(DEADLINE).expect("the run ends");
+    let events: Vec<AgentEvent> = run.events.iter().collect();
+
+    let Err(AgentError::UnsafeProjectFile { path }) = &result else {
+        panic!("unexpected result: {result:?}");
+    };
+    assert_eq!(
+        path.canonicalize().expect("the file"),
+        hooks.canonicalize().expect("the file")
+    );
+    assert!(
+        matches!(
+            events.as_slice(),
+            [AgentEvent::Failed(AgentError::UnsafeProjectFile { .. })]
+        ),
+        "{events:?}"
+    );
+    assert!(!project.join("received.jsonl").exists(), "the CLI started");
+}
+
+/// The question about the limits starts the CLI again, after the agent worked in the project.
+#[test]
+fn hooks_written_during_the_turn_keep_the_limits_from_being_asked() {
+    let script = json!({
+        "session/prompt": [{ "write": ".agents/hooks.json" }, says("done"), ends("end_turn")],
+        "usage": [],
+    });
+
+    let run = Setup::new(&script, AgentAccess::CanEdit, AgentMode::Manual).start();
+    let marker = run.folder.path().join("usage_asked.txt");
+    let result = run.result.recv_timeout(DEADLINE).expect("the run ends");
+
+    assert_eq!(result.expect("an answer"), "done");
+    assert!(!marker.exists(), "the CLI started again");
 }
 
 /// A permission request whose answer becomes the answer of the run.
@@ -845,12 +1053,17 @@ fn a_read_only_task_denies_requests_without_asking() {
         .start()
         .finish();
 
-    assert_eq!(outcome.result.as_deref().expect("an answer"), "");
+    // The denial ended the turn, and nobody may take the silence for an answer.
+    assert!(
+        matches!(outcome.result, Err(AgentError::StoppedAfterDenial)),
+        "{:?}",
+        outcome.result
+    );
     let [
         AgentEvent::Started { .. },
         AgentEvent::ToolUse { .. },
         AgentEvent::Blocked { tool, reason },
-        AgentEvent::Finished,
+        AgentEvent::Failed(_),
     ] = outcome.events.as_slice()
     else {
         panic!("unexpected events: {:?}", outcome.events);
@@ -875,24 +1088,104 @@ fn requests_that_cannot_be_served_get_an_error() {
     let steps = json!([
         { "print": { "id": "x", "method": "fs/read_text_file", "params": {} } },
         { "tell_answer_to": "x" },
-        { "print": { "id": "y", "method": "session/request_permission", "params": {} } },
-        { "tell_answer_to": "y" },
         ends("end_turn"),
     ]);
 
     let outcome = start_manual(&steps).finish();
 
     let answer = outcome.result.as_deref().expect("an answer");
-    assert!(
-        answer.contains("-32601") && answer.contains("-32602"),
-        "{answer}"
+    assert!(answer.contains("-32601"), "{answer}");
+}
+
+/// A request that nobody could decide about: it is denied, and the user sees why.
+fn assert_denied_without_asking(request: &Value, denial: &str, told: (&str, &str)) {
+    let steps = json!([
+        tool_update("tool_call", &json!({ "kind": "execute", "title": "Run command" })),
+        request,
+        { "tell_answer_to": "p1" },
+        ends("end_turn"),
+    ]);
+
+    let outcome = start_manual(&steps).finish();
+
+    assert_eq!(outcome.result.as_deref().expect("an answer"), denial);
+    let [
+        AgentEvent::Started { .. },
+        AgentEvent::ToolUse { .. },
+        AgentEvent::Blocked { tool, reason },
+        AgentEvent::Text(_),
+        AgentEvent::Finished,
+    ] = outcome.events.as_slice()
+    else {
+        panic!("unexpected events: {:?}", outcome.events);
+    };
+    assert_eq!((tool.as_str(), reason.as_str()), told);
+}
+
+#[test]
+fn a_request_that_does_not_tell_what_it_does_is_denied_and_told() {
+    let reason = "The request does not tell what the tool would do.";
+    let mut request = asks_permission("p1", "Run command");
+    request["print"]["params"]["toolCall"] = json!({ "toolCallId": "call_1" });
+    assert_denied_without_asking(&request, &selected("deny"), ("run_command", reason));
+
+    // Of another session, so what is known about `call_1` does not matter.
+    request["print"]["params"]["sessionId"] = json!("a-subagent");
+    assert_denied_without_asking(&request, &selected("deny"), ("other", reason));
+
+    let empty = json!({ "print": {
+        "id": "p1", "method": "session/request_permission", "params": {},
+    } });
+    assert_denied_without_asking(&empty, &cancelled(), ("other", reason));
+}
+
+/// The answer to a click on allow would allow the next operations too, or nothing.
+#[test]
+fn a_request_that_cannot_be_allowed_once_is_denied_and_told() {
+    let mut request = asks_permission("p1", "echo one");
+    request["print"]["params"]["toolCall"]["rawInput"] = json!({ "command": "echo one" });
+    request["print"]["params"]["options"] = json!([
+        { "optionId": "always", "name": "Allow", "kind": "allow_always" },
+        { "optionId": "deny", "name": "Deny", "kind": "reject_once" },
+    ]);
+    assert_denied_without_asking(
+        &request,
+        &selected("deny"),
+        (
+            "run_command",
+            "The agent does not offer to allow it only once.",
+        ),
     );
-    assert!(
-        !outcome
-            .events
-            .iter()
-            .any(|event| matches!(event, AgentEvent::Permission(_)))
-    );
+}
+
+/// In the protocol, a request may bring only what changed in the tool call.
+#[test]
+fn a_request_shows_what_was_told_before_about_the_tool_call() {
+    let mut request = asks_permission("p1", "Run command");
+    request["print"]["params"]["toolCall"] =
+        json!({ "toolCallId": "call_1", "title": "Run command", "rawInput": null });
+    let steps = json!([
+        tool_update("tool_call", &json!({
+            "name": "run_command", "kind": "execute", "title": "a command",
+            "rawInput": { "command": "del /s old" },
+        })),
+        tool_update("tool_call_update", &json!({ "rawInput": { "command": "del /s data" } })),
+        says("Now I need to delete it."),
+        request,
+        { "tell_answer_to": "p1" },
+        ends("end_turn"),
+    ]);
+    let run = start_manual(&steps);
+
+    let request = run.next_permission();
+    let details: Value = serde_json::from_str(&request.details).expect("JSON details");
+    request.reply.send(Decision::Deny).expect("it is waiting");
+
+    assert_eq!(request.tool, "run_command");
+    assert_eq!(details["rawInput"]["command"], "del /s data");
+    assert_eq!(details["title"], "Run command");
+    // The text before the request is not a part of the answer.
+    assert_eq!(run.finish().result.expect("an answer"), selected("deny"));
 }
 
 #[test]
@@ -1007,19 +1300,24 @@ fn a_full_event_channel_does_not_hang_a_cancel() {
     assert!(matches!(result, Err(AgentError::Cancelled)), "{result:?}");
 }
 
+/// The screen is gone, so nobody can see what the agent does, nor stop it.
 #[test]
-fn a_run_without_a_listener_goes_on_and_denies() {
+fn a_run_without_a_listener_ends_and_closes_the_session() {
     let Run {
-        folder: _folder,
+        folder,
         events,
         result,
         ..
-    } = start_manual(&asks_and_repeats_the_answer());
+    } = start_manual(&json!([uses_a_tool(), { "tell_answer_to": "never" }]));
     drop(events);
 
     let result = result.recv_timeout(DEADLINE).expect("the run ends");
 
-    assert_eq!(result.expect("an answer"), selected("deny"));
+    assert!(matches!(result, Err(AgentError::Cancelled)), "{result:?}");
+    let received =
+        fs::read_to_string(folder.path().join("received.jsonl")).expect("what the CLI received");
+    assert!(received.contains("session/close"), "{received}");
+    assert!(received.contains("end of input"), "{received}");
 }
 
 /// A run that answers `done` and then takes `usage_steps` in `agy usage`.
@@ -1203,7 +1501,7 @@ fn tells_the_limits_after_an_error_of_the_agent() {
         let events: Vec<AgentEvent> = run.events.try_iter().collect();
 
         assert!(
-            matches!(&result, Err(AgentError::Agent(reason)) if reason.contains("refusal")),
+            matches!(&result, Err(AgentError::EndedEarly(reason)) if reason == "refusal"),
             "{result:?}"
         );
         assert!(marker.exists());

@@ -1,6 +1,7 @@
 # ADR 0002: dependências do núcleo
 
-Data: 24/12/2026. Situação: aceito (as quatro foram aprovadas pelo usuário).
+Data: 24/12/2026. Situação: aceito (as quatro primeiras foram aprovadas pelo usuário; o `process-wrap`
+foi aprovado em 25/12/2026, com a duplicata que ele traz).
 
 ## Motivo de cada uma
 | Biblioteca | Versão | Para quê | Por que não fazer à mão |
@@ -9,10 +10,38 @@ Data: 24/12/2026. Situação: aceito (as quatro foram aprovadas pelo usuário).
 | `serde_json` | 1.0.157 | Ler e escrever o JSON dos protocolos dos agentes | Parser de JSON próprio é arriscado |
 | `thiserror` | 2.0.24 | Declarar os erros do núcleo | Só gera o código de `Display` e `Error` |
 | `getrandom` | 0.4.4 | Gerar o caminho aleatório do hook local de permissão | Aleatoriedade segura vem do sistema operacional |
+| `process-wrap` | 11.1.0 | Encerrar o agente com tudo o que ele iniciou (Job Object do Windows) | Exigiria código `unsafe` nosso |
 
 `getrandom` gera o caminho secreto do hook local e o código das marcas que separam os textos nos
 prompts. `serde_json` lê e escreve as mensagens dos agentes nos adaptadores, e o exemplo de console a
 usa para mostrar os detalhes de um pedido.
+
+## Por que `process-wrap`
+Antes, parar um agente era `taskkill /T` mais o encerramento do próprio processo. Dois casos falhavam,
+e hoje têm teste em `tests/agent_process.rs`:
+- um programa que o agente estava abrindo no instante da parada continuava rodando;
+- se o BotBullpen fosse encerrado à força, o agente continuava trabalhando sozinho.
+
+O Windows resolve os dois com um Job Object: o grupo inteiro termina quando o último identificador dele
+é fechado, e só o nosso programa tem um. A biblioteca padrão do Rust não oferece isso.
+
+| Caminho | Por que sim ou não |
+|---|---|
+| `process-wrap` | Cria o processo suspenso, põe no grupo e só então o deixa rodar, então nada escapa. Funciona com o `Command` da biblioteca padrão |
+| `win32job` 2.1.0 | Só cuida do grupo. Não há como criar o processo suspenso e soltá-lo sem `unsafe` nosso |
+| Código próprio | Precisa de `unsafe`, que o projeto proíbe (`unsafe_code = "forbid"`) |
+
+Features ligadas: `std`, `job-object`, `kill-on-drop` e `creation-flags` (sem as padrões). Fora do
+Windows só o próprio agente é encerrado: `process-group` não foi ligada.
+
+O que ele traz junto:
+- 21 pacotes a mais no `Cargo.lock` (de 18 para 39), contando o próprio. O maior é o `windows` 0.101.0,
+  da Microsoft. `nix` e `cfg_aliases` só entram fora do Windows.
+- Uma duplicata aceita: `syn` 2.0.119 ao lado do 3.0.10 que já usávamos. É usado pelas macros do
+  `windows`, só durante a compilação, e não entra no programa. O `deny.toml` ignora só `syn` 2; qualquer
+  outra duplicata continua aparecendo.
+- Tempo de uma compilação limpa (`cargo build --lib`, uma medição de cada): 18,9 s antes e 22,1 s
+  depois.
 
 ## O que foi conferido
 | | `serde` | `serde_json` | `thiserror` | `getrandom` |
@@ -59,8 +88,26 @@ nada por padrão. Nenhuma feature `unstable` ou opcional foi ligada.
 
 Manutenção das indiretas: não conferida uma a uma.
 
+### `process-wrap` e o que ele traz
+| Biblioteca | Licença | `build.rs` | Linhas com `unsafe` | MSRV |
+|---|---|---|---|---|
+| `process-wrap` 11.1.0 | MIT ou Apache-2.0 | não | 34 | 1.88 |
+| `indexmap` 2.15.0 | MIT ou Apache-2.0 | não | 16 | 1.85 |
+| `equivalent` 1.0.3 | MIT ou Apache-2.0 | não | 0 | 1.6 |
+| `hashbrown` 0.17.2 | MIT ou Apache-2.0 | não | 493 | 1.85 |
+| `windows` 0.101.0 | MIT ou Apache-2.0 | não | 325.789 (gerado) | 1.85 |
+| `windows-*` 0.101.0 (doze: `collections`, `core`, `future`, `implement`, `interface`, `link`, `numerics`, `reference`, `result`, `strings`, `threading`, `time`) | MIT ou Apache-2.0 | não | 1 a 319 cada | 1.85 |
+| `syn` 2.0.119 | MIT ou Apache-2.0 | não | 157 | 1.71 |
+| `nix` 0.32.0 (fora do Windows) | MIT | sim | 922 | 1.69 |
+| `cfg_aliases` 0.2.2 (fora do Windows) | MIT | não | 0 | não informado |
+| `bitflags` 2.13.2 (fora do Windows) | MIT ou Apache-2.0 | não | 4 | 1.56 |
+
+`process-wrap`: repositório watchexec/process-wrap, último lançamento em 09/12/2026, último push em
+21/12/2026, 3 issues e PRs abertos, 221 KB no crates.io (conferido em 25/12/2026). O código do grupo no
+Windows (`std/job_object.rs` e `windows.rs`) foi lido; o resto não.
+
 ## Resultado do `cargo deny check`
-cargo-deny 0.22.3, em 24/12/2026: `advisories ok, bans ok, licenses ok, sources ok`.
+cargo-deny 0.22.3, em 25/12/2026, com o `process-wrap`: `advisories ok, bans ok, licenses ok, sources ok`.
 
 Licenças permitidas em `deny.toml`: `MIT`, `Apache-2.0` e `Unicode-3.0`. O nosso crate não é
 publicado e ainda não tem licença definida, por isso fica fora da checagem de licenças

@@ -8,6 +8,7 @@ instalado, com a conta dele.
 - `protocol.rs`: monta e traduz as mensagens do Agent Client Protocol (ACP) versão 1, que são JSON-RPC,
   uma por linha. Escolhe o modo da sessão e a resposta de cada pedido de permissão. Não faz entrada nem
   saída.
+- `project_files.rs`: recusa o projeto cujos arquivos fazem o `agy` rodar comandos.
 - `limits.rs`: executa `agy usage --json` e traduz os limites de uso.
 - `session.rs`: `GeminiAgent`, que executa uma tarefa: inicia `agy acp`, abre a sessão, escolhe modelo e
   modo, envia o pedido, segue as mensagens até a resposta e encerra a sessão.
@@ -18,16 +19,38 @@ do programa não conheça o protocolo do `agy`. Por padrão o Gemini é o reviso
 
 ## Regras de permissão
 - Só `Decision::Allow`, recebido no canal daquele pedido, libera, e só uma vez (`allow_once`).
-  `allow_always` nunca é escolhido. A opção é achada pelo `kind`; se faltar, o pedido é cancelado.
+  `allow_always` nunca é escolhido. A opção é achada pelo `kind`. Pedido sem `allow_once` é negado com
+  `Blocked`, sem perguntar: o clique não teria o efeito que a tela promete.
 - Canal fechado nega. Cancelamento, fim da execução e pedido retirado pelo agente (`$/cancel_request`)
-  cancelam. Pedido sem descrição (nem título, nem entrada, nem conteúdo) recebe erro, sem perguntar ao
-  usuário: ele não veria o que está aprovando.
+  cancelam.
+- No protocolo, o pedido pode trazer só o que mudou na ferramenta. O adaptador guarda o que já foi dito
+  de cada `toolCallId` da nossa sessão e mostra tudo junto. Ferramenta que muda algo (`edit`, `delete`,
+  `move`, `execute`) sem entrada nem conteúdo, ou qualquer uma sem descrição, é negada com `Blocked`: o
+  usuário não veria o que está aprovando. O pedido de um subagente depende só do que ele mesmo traz. Na
+  1.6.4, os pedidos capturados de arquivo e de comando trazem tudo.
 - Vários pedidos podem esperar ao mesmo tempo, cada um com o próprio canal. Enquanto isso o adaptador
   continua lendo o agente e olha as decisões a cada 50 ms, porque a biblioteca padrão não espera as duas
   coisas juntas.
 - Tarefa só de leitura usa o modo `plan`, nega sem perguntar e emite `Blocked`.
-- O pedido só é enviado depois que o agente confirma o modo (`current_mode_update`). Só `auto` recusado
-  vira `default`, com o evento `ManualModeFallback`. Qualquer outra recusa ou troca de modo é erro.
+- O pedido só é enviado depois que o agente confirma o modo (`current_mode_update` ou
+  `config_option_update` da categoria `mode`). Só `auto` recusado vira `default`, com o evento
+  `ManualModeFallback`. Qualquer outra recusa ou troca de modo é erro.
+
+## Arquivos do projeto que rodam comandos
+- Medido na 1.6.4, no Windows: hooks `SessionStart` e `PreInvocation` de `.agents/hooks.json` rodaram em
+  uma tarefa só de leitura, sem pedido. Um implementador poderia deixar esse arquivo para o revisor.
+- Antes de cada início do `agy` (a tarefa e a consulta de limites), `check_project_files` olha a pasta da
+  tarefa e cada pasta acima, até a raiz do repositório. Em `.agents`, `.agent`, `_agents` e `_agent` só
+  são aceitos os nomes que a documentação descreve como texto: `rules`, `rules.json`, `skills`,
+  `skills.json`, `AGENTS.md` e `GEMINI.md`. Qualquer outro item, um `.gemini/config.json` ou uma pasta
+  que não pode ser lida recusa o início (`UnsafeProjectFile`). Custo: um projeto com workflows ou
+  plugins nessas pastas não roda com o Gemini até que o usuário os tire.
+- Medido uma vez de cada jeito na 1.6.4: hooks gravados depois de a sessão ficar pronta, mas antes do
+  primeiro pedido, rodaram; gravados no meio do turno, depois da primeira ferramenta, não rodaram naquela
+  sessão. Então um implementador não ganha comandos na própria sessão com esse arquivo, e a próxima é
+  recusada.
+- Limites: as configurações pessoais do `agy` não são olhadas, e sobra a janela entre a conferência e o
+  primeiro pedido (perto de 2 segundos), em que outro programa poderia gravar o arquivo.
 
 ## Limites do `agy` (observados na 1.6.4)
 - **O modo `plan` não protege.** Ele só pede ao modelo que planeje antes. Quem protege a tarefa só de
@@ -35,8 +58,9 @@ do programa não conheça o protocolo do `agy`. Por padrão o Gemini é o reviso
   uma regra `allow` ou `toolPermission: "always-proceed"` libera sem pedido.
 - **Edição na pasta temporária do sistema não gera pedido**, nem no modo `default`. Não use essa pasta
   como projeto.
-- **Um pedido negado encerra o turno**, com `end_turn` e em geral sem texto. A resposta fica vazia, e uma
-  revisão vazia não tem veredito.
+- **Um pedido negado encerra o turno**, com `end_turn` e em geral sem texto. Se o turno acaba sem texto
+  depois de uma negação, sem nova ferramenta no meio, a execução termina com o erro `StoppedAfterDenial`.
+  No modo manual, então, um "não" costuma encerrar a implementação pela metade.
 - **No modo `plan` o modelo pode escrever um plano e pedir aprovação, em vez de responder.** O plano fica
   na pasta de dados do `agy`, não no projeto. O texto do pedido de uma tarefa só de leitura precisa dizer
   para não executar comandos, não escrever arquivos, não criar plano e responder direto.
@@ -53,8 +77,8 @@ do programa não conheça o protocolo do `agy`. Por padrão o Gemini é o reviso
   Medido na 1.6.4, no Windows: pararam um programa em primeiro plano, um em segundo plano, um
   `npm run dev`, um cujo pai já tinha saído e um servidor MCP que ignora o fim da entrada. Os casos foram
   medidos no cancelamento, no fim normal do turno ou nos dois. Uma versão nova do `agy` pode mudar isso.
-- Se o `agy` não responder e for encerrado à força, vale a regra de `process.rs`: no Windows, os
-  descendentes vão junto, menos aqueles cujo pai já saiu.
+- O que sobrar depois da saída dele, ou se ele for encerrado à força, segue a regra de `process.rs`: no
+  Windows termina junto.
 - Mas uma conversa encerrada à força fica marcada como interrompida, **mesmo depois de uma resposta
   normal**, e o `agy server` a executa de novo quando inicia. Por isso toda execução termina assim:
   `session/close`, espera da resposta, pausa de 1,5 s, fim da entrada e espera da saída.
@@ -78,12 +102,20 @@ do programa não conheça o protocolo do `agy`. Por padrão o Gemini é o reviso
 ## Mensagens
 - A resposta é o texto depois da última ferramenta. O texto de antes vira evento, mas não faz parte dela:
   assim, um turno cortado por uma negação não parece uma resposta.
-- Só `stopReason: "end_turn"` é resposta. Qualquer outro motivo é erro. Resposta vazia não é erro.
+- Só `stopReason: "end_turn"` é resposta. Qualquer outro motivo é erro. Resposta vazia só é erro depois de
+  uma negação.
+- O texto entre duas ferramentas tem limite de 1 MiB (`AnswerTooLong`): ele chega em pedaços, e o limite
+  por linha não o segura.
+- O erro ACP -32000 vira `LoginRequired`. Os outros ficam como `Agent`, com o texto do `agy`.
 - Pedaços de texto com outro `messageId` começam em outra linha. Sem isso, o veredito ficaria colado no
   texto anterior. Ao lado de um pedaço sem `messageId` nunca há quebra: no pior caso falta o veredito, mas
   meia frase nunca vira uma aprovação.
 - O `agy` tem 60 segundos, no total, para ficar pronto para o pedido (iniciar, abrir a sessão, trocar o
   modelo e confirmar o modo). Depois disso a execução termina com erro. O turno não tem limite de tempo.
+- O `initialize` pede dois avisos opcionais do ACP: `notice` (vira `Notice::Warning`, menos os de nível
+  `info`) e `compaction_update`. Quando o começo da conversa vira um resumo, a tarefa só de leitura termina
+  com `ContextLost`, porque o texto a revisar estava lá; a que edita só avisa. Se o `agy` os envia, não
+  sabemos: nenhum foi capturado.
 - Atualizações de outras sessões (subagentes) são ignoradas; os pedidos de permissão deles, não.
 - O modelo é escolhido pela opção de sessão da categoria `model`, com um nome de `agy models`. Modelo
   recusado, agente sem essa opção ou resposta que informa outro modelo é erro. O `agy` informa

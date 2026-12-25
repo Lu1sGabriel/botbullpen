@@ -4,8 +4,10 @@ mod adapter;
 mod cancel;
 mod claude;
 mod gemini;
+mod json_text;
 mod locate;
 mod process;
+mod repository;
 mod types;
 
 pub use adapter::{Agent, AgentTask};
@@ -18,6 +20,6 @@ pub use gemini::{GeminiAgent, gemini_mode_id, parse_gemini_usage, permission_res
 pub use locate::locate_program;
 pub use process::JsonLinesProcess;
 pub use types::{
-    AgentAccess, AgentError, AgentEvent, AgentKind, AgentMode, Decision, PermissionRequest,
+    AgentAccess, AgentError, AgentEvent, AgentKind, AgentMode, Decision, Notice, PermissionRequest,
     QuotaWindow, ResetTime, WindowKind,
 };

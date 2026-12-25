@@ -7,11 +7,12 @@
 use std::fs::{self, File};
 use std::io::{self, BufRead, Read, Write};
 use std::net::TcpStream;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 use std::{env, thread};
 
+use botbullpen::agents::{CancelToken, JsonLinesProcess};
 use serde_json::{Value, json};
 
 /// A hanging helper ends by itself after this time, in case the test that should end it was aborted.
@@ -28,8 +29,11 @@ fn main() -> io::Result<()> {
         ["echo"] => echo(),
         ["describe", ..] => describe(&arguments),
         ["print-noise"] => print_noise(),
+        ["print-broken-message"] => io::stdout().write_all(b"{\"broken\": \n{}\n"),
+        ["print-half-message"] => io::stdout().write_all(b"{\"type\":\"res"),
         ["print-many", count] => print_many(count),
         ["fill-stderr"] => fill_stderr(),
+        ["complain", count] => complain(count),
         ["print-long-line"] => print_long_line(),
         ["hang", lock] => hang(Path::new(lock)),
         ["hang-with-child", lock, child_lock] => {
@@ -45,6 +49,13 @@ fn main() -> io::Result<()> {
             wait_for_file(Path::new(signal));
             Ok(())
         }
+        ["hang-with-busy-child", lock, folder] => {
+            start_itself(&["keep-starting", folder])?;
+            hang(Path::new(lock))
+        }
+        ["keep-starting", folder] => keep_starting(Path::new(folder)),
+        ["leave-hanging-child", lock] => leave_hanging_child(lock),
+        ["own-an-agent", lock] => own_an_agent(lock),
         ["leave-child-behind"] => {
             start_itself(&["wait-for-closed-input"])?;
             print_message(&json!({ "type": "ready" }))
@@ -80,7 +91,7 @@ fn describe(arguments: &[&str]) -> io::Result<()> {
 
 /// Prints lines that are not JSON around the only message, and exits.
 fn print_noise() -> io::Result<()> {
-    io::stdout().write_all(b"starting up\n\n{\"broken\": \n\xff\xfe\n{\"type\":\"ready\"}\nbye")
+    io::stdout().write_all(b"starting up\n\n[not JSON {\n\xff\xfe\n{\"type\":\"ready\"}\nbye")
 }
 
 /// Prints numbered messages and exits at once.
@@ -98,6 +109,16 @@ fn fill_stderr() -> io::Result<()> {
     print_message(&json!({ "type": "ready" }))
 }
 
+/// Writes numbered lines to stderr and exits without a message.
+fn complain(count: &str) -> io::Result<()> {
+    let mut stderr = io::stderr().lock();
+    let count: u32 = count.parse().map_err(io::Error::other)?;
+    for number in 1..=count {
+        writeln!(stderr, "reason {number}")?;
+    }
+    Ok(())
+}
+
 /// Prints a line of 17 MiB, over the limit of 16 MiB.
 fn print_long_line() -> io::Result<()> {
     io::stdout().write_all(&vec![b'x'; 17 * 1024 * 1024])
@@ -108,6 +129,43 @@ fn print_long_line() -> io::Result<()> {
 fn hang(lock: &Path) -> io::Result<()> {
     let file = File::create(lock)?;
     file.lock()?;
+    print_message(&json!({ "type": "ready" }))?;
+    thread::sleep(LONGEST_HANG);
+    Ok(())
+}
+
+/// Starts programs without a pause, as a build or a test runner does. Each one locks its own file in
+/// the folder.
+fn keep_starting(folder: &Path) -> io::Result<()> {
+    let start = Instant::now();
+    let mut number = 0_u32;
+    while start.elapsed() < LONGEST_HANG && folder.exists() {
+        let lock: PathBuf = folder.join(format!("{number}.lock"));
+        start_itself(&["hang", &lock.to_string_lossy()])?;
+        number += 1;
+        thread::sleep(Duration::from_millis(10));
+    }
+    Ok(())
+}
+
+/// Exits only when the child holds its lock, so the test never finds a child that did not start.
+fn leave_hanging_child(lock: &str) -> io::Result<()> {
+    start_itself(&["hang", lock])?;
+    let is_held = || File::open(lock).is_ok_and(|file| file.try_lock().is_err());
+    while !is_held() {
+        thread::sleep(Duration::from_millis(10));
+    }
+    print_message(&json!({ "type": "leaving" }))
+}
+
+/// Plays the part of this program: it owns an agent and is ended by force.
+fn own_an_agent(lock: &str) -> io::Result<()> {
+    let arguments = ["hang".to_owned(), lock.to_owned()];
+    let cancel = CancelToken::new();
+    let mut agent =
+        JsonLinesProcess::start(&env::current_exe()?, &arguments, &env::temp_dir(), &cancel)
+            .map_err(io::Error::other)?;
+    agent.receive().map_err(io::Error::other)?;
     print_message(&json!({ "type": "ready" }))?;
     thread::sleep(LONGEST_HANG);
     Ok(())
@@ -172,6 +230,8 @@ fn take_script_steps(arguments: &[&str], steps: &[Value]) -> io::Result<AfterSte
     for step in steps {
         if let Some(message) = step.get("print") {
             print_message(message)?;
+        } else if let Some(line) = step.get("print_raw") {
+            print_raw(line)?;
         } else if step.get("describe").is_some() {
             let description = json!({ "arguments": arguments, "folder": env::current_dir()? });
             print_text(&description.to_string())?;
@@ -193,6 +253,8 @@ fn take_script_steps(arguments: &[&str], steps: &[Value]) -> io::Result<AfterSte
             print_garbage()?;
         } else if let Some(lock) = step.get("hang_holding") {
             hang_holding(lock)?;
+        } else if step.get("complain_about_arguments").is_some() {
+            writeln!(io::stderr(), "unknown option: {}", arguments.join(" "))?;
         } else if step.get("exit").is_some() {
             return Ok(AfterSteps::Exit);
         } else {
@@ -240,6 +302,13 @@ fn play_usage() -> io::Result<()> {
     let steps = script["usage"].as_array().map_or(&[][..], Vec::as_slice);
     take_script_steps(&[], steps)?;
     Ok(())
+}
+
+/// Prints a line exactly as it is in the script, for what a JSON value cannot hold.
+fn print_raw(line: &Value) -> io::Result<()> {
+    let mut stdout = io::stdout();
+    writeln!(stdout, "{}", line.as_str().unwrap_or_default())?;
+    stdout.flush()
 }
 
 /// Prints a line that is not JSON.
@@ -361,15 +430,29 @@ impl AcpAgent {
             print_message(&json!({ "jsonrpc": "2.0", "id": request_id, "error": error }))
         } else if let Some(message) = step.get("print") {
             print_message(message)
+        } else if let Some(line) = step.get("print_raw") {
+            print_raw(line)
         } else if let Some(update) = step.get("update") {
             print_acp_update(update)
         } else if let Some(id) = step.get("tell_answer_to") {
-            self.tell_answer_to(id)
+            match self.wait_for_answer_to(id)? {
+                Some(answer) => print_acp_update(&json!({
+                    "sessionUpdate": "agent_message_chunk",
+                    "content": { "type": "text", "text": format!("{answer}\n") },
+                })),
+                None => Ok(()),
+            }
+        } else if let Some(id) = step.get("wait_for_answer_to") {
+            self.wait_for_answer_to(id).map(drop)
         } else if let Some(path) = step.get("exit_when_exists") {
             while !Path::new(path.as_str().unwrap_or_default()).exists() {
                 thread::sleep(Duration::from_millis(20));
             }
             std::process::exit(0)
+        } else if let Some(path) = step.get("write") {
+            let path = Path::new(path.as_str().unwrap_or_default());
+            fs::create_dir_all(path.parent().unwrap_or(path))?;
+            fs::write(path, "")
         } else if step.get("hang").is_some() {
             thread::sleep(LONGEST_HANG);
             Ok(())
@@ -378,18 +461,15 @@ impl AcpAgent {
         }
     }
 
-    /// Waits for the answer to one of its own requests, and repeats it as a line of text.
-    fn tell_answer_to(&mut self, id: &Value) -> io::Result<()> {
+    /// Waits for the answer to one of its own requests, or for the end of the input.
+    fn wait_for_answer_to(&mut self, id: &Value) -> io::Result<Option<Value>> {
         loop {
             if let Some(message) = self.answers.iter().find(|answer| answer["id"] == *id) {
                 let answer = message.get("result").unwrap_or(&message["error"]);
-                return print_acp_update(&json!({
-                    "sessionUpdate": "agent_message_chunk",
-                    "content": { "type": "text", "text": format!("{answer}\n") },
-                }));
+                return Ok(Some(answer.clone()));
             }
             let Some(message) = self.read()? else {
-                return Ok(());
+                return Ok(None);
             };
             self.follow(&message)?;
         }

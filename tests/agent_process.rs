@@ -1,11 +1,12 @@
 //! Runs a real child process (`src/bin/fake_agent.rs`) through [`JsonLinesProcess`].
 
 use std::fs::File;
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
-use std::{env, thread};
+use std::{env, fs, thread};
 
 use botbullpen::agents::{AgentError, CancelToken, JsonLinesProcess};
 use serde_json::{Value, json};
@@ -42,6 +43,11 @@ fn within_deadline<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static)
         .expect("the work should finish within the deadline")
 }
 
+fn is_locked(path: &Path) -> bool {
+    let file = File::open(path).expect("the fake agent should have created the file");
+    file.try_lock().is_err()
+}
+
 /// A file that a hanging fake agent keeps locked while it is alive.
 struct LifeLock {
     path: PathBuf,
@@ -59,8 +65,7 @@ impl LifeLock {
     }
 
     fn is_held(&self) -> bool {
-        let file = File::open(&self.path).expect("the fake agent should have created the file");
-        file.try_lock().is_err()
+        is_locked(&self.path)
     }
 
     fn assert_released_within_deadline(&self) {
@@ -101,6 +106,25 @@ fn skips_non_json_lines() {
 
     assert_eq!(message, json!({ "type": "ready" }));
     assert!(matches!(agent.receive(), Err(AgentError::ExitedEarly)));
+}
+
+/// The message could be the end of the turn, and then nothing else would come.
+#[test]
+fn a_message_that_cannot_be_read_is_an_error() {
+    let mut agent = start(&["print-broken-message"], &CancelToken::new());
+
+    let result = within_deadline(move || agent.receive());
+
+    assert!(matches!(result, Err(AgentError::Protocol(_))), "{result:?}");
+}
+
+#[test]
+fn a_message_cut_by_the_exit_is_only_the_exit() {
+    let mut agent = start(&["print-half-message"], &CancelToken::new());
+
+    let result = within_deadline(move || agent.receive());
+
+    assert!(matches!(result, Err(AgentError::ExitedEarly)), "{result:?}");
 }
 
 #[test]
@@ -150,12 +174,41 @@ fn a_full_stderr_does_not_block_the_agent() {
     );
 }
 
+/// Only the end is kept, and it starts at the start of a line.
+#[test]
+fn an_early_exit_is_explained_by_the_end_of_the_error_output() {
+    let error_of = |count: &str| {
+        let mut agent = start(&["complain", count], &CancelToken::new());
+        match agent.receive() {
+            Err(AgentError::ExitedWithError(text)) => text,
+            other => panic!("unexpected result: {other:?}"),
+        }
+    };
+
+    assert_eq!(error_of("2"), "reason 1\nreason 2");
+
+    let long = error_of("5000");
+    let lines: Vec<&str> = long.lines().collect();
+    assert_eq!(lines.last(), Some(&"reason 5000"));
+    assert!(long.len() > 1900 && long.len() <= 2048, "{}", long.len());
+    assert!(
+        lines
+            .iter()
+            .all(|line| line.starts_with("reason ") && line.len() == "reason 5000".len()),
+        "{long}"
+    );
+}
+
 #[test]
 fn reports_a_line_over_the_limit() {
     let mut agent = start(&["print-long-line"], &CancelToken::new());
 
     assert!(matches!(agent.receive(), Err(AgentError::LineTooLong)));
-    assert!(matches!(agent.receive(), Err(AgentError::ExitedEarly)));
+    // Nothing else is read, so the agent complains that its output closed.
+    assert!(matches!(
+        agent.receive(),
+        Err(AgentError::ExitedEarly | AgentError::ExitedWithError(_))
+    ));
 }
 
 #[test]
@@ -300,6 +353,79 @@ fn cancel_ends_the_whole_tree_even_when_nobody_is_receiving() {
 
     life.assert_released_within_deadline();
     grandchild_life.assert_released_within_deadline();
+}
+
+/// A build or a test runner starts programs all the time, and one that is starting at the moment of the
+/// stop must end too.
+#[cfg(windows)]
+#[test]
+fn a_stop_ends_the_programs_that_are_starting() {
+    let folder = TemporaryFolder::new();
+    let life = LifeLock::new(&folder, "agent.lock");
+    let started = folder.path().join("started");
+    fs::create_dir(&started).expect("a new folder");
+    let started_argument = started.to_str().expect("the path should be Unicode");
+    let arguments = ["hang-with-busy-child", life.argument(), started_argument];
+    let mut agent = start(&arguments, &CancelToken::new());
+    for _ in 0..10 {
+        agent.receive().expect("the programs should be ready");
+    }
+
+    drop(agent);
+
+    // Enough for a program that was starting to lock its file.
+    thread::sleep(Duration::from_secs(1));
+    let alive: Vec<_> = fs::read_dir(&started)
+        .expect("the folder")
+        .map(|entry| entry.expect("an entry").path())
+        .filter(|path| is_locked(path))
+        .collect();
+    assert_eq!(alive, Vec::<PathBuf>::new());
+}
+
+/// What the agent leaves behind when it exits by itself has nobody to stop it later.
+#[cfg(windows)]
+#[test]
+fn the_exit_of_the_agent_ends_what_it_left_behind() {
+    let folder = TemporaryFolder::new();
+    let life = LifeLock::new(&folder, "child.lock");
+    let arguments = ["leave-hanging-child".to_owned(), life.argument().to_owned()];
+    let result = within_deadline(move || {
+        let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
+        let mut agent = start(&arguments, &CancelToken::new());
+        loop {
+            if let Err(error) = agent.receive() {
+                return error;
+            }
+        }
+    });
+
+    assert!(matches!(result, AgentError::ExitedEarly), "{result:?}");
+    life.assert_released_within_deadline();
+}
+
+/// The task manager, a crash or the end of the user's session give the program no time to stop
+/// anything.
+#[cfg(windows)]
+#[test]
+fn the_agent_ends_when_the_program_is_ended_by_force() {
+    let folder = TemporaryFolder::new();
+    let life = LifeLock::new(&folder, "agent.lock");
+    let mut program = Command::new(FAKE_AGENT)
+        .args(["own-an-agent", life.argument()])
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("the program should start");
+    let mut ready = String::new();
+    BufReader::new(program.stdout.take().expect("an output"))
+        .read_line(&mut ready)
+        .expect("the program should be ready");
+    assert!(life.is_held());
+
+    program.kill().expect("the program should be running");
+    program.wait().expect("the program should end");
+
+    life.assert_released_within_deadline();
 }
 
 #[test]

@@ -1,5 +1,6 @@
 //! One turn of Gemini: starts the CLI, prepares a session and follows the prompt until the answer.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, sync_channel};
 use std::time::{Duration, Instant};
@@ -7,15 +8,17 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use super::limits::read_gemini_usage;
+use super::project_files::check_project_files;
 use super::protocol::{
-    AUTOMATIC_MODE, GeminiMessage, MANUAL_MODE, PROTOCOL_VERSION, PermissionAsked, another_model,
-    cancelled_permission, error_response, gemini_mode_id, initialize_params, model_option,
-    parse_gemini_message, permission_result, request, response,
+    AUTOMATIC_MODE, GeminiMessage, MANUAL_MODE, PROTOCOL_VERSION, PermissionAsked,
+    can_be_allowed_once, cancelled_permission, error_response, failure_reason, gemini_mode_id,
+    initialize_params, is_another_model, is_described, model_option, parse_gemini_message,
+    permission_result, request, response, tool_name, update_tool_call,
 };
-use crate::agents::adapter::{may_tell_quota, tell, tell_quota, tell_the_end};
+use crate::agents::adapter::{may_tell_quota, tell, tell_quota, tell_the_end, tool_failed};
 use crate::agents::{
     Agent, AgentAccess, AgentError, AgentEvent, AgentTask, CancelToken, Decision, JsonLinesProcess,
-    PermissionRequest,
+    Notice, PermissionRequest,
 };
 
 /// How long the CLI may take to end the session and exit. It took less than 2 seconds in version
@@ -33,6 +36,10 @@ const DECISION_CHECK_INTERVAL: Duration = Duration::from_millis(50);
 /// How long the CLI may take until it is ready for the prompt. It took less than 3 seconds in version
 /// 1.6.4, and the first start of the day or a slow MCP server may take much longer.
 const PREPARATION_LIMIT: Duration = Duration::from_secs(60);
+
+/// The longest text accepted between two tool calls. It comes in pieces, so only this keeps an agent
+/// that never stops writing from filling the memory.
+const LONGEST_ANSWER_BYTES: usize = 1024 * 1024;
 
 /// How long a wait without a limit takes before it starts again. Any value works.
 const ONE_WAIT: Duration = Duration::from_secs(60);
@@ -64,6 +71,18 @@ impl GeminiAgent {
             ..self
         }
     }
+
+    /// Refuses a project whose files would make the CLI run commands. An agent may have written them,
+    /// so each start looks again.
+    fn start_cli(
+        &self,
+        task: &AgentTask,
+        cancel: &CancelToken,
+    ) -> Result<JsonLinesProcess, AgentError> {
+        check_project_files(&task.cwd)?;
+        let arguments = ["acp".to_owned()];
+        JsonLinesProcess::start_with_grace(&self.program, &arguments, &task.cwd, cancel, EXIT_GRACE)
+    }
 }
 
 impl Agent for GeminiAgent {
@@ -73,15 +92,7 @@ impl Agent for GeminiAgent {
         events: &SyncSender<AgentEvent>,
         cancel: &CancelToken,
     ) -> Result<String, AgentError> {
-        let arguments = ["acp".to_owned()];
-        let result = JsonLinesProcess::start_with_grace(
-            &self.program,
-            &arguments,
-            &task.cwd,
-            cancel,
-            EXIT_GRACE,
-        )
-        .and_then(|process| {
+        let result = self.start_cli(task, cancel).and_then(|process| {
             let mut conversation = Conversation {
                 task,
                 events,
@@ -93,6 +104,8 @@ impl Agent for GeminiAgent {
                 reported_mode: String::new(),
                 confirmed_mode: None,
                 pending_permissions: Vec::new(),
+                tool_calls: HashMap::new(),
+                was_denied: false,
                 current_message: String::new(),
                 current_message_id: None,
             };
@@ -125,6 +138,11 @@ struct Conversation<'a> {
     /// The mode that the CLI accepted. Any other mode is an error after that.
     confirmed_mode: Option<&'static str>,
     pending_permissions: Vec<PendingPermission>,
+    /// What is known about each tool call that did not end, by its id. A permission request may tell
+    /// only what changed since.
+    tool_calls: HashMap<String, Value>,
+    /// Whether a request was denied and no other tool call came after it.
+    was_denied: bool,
     /// The text of the agent since its last tool call.
     current_message: String,
     /// The protocol message that the last piece of text belongs to, if the CLI told it.
@@ -135,6 +153,8 @@ struct Conversation<'a> {
 /// the decision does not matter anymore.
 struct PendingPermission {
     id: Value,
+    /// Empty for a tool call that is not known here.
+    tool_call_id: String,
     options: Value,
     decision: Receiver<Decision>,
 }
@@ -165,19 +185,19 @@ impl Conversation<'_> {
             }),
         )?;
         let answer = self.finish_message()?;
-        let turn = turn.map_err(AgentError::Agent)?;
-        match turn["stopReason"].as_str() {
+        match turn?["stopReason"].as_str() {
+            Some("end_turn") if answer.is_empty() && self.was_denied => {
+                Err(AgentError::StoppedAfterDenial)
+            }
             Some("end_turn") => Ok(answer),
-            Some(reason) => Err(AgentError::Agent(format!("the turn ended early: {reason}"))),
+            Some(reason) => Err(AgentError::EndedEarly(reason.to_owned())),
             None => Err(AgentError::Protocol("a turn without a stop reason".into())),
         }
     }
 
     /// Creates the session with the model of the task, and returns the name of the model.
     fn open_session(&mut self) -> Result<Option<String>, AgentError> {
-        let folder = self.task.cwd.to_str().ok_or_else(|| {
-            AgentError::Protocol("the name of the folder is not Unicode".to_owned())
-        })?;
+        let folder = self.task.cwd.to_str().ok_or(AgentError::FolderNotUnicode)?;
         let session = self.request("session/new", &json!({ "cwd": folder, "mcpServers": [] }))?;
         session["sessionId"]
             .as_str()
@@ -194,17 +214,14 @@ impl Conversation<'_> {
                 .and_then(|option| option["currentValue"].as_str())
                 .map(str::to_owned));
         };
-        let option = option.ok_or_else(|| {
-            AgentError::Protocol("the agent does not let the model be chosen".to_owned())
-        })?;
-        let session = self.request(
+        let option = option.ok_or(AgentError::ModelNotAvailable)?;
+        let choice = self.try_request(
             "session/set_config_option",
             &json!({ "sessionId": self.session_id, "configId": option["id"], "value": model }),
         )?;
-        if let Some(current) = another_model(&session, model) {
-            return Err(AgentError::Protocol(format!(
-                "model {current:?} instead of {model:?}"
-            )));
+        let session = choice.map_err(|_| AgentError::ModelNotAvailable)?;
+        if is_another_model(&session, model) {
+            return Err(AgentError::ModelNotAvailable);
         }
         Ok(Some(model.clone()))
     }
@@ -216,19 +233,18 @@ impl Conversation<'_> {
         let refusal = self.set_mode(requested)?;
         let is_fallback = refusal.is_err() && requested == AUTOMATIC_MODE;
         if is_fallback {
-            self.set_mode(MANUAL_MODE)?.map_err(AgentError::Agent)?;
+            self.set_mode(MANUAL_MODE)??;
         } else {
-            refusal.map_err(AgentError::Agent)?;
+            refusal?;
         }
         Ok(is_fallback)
     }
 
-    /// Asks for a mode and waits until the CLI tells that it is the current one, or gives the reason
-    /// of its refusal. The CLI does not tell a mode that was already the current one.
-    fn set_mode(&mut self, mode: &'static str) -> Result<Result<(), String>, AgentError> {
+    /// Asks for a mode and waits until the CLI tells that it is the current one, or gives its refusal. The CLI does not tell a mode that was already the current one.
+    fn set_mode(&mut self, mode: &'static str) -> Result<Result<(), AgentError>, AgentError> {
         let params = json!({ "sessionId": self.session_id, "modeId": mode });
-        if let Err(reason) = self.try_request("session/set_mode", &params)? {
-            return Ok(Err(reason));
+        if let Err(refusal) = self.try_request("session/set_mode", &params)? {
+            return Ok(Err(refusal));
         }
 
         self.confirmed_mode = Some(mode);
@@ -241,7 +257,7 @@ impl Conversation<'_> {
 
     /// Sends a request and gives its result. An error of the CLI ends the run.
     fn request(&mut self, method: &str, params: &Value) -> Result<Value, AgentError> {
-        self.try_request(method, params)?.map_err(AgentError::Agent)
+        self.try_request(method, params)?
     }
 
     /// Sends a request and handles every other message until its response, which may be an error.
@@ -249,7 +265,7 @@ impl Conversation<'_> {
         &mut self,
         method: &str,
         params: &Value,
-    ) -> Result<Result<Value, String>, AgentError> {
+    ) -> Result<Result<Value, AgentError>, AgentError> {
         let request_id = self.next_request_id();
         self.process.send(&request(request_id, method, params))?;
         loop {
@@ -293,25 +309,43 @@ impl Conversation<'_> {
         };
         let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
-            return Err(AgentError::Protocol(
-                "the agent did not get ready in time".to_owned(),
-            ));
+            return Err(AgentError::NotReadyInTime);
         }
         Ok(wait.min(remaining))
     }
 
     fn handle(&mut self, message: GeminiMessage) -> Result<(), AgentError> {
         match message {
+            // The CLI could not read one of our messages, and the turn may be waiting for it.
+            GeminiMessage::Response {
+                id: Value::Null,
+                result: Err(error),
+            } => Err(error),
             // Nobody waits for it.
             GeminiMessage::Response { .. } => Ok(()),
-            GeminiMessage::TextChunk { message_id, text } => {
-                self.add_text(message_id, &text);
-                Ok(())
-            }
-            GeminiMessage::ToolUse { name, summary } => {
+            GeminiMessage::TextChunk { message_id, text } => self.add_text(message_id, &text),
+            GeminiMessage::ToolCall(call) => {
                 self.finish_message()?;
-                self.tell(AgentEvent::ToolUse { name, summary })
+                self.was_denied = false;
+                self.tell(AgentEvent::ToolUse {
+                    name: tool_name(&call),
+                    summary: call["title"].as_str().unwrap_or_default().to_owned(),
+                })?;
+                if let Some(id) = call["toolCallId"].as_str() {
+                    self.tool_calls.insert(id.to_owned(), call.clone());
+                }
+                self.update_tool_call(&call)
             }
+            GeminiMessage::ToolCallUpdate(update) => self.update_tool_call(&update),
+            // What a read-only task judges is in the prompt, and a verdict about a summary is worth
+            // nothing. An implementer still has the files.
+            GeminiMessage::ContextSummarized if self.task.access == AgentAccess::ReadOnly => {
+                Err(AgentError::ContextLost)
+            }
+            GeminiMessage::ContextSummarized => {
+                self.tell(AgentEvent::Notice(Notice::ContextSummarized))
+            }
+            GeminiMessage::Warning(text) => self.tell(AgentEvent::Notice(Notice::Warning(text))),
             GeminiMessage::ModeChanged(mode) => self.accept_mode(mode),
             GeminiMessage::PermissionRequest(asked) => self.ask_permission(asked),
             GeminiMessage::RequestWithdrawn { id } => self.withdraw_permission(&id),
@@ -333,31 +367,78 @@ impl Conversation<'_> {
         Ok(())
     }
 
-    /// Denies at once in a read-only task. Otherwise the user decides, and the turn goes on.
+    /// Keeps what changed in a tool call. The failure of one that is not known was already told, as a
+    /// denial, or belongs to nothing that the user saw.
+    fn update_tool_call(&mut self, update: &Value) -> Result<(), AgentError> {
+        let id = update["toolCallId"].as_str().unwrap_or_default();
+        let Some(call) = self.tool_calls.get_mut(id) else {
+            return Ok(());
+        };
+        update_tool_call(call, update);
+        let has_failed = call["status"] == "failed";
+        if has_failed || call["status"] == "completed" {
+            let tool = tool_name(call);
+            self.tool_calls.remove(id);
+            if has_failed {
+                return self.tell(tool_failed(tool, &failure_reason(update)));
+            }
+        }
+        Ok(())
+    }
+
+    /// The user decides, and the turn goes on. What nobody may allow is denied at once: anything in a
+    /// read-only task, an operation that the user would not see, and one that would allow the next
+    /// ones too.
     fn ask_permission(&mut self, asked: PermissionAsked) -> Result<(), AgentError> {
         let PermissionAsked {
             id,
-            tool,
-            details,
+            mut tool_call,
+            is_of_this_session,
             options,
         } = asked;
-        if self.task.access == AgentAccess::ReadOnly {
-            self.answer_permission(&id, &permission_result(Decision::Deny, &options))?;
+        // The text before the request is not the answer that comes after it.
+        self.finish_message()?;
+
+        let mut tool_call_id = String::new();
+        if is_of_this_session {
+            self.update_tool_call(&tool_call)?;
+            tool_call["toolCallId"]
+                .as_str()
+                .unwrap_or_default()
+                .clone_into(&mut tool_call_id);
+            if let Some(known) = self.tool_calls.get(&tool_call_id) {
+                tool_call = known.clone();
+            }
+        }
+        let tool = tool_name(&tool_call);
+        let refusal = if self.task.access == AgentAccess::ReadOnly {
+            Some("This task is read-only.")
+        } else if !is_described(&tool_call) {
+            Some("The request does not tell what the tool would do.")
+        } else if !can_be_allowed_once(&options) {
+            Some("The agent does not offer to allow it only once.")
+        } else {
+            None
+        };
+        if let Some(reason) = refusal {
+            self.decide(&id, &tool_call_id, &options, Decision::Deny)?;
             return self.tell(AgentEvent::Blocked {
                 tool,
-                reason: "This task is read-only.".to_owned(),
+                reason: reason.to_owned(),
             });
         }
 
         let (reply, decision) = sync_channel(1);
         self.pending_permissions.push(PendingPermission {
             id,
+            tool_call_id,
             options,
             decision,
         });
         self.tell(AgentEvent::Permission(PermissionRequest {
             tool,
-            details,
+            // All of it, because the title, the changes and the files may be missing from the input.
+            details: tool_call.to_string(),
             reply,
         }))
     }
@@ -375,8 +456,12 @@ impl Conversation<'_> {
                 }
             };
             let pending = self.pending_permissions.remove(index);
-            let result = permission_result(decision, &pending.options);
-            self.answer_permission(&pending.id, &result)?;
+            self.decide(
+                &pending.id,
+                &pending.tool_call_id,
+                &pending.options,
+                decision,
+            )?;
         }
         Ok(())
     }
@@ -393,6 +478,21 @@ impl Conversation<'_> {
         self.answer_permission(id, &cancelled_permission())
     }
 
+    fn decide(
+        &mut self,
+        id: &Value,
+        tool_call_id: &str,
+        options: &Value,
+        decision: Decision,
+    ) -> Result<(), AgentError> {
+        if decision == Decision::Deny {
+            self.was_denied = true;
+            // The agent repeats the denial as a failure of the tool.
+            self.tool_calls.remove(tool_call_id);
+        }
+        self.answer_permission(id, &permission_result(decision, options))
+    }
+
     fn answer_permission(&mut self, id: &Value, result: &Value) -> Result<(), AgentError> {
         self.process.send(&response(id, result))
     }
@@ -402,7 +502,7 @@ impl Conversation<'_> {
     /// A piece without an id may belong to the message before it or to the one after it, so there is
     /// no break on either side of it: a lost verdict is better than an approval made of half a
     /// sentence.
-    fn add_text(&mut self, message_id: Option<String>, text: &str) {
+    fn add_text(&mut self, message_id: Option<String>, text: &str) -> Result<(), AgentError> {
         let is_another_message = matches!(
             (&self.current_message_id, &message_id),
             (Some(current), Some(new)) if current != new
@@ -412,6 +512,10 @@ impl Conversation<'_> {
         }
         self.current_message_id = message_id;
         self.current_message.push_str(text);
+        if self.current_message.len() > LONGEST_ANSWER_BYTES {
+            return Err(AgentError::AnswerTooLong);
+        }
+        Ok(())
     }
 
     /// Tells the message that the agent was writing, and returns it.

@@ -5,6 +5,7 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use super::AgentKind;
+use super::repository::repository_root;
 
 /// The full path of the agent's program, or `None` when it is not installed.
 ///
@@ -12,35 +13,59 @@ use super::AgentKind;
 /// the answer is `None`: running another copy in silence would hide the mistake. Without it, the
 /// order is `PATH` and then the folder where the agent's installer puts the program.
 ///
-/// Relative paths never count, so the folder of a project cannot provide the program. On Windows
-/// only `.exe` files count, because a batch file would run through `cmd.exe`, where arguments are
-/// not safe.
+/// The repository of `project_folder` never provides the program, unless the user configured it: an
+/// agent could write one there. On Windows only `.exe` files count, because a batch file would run
+/// through `cmd.exe`, where arguments are not safe.
 #[must_use]
-pub fn locate_program(kind: AgentKind, configured: Option<&Path>) -> Option<PathBuf> {
-    find_program(
-        configured,
-        &program_file_name(kind),
-        env::var_os("PATH").as_deref(),
-        installer_folder(kind).as_deref(),
-    )
-}
-
-/// Searches in the order explained in [`locate_program`], without reading the environment.
-fn find_program(
+pub fn locate_program(
+    kind: AgentKind,
     configured: Option<&Path>,
-    file_name: &str,
-    search_path: Option<&OsStr>,
-    installer_folder: Option<&Path>,
+    project_folder: &Path,
 ) -> Option<PathBuf> {
     if let Some(configured) = configured {
         return is_program(configured).then(|| configured.to_path_buf());
     }
+    let name = match kind {
+        AgentKind::Claude => "claude",
+        AgentKind::Gemini => "agy",
+    };
+    locate_outside_project(name, installer_folder(kind).as_deref(), project_folder)
+}
+
+/// The full path of a program, from `PATH` and then from `last_folder`, never from the repository of
+/// `project_folder`. The name has no extension.
+///
+/// It finds nothing when `project_folder` cannot be read, because then nobody knows what to skip.
+pub(crate) fn locate_outside_project(
+    name: &str,
+    last_folder: Option<&Path>,
+    project_folder: &Path,
+) -> Option<PathBuf> {
+    let search_path = env::var_os("PATH");
+    find_outside_project(name, search_path.as_deref(), last_folder, project_folder)
+}
+
+/// The same as [`locate_outside_project`], without reading the environment.
+fn find_outside_project(
+    name: &str,
+    search_path: Option<&OsStr>,
+    last_folder: Option<&Path>,
+    project_folder: &Path,
+) -> Option<PathBuf> {
+    let repository = repository_root(project_folder).ok()?;
+    let is_outside = |folder: &PathBuf| {
+        folder
+            .canonicalize()
+            .is_ok_and(|folder| !folder.starts_with(&repository))
+    };
+    let file_name = format!("{name}{}", env::consts::EXE_SUFFIX);
 
     search_path
         .into_iter()
         .flat_map(env::split_paths)
-        .chain(installer_folder.map(Path::to_path_buf))
-        .map(|folder| folder.join(file_name))
+        .chain(last_folder.map(Path::to_path_buf))
+        .filter(is_outside)
+        .map(|folder| folder.join(&file_name))
         .find(|path| is_program(path))
 }
 
@@ -50,14 +75,6 @@ fn is_program(path: &Path) -> bool {
             .extension()
             .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"));
     path.is_absolute() && has_program_extension && path.is_file()
-}
-
-fn program_file_name(kind: AgentKind) -> String {
-    let name = match kind {
-        AgentKind::Claude => "claude",
-        AgentKind::Gemini => "agy",
-    };
-    format!("{name}{}", env::consts::EXE_SUFFIX)
 }
 
 fn installer_folder(kind: AgentKind) -> Option<PathBuf> {
@@ -78,7 +95,8 @@ mod tests {
 
     static NEXT_FOLDER: AtomicU32 = AtomicU32::new(0);
 
-    /// Three folders that may hold the program: configured, on `PATH` and of the installer.
+    /// The folders that may hold the program: configured, on `PATH`, of the installer and of the
+    /// project.
     ///
     /// They are in `target`, inside the current folder, so they also have a relative path.
     struct Computer {
@@ -96,12 +114,14 @@ mod tests {
             let computer = Self {
                 root: current_folder.join(&relative_root),
                 relative_root,
-                file_name: program_file_name(AgentKind::Claude),
+                file_name: format!("claude{}", env::consts::EXE_SUFFIX),
             };
-            for folder in ["configured", "first", "second", "installer"] {
+            for folder in ["configured", "first", "second", "installer", "project/.git"] {
                 fs::create_dir_all(computer.root.join(folder)).expect("a new folder");
             }
+            fs::write(computer.root.join("project/.git/HEAD"), "").expect("a new file");
             for folder in folders {
+                fs::create_dir_all(computer.root.join(folder)).expect("a new folder");
                 fs::write(computer.program_in(folder), "").expect("a new file");
             }
             computer
@@ -111,13 +131,24 @@ mod tests {
             self.root.join(folder).join(&self.file_name)
         }
 
-        fn find(&self, configured: Option<&Path>, search_path: &[PathBuf]) -> Option<PathBuf> {
+        fn find(&self, search_path: &[PathBuf]) -> Option<PathBuf> {
             let search_path = env::join_paths(search_path).expect("a valid PATH");
-            find_program(
-                configured,
-                &self.file_name,
-                Some(&search_path),
-                Some(&self.root.join("installer")),
+            self.find_in(Some(&search_path), Some(&self.root.join("installer")))
+        }
+
+        fn find_in(
+            &self,
+            search_path: Option<&OsStr>,
+            installer: Option<&Path>,
+        ) -> Option<PathBuf> {
+            find_outside_project("claude", search_path, installer, &self.root.join("project"))
+        }
+
+        fn locate(&self, configured: &Path) -> Option<PathBuf> {
+            locate_program(
+                AgentKind::Claude,
+                Some(configured),
+                &self.root.join("project"),
             )
         }
 
@@ -139,9 +170,7 @@ mod tests {
         let computer = Computer::with_program_in(&["configured", "first", "installer"]);
         let configured = computer.program_in("configured");
 
-        let found = computer.find(Some(&configured), &computer.search_path());
-
-        assert_eq!(found, Some(configured));
+        assert_eq!(computer.locate(&configured), Some(configured));
     }
 
     #[test]
@@ -155,7 +184,7 @@ mod tests {
             .join(&computer.file_name);
 
         for configured in [missing, folder, relative] {
-            let found = computer.find(Some(&configured), &computer.search_path());
+            let found = computer.locate(&configured);
             assert_eq!(found, None, "{}", configured.display());
         }
     }
@@ -164,9 +193,43 @@ mod tests {
     fn the_first_folder_of_the_search_path_wins() {
         let computer = Computer::with_program_in(&["first", "second", "installer"]);
 
-        let found = computer.find(None, &computer.search_path());
+        let found = computer.find(&computer.search_path());
 
         assert_eq!(found, Some(computer.program_in("first")));
+    }
+
+    /// An agent can write a program in the project, and the project may be on `PATH`.
+    #[test]
+    fn the_project_never_provides_the_program() {
+        let computer = Computer::with_program_in(&["project", "project/tools/bin", "second"]);
+        let inside = ["project", "project/tools/bin", "first/../project/tools"]
+            .map(|folder| computer.root.join(folder));
+
+        assert_eq!(computer.find(&inside), None);
+        let mut search_path = inside.to_vec();
+        search_path.push(computer.root.join("second"));
+        assert_eq!(
+            computer.find(&search_path),
+            Some(computer.program_in("second"))
+        );
+
+        let configured = computer.program_in("project");
+        assert_eq!(computer.locate(&configured), Some(configured));
+    }
+
+    #[test]
+    fn a_project_that_does_not_exist_finds_nothing() {
+        let computer = Computer::with_program_in(&["first"]);
+        let search_path = computer.root.join("first").into_os_string();
+
+        let found = find_outside_project(
+            "claude",
+            Some(&search_path),
+            None,
+            &computer.root.join("missing"),
+        );
+
+        assert_eq!(found, None);
     }
 
     #[test]
@@ -174,10 +237,10 @@ mod tests {
         let computer = Computer::with_program_in(&["installer"]);
         let expected = Some(computer.program_in("installer"));
 
-        assert_eq!(computer.find(None, &computer.search_path()), expected);
+        assert_eq!(computer.find(&computer.search_path()), expected);
 
         let installer = computer.root.join("installer");
-        let without_path = find_program(None, &computer.file_name, None, Some(&installer));
+        let without_path = computer.find_in(None, Some(&installer));
         assert_eq!(without_path, expected);
     }
 
@@ -185,8 +248,8 @@ mod tests {
     fn nothing_installed_finds_nothing() {
         let computer = Computer::with_program_in(&[]);
 
-        assert_eq!(computer.find(None, &computer.search_path()), None);
-        assert_eq!(find_program(None, &computer.file_name, None, None), None);
+        assert_eq!(computer.find(&computer.search_path()), None);
+        assert_eq!(computer.find_in(None, None), None);
     }
 
     #[test]
@@ -196,12 +259,7 @@ mod tests {
         assert!(relative.join(&computer.file_name).is_file());
         let search_path = env::join_paths([&relative]).expect("a valid PATH");
 
-        let found = find_program(
-            None,
-            &computer.file_name,
-            Some(&search_path),
-            Some(&relative),
-        );
+        let found = computer.find_in(Some(&search_path), Some(&relative));
 
         assert_eq!(found, None);
     }
@@ -215,8 +273,8 @@ mod tests {
         let program = computer.root.join("first").join("other.EXE");
         fs::write(&program, "").expect("a new file");
 
-        assert_eq!(computer.find(None, &computer.search_path()), None);
-        assert_eq!(computer.find(Some(&script), &[]), None);
-        assert_eq!(computer.find(Some(&program), &[]), Some(program));
+        assert_eq!(computer.find(&computer.search_path()), None);
+        assert_eq!(computer.locate(&script), None);
+        assert_eq!(computer.locate(&program), Some(program));
     }
 }

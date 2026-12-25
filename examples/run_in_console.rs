@@ -17,7 +17,7 @@
 use std::env;
 use std::ffi::OsString;
 use std::io::{self, BufRead, IsTerminal, Write};
-use std::path::{self, PathBuf};
+use std::path::{self, Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
@@ -26,7 +26,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use botbullpen::agents::{
     Agent, AgentError, AgentEvent, AgentKind, AgentMode, CancelToken, ClaudeAgent, Decision,
-    GeminiAgent, PermissionRequest, QuotaWindow, ResetTime, WindowKind, locate_program,
+    GeminiAgent, Notice, PermissionRequest, QuotaWindow, ResetTime, WindowKind, locate_program,
 };
 use botbullpen::orchestration::{
     AgentFailure, GitChange, LARGEST_DIFF_BYTES, LARGEST_PROMPT_BYTES, NotShownReason, RecordError,
@@ -75,6 +75,10 @@ const BLANK_MARK: char = '¶';
 
 const MARK_MEANING: &str =
     "Marcas do programa: ¬ é linha cortada ou espaços contados; ¶ é espaço no fim.";
+
+/// The user must know it before the click: with Gemini, a denial usually ends the turn.
+const DENIAL_WARNING: &str =
+    "Negar pode encerrar o trabalho do agente no meio. O Gemini costuma parar.";
 
 /// How often a question looks whether the user asked to stop.
 const STOP_CHECK_INTERVAL: Duration = Duration::from_millis(100);
@@ -134,7 +138,7 @@ fn run(screen: &mut impl Write, options: &Options) -> Result<RunOutcome, String>
         .ok()
         .filter(|project| project.is_dir())
         .ok_or("A pasta do projeto não existe.")?;
-    let agents = find_agents()?;
+    let agents = find_agents(&project)?;
     let settings = RunSettings {
         mode: options.mode,
         ..RunSettings::default()
@@ -185,9 +189,11 @@ fn run(screen: &mut impl Write, options: &Options) -> Result<RunOutcome, String>
 }
 
 /// Gives the agent of each kind, or tells which program is missing.
-fn find_agents() -> Result<impl Fn(AgentKind) -> Arc<dyn Agent> + Send, String> {
+fn find_agents(
+    project: &Path,
+) -> Result<impl Fn(AgentKind) -> Arc<dyn Agent> + Send + use<>, String> {
     let find = |kind, name| {
-        locate_program(kind, None)
+        locate_program(kind, None, project)
             .ok_or_else(|| format!("Programa `{name}` não encontrado. Instale e faça login."))
     };
     let claude: Arc<dyn Agent> = Arc::new(ClaudeAgent::new(find(AgentKind::Claude, "claude")?));
@@ -248,6 +254,7 @@ fn follow(
     keyboard: &Keyboard,
 ) -> Option<PathBuf> {
     let mut record = None;
+    let mut questions = 0;
     for event in events {
         match event {
             RunEvent::RecordCreated(folder) => {
@@ -257,7 +264,10 @@ fn follow(
             RunEvent::Agent {
                 role,
                 event: AgentEvent::Permission(request),
-            } => answer(screen, role, request, keyboard),
+            } => {
+                questions += 1;
+                answer(screen, role, request, keyboard, questions);
+            }
             RunEvent::Agent { role, event } => say(screen, &describe(role, &event)),
             // The outcome is also what `run_sequence` returns.
             RunEvent::Finished(_) => {}
@@ -266,7 +276,14 @@ fn follow(
     record
 }
 
-fn answer(screen: &mut impl Write, role: Role, request: PermissionRequest, keyboard: &Keyboard) {
+/// `number` is different for each request of the run.
+fn answer(
+    screen: &mut impl Write,
+    role: Role,
+    request: PermissionRequest,
+    keyboard: &Keyboard,
+    number: u32,
+) {
     let name = role_name(role);
     let decision = match permission_text(&request) {
         None => {
@@ -293,7 +310,8 @@ fn answer(screen: &mut impl Write, role: Role, request: PermissionRequest, keybo
                      começo."
                 );
             }
-            ask(screen, &question, keyboard.answers, keyboard.cancel)
+            question = format!("{question}\n{DENIAL_WARNING}");
+            ask(screen, &question, number, keyboard)
         }
     };
     // It fails when the agent does not wait for this request anymore.
@@ -309,41 +327,60 @@ fn answer(screen: &mut impl Write, role: Role, request: PermissionRequest, keybo
     );
 }
 
-/// Shows one question and waits for its answer. Only a line that arrives after the question counts.
-/// A question that cannot be shown, a closed input and a stop deny.
-fn ask(
-    screen: &mut impl Write,
-    question: &str,
-    answers: &Receiver<String>,
-    cancel: &CancelToken,
-) -> Decision {
+/// Shows one question and waits for its answer, which must have the number of the question. Without
+/// the number, an answer typed twice would decide the next question before the user reads it.
+///
+/// Only a line that arrives after the question counts, and one that is not an answer to it changes
+/// nothing. A question that cannot be shown, a closed input and a stop deny.
+fn ask(screen: &mut impl Write, question: &str, number: u32, keyboard: &Keyboard) -> Decision {
+    let Keyboard {
+        answers, cancel, ..
+    } = keyboard;
     if cancel.is_cancelled() || writeln!(screen, "{question}").is_err() {
         return Decision::Deny;
     }
     // Throws away what was typed before the question.
     while answers.try_recv().is_ok() {}
-    if write!(screen, "Permitir? (s/n) ")
-        .and_then(|()| screen.flush())
-        .is_err()
-    {
-        return Decision::Deny;
-    }
-    while !cancel.is_cancelled() {
-        match answers.recv_timeout(STOP_CHECK_INTERVAL) {
-            Ok(line) if !cancel.is_cancelled() => return decide(Some(&line)),
-            Ok(_) | Err(RecvTimeoutError::Disconnected) => break,
-            Err(RecvTimeoutError::Timeout) => {}
+    let mut prompt =
+        format!("Permitir? Digite s {number} para permitir ou n {number} para negar: ");
+    loop {
+        if write!(screen, "{prompt}")
+            .and_then(|()| screen.flush())
+            .is_err()
+        {
+            return Decision::Deny;
         }
+        let line = loop {
+            if cancel.is_cancelled() {
+                return Decision::Deny;
+            }
+            match answers.recv_timeout(STOP_CHECK_INTERVAL) {
+                Ok(line) => break line,
+                Err(RecvTimeoutError::Disconnected) => return Decision::Deny,
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+        };
+        // An approval that comes after a stop does not count.
+        if cancel.is_cancelled() {
+            return Decision::Deny;
+        }
+        if let Some(decision) = decide(&line, number) {
+            return decision;
+        }
+        prompt = format!("Nada foi decidido. Digite s {number} ou n {number}: ");
     }
-    decide(None)
 }
 
-/// Only the exact answer `s` allows.
-fn decide(answer: Option<&str>) -> Decision {
-    if answer.is_some_and(|answer| answer.trim().eq_ignore_ascii_case("s")) {
-        Decision::Allow
-    } else {
-        Decision::Deny
+/// What the line decides about the question with this number, if it is an answer to it.
+fn decide(line: &str, number: u32) -> Option<Decision> {
+    let (word, answered) = line.trim().split_once(' ')?;
+    if answered.trim() != number.to_string() {
+        return None;
+    }
+    match word {
+        "s" | "S" => Some(Decision::Allow),
+        "n" | "N" => Some(Decision::Deny),
+        _ => None,
     }
 }
 
@@ -462,8 +499,41 @@ fn describe(role: Role, event: &AgentEvent) -> String {
             .join(&format!("\n[{}] ", role_name(role))),
         AgentEvent::Finished => "terminou.".to_owned(),
         AgentEvent::Failed(error) => format!("falhou: {}", agent_error_text(error)),
+        AgentEvent::Notice(notice) => format!("aviso: {}", notice_text(notice)),
     };
     format!("[{}] {what}", role_name(role))
+}
+
+fn notice_text(notice: &Notice) -> String {
+    match notice {
+        Notice::ContextSummarized => "a conversa ficou longa e o agente trocou o começo dela por \
+                                      um resumo."
+            .to_owned(),
+        Notice::Retrying {
+            attempt,
+            most_attempts,
+            reason,
+        } => format!(
+            "o serviço do agente não respondeu.\nEle vai tentar de novo ({attempt} de \
+             {most_attempts}). Motivo:\n{}",
+            marked(reason)
+        ),
+        Notice::ModelReplaced {
+            original,
+            replacement,
+        } => format!(
+            "o modelo recusou o pedido, e outro continua:\n{}",
+            marked(&format!("{original} -> {replacement}"))
+        ),
+        Notice::LimitReached => "o limite de uso da sua conta acabou. O agente pode parar ou usar \
+                                 créditos pagos, se você os ativou."
+            .to_owned(),
+        Notice::ToolFailed { tool, reason } => format!(
+            "uma ferramenta falhou ou foi recusada:\n{}",
+            marked(&format!("{tool}: {reason}"))
+        ),
+        Notice::Warning(text) => format!("mensagem do agente:\n{}", marked(text)),
+    }
 }
 
 /// The tool and the details of a request, or `None` when they are too large to be checked. The tool
@@ -732,12 +802,22 @@ fn agent_error_text(error: &AgentError) -> String {
             "não foi possível iniciar o programa do agente:\n{}",
             marked(&kind.to_string())
         ),
+        AgentError::FolderNotFound => "a pasta do projeto não existe mais.".to_owned(),
+        AgentError::UnsafeProjectFile { path } => format!(
+            "o projeto tem um arquivo que faz o `agy` rodar comandos sem perguntar.\nConfira e \
+             remova, ou use outro agente neste papel:\n{}",
+            marked(&path.to_string_lossy())
+        ),
         AgentError::UnsupportedVersion { found, minimum } => format!(
             "a versão do programa do agente não é aceita.\nPrecisa ser a {minimum} ou mais nova. \
              Encontrada:\n{}",
             marked(found.as_deref().unwrap_or("não informada"))
         ),
         AgentError::ExitedEarly => "o programa do agente fechou antes de terminar.".to_owned(),
+        AgentError::ExitedWithError(reason) => format!(
+            "o programa do agente fechou antes de terminar.\nO que ele informou:\n{}",
+            marked(reason)
+        ),
         AgentError::Cancelled => "foi cancelado.".to_owned(),
         AgentError::LineTooLong => "o agente enviou uma mensagem grande demais.".to_owned(),
         AgentError::Protocol(reason) => format!(
@@ -745,7 +825,40 @@ fn agent_error_text(error: &AgentError) -> String {
             marked(reason)
         ),
         AgentError::Agent(reason) => format!("o agente informou um erro:\n{}", marked(reason)),
+        AgentError::LoginRequired => {
+            "é preciso entrar de novo na sua conta, pelo programa do agente.".to_owned()
+        }
+        AgentError::LimitReached(reason) => format!(
+            "o limite de uso da sua conta acabou.\nO que o agente informou:\n{}",
+            marked(reason)
+        ),
+        AgentError::ModelNotAvailable => {
+            "o modelo escolhido não existe ou a sua conta não tem acesso a ele.".to_owned()
+        }
+        AgentError::FolderNotUnicode => "o caminho da pasta do projeto tem caracteres que este \
+                                         agente não aceita. Renomeie a pasta."
+            .to_owned(),
+        AgentError::NotReadyInTime => {
+            "o programa do agente demorou demais para ficar pronto. Nada foi pedido a ele."
+                .to_owned()
+        }
+        AgentError::AnswerTooLong => "a resposta do agente é grande demais.".to_owned(),
+        AgentError::StoppedAfterDenial => "o agente parou sem responder depois de uma permissão \
+                                           negada. O trabalho pode estar pela metade."
+            .to_owned(),
+        AgentError::ToolNotChecked(tool) => format!(
+            "a verificação de segurança do agente não funcionou.\nEle recusou uma ferramenta, e o \
+             trabalho pode estar pela metade:\n{}",
+            marked(tool)
+        ),
         AgentError::Panicked => "erro interno do programa.".to_owned(),
+        AgentError::EndedEarly(reason) => format!(
+            "o agente parou antes de terminar a resposta.\nMotivo informado:\n{}",
+            marked(reason)
+        ),
+        AgentError::ContextLost => "o texto ficou grande demais e o agente trocou o começo dele \
+                                    por um resumo. A resposta não vale."
+            .to_owned(),
     }
 }
 
@@ -798,14 +911,30 @@ mod tests {
     }
 
     #[test]
-    fn only_the_answer_s_allows() {
-        for answer in ["s", "S", "  s  "] {
-            assert_eq!(decide(Some(answer)), Decision::Allow, "{answer:?}");
+    fn only_an_answer_with_the_number_of_the_question_decides() {
+        for answer in ["s 12", "S 12", "  s   12  "] {
+            assert_eq!(decide(answer, 12), Some(Decision::Allow), "{answer:?}");
         }
-        for answer in ["", "n", "sim", "ss", "y", "s n", "ſ"] {
-            assert_eq!(decide(Some(answer)), Decision::Deny, "{answer:?}");
+        for answer in ["n 12", "N 12"] {
+            assert_eq!(decide(answer, 12), Some(Decision::Deny), "{answer:?}");
         }
-        assert_eq!(decide(None), Decision::Deny);
+        for answer in [
+            "",
+            "s",
+            "n",
+            "12",
+            "s12",
+            "s 1",
+            "s 2",
+            "s 012",
+            "s +12",
+            "s 12 13",
+            "sim 12",
+            "ſ 12",
+            "s\u{a0}12",
+        ] {
+            assert_eq!(decide(answer, 12), None, "{answer:?}");
+        }
     }
 
     #[test]
@@ -866,7 +995,7 @@ mod tests {
         );
     }
 
-    const FAKE_LINES: &str = "Negado.\n[implementador 1] pede permissão\nPermitir? (s/n) ";
+    const FAKE_LINES: &str = "Negado.\n[implementador 1] pede permissão\nPermitir? Digite s 1 ";
 
     /// A command whose padding would put its own text in the first column of a narrow window.
     fn disguised_command() -> String {
@@ -891,7 +1020,8 @@ mod tests {
             "[implementador 1] pede permissão para usar uma ferramenta:",
             "Detalhes:",
             "(pedido de implementador 1, ferramenta:)",
-            "Permitir? (s/n) Negado.",
+            DENIAL_WARNING,
+            "Permitir? Digite s 1 para permitir ou n 1 para negar: Negado.",
             "[implementador 1] usou uma ferramenta:",
             "[implementador 1] teve uma ferramenta bloqueada:",
             "[implementador 1] começou. Modelo:",
@@ -900,6 +1030,19 @@ mod tests {
             "[implementador 1] falhou: a versão do programa do agente não é aceita.",
             "Precisa ser a 2.1.295 ou mais nova. Encontrada:",
             "[implementador 1] limite semanal: 1% usado, renova em:",
+            "[implementador 1] falhou: o programa do agente fechou antes de terminar.",
+            "O que ele informou:",
+            "[implementador 1] falhou: o agente parou antes de terminar a resposta.",
+            "Motivo informado:",
+            "[implementador 1] falhou: o limite de uso da sua conta acabou.",
+            "O que o agente informou:",
+            "[implementador 1] falhou: a verificação de segurança do agente não funcionou.",
+            "Ele recusou uma ferramenta, e o trabalho pode estar pela metade:",
+            "[implementador 1] aviso: o serviço do agente não respondeu.",
+            "Ele vai tentar de novo (10 de 10). Motivo:",
+            "[implementador 1] aviso: o modelo recusou o pedido, e outro continua:",
+            "[implementador 1] aviso: uma ferramenta falhou ou foi recusada:",
+            "[implementador 1] aviso: mensagem do agente:",
             "Resultado: a execução falhou: erro interno:",
             "Resultado: a execução falhou: o Git falhou:",
             "Resultado: a revisão não aconteceu: revisor 1: o agente informou um erro:",
@@ -921,9 +1064,7 @@ mod tests {
     fn a_long_request_cannot_fake_lines_of_the_program() {
         let details = serde_json::json!({ "command": disguised_command() }).to_string();
 
-        let (decision, screen) = answer_to(request_with("Bash", &details), |input, _| {
-            input.try_send("n".to_owned()).unwrap();
-        });
+        let (decision, screen) = answer_to(request_with("Bash", &details), typing("n 1"));
 
         println!("{screen}");
         assert_eq!(decision, Some(Decision::Deny));
@@ -949,6 +1090,24 @@ mod tests {
             AgentEvent::Failed(AgentError::Agent(long.clone())),
             AgentEvent::Failed(AgentError::Protocol(long.clone())),
             AgentEvent::Failed(old_version(&long)),
+            AgentEvent::Failed(AgentError::ExitedWithError(long.clone())),
+            AgentEvent::Failed(AgentError::EndedEarly(long.clone())),
+            AgentEvent::Failed(AgentError::LimitReached(long.clone())),
+            AgentEvent::Failed(AgentError::ToolNotChecked(long.clone())),
+            AgentEvent::Notice(Notice::Retrying {
+                attempt: 10,
+                most_attempts: 10,
+                reason: long.clone(),
+            }),
+            AgentEvent::Notice(Notice::ModelReplaced {
+                original: long.clone(),
+                replacement: long.clone(),
+            }),
+            AgentEvent::Notice(Notice::ToolFailed {
+                tool: long.clone(),
+                reason: long.clone(),
+            }),
+            AgentEvent::Notice(Notice::Warning(long.clone())),
             AgentEvent::Quota(vec![QuotaWindow {
                 kind: WindowKind::Weekly,
                 used_percent: 1,
@@ -1027,14 +1186,14 @@ mod tests {
 
     #[test]
     fn a_cut_request_explains_the_mark() {
-        let (_, screen) = answer_to(request_with("Bash", &"y".repeat(100)), typing("n"));
+        let (_, screen) = answer_to(request_with("Bash", &"y".repeat(100)), typing("n 1"));
         assert!(screen.contains(MARK_MEANING), "{screen}");
         assert_marked_at_80_columns(&screen);
 
-        let (_, screen) = answer_to(request_with("Bash", "ls "), typing("n"));
+        let (_, screen) = answer_to(request_with("Bash", "ls "), typing("n 1"));
         assert!(screen.contains(MARK_MEANING), "{screen}");
 
-        let (_, screen) = answer_to(request_with("Bash", "ls"), typing("n"));
+        let (_, screen) = answer_to(request_with("Bash", "ls"), typing("n 1"));
         assert!(!screen.contains(MARK_MEANING), "{screen}");
     }
 
@@ -1076,13 +1235,13 @@ mod tests {
             let code = invisible.escape_unicode().to_string();
 
             let details = command_pushed_away_by(invisible, 1200);
-            let (decision, screen) = answer_to(request_with("Bash", &details), typing("s"));
+            let (decision, screen) = answer_to(request_with("Bash", &details), typing("s 1"));
             println!("{screen}");
             assert_eq!(decision, Some(Decision::Deny), "{code}");
             assert!(screen.contains("grande demais"), "{screen}");
 
             let details = command_pushed_away_by(invisible, 600);
-            let (_, screen) = answer_to(request_with("Bash", &details), typing("n"));
+            let (_, screen) = answer_to(request_with("Bash", &details), typing("n 1"));
             println!("{screen}");
             assert_marked_at_80_columns(&screen);
             assert!(screen.contains(&code), "{screen}");
@@ -1092,11 +1251,11 @@ mod tests {
 
     #[test]
     fn a_long_request_says_how_many_lines_it_has() {
-        let (_, screen) = answer_to(request_with("Bash", &"x\n".repeat(20)), typing("n"));
+        let (_, screen) = answer_to(request_with("Bash", &"x\n".repeat(20)), typing("n 1"));
         // The header, the tool, "Detalhes:", twenty lines and the tool again under its label.
         assert!(screen.contains("o pedido tem 25 linhas"), "{screen}");
 
-        let (_, screen) = answer_to(request_with("Bash", &"x\n".repeat(10)), typing("n"));
+        let (_, screen) = answer_to(request_with("Bash", &"x\n".repeat(10)), typing("n 1"));
         assert!(!screen.contains("Role para cima"), "{screen}");
     }
 
@@ -1104,7 +1263,7 @@ mod tests {
     fn line_breaks_in_the_tool_name_do_not_push_the_details_away() {
         let tool = format!("run_command{}ls", "\n".repeat(60));
 
-        let (_, screen) = answer_to(request_with(&tool, "ls"), typing("n"));
+        let (_, screen) = answer_to(request_with(&tool, "ls"), typing("n 1"));
 
         assert!(screen.contains(r"run_command\u{a}"), "{screen}");
         let lines_of_the_tool_and_details = screen.lines().count();
@@ -1274,6 +1433,24 @@ mod tests {
             ),
             (of_agent(old_version("2.1.1")), "2.1.295 ou mais nova"),
             (of_agent(AgentError::ExitedEarly), "fechou antes"),
+            (
+                of_agent(AgentError::ExitedWithError("a reason".to_owned())),
+                "| a reason",
+            ),
+            (of_agent(AgentError::LoginRequired), "entrar de novo"),
+            (
+                of_agent(AgentError::LimitReached("a reason".to_owned())),
+                "| a reason",
+            ),
+            (of_agent(AgentError::ModelNotAvailable), "o modelo"),
+            (of_agent(AgentError::FolderNotUnicode), "Renomeie"),
+            (of_agent(AgentError::NotReadyInTime), "demorou demais"),
+            (of_agent(AgentError::AnswerTooLong), "grande demais"),
+            (of_agent(AgentError::StoppedAfterDenial), "negada"),
+            (
+                of_agent(AgentError::ToolNotChecked("Bash".to_owned())),
+                "| Bash",
+            ),
             (of_agent(AgentError::LineTooLong), "grande demais"),
             (of_agent(AgentError::Panicked), "erro interno"),
         ] {
@@ -1293,6 +1470,14 @@ mod tests {
         assert_eq!(codes, [0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1]);
     }
 
+    fn keyboard<'a>(answers: &'a Receiver<String>, cancel: &'a CancelToken) -> Keyboard<'a> {
+        Keyboard {
+            answers,
+            cancel,
+            can_ask: true,
+        }
+    }
+
     fn answered_with(answer: &'static str, typed_before: &[&str]) -> (Decision, String) {
         let (input, answers) = sync_channel(8);
         for line in typed_before {
@@ -1303,26 +1488,54 @@ mod tests {
             at_question: || input.try_send(answer.to_owned()).unwrap(),
         };
 
-        let decision = ask(&mut screen, "the question", &answers, &CancelToken::new());
+        let decision = ask(
+            &mut screen,
+            "the question",
+            7,
+            &keyboard(&answers, &CancelToken::new()),
+        );
 
         (decision, screen.shown)
     }
 
     #[test]
     fn asks_and_takes_the_answer_typed_after_the_question() {
-        let (decision, shown) = answered_with("s", &["n"]);
+        let (decision, shown) = answered_with("s 7", &["n 7"]);
 
         assert_eq!(decision, Decision::Allow);
         assert!(
-            shown.starts_with("the question\nPermitir? (s/n)"),
+            shown.starts_with("the question\nPermitir? Digite s 7 "),
             "{shown}"
         );
-        assert_eq!(answered_with("n", &[]).0, Decision::Deny);
+        assert_eq!(answered_with("n 7", &[]).0, Decision::Deny);
     }
 
     #[test]
     fn an_answer_typed_before_the_question_does_not_count() {
-        assert_eq!(answered_with("", &["s", "s"]).0, Decision::Deny);
+        assert_eq!(answered_with("n 7", &["s 7", "s 7"]).0, Decision::Deny);
+    }
+
+    /// The user pressed the keys twice, and the second request came at once.
+    #[test]
+    fn an_answer_typed_twice_does_not_decide_the_next_question() {
+        let (input, answers) = sync_channel(8);
+        let cancel = CancelToken::new();
+        let keyboard = keyboard(&answers, &cancel);
+        let mut lines = ["s 1", "s 1", "s 1", "n 2"].into_iter();
+        let mut screen = Screen {
+            shown: String::new(),
+            at_question: || input.try_send(lines.next().unwrap().to_owned()).unwrap(),
+        };
+
+        let first = ask(&mut screen, "first", 1, &keyboard);
+        let second = ask(&mut screen, "second", 2, &keyboard);
+
+        assert_eq!((first, second), (Decision::Allow, Decision::Deny));
+        let asked_again = screen
+            .shown
+            .matches("Nada foi decidido. Digite s 2")
+            .count();
+        assert_eq!(asked_again, 2, "{}", screen.shown);
     }
 
     #[test]
@@ -1330,10 +1543,16 @@ mod tests {
         let (input, answers) = sync_channel::<String>(1);
         let cancel = CancelToken::new();
         cancel.cancel();
-        assert_eq!(ask(&mut Vec::new(), "q", &answers, &cancel), Decision::Deny);
+        let decision = ask(&mut Vec::new(), "q", 1, &keyboard(&answers, &cancel));
+        assert_eq!(decision, Decision::Deny);
 
         drop(input);
-        let decision = ask(&mut Vec::new(), "q", &answers, &CancelToken::new());
+        let decision = ask(
+            &mut Vec::new(),
+            "q",
+            1,
+            &keyboard(&answers, &CancelToken::new()),
+        );
         assert_eq!(decision, Decision::Deny);
     }
 
@@ -1351,7 +1570,12 @@ mod tests {
         }
         let (_input, answers) = sync_channel::<String>(1);
 
-        let decision = ask(&mut Broken, "q", &answers, &CancelToken::new());
+        let decision = ask(
+            &mut Broken,
+            "q",
+            1,
+            &keyboard(&answers, &CancelToken::new()),
+        );
 
         assert_eq!(decision, Decision::Deny);
     }
@@ -1398,12 +1622,8 @@ mod tests {
                 shown: String::new(),
                 at_question: || at_question(&input, &cancel),
             };
-            let keyboard = Keyboard {
-                answers: &answers,
-                cancel: &cancel,
-                can_ask: true,
-            };
-            answer(&mut screen, Role::Implementer(1), request, &keyboard);
+            let keyboard = keyboard(&answers, &cancel);
+            answer(&mut screen, Role::Implementer(1), request, &keyboard, 1);
             done.send(screen.shown).unwrap();
         });
         let shown = shown
@@ -1418,11 +1638,11 @@ mod tests {
 
     #[test]
     fn delivers_what_the_user_answered() {
-        let (decision, screen) = answer_to(request_with("Bash", "ls"), typing("s"));
+        let (decision, screen) = answer_to(request_with("Bash", "ls"), typing("s 1"));
         assert_eq!(decision, Some(Decision::Allow));
         assert!(screen.ends_with("Permitido.\n"), "{screen}");
 
-        let (decision, screen) = answer_to(request_with("Bash", "ls"), typing("n"));
+        let (decision, screen) = answer_to(request_with("Bash", "ls"), typing("n 1"));
         assert_eq!(decision, Some(Decision::Deny));
         assert!(screen.ends_with("Negado.\n"), "{screen}");
     }
@@ -1433,7 +1653,7 @@ mod tests {
         drop(decision);
         let (_other, never_answered) = sync_channel(1);
 
-        let (_, screen) = answer_to((request, never_answered), typing("s"));
+        let (_, screen) = answer_to((request, never_answered), typing("s 1"));
 
         assert!(screen.contains("não esperava mais"), "{screen}");
         assert!(!screen.contains("Permitido."), "{screen}");
@@ -1454,7 +1674,7 @@ mod tests {
             thread::spawn(move || {
                 thread::sleep(Duration::from_millis(30));
                 cancel.cancel();
-                input.try_send("s".to_owned()).unwrap();
+                input.try_send("s 1".to_owned()).unwrap();
             });
         });
 
@@ -1467,7 +1687,7 @@ mod tests {
             "x".repeat(MAX_DETAILS_CHARS),
             "\n".repeat(MAX_DETAILS_CHARS),
         ] {
-            let (decision, screen) = answer_to(request_with("Bash", &details), typing("s"));
+            let (decision, screen) = answer_to(request_with("Bash", &details), typing("s 1"));
 
             assert_eq!(decision, Some(Decision::Deny));
             assert!(screen.contains("grande demais"), "{screen}");
@@ -1475,7 +1695,7 @@ mod tests {
             assert!(!screen.contains("Permitir?"), "{screen}");
         }
         let largest = "x".repeat(MAX_DETAILS_CHARS - 100);
-        let (decision, _) = answer_to(request_with("Bash", &largest), typing("s"));
+        let (decision, _) = answer_to(request_with("Bash", &largest), typing("s 1"));
         assert_eq!(decision, Some(Decision::Allow));
     }
 
@@ -1491,7 +1711,7 @@ mod tests {
         };
         let mut screen = Vec::new();
 
-        answer(&mut screen, Role::Implementer(1), request, &keyboard);
+        answer(&mut screen, Role::Implementer(1), request, &keyboard, 1);
 
         let screen = String::from_utf8(screen).unwrap();
         assert_eq!(decision.try_recv(), Ok(Decision::Deny));
@@ -1516,21 +1736,19 @@ mod tests {
 
     #[test]
     fn parar_cancels_and_is_not_an_answer() {
-        let (answers, _, is_cancelled) = typed(Cursor::new("s\n PARAR \r\nn\n"));
+        let (answers, _, is_cancelled) = typed(Cursor::new("s 1\n PARAR \r\nn 2\n"));
 
         assert!(is_cancelled);
-        assert_eq!(answers.len(), 2);
-        assert_eq!(decide(Some(&answers[0])), Decision::Allow);
-        assert_eq!(decide(Some(&answers[1])), Decision::Deny);
+        assert_eq!(answers, ["s 1", "n 2"]);
     }
 
     #[test]
     fn a_line_that_is_not_text_does_not_stop_the_keyboard() {
-        let (answers, _, is_cancelled) = typed(Cursor::new(b"s\xff\nparar\n"));
+        let (answers, _, is_cancelled) = typed(Cursor::new(b"s\xff 1\nparar\n"));
 
         assert!(is_cancelled);
         assert_eq!(answers.len(), 1);
-        assert_eq!(decide(Some(&answers[0])), Decision::Deny);
+        assert_eq!(decide(&answers[0], 1), None);
     }
 
     #[test]

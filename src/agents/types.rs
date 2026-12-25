@@ -1,6 +1,7 @@
 //! Types shared by every agent adapter. Nothing here depends on a specific protocol.
 
 use std::io;
+use std::path::PathBuf;
 use std::sync::mpsc::SyncSender;
 
 use serde::{Deserialize, Serialize};
@@ -44,25 +45,65 @@ pub enum AgentError {
     /// It keeps the kind of the error, because the message comes in the language of the system.
     #[error("could not start the agent process: {0}")]
     Spawn(io::ErrorKind),
+    #[error("the folder of the task does not exist")]
+    FolderNotFound,
+    /// The program of the agent would run commands because of this file of the project, without asking,
+    /// even in a read-only task.
+    #[error("the project has a file that may run commands without a request: {}", path.display())]
+    UnsafeProjectFile { path: PathBuf },
     /// `found` is `None` when the agent did not tell its version.
     #[error("the agent must have version {minimum} or newer, and it has {found:?}")]
     UnsupportedVersion {
         found: Option<String>,
         minimum: &'static str,
     },
+    /// Its process ended or closed its output before the answer, and it did not tell why.
     #[error("the agent process exited before finishing")]
     ExitedEarly,
+    /// The same as [`ExitedEarly`](Self::ExitedEarly), with the end of its error output.
+    #[error("the agent process exited before finishing: {0}")]
+    ExitedWithError(String),
     #[error("the run was cancelled")]
     Cancelled,
     #[error("the agent sent a line that is too long")]
     LineTooLong,
     #[error("unexpected message from the agent: {0}")]
     Protocol(String),
+    /// An error in the words of the agent, when no other variant tells it.
     #[error("the agent reported an error: {0}")]
     Agent(String),
+    #[error("the user has to sign in to the agent")]
+    LoginRequired,
+    /// The account has no usage left. The words of the agent may tell when it renews.
+    #[error("the usage limit of the account was reached: {0}")]
+    LimitReached(String),
+    #[error("the chosen model is not available")]
+    ModelNotAvailable,
+    /// The protocol of the agent has no way to tell such a folder.
+    #[error("the path of the folder of the task is not Unicode")]
+    FolderNotUnicode,
+    /// The agent took too long to get ready for the prompt.
+    #[error("the agent did not get ready in time")]
+    NotReadyInTime,
+    #[error("the answer of the agent is too long")]
+    AnswerTooLong,
+    /// A request was denied, and then the agent ended its turn without a word.
+    #[error("the agent stopped without an answer after a denied request")]
+    StoppedAfterDenial,
+    /// The automatic mode refused this tool because its safety check did not work, so the agent may not
+    /// have done all of its work.
+    #[error("the safety check of the agent did not work, so it refused the tool {0}")]
+    ToolNotChecked(String),
     /// A bug of the adapter.
     #[error("the agent thread panicked")]
     Panicked,
+    /// The turn ended before the agent finished, for the reason that it gives, such as `refusal` or
+    /// `max_tokens`. What it wrote is not an answer.
+    #[error("the turn ended early: {0}")]
+    EndedEarly(String),
+    /// The agent replaced the start of the conversation, where the text of a review is, by a summary.
+    #[error("the agent lost a part of the text that it had to read")]
+    ContextLost,
 }
 
 /// A tool call waiting for the user. Dropping `reply` without answering must be treated as
@@ -96,6 +137,33 @@ pub enum AgentEvent {
     Quota(Vec<QuotaWindow>),
     Finished,
     Failed(AgentError),
+    /// Something that the user should know, and that does not end the run.
+    Notice(Notice),
+}
+
+/// The subject of an [`AgentEvent::Notice`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Notice {
+    /// The conversation got too long, so the agent replaced its start by a summary.
+    ContextSummarized,
+    /// The service of the agent did not answer, for a reason such as `overloaded`, and the agent will
+    /// ask again. Meanwhile it says nothing else.
+    Retrying {
+        attempt: u64,
+        most_attempts: u64,
+        reason: String,
+    },
+    /// The model refused, and another one goes on in its place.
+    ModelReplaced {
+        original: String,
+        replacement: String,
+    },
+    /// The account has no usage left. The agent may still go on with paid credits.
+    LimitReached,
+    /// A tool that was announced did not work. A refusal by a rule may come only like this.
+    ToolFailed { tool: String, reason: String },
+    /// A warning in the words of the agent.
+    Warning(String),
 }
 
 /// The two usage limits of an agent account.

@@ -25,6 +25,9 @@ do programa não conheça o protocolo do Claude.
 - O usuário tem 590 segundos para decidir, menos que os 600 que o Claude espera, para a negação ainda
   chegar a ele.
 - Tarefa só de leitura nega sem perguntar e emite `Blocked`.
+- Os detalhes são a entrada da ferramenta. Se ela rodaria em outra pasta, viram
+  `{ "cwd": ..., "tool_input": ... }`, porque o mesmo comando faz outra coisa lá. Medido na 2.1.358: um
+  `cd` do agente vale para os comandos seguintes, e o pedido trouxe a pasta nova.
 - Os servidores MCP do usuário (conectores) só são carregados quando a tarefa pode editar e
   `use_mcp_servers` está ligado; no resto vai `--strict-mcp-config`. O padrão é desligado, porque eles
   gastam muita cota em cada execução e, no modo automático, o agente poderia alcançar serviços externos.
@@ -41,13 +44,26 @@ do programa não conheça o protocolo do Claude.
   `CLAUDE.md` e as regras (`orchestration/prompts.rs`).
 - O nosso hook, que vai no `--settings`, continua valendo com `--setting-sources user`. Medido na 2.1.358,
   no modo manual: um pedido de `Edit` chegou a ele e foi negado.
-- Tarefa só de leitura leva regras `deny` (`Read(//**/<padrão>)`) para os arquivos de segredo, no
-  `--settings`. Pela documentação, valem para as ferramentas de leitura, no melhor esforço para as de
-  busca, e não impedem um comando de shell de ler o arquivo. O efeito não foi medido com o Claude real.
+- Toda tarefa leva, no `--settings`:
+  - regras `deny` (`Read(//**/<padrão>)`) para os arquivos de segredo. Pela documentação, valem para as
+    ferramentas de leitura e, no melhor esforço, para as de busca. Medido na 2.1.358: `*.pfx` cobriu
+    `OUTRO.PFX`. A documentação não diz se a caixa das letras importa;
+  - `blockReadsOutsideWorkingDirectories`: `Read`, `Grep` e `Glob` só abrem a pasta da tarefa. Medido na
+    2.1.358, em modo automático: compilar, testar, `git status`, `npm test`, laços e variáveis de shell
+    rodaram sem pedido, e um `Read` fora da pasta foi negado;
+  - `autoMemoryEnabled: false` e `enableArtifact: false`: uma tarefa não deixa memória para as seguintes
+    nem publica página.
+- **Limite: nada disso segura um comando de shell.** Na mesma medição, `cat` de um arquivo fora da pasta
+  rodou sem pedido. Em uma tarefa que edita, quem decide sobre comandos é a verificação do modo
+  automático, ou o usuário no manual.
+- Tarefa que edita leva regras `ask` para `git push` e `gh`, no Bash e no PowerShell: pedem o clique também
+  no modo automático (medido na 2.1.358). Limite, pela documentação: a regra lê o começo de cada parte do
+  comando, então `git -C . push`, `sh -c "git push"` ou um script não são reconhecidos.
 - A versão mínima (`MINIMUM_VERSION`) é conferida em `system/init`, antes de qualquer evento. Medido na
   2.1.358: o `init` só vem depois que o pedido é enviado, 0,05 a 0,28 s depois, e a primeira atividade do
   modelo cerca de 1 s após o `init`. Por isso o pedido vai antes, e uma versão não aceita encerra o
   processo logo que é conhecida.
+- Se o modo mudar durante o turno (`system/status`), a execução termina com erro.
 - O modo informado em `system/init` precisa ser o pedido. A única troca aceita é de `auto` para
   `default`, com o evento `ManualModeFallback`.
 
@@ -70,19 +86,25 @@ do programa não conheça o protocolo do Claude.
 ## Fim da execução
 - Depois de `result` o Claude continua aberto, esperando outra mensagem. O processo é encerrado à força
   nesse momento. Custo: os hooks `SessionEnd` do usuário não rodam. No Windows terminam também os
-  programas que um comando deixou abertos, menos aqueles cujo processo pai já terminou; nos outros
-  sistemas, nenhum deles.
+  programas que um comando deixou abertos; nos outros sistemas, nenhum deles.
 - Comandos de shell e subagentes não vão para segundo plano (`CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`,
   no `env` do `--settings`), senão o primeiro `result` poderia vir com um deles ainda rodando. Custo: um
   comando mais longo que o tempo limite do Bash falha, em vez de continuar em segundo plano.
 - Limite: um comando que se solta sozinho no shell (`cmd &`) ainda pode não ter terminado quando a
-  resposta chega, e pode continuar depois do fim do processo.
+  resposta chega. No Windows ele termina com o processo; nos outros sistemas pode continuar.
 - Limite: com os servidores MCP ligados, as tarefas de MCP e a ferramenta Monitor ainda rodam em segundo
   plano, apesar da variável. O resultado delas se perde, e uma tarefa em um servidor remoto continua.
 - `result` só é resposta com `subtype: "success"` e `is_error: false`. Falha da API também chega com
   `success`.
 - Processo que termina sem `result` é erro, nunca resposta. Resposta antes de `system/init` também,
   porque o modo de permissão não foi confirmado.
+- O `result` só explica um erro em palavras. A categoria vem antes, em `assistant.error`:
+  `authentication_failed` vira `LoginRequired`, `rate_limit` vira `LimitReached` e `model_not_found` vira
+  `ModelNotAvailable`. As outras ficam como `Agent`, com o texto do Claude.
+- `is_error: true` com `auto_mode_unchecked` em `permission_denials` vira `ToolNotChecked`, com o nome da
+  ferramenta: nesse caso o texto é a resposta normal e não explica nada. Segue a documentação; não foi
+  capturado.
+- Resposta vazia depois de uma negação é o erro `StoppedAfterDenial`.
 
 ## Limites de uso
 - Depois da resposta ou de um erro do agente, e com o processo da tarefa já encerrado, o adaptador roda outro `claude` só para
@@ -123,6 +145,12 @@ do programa não conheça o protocolo do Claude.
   campo foi observado, mas não está na documentação. Em uma execução real com status `allowed` (2.1.358),
   `utilization` não veio no primeiro nível, só em `unifiedWindows`, e então o evento não emite nada: os
   limites vêm do `/usage`.
+- Viram `Notice`, pela documentação: `api_retry`, `model_refusal_fallback`, `informational` com nível
+  `warning` (por exemplo, configurações do usuário que não foram carregadas) e `rate_limit_event` com
+  `rejected` ou `credits_required`. Nenhuma foi capturada.
+- Um resultado de ferramenta com `is_error: true` também vira `Notice`, com o nome achado pelo
+  `tool_use_id`. Medido na 2.1.358: um `Read` recusado pelas regras de segredo só aparece assim, sem
+  `permission_denied`. Um comando que termina com erro também aparece.
 - `tests/fixtures/claude/` tem execuções reais da versão 2.1.358, sem dados pessoais.
 - Documentação: <https://code.claude.com/docs/en/headless>, <https://code.claude.com/docs/en/hooks>,
   <https://code.claude.com/docs/en/agent-sdk/typescript> e

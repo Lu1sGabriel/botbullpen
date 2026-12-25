@@ -7,6 +7,7 @@ use std::time::Instant;
 
 use serde_json::Value;
 
+use super::project_files::check_project_files;
 use crate::agents::adapter::USAGE_LIMIT;
 use crate::agents::types::whole_percent;
 use crate::agents::{
@@ -21,11 +22,15 @@ const EPOCH_YEAR_PREFIX: &str = "1970-";
 
 /// Runs `agy usage --json` and waits at most [`USAGE_LIMIT`] for its answer and its exit. The
 /// process is ended when this returns.
+///
+/// The folder is the one of the task, and the agent may have changed it, so its files are looked at
+/// again.
 pub(super) fn read_gemini_usage(
     program: &Path,
     folder: &Path,
     cancel: &CancelToken,
 ) -> Result<Vec<QuotaWindow>, AgentError> {
+    check_project_files(folder)?;
     let arguments = ["usage", "--json"].map(str::to_owned);
     let mut process = JsonLinesProcess::start(program, &arguments, folder, cancel)?;
     let deadline = Instant::now() + USAGE_LIMIT;

@@ -38,10 +38,13 @@ cargo run --example run_in_console -- <pasta do projeto> "<pedido>" [--manual]
   resto (travessões, aspas curvas, `×` e `÷`, emoji, outros alfabetos, caracteres invisíveis) aparece
   como código, por exemplo `\u{fe0f}`. Ainda há caracteres parecidos entre si (`l` e `1`): leia com
   atenção.
-- Quando aparecer `Permitir? (s/n)`, confira o papel, a ferramenta e os detalhes. Só `s` (ou `S`)
-  permite; qualquer outra resposta nega. Uma linha enviada com Enter antes da pergunta não vale.
-  **Atenção:** um `s` digitado antes, ainda sem Enter, permite se você apertar Enter depois que a
-  pergunta aparecer.
+- Quando aparecer `Permitir?`, confira o papel, a ferramenta e os detalhes. Cada pergunta tem um número,
+  e a resposta precisa dele: `s 3` permite a pergunta 3 e `n 3` nega. Assim, uma resposta digitada duas
+  vezes não decide a pergunta seguinte. Qualquer outra linha não decide nada, e o programa pergunta de
+  novo.
+- Negar pode encerrar o trabalho do agente no meio. O Gemini costuma parar no primeiro "não", e a
+  execução termina com erro.
+- Se os detalhes trouxerem `cwd`, a ferramenta vai agir naquela pasta, e não na raiz do projeto.
 - Um pedido com mais de 8.000 caracteres, contados depois dessa conversão, é negado sem perguntar: não dá para conferi-lo no console.
   Por isso, com `--manual`, escrever um arquivo com mais de 8.000 caracteres nunca pode ser aprovado
   neste exemplo. Quando o pedido passa de 15 linhas, o programa avisa: role para cima e leia tudo.
@@ -55,15 +58,9 @@ cargo run --example run_in_console -- <pasta do projeto> "<pedido>" [--manual]
 
 ### Use `parar`, não Ctrl+C
 
-Ctrl+C fecha o programa na hora: não há resultado, o `verdict.txt` não é gravado e o programa não
-tem chance de encerrar os agentes. O Windows envia o Ctrl+C aos processos do mesmo console; os que
-estão em outro grupo ou em outro console não o recebem. Medido no Windows:
-
-- com um agente falso, um processo em outro grupo ou em outro console **continuou rodando** depois do
-  Ctrl+C. Com `parar`, a mesma árvore falsa terminou inteira, o que não vale para todo caso (veja os
-  limites abaixo);
-- com o `claude` real, interrompido no planejamento, nada ficou rodando. Com um comando ou um servidor
-  MCP em andamento, e com o `agy`, não foi medido.
+Ctrl+C fecha o programa na hora: não há resultado e o `verdict.txt` não é gravado. No Windows, os
+agentes e o que eles iniciaram terminam junto, mesmo quando o programa é encerrado à força (medido com
+um agente falso). Nos outros sistemas, eles podem continuar rodando.
 
 Uma conversa do `agy` interrompida assim fica marcada como interrompida, e o `agy server` a executa de
 novo quando inicia.
@@ -128,10 +125,12 @@ filtros da sua configuração global são aceitos.
 
 - Os nomes da lista acima ficam fora do diff, e todos os agentes recebem a instrução de não abrir nem
   mostrar esses arquivos. Uma instrução não é garantia.
-- O Claude que orquestra ou revisa também recebe regras que negam a leitura deles pelas ferramentas de
-  leitura. Nas de busca, a documentação do Claude só promete o melhor esforço, e um comando de terminal
-  ainda pode ler o arquivo. O efeito dessas regras não foi medido com o Claude real. O implementador e
-  o `agy` não as têm.
+- O Claude, em qualquer papel, também recebe regras que negam a leitura deles pelas ferramentas de
+  leitura, e só pode ler com elas dentro da pasta do projeto. Medido com o Claude real. Nas ferramentas de
+  busca, a documentação só promete o melhor esforço.
+- **Um comando de terminal do implementador ainda pode ler qualquer arquivo**, dentro ou fora do projeto.
+  No modo automático isso pode acontecer sem pergunta (medido: um `cat` fora da pasta rodou).
+- O `agy` não tem nenhuma dessas regras.
 - Um segredo com outro nome, copiado para outro arquivo ou renomeado, entra no diff, no registro e no
   pedido do revisor.
 
@@ -144,14 +143,27 @@ do projeto, o `CLAUDE.local.md`, o `CLAUDE.md` e os `.claude/rules/*.md`. O prog
 que leia estes dois últimos, pelo nome. Quem planeja e implementa deve segui-los como convenção, nunca como
 permissão; o revisor deve usá-los só como critério. São instruções, não garantia.
 
-**Variáveis de ambiente:** os agentes não recebem as que começam com `CLAUDE`, `ANTHROPIC` e `AI_AGENT`,
-inclusive `ANTHROPIC_API_KEY`: use o login do próprio `claude`. As exceções são `CLAUDE_CONFIG_DIR` e
+**Publicar:** no Claude, `git push` e `gh` pedem o seu clique também no modo automático. A regra olha o
+começo do comando: `git -C . push`, ou um script que publica, não é reconhecido, e aí decide a verificação
+do modo automático. O `agy` não tem essa regra.
+
+**Projetos que o Gemini recusa:** o `agy` roda sem perguntar os comandos (hooks) que estiverem nas pastas
+`.agents`, `.agent`, `_agents` e `_agent` do projeto, até em tarefa só de leitura. Por isso o programa não
+o inicia quando uma delas tem algo além de regras e skills, ou quando existe um `.gemini/config.json`. A
+mensagem diz qual é o arquivo.
+
+**Onde os programas são procurados:** no `PATH` e na pasta do instalador, nunca dentro do repositório do
+projeto.
+
+**Variáveis de ambiente:** os agentes não recebem as que começam com `CLAUDE`, `ANTHROPIC`, `AI_AGENT` e
+`HERDR`, inclusive `ANTHROPIC_API_KEY`: use o login do próprio `claude`. As exceções são `CLAUDE_CONFIG_DIR` e
 `CLAUDE_CODE_GIT_BASH_PATH`.
 
 **Outros:**
 
-- Um comando que se solta sozinho (`cmd &`), ou um programa cujo processo pai já terminou, pode
-  continuar rodando depois da resposta, mudar o projeto depois do "aprovado" e sobreviver ao `parar`.
+- No Windows, tudo o que um agente iniciou termina com ele. Nos outros sistemas, um comando que se solta
+  sozinho (`cmd &`), ou o que o agente deixou aberto, pode continuar rodando, mudar o projeto depois do
+  "aprovado" e sobreviver ao `parar`.
 - Em projetos grandes, cada execução lê todos os arquivos três vezes para comparar o conteúdo: medido entre
   3 e 5 segundos por vez, com 20 mil arquivos pequenos.
 - **O "só leitura" não é garantido no `agy`.** A proteção é o programa negar o que o `agy` pergunta, e
@@ -175,4 +187,11 @@ inclusive `ANTHROPIC_API_KEY`: use o login do próprio `claude`. As exceções s
 
 ## Dependências
 
-O motivo de cada uma está em [docs/adr/0002-dependencias.md](docs/adr/0002-dependencias.md).
+O motivo de cada uma, o que ela traz junto e as alternativas estão em
+[docs/adr/0002-dependencias.md](docs/adr/0002-dependencias.md).
+
+- `serde`, `serde_json`: o JSON dos protocolos dos agentes.
+- `thiserror`: a declaração dos erros.
+- `getrandom`: os códigos aleatórios secretos.
+- `process-wrap`: encerra o agente com tudo o que ele iniciou, também quando o BotBullpen é fechado à
+  força (no Windows).

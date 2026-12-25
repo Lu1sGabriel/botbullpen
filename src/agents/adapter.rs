@@ -5,7 +5,7 @@ use std::sync::mpsc::{SyncSender, TrySendError};
 use std::thread;
 use std::time::Duration;
 
-use super::{AgentAccess, AgentError, AgentEvent, AgentMode, CancelToken, QuotaWindow};
+use super::{AgentAccess, AgentError, AgentEvent, AgentMode, CancelToken, Notice, QuotaWindow};
 
 /// How often a full event channel is tried again. The standard library has no send that a cancel can
 /// interrupt.
@@ -14,6 +14,8 @@ const FULL_CHANNEL_RETRY: Duration = Duration::from_millis(20);
 /// How long an agent may take to tell the usage limits of the account, after its answer. It took
 /// from 3.3 to 3.9 seconds with both CLIs, and once 14 with Claude.
 pub(super) const USAGE_LIMIT: Duration = Duration::from_secs(10);
+
+const LONGEST_TOOL_FAILURE_CHARS: usize = 500;
 
 /// One piece of work for one agent.
 #[derive(Debug, Clone)]
@@ -38,14 +40,20 @@ pub trait Agent: Send + Sync {
     /// Runs the task until the agent answers, and returns the answer.
     ///
     /// The last event is `Finished` or `Failed`, except after a cancel, which sends no more events.
-    /// It waits while the channel is full. When nobody receives the events, the run goes on, and
-    /// every permission request is denied.
+    ///
+    /// It waits while the channel is full. The channel needs room for at least one event: a screen
+    /// that only looks at it from time to time (`try_recv`) gets nothing from a channel created with
+    /// zero, and the run waits until a cancel.
+    ///
+    /// Dropping the receiver is the same as a cancel, because nobody could see what the agent does. The
+    /// agent ends at its next event.
     ///
     /// No copy of `events` may stay alive after it returns: the caller waits for the channel to close.
     ///
     /// # Errors
     ///
-    /// - [`AgentError::Cancelled`] when the token is cancelled, also while waiting.
+    /// - [`AgentError::Cancelled`] when the token is cancelled, also while waiting, and when nobody
+    ///   receives the events anymore.
     /// - The reason why the agent could not finish, in every other case.
     fn run(
         &self,
@@ -65,6 +73,8 @@ pub(crate) enum Delivery {
 
 /// Sends an event, waiting while the channel is full, until `should_stop` answers `true`.
 ///
+/// A channel created with room for zero events only works with a receiver that waits in `recv`.
+///
 /// Used for the events of an agent and for the ones of a whole run.
 pub(crate) fn deliver<Event>(
     events: &SyncSender<Event>,
@@ -82,27 +92,44 @@ pub(crate) fn deliver<Event>(
     Delivery::Stopped
 }
 
-/// Tells an event of a run. It is lost when nobody is listening, which is not a reason to stop.
+/// Tells an event of a run. Every event of an agent goes through here, and so this is where the run
+/// ends when nobody is listening anymore.
 ///
 /// # Errors
 ///
-/// [`AgentError::Cancelled`] when the run is cancelled, also while waiting.
+/// [`AgentError::Cancelled`] when the run is cancelled, also while waiting, or when nobody is listening.
 pub(super) fn tell(
     events: &SyncSender<AgentEvent>,
     cancel: &CancelToken,
     event: AgentEvent,
 ) -> Result<(), AgentError> {
     match deliver(events, event, || cancel.is_cancelled()) {
-        Delivery::Delivered | Delivery::NobodyIsListening => Ok(()),
-        Delivery::Stopped => Err(AgentError::Cancelled),
+        Delivery::Delivered => Ok(()),
+        Delivery::NobodyIsListening | Delivery::Stopped => Err(AgentError::Cancelled),
     }
+}
+
+/// A failure of a tool, with only the start of its reason, which may be the whole output of a command.
+pub(super) fn tool_failed(tool: String, reason: &str) -> AgentEvent {
+    AgentEvent::Notice(Notice::ToolFailed {
+        tool,
+        reason: reason.chars().take(LONGEST_TOOL_FAILURE_CHARS).collect(),
+    })
 }
 
 /// Whether the usage limits are worth asking for: the agent answered, or told an error of its own,
 /// which may be that the limits are over. In the other cases there is no agent to ask, or the user
 /// asked to stop.
 pub(super) fn may_tell_quota(result: &Result<String, AgentError>) -> bool {
-    matches!(result, Ok(_) | Err(AgentError::Agent(_)))
+    matches!(
+        result,
+        Ok(_)
+            | Err(AgentError::Agent(_)
+                | AgentError::EndedEarly(_)
+                | AgentError::LimitReached(_)
+                | AgentError::StoppedAfterDenial
+                | AgentError::ToolNotChecked(_))
+    )
 }
 
 /// Tells the usage limits, when the query found any. Reading them is best effort: a failed query
@@ -115,7 +142,7 @@ pub(super) fn tell_quota(
     if let Ok(windows) = query
         && !windows.is_empty()
     {
-        // Only a cancel makes it fail, and `tell_the_end` sees the cancel too.
+        // `tell_the_end` fails for the same reason.
         let _ = tell(events, cancel, AgentEvent::Quota(windows));
     }
 }

@@ -7,7 +7,7 @@ use std::{env, fs, thread};
 
 use botbullpen::agents::{
     Agent, AgentAccess, AgentError, AgentEvent, AgentMode, AgentTask, CancelToken, ClaudeAgent,
-    Decision, PermissionRequest, QuotaWindow, ResetTime, WindowKind,
+    Decision, Notice, PermissionRequest, QuotaWindow, ResetTime, WindowKind,
 };
 use serde_json::{Value, json};
 
@@ -327,10 +327,91 @@ fn an_error_result_is_not_an_answer() {
     let (result, events) = start_manual(&steps).finish();
 
     assert!(
-        matches!(&result, Err(AgentError::Agent(reason)) if reason.contains("not-a-real-model")),
+        matches!(result, Err(AgentError::ModelNotAvailable)),
         "{result:?}"
     );
     assert!(matches!(events.last(), Some(AgentEvent::Failed(_))));
+}
+
+/// The CLI keeps running after the result, so a result that is skipped would hang the run.
+#[test]
+fn a_result_that_cannot_be_read_ends_the_run() {
+    let broken = r#"{"type":"result","subtype":"success","is_error":false,"result":"APROVADO"#;
+    let steps = json!([started("default"), { "print_raw": broken }]);
+
+    let (result, _) = start_manual(&steps).finish();
+
+    assert!(matches!(result, Err(AgentError::Protocol(_))), "{result:?}");
+}
+
+/// Claude cuts long texts, and the cut may leave half of an emoji.
+#[test]
+fn half_of_a_character_does_not_end_the_run() {
+    let line = r#"{"type":"result","subtype":"success","is_error":false,"result":"cut \ud83d"}"#;
+    let steps = json!([started("default"), { "print_raw": line }]);
+
+    let (result, _) = start_manual(&steps).finish();
+
+    assert_eq!(result.expect("an answer"), "cut \u{fffd}");
+}
+
+#[test]
+fn a_refused_or_cut_turn_is_not_an_answer() {
+    for (field, reason) in [
+        ("stop_reason", "refusal"),
+        ("stop_reason", "max_tokens"),
+        ("terminal_reason", "hook_stopped"),
+    ] {
+        let mut last = answers("APROVADO");
+        last["print"][field] = json!(reason);
+
+        let (result, _) = start_manual(&json!([started("default"), last])).finish();
+
+        assert!(
+            matches!(&result, Err(AgentError::EndedEarly(found)) if found == reason),
+            "{result:?}"
+        );
+    }
+}
+
+fn summarizes_the_context() -> Value {
+    json!({ "print": {
+        "type": "system", "subtype": "compact_boundary",
+        "compact_metadata": { "trigger": "auto", "pre_tokens": 180_000 },
+    } })
+}
+
+/// The text that a reviewer has to read is in the start of the conversation.
+#[test]
+fn a_read_only_task_that_lost_the_start_of_its_text_has_no_answer() {
+    let steps = json!([
+        started("default"),
+        summarizes_the_context(),
+        answers("APROVADO")
+    ]);
+
+    let (result, _) = start(task(&steps, AgentAccess::ReadOnly, AgentMode::Manual), 64).finish();
+
+    assert!(matches!(result, Err(AgentError::ContextLost)), "{result:?}");
+}
+
+#[test]
+fn a_task_that_edits_goes_on_after_a_summary_and_tells_it() {
+    let steps = json!([
+        started("default"),
+        summarizes_the_context(),
+        answers("done")
+    ]);
+
+    let (result, events) = start_manual(&steps).finish();
+
+    assert_eq!(result.expect("an answer"), "done");
+    assert!(
+        events
+            .iter()
+            .any(|event| matches!(event, AgentEvent::Notice(Notice::ContextSummarized))),
+        "{events:?}"
+    );
 }
 
 #[test]
@@ -341,6 +422,49 @@ fn a_process_that_dies_in_the_middle_of_a_turn_is_an_error() {
 
     assert!(matches!(result, Err(AgentError::ExitedEarly)), "{result:?}");
     assert!(matches!(events.last(), Some(AgentEvent::Failed(_))));
+}
+
+/// The error output may repeat the arguments, where the address of the hook is.
+#[test]
+fn the_error_output_explains_an_early_exit_without_the_secret() {
+    let steps = json!([started("default"), { "complain_about_arguments": true }, { "exit": true }]);
+
+    let (result, _) = start_manual(&steps).finish();
+
+    let Err(AgentError::ExitedWithError(reason)) = &result else {
+        panic!("unexpected result: {result:?}");
+    };
+    assert!(reason.contains("unknown option: -p"), "{reason}");
+    assert!(reason.contains("/<hidden>"), "{reason}");
+}
+
+/// The result says only in words what the message before it says with a category.
+#[test]
+fn the_category_of_a_failed_request_chooses_the_error() {
+    let failed_request = json!({ "print": {
+        "type": "assistant", "error": "rate_limit", "parent_tool_use_id": null,
+        "message": { "content": [{ "type": "text", "text": "Limit reached, resets 3pm" }] },
+    } });
+    let reason = "Limit reached, resets 3pm";
+
+    let steps = json!([started("default"), failed_request, fails_with(reason)]);
+    let (limited, _) = start_manual(&steps).finish();
+    let steps = json!([
+        started("default"),
+        failed_request,
+        says("going on"),
+        fails_with("boom")
+    ]);
+    let (other, _) = start_manual(&steps).finish();
+
+    assert!(
+        matches!(&limited, Err(AgentError::LimitReached(told)) if told == reason),
+        "{limited:?}"
+    );
+    assert!(
+        matches!(&other, Err(AgentError::Agent(told)) if told == "boom"),
+        "{other:?}"
+    );
 }
 
 #[test]
@@ -419,6 +543,66 @@ fn tells_what_the_agent_blocked_but_not_what_the_user_denied() {
     assert_eq!(blocked(&events), [("Write", "Too risky")]);
 }
 
+/// A refusal by a rule may come only as the result of the tool, and then the tool looks like one that
+/// worked.
+#[test]
+fn tells_the_tools_that_failed_and_not_the_denied_ones() {
+    let uses = |id: &str, name: &str| {
+        json!({ "print": { "type": "assistant", "message": { "content": [
+            { "type": "tool_use", "id": id, "name": name, "input": {} },
+        ] } } })
+    };
+    let fails = |id: &str| {
+        json!({ "print": { "type": "user", "message": { "content": [
+            { "type": "tool_result", "tool_use_id": id, "is_error": true,
+              "content": "x".repeat(600) },
+        ] } } })
+    };
+    let mut denied = is_denied("The user denied this request.");
+    denied["print"]["tool_use_id"] = json!("2");
+    let steps = json!([
+        started("default"),
+        uses("1", "Read"),
+        uses("2", "Write"),
+        denied,
+        fails("2"),
+        fails("1"),
+        fails("1"),
+        answers("done"),
+    ]);
+
+    let (_, events) = start_manual(&steps).finish();
+
+    let failures: Vec<(&str, usize)> = events
+        .iter()
+        .filter_map(|event| match event {
+            AgentEvent::Notice(Notice::ToolFailed { tool, reason }) => {
+                Some((tool.as_str(), reason.len()))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(failures, [("Read", 500)]);
+}
+
+#[test]
+fn a_change_of_mode_during_the_turn_is_an_error() {
+    let status = |mode: Value| json!({ "print": { "type": "system", "subtype": "status", "permissionMode": mode } });
+    let run_with = |mode: Value| {
+        let steps = json!([started("default"), status(mode), answers("done")]);
+        start_manual(&steps).finish().0
+    };
+
+    for same in [json!("default"), json!(null)] {
+        assert_eq!(run_with(same).expect("an answer"), "done");
+    }
+    let changed = run_with(json!("bypassPermissions"));
+    assert!(
+        matches!(&changed, Err(AgentError::Protocol(reason)) if reason.contains("bypass")),
+        "{changed:?}"
+    );
+}
+
 #[test]
 fn a_cancel_denies_the_pending_permission_and_ends_the_run() {
     let steps = json!([
@@ -478,20 +662,16 @@ fn a_full_event_channel_does_not_hang_a_cancel() {
     assert!(matches!(run.result(), Err(AgentError::Cancelled)));
 }
 
-/// The decision itself is tested in `hook_server.rs`.
+/// The screen is gone, so nobody can see what the agent does, nor stop it.
 #[test]
-fn a_run_without_a_listener_goes_on() {
-    let steps = json!([
-        started("default"),
-        { "ask_permission": write_request() },
-        answers("done"),
-    ]);
+fn a_run_without_a_listener_ends() {
+    let steps = json!([started("default"), { "hang_holding": "agent.lock" }]);
     let Run { events, result, .. } = start_manual(&steps);
     drop(events);
 
     let result = result.recv_timeout(DEADLINE).expect("the run should end");
 
-    assert_eq!(result.expect("an answer"), "done");
+    assert!(matches!(result, Err(AgentError::Cancelled)), "{result:?}");
 }
 
 /// The address of the hook is an argument of the CLI, and Claude repeats it when a hook fails.

@@ -1,6 +1,7 @@
 //! Runs tasks with the user's own Antigravity CLI (Gemini).
 
 mod limits;
+mod project_files;
 mod protocol;
 mod session;
 

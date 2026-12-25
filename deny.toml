@@ -20,6 +20,9 @@ ignore = true
 
 [bans]
 multiple-versions = "warn"
+skip = [
+    { crate = "syn@2", reason = "used by the macros of `windows`, which process-wrap needs, and only while compiling (ADR 0002)" },
+]
 wildcards = "deny"
 
 [sources]

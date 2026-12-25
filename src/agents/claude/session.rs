@@ -1,5 +1,6 @@
 //! One turn of Claude: starts the CLI, sends the prompt and follows it until the answer.
 
+use std::collections::HashMap;
 use std::env;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::SyncSender;
@@ -8,10 +9,12 @@ use super::hook_server::{HookServer, is_already_reported};
 use super::limits::read_claude_usage;
 use super::protocol::{
     AUTOMATIC_MODE, ClaudeSignal, MANUAL_MODE, MINIMUM_VERSION, claude_arguments,
-    is_supported_version, parse_claude_message, requested_mode, user_message,
+    error_of_category, is_supported_version, parse_claude_message, requested_mode, user_message,
 };
-use crate::agents::adapter::{may_tell_quota, tell, tell_quota, tell_the_end};
-use crate::agents::{Agent, AgentError, AgentEvent, AgentTask, CancelToken, JsonLinesProcess};
+use crate::agents::adapter::{may_tell_quota, tell, tell_quota, tell_the_end, tool_failed};
+use crate::agents::{
+    Agent, AgentAccess, AgentError, AgentEvent, AgentTask, CancelToken, JsonLinesProcess, Notice,
+};
 
 /// Runs each task in a new process of the user's own Claude Code CLI.
 #[derive(Debug, Clone)]
@@ -55,7 +58,9 @@ impl Agent for ClaudeAgent {
             task,
             events,
             cancel,
-            is_mode_confirmed: false,
+            confirmed_mode: None,
+            tools: HashMap::new(),
+            failed_request: None,
         };
         let result = turn.run(&self.program);
         // Only after the CLI of the task ended.
@@ -72,28 +77,36 @@ struct Turn<'a> {
     task: &'a AgentTask,
     events: &'a SyncSender<AgentEvent>,
     cancel: &'a CancelToken,
-    /// Whether Claude told the permission mode, and it is an accepted one.
-    is_mode_confirmed: bool,
+    /// The permission mode that Claude told, when it is an accepted one. Any other mode is an error
+    /// after that.
+    confirmed_mode: Option<String>,
+    /// The name of each tool call that did not fail, by its id.
+    tools: HashMap<String, String>,
+    /// The category of the last failed request, when nothing came after it.
+    failed_request: Option<String>,
 }
 
 impl Turn<'_> {
     /// The CLI keeps running after the answer, waiting for more input, and dropping the process ends
     /// it. The settings of the hook turn off the background work of the shell tool and of subagents, so
     /// the first result has their results. Two things may still be running: a command that detached
-    /// itself (`cmd &`) and, when the MCP servers are on, an MCP task. A program that a command left
-    /// behind ends too on Windows, except when its parent already exited, but not on other systems (see
-    /// [`JsonLinesProcess`]).
+    /// itself (`cmd &`) and, when the MCP servers are on, an MCP task. On Windows they end too, but not
+    /// on other systems (see [`JsonLinesProcess`]).
     fn run(&mut self, program: &Path) -> Result<String, AgentError> {
-        let hook = HookServer::start(self.task.access, self.events.clone(), self.cancel.clone())
+        let hook = HookServer::start(self.task, self.events.clone(), self.cancel.clone())
             .map_err(|error| AgentError::Spawn(error.kind()))?;
         let arguments = claude_arguments(self.task, &hook.settings(self.task.access));
         // Declared after the hook, so it ends first: no request can come when the hook is gone.
         let mut process =
             JsonLinesProcess::start(program, &arguments, &self.task.cwd, self.cancel)?;
-        process.send(&user_message(&self.task.prompt))?;
+        process
+            .send(&user_message(&self.task.prompt))
+            .map_err(|error| hook.hide_secret_in_error(error))?;
 
         loop {
-            let mut message = process.receive()?;
+            let mut message = process
+                .receive()
+                .map_err(|error| hook.hide_secret_in_error(error))?;
             hook.hide_secret(&mut message);
             for signal in parse_claude_message(&message) {
                 if let Some(answer) = self.handle(signal)? {
@@ -114,23 +127,52 @@ impl Turn<'_> {
                 check_version(version)?;
                 self.start(model, &permission_mode)?;
             }
-            ClaudeSignal::Text(text) => self.tell(AgentEvent::Text(text))?,
-            ClaudeSignal::ToolUse { name, summary } => {
+            ClaudeSignal::Text(text) => {
+                self.failed_request = None;
+                self.tell(AgentEvent::Text(text))?;
+            }
+            ClaudeSignal::ToolUse { id, name, summary } => {
+                self.failed_request = None;
+                self.tools.insert(id, name.clone());
                 self.tell(AgentEvent::ToolUse { name, summary })?;
             }
-            ClaudeSignal::PermissionDenied { tool, reason } => {
+            ClaudeSignal::PermissionDenied { id, tool, reason } => {
+                // The result of the tool repeats the denial as a failure.
+                self.tools.remove(&id);
                 if !is_already_reported(&reason) {
                     self.tell(AgentEvent::Blocked { tool, reason })?;
                 }
             }
+            ClaudeSignal::ToolFailed { id, reason } => {
+                if let Some(tool) = self.tools.remove(&id) {
+                    self.tell(tool_failed(tool, &reason))?;
+                }
+            }
+            ClaudeSignal::ModeTold(mode) => self.check_mode(&mode)?,
+            ClaudeSignal::Notice(notice) => self.tell(AgentEvent::Notice(notice))?,
+            // What a read-only task judges is in the prompt, and a verdict about a summary is worth
+            // nothing. An implementer still has the files.
+            ClaudeSignal::ContextSummarized if self.task.access == AgentAccess::ReadOnly => {
+                return Err(AgentError::ContextLost);
+            }
+            ClaudeSignal::ContextSummarized => {
+                self.tell(AgentEvent::Notice(Notice::ContextSummarized))?;
+            }
             ClaudeSignal::Quota(windows) => self.tell(AgentEvent::Quota(windows))?,
-            ClaudeSignal::Finished(answer) if self.is_mode_confirmed => return Ok(Some(answer)),
+            ClaudeSignal::Finished(answer) if self.confirmed_mode.is_some() => {
+                return Ok(Some(answer));
+            }
             ClaudeSignal::Finished(_) => {
                 return Err(AgentError::Protocol(
                     "an answer before the permission mode".to_owned(),
                 ));
             }
-            ClaudeSignal::Failed(reason) => return Err(AgentError::Agent(reason)),
+            ClaudeSignal::RequestFailed(category) => self.failed_request = Some(category),
+            ClaudeSignal::Failed(AgentError::Agent(reason)) => {
+                let category = self.failed_request.as_deref().unwrap_or_default();
+                return Err(error_of_category(category, reason));
+            }
+            ClaudeSignal::Failed(error) => return Err(error),
         }
         Ok(None)
     }
@@ -146,13 +188,25 @@ impl Turn<'_> {
             )));
         }
 
-        self.is_mode_confirmed = true;
+        self.confirmed_mode = Some(permission_mode.to_owned());
 
         self.tell(AgentEvent::Started { model })?;
         if is_fallback {
             self.tell(AgentEvent::ManualModeFallback)?;
         }
         Ok(())
+    }
+
+    /// The mode decides what runs without a click, so a change that nobody asked for ends the run.
+    fn check_mode(&self, mode: &str) -> Result<(), AgentError> {
+        match &self.confirmed_mode {
+            Some(confirmed) if confirmed != mode => Err(AgentError::Protocol(format!(
+                "permission mode {mode:?} instead of {confirmed:?}"
+            ))),
+            // Before the first message of the turn there is nothing to compare, and that message
+            // tells the mode too.
+            _ => Ok(()),
+        }
     }
 
     fn tell(&self, event: AgentEvent) -> Result<(), AgentError> {

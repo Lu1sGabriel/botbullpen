@@ -7,6 +7,8 @@ A camada que conversa com os agentes de IA (Claude Code e Antigravity/Gemini).
 - `types.rs`: os tipos comuns. Quem é o agente, o modo (automático ou manual), o acesso (só leitura ou
   pode editar), o pedido de permissão, os eventos, os limites de uso e os erros.
 - `process.rs`: inicia o programa do agente e troca linhas JSON com ele (`send` e `receive`).
+- `json_text.rs`: lê o JSON dos agentes, também com um texto cortado no meio de um caractere.
+- `repository.rs`: acha a raiz do repositório de uma tarefa.
 - `cancel.rs`: o sinal de "Parar tudo" (`CancelToken`), um por execução, compartilhado por clones.
 - `locate.rs`: acha o programa de cada agente no computador.
 - `adapter.rs`: o que a orquestração pede a um agente (`Agent` e `AgentTask`) e a entrega de eventos
@@ -21,9 +23,9 @@ Cada protocolo tem um adaptador que traduz as próprias mensagens para os evento
 - Cada adaptador pergunta os limites da conta (janela de 5 horas e semanal) e emite `AgentEvent::Quota`,
   antes de `Finished` (cada `limits.rs` explica como).
 - É no melhor esforço: só depois que o resultado é conhecido, com no máximo 10 segundos, e nunca muda o
-  resultado. Falha, demora ou saída desconhecida não emitem nada. Pergunta depois de uma resposta e de
-  `AgentError::Agent` (a cota pode ter acabado); nunca depois de cancelamento, programa que falta, versão
-  antiga ou erro de protocolo.
+  resultado. Falha, demora ou saída desconhecida não emitem nada. Pergunta depois de uma resposta e de um
+  erro em que o agente chegou a trabalhar (a cota pode ter acabado); nunca depois de cancelamento, programa
+  que falta, falta de login, modelo indisponível, versão antiga ou erro de protocolo (`may_tell_quota`).
 - O cancelamento vale também durante a pergunta: a execução termina na hora, com `Cancelled`.
 - Isso aumenta cada execução em 3 a 5 segundos, e no pior caso em 10.
 - `resets_at` diz o formato que veio (`ResetTime`): `Iso8601` (`agy usage` e `/usage`) ou
@@ -40,31 +42,48 @@ mais um adaptador, sem refazer a sequência.
   canal fechado significam negar.
 - O último evento de uma execução é `Finished` ou `Failed`; depois de um cancelamento não vem nenhum.
 - `run` não deixa nenhuma cópia do canal de eventos viva ao retornar: a orquestração espera o canal fechar.
-- Canal de eventos cheio faz o agente esperar. Sem ninguém ouvindo, a execução continua, e todo pedido
-  de permissão é negado.
+- Canal de eventos cheio faz o agente esperar. O canal precisa ter lugar para pelo menos um evento: com
+  zero, uma tela que só olha de vez em quando (`try_recv`) nunca recebe nada, e a execução fica parada até
+  o cancelamento. O tipo do canal (`SyncSender`) não deixa conferir isso no código.
+- Soltar o recebedor dos eventos vale como cancelamento: a tela sumiu, e ninguém veria o que o agente faz.
+  O agente termina no próximo evento dele (`tell`), com `Cancelled`; se estiver calado, só quando voltar a
+  dizer algo.
+- `AgentEvent::Notice` é o que o usuário deve saber e que não encerra a execução: nova tentativa do
+  serviço, outro modelo no lugar, limite atingido, ferramenta que falhou, aviso do agente. A falha de uma
+  ferramenta já negada não se repete, e o motivo leva só os primeiros 500 caracteres.
+- Troca de modo de permissão no meio do turno é erro nos dois adaptadores.
 - Os erros levam variantes, não textos de tela (a tradução fica na interface). `AgentEvent::Failed` leva o
   próprio `AgentError`.
-- O processo termina no cancelamento e no `Drop`. Quando é o programa que o encerra, no Windows vão junto
-  os descendentes (`taskkill /T`), menos aqueles cujo pai já saiu; nos outros sistemas, só o próprio
-  agente.
+- O processo termina no cancelamento e no `Drop`. No Windows ele fica em um Job Object (`process-wrap`),
+  então tudo o que ele iniciou termina junto em qualquer caso: parada, saída do próprio agente e fim do
+  BotBullpen, mesmo à força. Nos outros sistemas a parada encerra só o próprio agente, e o fim do
+  BotBullpen à força não encerra nada.
+- O fim do agente é o fim do processo dele, não do grupo: um programa que ele deixou aberto não pode
+  parecer um agente que ainda trabalha.
 - Um agente que precisa gravar o próprio estado antes de sair (`start_with_grace`) tem um prazo depois do
   cancelamento. Quem o usa se despede com `end_gracefully`; no fim do prazo ele é encerrado de qualquer
   forma. Só o Gemini usa isso; os outros terminam na hora.
-- Só a thread supervisora é dona do processo e o encerra, enquanto o sistema ainda reserva o número dele
-  (PID). Assim nunca se encerra outro programa que recebeu o mesmo número.
-- As threads que leem e escrevem não são esperadas (`join`): um processo deixado para trás pelo agente
-  pode manter os canais abertos, e a espera travaria.
+- Só a thread supervisora é dona do processo e o encerra, pelo identificador do grupo e nunca pelo número
+  (PID), que o sistema pode dar a outro programa.
+- As threads que leem e escrevem não são esperadas (`join`): fora do Windows, um processo deixado para
+  trás pelo agente pode manter os canais abertos, e a espera travaria.
 - `receive` e `send` bloqueiam, mas o cancelamento e o fim do processo os acordam. O que o agente enviou
   antes de sair ainda é entregue.
-- O stderr do agente é descartado: ninguém o lê, e um canal cheio travaria o agente.
-- Linha de até 16 MiB; acima disso é erro. Linha que não é JSON é ignorada.
-- O agente não herda as variáveis `CLAUDE*`, `ANTHROPIC*` (inclusive `ANTHROPIC_API_KEY`) e `AI_AGENT*`:
-  elas o fariam achar que roda dentro de outro agente. Exceções: `CLAUDE_CONFIG_DIR` e
-  `CLAUDE_CODE_GIT_BASH_PATH`, que só dizem onde estão a conta do usuário e o Git Bash.
+- O stderr do agente é sempre lido, porque um canal cheio travaria o agente. Só os últimos 2 KB são
+  guardados, para explicar uma saída antes da hora (`ExitedWithError`; sem texto, `ExitedEarly`). O Claude
+  pode repetir ali os próprios argumentos, e o adaptador dele apaga o endereço secreto do hook.
+- Linha de até 16 MiB; acima disso é erro. Linha que não começa com `{` é ignorada. Linha que começa e não
+  é JSON válido é erro: ela podia ser o fim do turno, e ignorá-la travaria a execução. Metade de um
+  caractere (`\ud83d` sozinho) vira o caractere de substituição (`json_text.rs`).
+- O agente não herda as variáveis `CLAUDE*`, `ANTHROPIC*` (inclusive `ANTHROPIC_API_KEY`), `AI_AGENT*` e
+  `HERDR*`: elas o fariam achar que roda dentro de outro agente, ou do Herdr, cujas regras mandam abrir
+  outros agentes. Exceções: `CLAUDE_CONFIG_DIR` e `CLAUDE_CODE_GIT_BASH_PATH`, que só dizem onde estão a
+  conta do usuário e o Git Bash.
 - Caminho configurado que não existe não é trocado por outro programa. Caminho relativo nunca vale, e no
   Windows só `.exe`.
-- Limite: se o agente sair sozinho, também depois de `end_gracefully`, encerrar o que ele iniciou é
-  responsabilidade dele. O que ele deixar aberto não é encerrado. O `agy` 1.6.4 encerra (medições no
-  CLAUDE.md de `gemini/`).
+- O repositório da tarefa nunca fornece o programa, mesmo que uma pasta dele esteja no `PATH`: um agente
+  poderia gravar um lá. Só o caminho configurado pelo usuário escapa disso. Limite: se a pasta pessoal
+  inteira for um repositório Git e o projeto não tiver o próprio, o programa dela não é achado, e é preciso
+  configurar o caminho.
 - `src/bin/fake_agent.rs` é só ajudante dos testes de `tests/agent_process.rs`,
   `tests/claude_session.rs`, `tests/gemini_session.rs` e `tests/sequence.rs`.

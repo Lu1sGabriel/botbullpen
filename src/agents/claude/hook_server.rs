@@ -13,6 +13,7 @@
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::mem;
 use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
@@ -23,8 +24,23 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::agents::adapter::{Delivery, deliver};
-use crate::agents::{AgentAccess, AgentEvent, CancelToken, Decision, PermissionRequest};
+use crate::agents::json_text::parse_json;
+use crate::agents::{
+    AgentAccess, AgentError, AgentEvent, AgentTask, CancelToken, Decision, PermissionRequest,
+};
 use crate::secret_files::SECRET_FILE_PATTERNS;
+
+/// Commands that change something outside of the computer, so the user decides also in the automatic
+/// mode, which could allow them. Each shell tool needs its own rule.
+///
+/// A rule reads the start of each part of a command, so `git -C . push` or a script that pushes does not
+/// match it, and the check of the automatic mode decides.
+const COMMANDS_THAT_ASK: [&str; 4] = [
+    "Bash(git push *)",
+    "Bash(gh *)",
+    "PowerShell(git push *)",
+    "PowerShell(gh *)",
+];
 
 /// How long Claude waits for the answer of the hook.
 const HOOK_TIMEOUT_SECONDS: u32 = 600;
@@ -74,15 +90,15 @@ pub(super) struct HookServer {
 impl HookServer {
     /// Starts to listen on a random port of this computer only.
     pub(super) fn start(
-        access: AgentAccess,
+        task: &AgentTask,
         events: SyncSender<AgentEvent>,
         cancel: CancelToken,
     ) -> io::Result<Self> {
-        Self::start_with_waits(access, events, cancel, WAITS)
+        Self::start_with_waits(task, events, cancel, WAITS)
     }
 
     fn start_with_waits(
-        access: AgentAccess,
+        task: &AgentTask,
         events: SyncSender<AgentEvent>,
         cancel: CancelToken,
         waits: Waits,
@@ -95,7 +111,8 @@ impl HookServer {
 
         let desk = PermissionDesk {
             secret: secret.clone(),
-            access,
+            access: task.access,
+            folder: task.cwd.clone(),
             events,
             cancel,
             is_closed: Arc::clone(&is_closed),
@@ -115,14 +132,29 @@ impl HookServer {
 
     /// The value of `--settings`, which registers the hook for one run and changes no file.
     ///
-    /// It also turns off the work in the background: the run ends at the first result, and a command
-    /// that was still running would be lost.
+    /// It also turns off:
+    /// - the work in the background: the run ends at the first result, and a command that was still
+    ///   running would be lost;
+    /// - the automatic memory, which one task would leave for the next ones, outside of the project;
+    /// - the artifacts, which publish a page.
     ///
-    /// A read-only task cannot open the secret files with the tools that read. Claude only promises
-    /// its best effort for the ones that search.
+    /// The tools that read files cannot open the secret files, nor anything outside of the folder of the
+    /// task. Claude only promises its best effort for the ones that search, and a command of a task that
+    /// edits can still read anything.
     pub(super) fn settings(&self, access: AgentAccess) -> String {
+        // `//` is the root of the file system, on every drive.
+        let secret_files: Vec<String> = SECRET_FILE_PATTERNS
+            .iter()
+            .map(|pattern| format!("Read(//**/{pattern})"))
+            .collect();
         let mut settings = json!({
+            "autoMemoryEnabled": false,
+            "enableArtifact": false,
             "env": { "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1" },
+            "permissions": {
+                "deny": secret_files,
+                "blockReadsOutsideWorkingDirectories": true,
+            },
             "hooks": { "PermissionRequest": [{
                 "matcher": "*",
                 "hooks": [{
@@ -133,13 +165,8 @@ impl HookServer {
                 }],
             }] },
         });
-        if access == AgentAccess::ReadOnly {
-            // `//` is the root of the file system, on every drive.
-            let rules: Vec<String> = SECRET_FILE_PATTERNS
-                .iter()
-                .map(|pattern| format!("Read(//**/{pattern})"))
-                .collect();
-            settings["permissions"] = json!({ "deny": rules });
+        if access == AgentAccess::CanEdit {
+            settings["permissions"]["ask"] = json!(COMMANDS_THAT_ASK);
         }
         settings.to_string()
     }
@@ -147,6 +174,16 @@ impl HookServer {
     /// Removes the secret from a message of Claude, which repeats the address of a hook that failed.
     pub(super) fn hide_secret(&self, message: &mut Value) {
         hide_text(message, &self.secret);
+    }
+
+    /// The same, for the error output of Claude, which may repeat its arguments.
+    pub(super) fn hide_secret_in_error(&self, error: AgentError) -> AgentError {
+        match error {
+            AgentError::ExitedWithError(text) => {
+                AgentError::ExitedWithError(text.replace(&self.secret, HIDDEN_TEXT))
+            }
+            error => error,
+        }
     }
 }
 
@@ -240,12 +277,16 @@ pub(super) fn is_already_reported(reason: &str) -> bool {
 struct HookInput {
     tool_name: String,
     tool_input: serde_json::Map<String, Value>,
+    /// Where the tool would run. Claude may have changed it.
+    cwd: Option<PathBuf>,
 }
 
 /// Everything that the threads of the connections share.
 struct PermissionDesk {
     secret: String,
     access: AgentAccess,
+    /// The folder of the task.
+    folder: PathBuf,
     events: SyncSender<AgentEvent>,
     cancel: CancelToken,
     is_closed: Arc<AtomicBool>,
@@ -327,6 +368,17 @@ impl PermissionDesk {
             .is_ok_and(|line| line == format!("POST /{} HTTP/1.1", self.secret))
     }
 
+    /// What the user sees: the input of the tool, and also the folder when it is not the one of the
+    /// task, because the same command does another thing there.
+    fn details_of(&self, input: &HookInput) -> Value {
+        match &input.cwd {
+            Some(cwd) if !is_same_folder(cwd, &self.folder) => {
+                json!({ "cwd": cwd, "tool_input": input.tool_input })
+            }
+            _ => json!(input.tool_input),
+        }
+    }
+
     /// Asks the user, unless the task is read-only.
     fn decide(&self, input: HookInput) -> Answer {
         let deadline = Instant::now() + self.waits.decision;
@@ -344,8 +396,7 @@ impl PermissionDesk {
 
         // The agent can read its own arguments, where the secret is.
         // Replaced in the final text, so no field can disappear from what the user sees.
-        let details =
-            format!("{:#}", Value::Object(input.tool_input)).replace(&self.secret, HIDDEN_TEXT);
+        let details = format!("{:#}", self.details_of(&input)).replace(&self.secret, HIDDEN_TEXT);
         let (reply, decision) = sync_channel(1);
         let event = AgentEvent::Permission(PermissionRequest {
             tool: input.tool_name,
@@ -357,6 +408,14 @@ impl PermissionDesk {
         } else {
             Answer::NotDecided
         }
+    }
+}
+
+/// Whether both are the same folder, written in any way. A folder that cannot be found is another one.
+fn is_same_folder(one: &Path, other: &Path) -> bool {
+    match (one.canonicalize(), other.canonicalize()) {
+        (Ok(one), Ok(other)) => one == other,
+        _ => false,
     }
 }
 
@@ -427,7 +486,7 @@ fn read_hook_input(request: &mut impl BufRead) -> Option<HookInput> {
     if u64::try_from(read).ok()? != length {
         return None;
     }
-    serde_json::from_slice(&body).ok()
+    parse_json(&body).ok()
 }
 
 /// Reads the headers until the empty line that ends them.
@@ -457,6 +516,7 @@ fn send_response(mut stream: &TcpStream, response: &str) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agents::AgentMode;
 
     const DEADLINE: Duration = Duration::from_secs(5);
     /// Much less than the waits of the server, so it proves that something interrupted them.
@@ -480,7 +540,15 @@ mod tests {
     fn start_with(access: AgentAccess, waits: Waits, waiting_events: usize) -> Setup {
         let (sender, events) = sync_channel(waiting_events);
         let cancel = CancelToken::new();
-        let server = HookServer::start_with_waits(access, sender, cancel.clone(), waits)
+        let task = AgentTask {
+            prompt: String::new(),
+            cwd: std::env::temp_dir(),
+            model: None,
+            access,
+            mode: AgentMode::Automatic,
+            use_mcp_servers: false,
+        };
+        let server = HookServer::start_with_waits(&task, sender, cancel.clone(), waits)
             .expect("the server should start");
         Setup {
             server,
@@ -600,6 +668,34 @@ mod tests {
         assert_eq!(details, input);
     }
 
+    /// Claude may change its folder without a request, and the same command does another thing there.
+    #[test]
+    fn the_user_sees_the_folder_when_it_is_not_the_one_of_the_task() {
+        let setup = start(AgentAccess::CanEdit);
+        let details_in = |cwd: Value| {
+            let input = json!({
+                "tool_name": "Bash", "tool_input": { "command": "rm -rf ./*" }, "cwd": cwd,
+            });
+            let _client = setup.post(input.to_string().as_bytes());
+            let details = setup.next_permission().details;
+            serde_json::from_str::<Value>(&details).expect("JSON details")
+        };
+        let task_folder = std::env::temp_dir();
+        let same_folder = task_folder.join(".").join("");
+        let another = task_folder.parent().expect("a parent");
+        let command = json!({ "command": "rm -rf ./*" });
+
+        for same in [json!(null), json!(task_folder), json!(same_folder)] {
+            assert_eq!(details_in(same.clone()), command, "{same}");
+        }
+        for other in [json!(another), json!(task_folder.join("missing folder"))] {
+            assert_eq!(
+                details_in(other.clone()),
+                json!({ "cwd": other, "tool_input": command })
+            );
+        }
+    }
+
     /// The agent can read its own arguments, where the address is.
     #[test]
     fn the_details_do_not_show_the_secret() {
@@ -670,6 +766,7 @@ mod tests {
         let desk = PermissionDesk {
             secret: "secret".to_owned(),
             access: AgentAccess::CanEdit,
+            folder: PathBuf::new(),
             events,
             cancel: cancel.clone(),
             is_closed: Arc::new(AtomicBool::new(false)),
@@ -815,6 +912,18 @@ mod tests {
         assert!(response.starts_with("HTTP/1.1 404 "), "{response}");
     }
 
+    /// Claude cuts long texts, and the cut may leave half of a character.
+    #[test]
+    fn a_request_with_half_of_a_character_is_shown() {
+        let setup = start(AgentAccess::CanEdit);
+        let _client =
+            setup.post(br#"{"tool_name":"Bash","tool_input":{"command":"echo \ud83d; ls"}}"#);
+
+        let details = setup.next_permission().details;
+
+        assert!(details.contains("echo \u{fffd}; ls"), "{details}");
+    }
+
     #[test]
     fn hook_denies_a_body_that_it_cannot_read() {
         let setup = start_with(AgentAccess::CanEdit, SHORT_WAITS, 8);
@@ -907,20 +1016,17 @@ mod tests {
         let address = setup.server.address;
         assert!(address.ip().is_loopback());
 
-        let settings = settings_of(&setup.server, AgentAccess::CanEdit);
-
-        assert_eq!(
-            settings,
-            json!({
-                "env": { "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1" },
-                "hooks": { "PermissionRequest": [{ "matcher": "*", "hooks": [{
+        for access in [AgentAccess::ReadOnly, AgentAccess::CanEdit] {
+            assert_eq!(
+                settings_of(&setup.server, access)["hooks"],
+                json!({ "PermissionRequest": [{ "matcher": "*", "hooks": [{
                     "type": "http",
                     "url": format!("http://127.0.0.1:{}/{secret}", address.port()),
                     "timeout": 600,
                     "onFailure": "block",
-                }] }] },
-            })
-        );
+                }] }] })
+            );
+        }
     }
 
     fn settings_of(server: &HookServer, access: AgentAccess) -> Value {
@@ -928,18 +1034,47 @@ mod tests {
     }
 
     #[test]
-    fn a_read_only_task_cannot_read_secret_files() {
+    fn no_task_reads_secret_files_or_files_outside_of_the_project() {
         let server = start(AgentAccess::ReadOnly).server;
+        for access in [AgentAccess::ReadOnly, AgentAccess::CanEdit] {
+            let permissions = &settings_of(&server, access)["permissions"];
 
-        let read_only = settings_of(&server, AgentAccess::ReadOnly);
-        let can_edit = settings_of(&server, AgentAccess::CanEdit);
+            let rules = permissions["deny"].as_array().expect("rules");
+            assert_eq!(rules.len(), SECRET_FILE_PATTERNS.len());
+            assert!(rules.contains(&json!("Read(//**/.env)")), "{rules:?}");
+            assert!(rules.contains(&json!("Read(//**/*.pem)")), "{rules:?}");
+            assert_eq!(permissions["blockReadsOutsideWorkingDirectories"], true);
+        }
+    }
 
-        let rules = read_only["permissions"]["deny"].as_array().expect("rules");
-        assert_eq!(rules.len(), SECRET_FILE_PATTERNS.len());
-        assert!(rules.contains(&json!("Read(//**/.env)")), "{rules:?}");
-        assert!(rules.contains(&json!("Read(//**/*.pem)")), "{rules:?}");
-        assert_eq!(read_only["hooks"], can_edit["hooks"]);
-        assert_eq!(read_only["env"], can_edit["env"]);
+    #[test]
+    fn a_task_that_edits_asks_before_it_changes_something_outside_of_the_computer() {
+        let server = start(AgentAccess::CanEdit).server;
+        let rules_of = |access| settings_of(&server, access)["permissions"]["ask"].clone();
+
+        assert_eq!(
+            rules_of(AgentAccess::CanEdit),
+            json!([
+                "Bash(git push *)",
+                "Bash(gh *)",
+                "PowerShell(git push *)",
+                "PowerShell(gh *)",
+            ])
+        );
+        // It has no tool that runs commands.
+        assert_eq!(rules_of(AgentAccess::ReadOnly), Value::Null);
+    }
+
+    #[test]
+    fn no_task_leaves_anything_running_remembered_or_published() {
+        let server = start(AgentAccess::CanEdit).server;
+        for access in [AgentAccess::ReadOnly, AgentAccess::CanEdit] {
+            let settings = settings_of(&server, access);
+
+            assert_eq!(settings["env"]["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"], "1");
+            assert_eq!(settings["autoMemoryEnabled"], false);
+            assert_eq!(settings["enableArtifact"], false);
+        }
     }
 
     /// Claude puts the address of a hook that failed in its messages (see `hook_failure_run.jsonl`).
