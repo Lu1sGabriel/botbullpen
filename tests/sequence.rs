@@ -13,9 +13,10 @@ use botbullpen::agents::{
     ClaudeAgent, Decision, GeminiAgent, PermissionRequest,
 };
 use botbullpen::orchestration::{
-    AgentFailure, GitChange, LARGEST_DIFF_BYTES, LARGEST_PROMPT_BYTES, NotShown, NotShownReason,
-    RecordError, ReviewFailure, Role, RoleAssignment, RunEvent, RunFailure, RunOutcome,
-    RunSettings, SettingsError, SnapshotError, Unreviewed, run_sequence,
+    AgentFailure, Baseline, Evidence, GitChange, LARGEST_DIFF_BYTES, LARGEST_PROMPT_BYTES,
+    NotShown, NotShownReason, RecordError, Review, ReviewFailure, Role, RoleAssignment, RunEvent,
+    RunFailure, RunOutcome, RunReport, RunSettings, SettingsError, SnapshotError, Unreviewed,
+    Verdict, run_sequence,
 };
 
 #[expect(
@@ -169,7 +170,7 @@ fn settings_for(implementers: usize, reviewers: usize) -> RunSettings {
 /// A run in another thread, so that a run that never ends fails the test instead of hanging it.
 struct StartedRun {
     events: Receiver<RunEvent>,
-    outcome: Receiver<RunOutcome>,
+    run_report: Receiver<RunReport>,
     cancel: CancelToken,
     diary: Arc<Mutex<Diary>>,
 }
@@ -183,16 +184,24 @@ impl StartedRun {
         }
     }
 
-    /// The outcome, without reading any event.
-    fn outcome(&self) -> RunOutcome {
-        self.outcome
+    /// What the run returns, without reading any event.
+    fn run_report(&self) -> RunReport {
+        self.run_report
             .recv_timeout(DEADLINE)
             .expect("the run should end")
     }
 
+    fn outcome(&self) -> RunOutcome {
+        self.run_report().outcome
+    }
+
     fn finish(self) -> Report {
         let events: Vec<RunEvent> = std::iter::from_fn(|| self.next_event()).collect();
-        let outcome = self.outcome();
+        let RunReport {
+            outcome,
+            evidence,
+            baseline,
+        } = self.run_report();
         assert!(
             matches!(events.last(), Some(RunEvent::Finished(last)) if *last == outcome),
             "{events:?}"
@@ -200,14 +209,19 @@ impl StartedRun {
         let diary = std::mem::take(&mut *self.diary.lock().unwrap());
         Report {
             outcome,
+            evidence,
+            baseline,
             events,
             diary,
         }
     }
 }
 
+/// What the run returned, together with what the listener and the agents saw.
 struct Report {
     outcome: RunOutcome,
+    evidence: Evidence,
+    baseline: Option<Baseline>,
     events: Vec<RunEvent>,
     diary: Diary,
 }
@@ -309,16 +323,16 @@ fn start_agents(
     agents: impl Fn(AgentKind) -> Arc<dyn Agent> + Send + 'static,
 ) -> StartedRun {
     let (event_sender, events) = sync_channel(1);
-    let (outcome_sender, outcome) = sync_channel(1);
+    let (report_sender, run_report) = sync_channel(1);
     let started = StartedRun {
         events,
-        outcome,
+        run_report,
         cancel: cancel.clone(),
         diary,
     };
     let project = project.to_owned();
     thread::spawn(move || {
-        let outcome = run_sequence(
+        let run_report = run_sequence(
             REQUEST,
             &project,
             &settings,
@@ -326,9 +340,9 @@ fn start_agents(
             &event_sender,
             &cancel,
         );
-        // Before the channel closes, so a closed channel means that the outcome is there.
-        outcome_sender
-            .send(outcome)
+        // Before the channel closes, so a closed channel means that the report is there.
+        report_sender
+            .send(run_report)
             .expect("the test should be waiting");
     });
     started
@@ -595,6 +609,13 @@ fn failed_reviewer_means_review_did_not_happen() {
     );
     assert_eq!(report.recorded("review-2.md"), APPROVAL);
     assert!(!report.has_recorded("review-1.md"));
+    let answered: Vec<(usize, Verdict)> = report
+        .evidence
+        .reviews
+        .iter()
+        .map(|review| (review.reviewer, review.verdict))
+        .collect();
+    assert_eq!(answered, [(2, Verdict::Approved), (3, Verdict::Missing)]);
     assert_eq!(
         report.recorded("verdict.txt"),
         "review_did_not_happen: reviewer_failed\n\
@@ -691,6 +712,144 @@ fn failed_implementer_stops_before_review() {
     );
 }
 
+/// The first reviewer ends last, so the order is the one of the settings.
+#[test]
+fn the_report_has_plan_diff_answers_and_reviews() {
+    let repository = new_repository();
+    let (second_ended, wait_for_second) = sync_channel(1);
+    let wait_for_second = Mutex::new(wait_for_second);
+
+    let report = run(
+        repository.path(),
+        settings_for(2, 2),
+        move |call| match call.role {
+            "implementer-1" | "implementer-2" => {
+                succeed(call)?;
+                Ok(format!("done by {}", call.role))
+            }
+            "reviewer-1" => {
+                let second = wait_for_second.lock().unwrap();
+                second.recv_timeout(DEADLINE).unwrap();
+                succeed(call)
+            }
+            "reviewer-2" => {
+                second_ended.send(()).unwrap();
+                Ok(REJECTION.to_owned())
+            }
+            _ => succeed(call),
+        },
+    );
+
+    assert_eq!(report.outcome, RunOutcome::Rejected(Unreviewed::default()));
+    assert_eq!(report.evidence.plan.as_deref(), Some(PLAN));
+    let diff = report.evidence.diff.as_deref().unwrap();
+    assert!(diff.contains("+++ b/implementer-1.txt"), "{diff}");
+    assert!(diff.contains("+++ b/implementer-2.txt"), "{diff}");
+    assert_eq!(report.recorded("changes.diff"), diff);
+    assert_eq!(
+        report.evidence.implementer_answers,
+        ["done by implementer-1", "done by implementer-2"]
+    );
+    assert_eq!(
+        report.evidence.reviews,
+        [
+            Review {
+                reviewer: 1,
+                text: APPROVAL.to_owned(),
+                verdict: Verdict::Approved,
+            },
+            Review {
+                reviewer: 2,
+                text: REJECTION.to_owned(),
+                verdict: Verdict::Rejected,
+            },
+        ]
+    );
+    assert!(report.baseline.is_some());
+}
+
+#[test]
+fn a_failed_implementer_leaves_the_diff_of_what_was_done() {
+    let repository = new_repository();
+
+    let report = run(repository.path(), settings_for(2, 1), |call| {
+        if call.role == "implementer-2" {
+            call.write("half.txt", "half of the work\n");
+            return fail("no more quota");
+        }
+        succeed(call)
+    });
+
+    assert_eq!(
+        report.outcome,
+        run_failed(failure(Role::Implementer(2), "no more quota"))
+    );
+    let diff = report.evidence.diff.as_deref().unwrap();
+    assert!(diff.contains("+++ b/half.txt"), "{diff}");
+    assert_eq!(report.recorded("changes.diff"), diff);
+    assert_eq!(report.evidence.implementer_answers, ["done"]);
+    assert_eq!(report.evidence.reviews, []);
+    assert!(report.baseline.is_some());
+}
+
+#[test]
+fn the_evidence_does_not_come_from_the_folder_of_the_record() {
+    let repository = new_repository();
+
+    let report = run(repository.path(), settings_for(1, 1), |call| {
+        let plan = record_in(&call.task.cwd).join("plan.md");
+        if call.role != "orchestrator" {
+            fs::write(plan, "another plan").unwrap();
+        }
+        succeed(call)
+    });
+
+    assert_eq!(report.outcome, approved());
+    assert_eq!(report.evidence.plan.as_deref(), Some(PLAN));
+}
+
+#[test]
+fn a_run_that_did_not_start_has_no_evidence_and_no_baseline() {
+    let repository = new_repository();
+    let outside_of_git = TemporaryFolder::new();
+    let cases = [
+        (repository.path(), settings_for(0, 1)),
+        (outside_of_git.path(), settings_for(1, 1)),
+    ];
+    for (project, settings) in cases {
+        let report = run(project, settings, succeed);
+
+        assert!(
+            matches!(report.outcome, RunOutcome::Failed(..)),
+            "{:?}",
+            report.outcome
+        );
+        assert_eq!(report.evidence.plan, None);
+        assert_eq!(report.evidence.diff, None);
+        assert_eq!(report.evidence.implementer_answers, NO_STEPS);
+        assert_eq!(report.evidence.reviews, []);
+        assert!(report.baseline.is_none());
+    }
+}
+
+#[test]
+fn a_stopped_run_keeps_the_plan() {
+    let repository = new_repository();
+
+    let report = run(repository.path(), settings_for(1, 1), |call| {
+        if call.role == "implementer-1" {
+            call.cancel.cancel();
+            return call.wait_for_cancel();
+        }
+        succeed(call)
+    });
+
+    assert_eq!(report.outcome, RunOutcome::Stopped);
+    assert_eq!(report.evidence.plan.as_deref(), Some(PLAN));
+    assert_eq!(report.evidence.implementer_answers, NO_STEPS);
+    assert!(report.baseline.is_some());
+}
+
 #[test]
 fn an_empty_plan_fails_the_run() {
     let repository = new_repository();
@@ -723,6 +882,7 @@ fn empty_diff_skips_review() {
     );
     assert!(!report.has_run("reviewer-1"));
     assert_eq!(report.recorded("verdict.txt"), "nothing_changed");
+    assert_eq!(report.evidence.diff, None);
 }
 
 #[test]
@@ -744,7 +904,9 @@ fn a_diff_too_large_for_a_reviewer_is_not_reviewed() {
 
         assert_eq!(report.has_run("reviewer-1"), is_reviewed);
         assert_eq!(report.has_run("reviewer-2"), is_reviewed);
-        assert!(report.recorded("changes.diff").len() > size);
+        let diff = report.evidence.diff.as_deref().unwrap();
+        assert!(diff.len() > size);
+        assert_eq!(report.recorded("changes.diff"), diff);
         let (outcome, verdict) = if is_reviewed {
             (approved(), "approved")
         } else {
@@ -1204,7 +1366,7 @@ fn outcome_without_agents_for(
             diary: Arc::clone(&diary),
         })
     };
-    let outcome = run_sequence(
+    let run_report = run_sequence(
         request,
         project,
         settings,
@@ -1213,7 +1375,7 @@ fn outcome_without_agents_for(
         &CancelToken::new(),
     );
     assert_eq!(diary.lock().unwrap().steps, NO_STEPS);
-    outcome
+    run_report.outcome
 }
 
 #[test]

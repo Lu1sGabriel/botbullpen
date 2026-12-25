@@ -74,8 +74,55 @@ pub enum RunEvent {
         role: Role,
         event: AgentEvent,
     },
-    /// The last event, with the same outcome that [`run_sequence`] returns.
+    /// The last event, with the same outcome as the report that [`run_sequence`] returns.
     Finished(RunOutcome),
+}
+
+/// What a run gives back: how it ended, and what a screen shows to prove it.
+#[derive(Debug)]
+pub struct RunReport {
+    pub outcome: RunOutcome,
+    /// What is known until the run ended, whatever the outcome is.
+    pub evidence: Evidence,
+    /// It exists whenever a snapshot of the project was taken.
+    pub baseline: Option<Baseline>,
+}
+
+/// What the agents answered and changed. It comes from the memory of the program, never from the folder
+/// of the record: the agents can write there.
+#[derive(Debug, Clone, Default)]
+pub struct Evidence {
+    pub plan: Option<String>,
+    /// `None` when there is none or it could not be made.
+    pub diff: Option<String>,
+    /// In the order of the queue, only the ones that did not fail.
+    pub implementer_answers: Vec<String>,
+    /// In the order of the settings, only the ones that answered.
+    pub reviews: Vec<Review>,
+}
+
+/// The whole answer of one reviewer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Review {
+    /// The number of the reviewer, the same as in [`Role::Reviewer`].
+    pub reviewer: usize,
+    pub text: String,
+    pub verdict: Verdict,
+}
+
+/// What a correction starts from. Its fields are private: only a run makes one.
+///
+/// The files of its snapshots stay in the temp directory of the system until it is dropped.
+#[expect(
+    dead_code,
+    reason = "a run already fills it, and correction runs, the next step of the plan, will read it"
+)]
+#[derive(Debug, Clone)]
+pub struct Baseline {
+    /// The one from before the agents worked.
+    first: Snapshot,
+    /// The most recent one of the run.
+    last: Snapshot,
 }
 
 /// How a run ended.
@@ -266,10 +313,35 @@ impl<Failure: Into<RunFailure>> From<Failure> for StepError {
     }
 }
 
-/// Runs the whole sequence in `project` and returns how it ended, which is also the last event.
+/// What is known at each moment of a run. The steps fill it as they go, so it also has what happened
+/// before a step that failed.
+#[derive(Default)]
+struct Findings {
+    unreviewed: Unreviewed,
+    evidence: Evidence,
+    baseline: Option<Baseline>,
+}
+
+impl Findings {
+    /// The first snapshot of a run stays, and each new one takes the place of the last.
+    fn keep_snapshot(&mut self, snapshot: &Snapshot) {
+        match &mut self.baseline {
+            Some(baseline) => baseline.last = snapshot.clone(),
+            None => {
+                self.baseline = Some(Baseline {
+                    first: snapshot.clone(),
+                    last: snapshot.clone(),
+                });
+            }
+        }
+    }
+}
+
+/// Runs the whole sequence in `project` and returns how it ended, which is also the last event, with
+/// the evidence.
 ///
-/// It blocks until every agent has ended, also after a cancel, which can take some seconds. The
-/// evidence goes to a new folder in `.botbullpen/runs/` of the project.
+/// It blocks until every agent has ended, also after a cancel, which can take some seconds. A copy of
+/// the evidence goes to a new folder in `.botbullpen/runs/` of the project.
 ///
 /// `events` needs a reader in another thread: while the channel is full, the run waits. A cancel
 /// interrupts that wait, and then the last events may be lost. The channel needs room for at least one
@@ -285,8 +357,8 @@ pub fn run_sequence(
     agents: &dyn Fn(AgentKind) -> Arc<dyn Agent>,
     events: &SyncSender<RunEvent>,
     cancel: &CancelToken,
-) -> RunOutcome {
-    let mut unreviewed = Unreviewed::default();
+) -> RunReport {
+    let mut findings = Findings::default();
     let outcome = match open_record(request, project, settings, agents, cancel) {
         Ok(record) => {
             let run = Run {
@@ -297,13 +369,17 @@ pub fn run_sequence(
                 cancel,
                 record: &record,
             };
-            let result = run.execute(agents, &mut unreviewed);
-            save_verdict(&record, settle(result, unreviewed, cancel))
+            let result = run.execute(agents, &mut findings);
+            save_verdict(&record, settle(result, findings.unreviewed, cancel))
         }
-        Err(error) => settle(Err(error), unreviewed, cancel),
+        Err(error) => settle(Err(error), findings.unreviewed, cancel),
     };
     tell_outcome(&outcome, events, cancel);
-    outcome
+    RunReport {
+        outcome,
+        evidence: findings.evidence,
+        baseline: findings.baseline,
+    }
 }
 
 /// The record is the first thing that the program writes in the folder, so a run that cannot start
@@ -412,31 +488,31 @@ impl Run<'_> {
     /// The first snapshot comes before the orchestrator: being read-only is a rule for the agents,
     /// and what one of them changes against it must reach the diff.
     ///
-    /// `unreviewed` always has what is known until then, also when a step fails.
-    fn execute(
-        &self,
-        agents: Agents,
-        unreviewed: &mut Unreviewed,
-    ) -> Result<Conclusion, StepError> {
+    /// `findings` always has what is known until then, also when a step fails.
+    fn execute(&self, agents: Agents, findings: &mut Findings) -> Result<Conclusion, StepError> {
         self.tell(RunEvent::RecordCreated(self.record.folder().to_owned()));
         self.record.write("request.txt", self.request)?;
         let before = take_snapshot(self.project, self.cancel)?;
+        findings.keep_snapshot(&before);
         let conventions = self.convention_files(&before);
 
         let plan = self.orchestrate(agents, &conventions)?;
-        let implemented = self.implement(agents, &plan, &conventions);
+        findings.evidence.plan = Some(plan.clone());
+        self.record.write("plan.md", &plan)?;
+
+        let answers = &mut findings.evidence.implementer_answers;
+        let implemented = self.implement(agents, &plan, &conventions, answers);
         if implemented.is_err() {
             // The failure of the agent tells more than one of here.
-            let _ = self.look_at_the_work(&before, unreviewed);
+            let _ = self.look_at_the_work(&before, findings);
         }
         implemented?;
 
-        let (after, changes) = self.look_at_the_work(&before, unreviewed)?;
+        let (after, changes) = self.look_at_the_work(&before, findings)?;
         self.refuse_unreviewed_staged_files(&before, &after, &after)?;
         if changes.diff.is_empty() {
             return Ok(Conclusion::NothingChanged);
         }
-        self.record.write("changes.diff", &changes.diff)?;
         if !changes.text_became_binary.is_empty() {
             return Err(StepError::NotReviewed(ReviewFailure::TextBecameBinary(
                 changes.text_became_binary,
@@ -448,8 +524,8 @@ impl Run<'_> {
 
         let material = ReviewMaterial {
             diff: &changes.diff,
-            not_shown: &unreviewed.not_shown,
-            git_changes: &unreviewed.git_changes,
+            not_shown: &findings.unreviewed.not_shown,
+            git_changes: &findings.unreviewed.git_changes,
             changed_instructions: &after
                 .changed_files_since(&before)
                 .into_iter()
@@ -458,23 +534,31 @@ impl Run<'_> {
             conventions: &self.convention_files(&after),
         };
         let reviews = self.review(agents, &material)?;
+        let verdicts = keep_reviews(reviews, &mut findings.evidence.reviews);
 
         let after_review = self.snapshot_since(&after)?;
-        *unreviewed = Unreviewed::between(&before, &after_review, &changes);
+        findings.keep_snapshot(&after_review);
+        findings.unreviewed = Unreviewed::between(&before, &after_review, &changes);
         self.refuse_unreviewed_staged_files(&before, &after, &after_review)?;
-        combine_reviews(reviews, !after.has_the_same_files(&after_review))
+        combine_reviews(verdicts, !after.has_the_same_files(&after_review))
     }
 
-    /// The second snapshot, and what changed since the first one.
+    /// The second snapshot, and what changed since the first one. The diff is saved here, so the work of
+    /// an implementer that failed also leaves one.
     fn look_at_the_work(
         &self,
         before: &Snapshot,
-        unreviewed: &mut Unreviewed,
+        findings: &mut Findings,
     ) -> Result<(Snapshot, Changes), StepError> {
         let after = self.snapshot_since(before)?;
-        *unreviewed = Unreviewed::between(before, &after, &Changes::default());
+        findings.keep_snapshot(&after);
+        findings.unreviewed = Unreviewed::between(before, &after, &Changes::default());
         let changes = changes_between(before, &after, self.cancel).map_err(not_reviewed)?;
-        *unreviewed = Unreviewed::between(before, &after, &changes);
+        findings.unreviewed = Unreviewed::between(before, &after, &changes);
+        if !changes.diff.is_empty() {
+            findings.evidence.diff = Some(changes.diff.clone());
+            self.record.write("changes.diff", &changes.diff)?;
+        }
         Ok((after, changes))
     }
 
@@ -528,16 +612,17 @@ impl Run<'_> {
         if plan.trim().is_empty() {
             return Err(RunFailure::EmptyPlan.into());
         }
-        self.record.write("plan.md", &plan)?;
         Ok(plan)
     }
 
-    /// One at a time, because they all edit the same folder.
+    /// One at a time, because they all edit the same folder. Each answer goes to `answers` at once, so
+    /// the ones from before a failure stay.
     fn implement(
         &self,
         agents: Agents,
         plan: &str,
         conventions: &BTreeSet<String>,
+        answers: &mut Vec<String>,
     ) -> Result<(), StepError> {
         let total = self.settings.implementers.len();
         for (number, assignment) in (1..).zip(&self.settings.implementers) {
@@ -549,11 +634,12 @@ impl Run<'_> {
                 position,
                 conventions,
             )?;
-            self.run_agent(&Job {
+            let answer = self.run_agent(&Job {
                 role: Role::Implementer(number),
                 agent: agents(assignment.agent),
                 task: self.task(assignment, AgentAccess::CanEdit, prompt),
             })?;
+            answers.push(answer);
         }
         Ok(())
     }
@@ -563,7 +649,7 @@ impl Run<'_> {
         &self,
         agents: Agents,
         material: &ReviewMaterial,
-    ) -> Result<Vec<Result<Verdict, StepError>>, StepError> {
+    ) -> Result<Vec<Result<Review, StepError>>, StepError> {
         let mut jobs = Vec::with_capacity(self.settings.reviewers.len());
         for (number, assignment) in (1..).zip(&self.settings.reviewers) {
             let prompt = reviewer_prompt(&assignment.instructions, self.request, material)?;
@@ -600,10 +686,14 @@ impl Run<'_> {
 
     /// The review is saved only at the end of the run: another reviewer that is still working could read
     /// it and repeat its verdict.
-    fn review_once(&self, number: usize, job: &Job) -> Result<Verdict, StepError> {
-        let review = self.run_agent(job)?;
-        self.record.keep(&format!("review-{number}.md"), &review);
-        Ok(parse_verdict(&review))
+    fn review_once(&self, reviewer: usize, job: &Job) -> Result<Review, StepError> {
+        let text = self.run_agent(job)?;
+        self.record.keep(&format!("review-{reviewer}.md"), &text);
+        Ok(Review {
+            reviewer,
+            verdict: parse_verdict(&text),
+            text,
+        })
     }
 
     fn task(&self, assignment: &RoleAssignment, access: AgentAccess, prompt: String) -> AgentTask {
@@ -690,6 +780,22 @@ fn no_thread(error: &io::Error) -> StepError {
 
 fn failed(role: Role, error: AgentError) -> StepError {
     AgentFailure { role, error }.into()
+}
+
+/// Moves the reviews to `kept`, and leaves what decides the outcome: the verdicts and the failures.
+fn keep_reviews(
+    reviews: Vec<Result<Review, StepError>>,
+    kept: &mut Vec<Review>,
+) -> Vec<Result<Verdict, StepError>> {
+    reviews
+        .into_iter()
+        .map(|review| {
+            let review = review?;
+            let verdict = review.verdict;
+            kept.push(review);
+            Ok(verdict)
+        })
+        .collect()
 }
 
 /// Joins what the reviewers answered. A reviewer that failed counts as one without a verdict.

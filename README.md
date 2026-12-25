@@ -204,7 +204,9 @@ não são achados, e este exemplo não tem opção para informar o caminho.
   Claude, você tem cerca de 10 minutos para responder.
 - O que você editar no projeto durante a execução é visto como feito pelos agentes; durante a revisão,
   invalida a revisão.
-- Se o implementador falhar ou você parar antes da revisão, o que já foi feito fica no projeto.
+- Se o implementador falhar ou você parar antes da revisão, o que já foi feito fica no projeto. Quando ele
+  falha, o diff do que foi feito fica em `changes.diff`, se der para fazê-lo; quando você para com ele ainda
+  trabalhando, não há esse arquivo.
 - Depois de cada resposta, ou de um erro informado pelo agente (cota esgotada, por exemplo), o programa
   consulta os limites de uso da conta: são 3 a 5 segundos a mais por agente, no máximo 10. Sem resposta, o limite não aparece.
 - Com proxy (`HTTP_PROXY` ou `HTTPS_PROXY`), defina também `NO_PROXY=127.0.0.1`: os pedidos de

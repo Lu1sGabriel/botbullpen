@@ -181,12 +181,13 @@ fn run(screen: &mut impl Write, options: &Options) -> Result<RunOutcome, String>
             can_ask,
         };
         let record = follow(screen, events, &keyboard);
-        let outcome = run.join().unwrap_or_else(|_| {
-            RunOutcome::Failed(
+        let outcome = match run.join() {
+            Ok(report) => report.outcome,
+            Err(_) => RunOutcome::Failed(
                 RunFailure::Other("the run thread panicked".to_owned()),
                 Unreviewed::default(),
-            )
-        });
+            ),
+        };
         Ok::<_, String>((outcome, record))
     })?;
 
@@ -282,7 +283,7 @@ fn follow(
                 answer(screen, role, request, keyboard, questions);
             }
             RunEvent::Agent { role, event } => say(screen, &describe(role, &event)),
-            // The outcome is also what `run_sequence` returns.
+            // The outcome is also in what `run_sequence` returns.
             RunEvent::Finished(_) => {}
         }
     }

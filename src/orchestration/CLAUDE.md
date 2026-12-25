@@ -6,8 +6,9 @@ A sequência fixa do programa (orquestrar, implementar, revisar) e o que o usuá
 ## O que faz
 - `sequence.rs`: `run_sequence`, a execução inteira. A ordem é: conferir escolhas, pedido, caminho e Git,
   criar a pasta do registro, primeira foto, orquestrador, implementadores um por vez, segunda foto, diff,
-  revisores em paralelo, terceira foto, resultado. Também define os eventos (`RunEvent`) e os resultados
-  (`RunOutcome`) que a tela recebe.
+  revisores em paralelo, terceira foto, resultado. Também define os eventos (`RunEvent`) e o que a execução
+  devolve à tela (`RunReport`): o resultado (`RunOutcome`), as provas (`Evidence`) e de onde uma correção
+  parte (`Baseline`).
 - `prompts.rs`: o texto que cada papel recebe, em pt-BR. Começa com as instruções escolhidas pelo
   usuário; as frases fixas são do programa.
 - `run_record.rs`: as provas de cada execução, em `.botbullpen/runs/<segundos-unix>/` no projeto:
@@ -77,7 +78,7 @@ Quem garante a ordem dos papéis é o programa, não a memória de um agente.
   eventos em outra thread. O canal precisa de lugar para pelo menos um evento. Se ninguém mais ouve, a
   execução para no próximo evento, como em um cancelamento: ninguém veria o que os agentes fazem. Um
   pedido de permissão que ninguém recebe é negado. `Finished` é o último evento; depois de um cancelamento,
-  com o canal cheio, ele pode se perder, mas o resultado também é o retorno da função.
+  com o canal cheio, ele pode se perder, mas o resultado também está no retorno da função.
 - Os arquivos de convenção (`CLAUDE.md` em qualquer pasta do projeto e `.claude/rules/**/*.md`) vão no
   prompt pelo nome, ou o prompt diz que não há nenhum. Orquestrador e implementadores os seguem. O revisor
   só os usa como critério, porque um implementador ou um repositório baixado pode escrever neles; ele
@@ -95,6 +96,11 @@ Quem garante a ordem dos papéis é o programa, não a memória de um agente.
 - As revisões são a exceção: só vão para o disco no fim, também depois de uma falha ou de um cancelamento.
   Antes disso, um revisor poderia ler a resposta de outro. Limite: se o BotBullpen for fechado à força
   durante a revisão, as que já tinham terminado se perdem.
+- `Evidence` tem o plano, o diff, as respostas dos implementadores e as revisões até onde a execução chegou,
+  também quando ela falha ou é cancelada. Vem da memória, nunca da pasta do registro, onde os agentes podem
+  escrever: a tela não deve ler o registro para mostrar as provas.
+- `Baseline` existe sempre que houve uma foto: a primeira e a mais recente da execução. Enquanto alguém
+  guarda uma, os arquivos dessas fotos continuam na pasta temporária do sistema.
 - O registro nunca segue um link (link simbólico ou junção do Windows): `.botbullpen`, `runs` e a pasta da
   execução têm de ser pastas de verdade, conferidas na criação e antes de cada gravação. Um repositório
   clonado pode trazer um link, e um agente pode criar um. No começo, isso impede a execução sem rodar
@@ -105,8 +111,9 @@ Quem garante a ordem dos papéis é o programa, não a memória de um agente.
 - Limite: o que o usuário editar durante a execução é visto como feito pelos agentes; durante a revisão, é
   visto como feito pelo revisor e a invalida.
 - Limite: revisor que falhou não deixa `review-<n>.md`. Se outro reprovar, a falha só aparece nos eventos.
-- Limite: se um implementador falhar ou a execução for cancelada antes da segunda foto, não há
-  `changes.diff`: o que já foi feito fica no projeto.
+- Se um implementador falhar, o que já foi feito fica no projeto, e o diff disso vai para `changes.diff` e
+  `Evidence`. Limite: não há diff se a segunda foto ou ele não puderem ser feitos (o resultado continua
+  sendo a falha do implementador), nem se a execução for cancelada antes disso.
 - Nenhum papel tem quem responda perguntas durante a execução: o prompt diz isso, e pede para contar o que
   ficou de fora. O revisor é instruído a não abrir `.git` (o `agy` encerra o turno quando a leitura é
   negada), a não dizer que o commit ou o push foram feitos ou conferidos e a só reprovar pelo pedido, por defeito ou pelas convenções listadas.
