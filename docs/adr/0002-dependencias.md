@@ -10,8 +10,9 @@ Data: 24/12/2026. Situação: aceito (as quatro foram aprovadas pelo usuário).
 | `thiserror` | 2.0.24 | Declarar os erros do núcleo | Só gera o código de `Display` e `Error` |
 | `getrandom` | 0.4.4 | Gerar o caminho aleatório do hook local de permissão | Aleatoriedade segura vem do sistema operacional |
 
-`getrandom` ainda não é usada pelo código, e `serde_json` só é usada nos testes; o uso em produção
-vem com os adaptadores. Até lá o Cargo avisa `unused dependency`.
+`getrandom` gera o caminho secreto do hook local e o código das marcas que separam os textos nos
+prompts. `serde_json` lê e escreve as mensagens dos agentes nos adaptadores, e o exemplo de console a
+usa para mostrar os detalhes de um pedido.
 
 ## O que foi conferido
 | | `serde` | `serde_json` | `thiserror` | `getrandom` |

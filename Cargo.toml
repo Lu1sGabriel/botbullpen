@@ -32,3 +32,8 @@ lto = "fat"
 codegen-units = 1
 strip = "symbols"
 overflow-checks = true
+
+[[example]]
+name = "run_in_console"
+# Without it, `cargo test` only builds the example and skips its tests.
+test = true

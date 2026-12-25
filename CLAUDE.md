@@ -10,8 +10,9 @@ Para o usuário acompanhar e conferir os agentes com o mouse, sem depender de te
 de um agente.
 
 ## Situação
-O núcleo está em construção, seguindo `docs/superpowers/plans/2026-12-24-botbullpen-core.md`
-(desenho em `docs/superpowers/specs/2026-12-24-botbullpen-design.md`). Ainda não há tela.
+O núcleo está pronto (plano em `docs/superpowers/plans/2026-12-24-botbullpen-core.md`, desenho em
+`docs/superpowers/specs/2026-12-24-botbullpen-design.md`), com um exemplo de console para testá-lo
+(`examples/run_in_console.rs`, ver o README). Ainda não há tela.
 
 ## Regras do projeto
 - Código em inglês; documentação e textos da tela em pt-BR.
