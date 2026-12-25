@@ -3,17 +3,21 @@
 mod git_command;
 mod git_state;
 mod hidden_items;
+mod private_repository;
+mod project_walk;
 mod prompts;
 mod repository;
 mod run_record;
 mod sequence;
 mod settings;
 mod snapshot_changes;
-mod temporary_index;
+mod snapshot_files;
+mod staged_content;
+mod temporary_folder;
 mod verdict;
 mod workspace_snapshot;
 
-pub use crate::secret_files::{SECRET_FILE_PATTERNS, git_exclude_pathspecs};
+pub use crate::secret_files::SECRET_FILE_PATTERNS;
 pub use git_state::GitChange;
 pub use hidden_items::{NotShown, NotShownReason};
 pub use run_record::RecordError;
@@ -22,6 +26,7 @@ pub use sequence::{
     RunFailure, RunOutcome, Unreviewed, run_sequence,
 };
 pub use settings::{RoleAssignment, RunSettings, SettingsError};
-pub use snapshot_changes::{Changes, changes_between, unreviewed_staged_files};
+pub use snapshot_changes::{Changes, changes_between};
+pub use staged_content::unreviewed_staged_files;
 pub use verdict::{Verdict, combine_verdicts, parse_verdict};
 pub use workspace_snapshot::{Snapshot, SnapshotError, take_snapshot, take_snapshot_since};

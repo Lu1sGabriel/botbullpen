@@ -19,19 +19,20 @@ A sequência fixa do programa (orquestrar, implementar, revisar) e o que o usuá
 - `verdict.rs`: lê o veredito na última linha não vazia da revisão (`APROVADO` ou `REPROVADO`,
   ignorando espaços e `*`) e junta os vereditos de todos os revisores: uma reprovação reprova, e
   aprovar exige todos. Revisão que também tem o veredito oposto sozinho em outra linha é sem veredito.
-- `../secret_files.rs`: a lista de arquivos de segredo e os pathspecs do git que os tiram de um comando
-  como `git diff`. Fica fora deste módulo porque `agents` também a usa.
+- `../secret_files.rs`: a lista de nomes de arquivos de segredo. Fica fora deste módulo porque `agents`
+  também a usa.
 - `workspace_snapshot.rs`: a foto do repositório (`take_snapshot` antes, `take_snapshot_since` depois, a
-  partir da anterior). É uma árvore do Git mais o que a árvore não tem: itens escondidos, situação do Git
-  e configuração do repositório.
-- `temporary_index.rs`: a cópia do índice do usuário onde a árvore é montada, em uma pasta temporária
-  sempre apagada.
-- `hidden_items.rs`: o que está no projeto e nenhuma foto mostra (`NotShown`), só com nome, tamanho e
-  data. Também acha os atalhos de pasta que o Git seguiria.
-- `git_state.rs`: branch, commit, referências e o que está preparado para o commit (`GitChange`).
-- `repository.rs`: onde está o repositório e a configuração dele que pode mudar uma foto ou rodar um
-  comando.
-- `snapshot_changes.rs`: `changes_between` (o diff e o que ele não mostra) e `unreviewed_staged_files`.
+  partir da anterior): os arquivos com o conteúdo, os itens escondidos e a situação do Git.
+- `project_walk.rs`: percorre as pastas do projeto e separa o que entra na foto do que só é listado.
+- `snapshot_files.rs`: lê os arquivos e os guarda em um pacote do Git.
+- `private_repository.rs`: o repositório Git do próprio programa, onde as fotos ficam e o diff é feito.
+- `temporary_folder.rs`: as pastas do programa na pasta temporária do sistema, uma por foto ou comando.
+- `hidden_items.rs`: o que está no projeto e nenhuma foto mostra (`NotShown`), só com nome, tamanho e data.
+- `repository.rs`: o repositório do usuário, de onde só saem listas: raiz, regras de ignorados, arquivos
+  versionados que são ignorados, referências e configurações.
+- `git_state.rs`: o que mudou no Git (`GitChange`): commit, referências, índice, configurações e hooks.
+- `staged_content.rs`: `unreviewed_staged_files`, o que iria para o próximo commit sem ninguém ter visto.
+- `snapshot_changes.rs`: `changes_between`, o diff e o que ele não mostra.
 - `git_command.rs`: como todo `git` deste módulo roda: opções fixas, sem janela, encerrado no
   cancelamento. O `git` usado nunca vem do repositório do projeto (`GitNotFound` se só houver esse), com a
   mesma busca que acha os agentes.
@@ -50,18 +51,19 @@ Quem garante a ordem dos papéis é o programa, não a memória de um agente.
   ele mudar tem de aparecer no diff. Fora de um repositório Git, nenhum agente chega a rodar.
 - A terceira foto tem de ser igual à segunda. Se não for, a revisão não aconteceu, qualquer que seja a
   resposta: o que foi aprovado já não é o que está no projeto.
-- Um resultado aprovado, reprovado ou "nada mudou" leva `Unreviewed`: os itens que mudaram sem o conteúdo
-  aparecer no diff (`not_shown`) e o que mudou no Git (`git_changes`). A tela tem de mostrar os dois junto
-  do resultado: a aprovação vale só para o diff. Os revisores recebem a lista `not_shown` pelo nome.
-- A revisão não aconteceu (`ReviewFailure`) quando: a configuração do repositório mudou durante a execução;
-  um arquivo que era texto virou binário; o próximo commit teria um conteúdo que ninguém revisou; ou o
-  projeto não pôde ser lido depois do trabalho. O que os agentes fizeram continua no projeto.
+- Todo resultado, menos `Stopped`, leva `Unreviewed`: os itens que mudaram sem o conteúdo aparecer no diff
+  (`not_shown`) e o que mudou no Git (`git_changes`). A tela tem de mostrar os dois junto do resultado: a
+  aprovação vale só para o diff, e pode existir um commit mesmo sem revisão. Os revisores recebem as duas
+  listas.
+- A revisão não aconteceu (`ReviewFailure`) quando: um arquivo que era texto virou binário; o próximo commit
+  teria um conteúdo que ninguém revisou; ou o projeto não pôde ser lido depois do trabalho. O que os agentes
+  fizeram continua no projeto.
 - O usuário pode dar `fetch` ou trabalhar em outra branch, em outro worktree, durante a execução: isso é
-  contado em `git_changes`, não vira falha. O mesmo vale para um commit feito por um agente.
+  contado em `git_changes`, não vira falha. O mesmo vale para um commit feito por um agente e para uma
+  configuração ou um hook que mudou.
 - Cancelamento pedido antes de o resultado ser decidido dá sempre `Stopped`, mesmo que os agentes
   devolvam erro. `run_sequence` só retorna depois que todos os agentes terminaram, o que pode levar
-  alguns segundos. O `git` que estiver rodando é encerrado. No Windows, o que ele iniciou termina junto,
-  também quando ele acaba sozinho: um filtro não deixa nada rodando.
+  alguns segundos. O `git` que estiver rodando é encerrado.
 - Diff maior que `LARGEST_DIFF_BYTES` (400 KB) não vai para nenhum revisor: `DiffTooLarge`, com o
   `changes.diff` guardado. O valor é uma estimativa: a uns 4 bytes por token, ocupa cerca de metade de um
   contexto de 200 mil tokens. Nenhum prompt passa de `LARGEST_PROMPT_BYTES` (500 KB).
@@ -105,52 +107,56 @@ Quem garante a ordem dos papéis é o programa, não a memória de um agente.
 - Limite: revisor que falhou não deixa `review-<n>.md`. Se outro reprovar, a falha só aparece nos eventos.
 - Limite: se um implementador falhar ou a execução for cancelada antes da segunda foto, não há
   `changes.diff`: o que já foi feito fica no projeto.
-- A foto nunca altera o índice, a branch nem os commits do usuário. Ela só grava objetos soltos no
-  repositório, que o `git gc` apaga depois.
-- O índice temporário começa como cópia do índice do usuário: vazio, ele perderia arquivos versionados
-  que também estão no `.gitignore`. Os arquivos de segredo saem da cópia antes do `git add`.
-- A cópia recebe uma data de 1970, para o Git ler o conteúdo de todo arquivo. Com a data original, uma
-  edição que mantém o tamanho e a data não aparece. Isso custa a leitura de todos os arquivos a cada foto:
-  de 3 a 6 s com 20 mil arquivos, contra 0,3 s se confiasse na data.
-- Na cópia, os arquivos marcados com `assume-unchanged` ou `skip-worktree` perdem a marca: uma mudança
-  fora do diff seria aprovada sem ninguém ver. Só fica marcado o que o sparse checkout já deixava fora do
-  disco na primeira foto. Reduzir o sparse checkout durante a execução aparece como exclusão.
-- O que estava na primeira foto continua acompanhado, mesmo que passe a ser ignorado, e o que estava
-  ignorado nela é do usuário e nunca entra no diff. Um item ignorado que surge ou muda entra em
-  `not_shown`.
-- A configuração do repositório é comparada antes de qualquer comando que leia os arquivos: opções locais,
-  `core.*` e `filter.*` globais, `info/*`, `hooks/*` e `refs/replace`. Ficam de fora as que mudam no uso
-  normal (`branch.*`, `info/refs` e duas do Git LFS). Opção nova que o Git grave sozinho no uso normal tem
-  de entrar em `changes_in_normal_work`.
-- Um filtro `clean` ou `process` na configuração do próprio repositório, diferente dos comandos exatos do
-  Git LFS, recusa a execução: o `git add` da foto o rodaria sem perguntar. Os da configuração global do
-  usuário valem. Em um repositório aninhado, o filtro não roda, e ele entra sempre em `not_shown`.
-- O conteúdo dos objetos novos é conferido (`--verify-objects`): um agente poderia gravar antes um objeto
-  falso com o nome do verdadeiro.
-- Os atributos do diff vêm da foto anterior: um `-diff` acrescentado durante a execução não esconde nada.
+- Nenhum papel tem quem responda perguntas durante a execução: o prompt diz isso, e pede para contar o que
+  ficou de fora. O revisor é instruído a não abrir `.git` (o `agy` encerra o turno quando a leitura é
+  negada) e a só reprovar pelo pedido, por defeito ou pelas convenções listadas.
+
+## Como a foto funciona
+A foto não confia no repositório do usuário. Duas revisões acharam o mesmo tipo de defeito: uma pasta hostil
+ou um agente mudava a configuração, o índice, os atributos, os filtros ou os objetos, e o diff escondia uma
+mudança. Por isso:
+- O programa percorre as pastas sozinho, e o Git só diz quais nomes são ignorados. O que o Git não alcança
+  (nome que termina em ponto ou espaço, repositório aninhado) entra no diff em vez de sumir. Um item que não
+  pode ser lido, ou com nome que não é Unicode válido, faz a foto falhar com o nome (`NotReadable`).
+- O conteúdo é o do disco, sem filtro nem atributo. Ele vai para um repositório privado na pasta temporária,
+  sem configuração, hooks nem objetos do usuário. Nenhum comando da configuração do projeto roda.
+- Os agentes podem escrever na pasta temporária. O nome de cada objeto fica na memória, e `git index-pack`
+  calcula todos de novo a partir do pacote antes do diff: um objeto trocado passa a faltar, e o diff falha.
+- As árvores guardam o texto com fim de linha de Unix, para uma troca de fim de linha não encher o diff. Os
+  arquivos em que ele mudou entram em `not_shown`.
+- Um arquivo é binário pelo conteúdo (um byte nulo no começo, como no Git) ou por passar de 16 MB. O conteúdo
+  dos grandes não é guardado, só o nome do objeto.
+- Do que é ignorado, vale a regra da primeira foto: o que já estava na foto continua nela, mesmo que passe a
+  ser ignorado, e o que estava ignorado é do usuário e nunca entra. `info/exclude` e a lista global são lidos
+  uma vez, no começo. Um `.gitignore` do projeto vale como está em cada foto: o que um agente esconder nele
+  aparece em `not_shown`.
 - Junção do Windows e link absoluto para uma pasta não são seguidos, e estão sempre em `not_shown`, porque
-  não dá para saber se o que está atrás deles mudou. Link relativo o Git guarda como link.
-- Aviso do Git de que não leu um arquivo ou uma pasta faz a foto falhar com o nome (`NotReadable`).
-- A foto cobre o repositório inteiro, mesmo quando o projeto é uma subpasta dele.
-- O diff não pode depender da configuração do Git do usuário nem de variáveis `GIT_*`: opção nova vai no
-  comando ou em `FIXED_SETTINGS`. Os hooks do usuário não rodam. `core.hooksPath` aponta para a pasta
-  temporária, nunca para `/dev/null`: o Git LFS grava hooks ali, e no Windows isso criava `dev/null` no
-  projeto.
-- Limite: a lista de segredos vale para nomes de arquivo, então o conteúdo de uma pasta `.env/` entra no diff.
-- Limite: repositório aninhado sem commits faz a foto falhar. De um repositório aninhado ou submódulo só
-  aparece no diff a troca de commit; ele entra em `not_shown` quando muda, também sem commit. Um repositório
-  dentro dele não é olhado.
-- O submódulo com `ignore = all` também aparece: `git add` o pula, então a foto grava o commit dele com
-  `git update-index`, e o diff usa `--ignore-submodules=none`.
-- Um arquivo com filtro ou com o atributo `ident` pode mudar no disco sem mudar no Git. Por isso, a foto
-  também guarda o tamanho e a data dele, e ele entra em `not_shown` quando mudam.
-- Limite: de uma pasta ignorada só se percebe se ela surgiu ou sumiu, nunca o que mudou dentro. De um
-  arquivo ignorado, de segredo ou com filtro que o Git guarde igual, só o tamanho e a data: uma edição que
-  restaure os dois não é percebida, e gravar o mesmo conteúdo de novo conta como mudança.
-- Limite: uma mudança só de fim de linha com `core.autocrlf` não aparece em lugar nenhum.
-- Limite: o que for escrito dentro de `.git` fora da lista acima, ou em uma pasta `.git` que não seja um
-  repositório, não aparece. Também não aparece o que mudar em `.botbullpen`.
-- Limite: `git gc --prune=now` durante a execução pode apagar os objetos da primeira foto. A revisão então
-  não acontece.
-- Limite: um agente que instale os hooks do Git LFS durante a execução muda `hooks/*`, e a revisão não
-  acontece.
+  não dá para saber se o que está atrás deles mudou.
+- A foto cobre o repositório inteiro, mesmo quando o projeto é uma subpasta dele, e nunca escreve no
+  repositório do usuário.
+- A comparação do que está preparado para o commit aceita quatro formas do mesmo conteúdo: igual ao disco,
+  com fim de linha de Unix, o commit de um repositório aninhado e o ponteiro do Git LFS.
+- Os arquivos são lidos por até 16 threads: na primeira leitura, o antivírus leva milissegundos em cada um.
+- Uma pasta temporária tem uma trava enquanto é usada. Cada execução começa apagando as que ficaram de um
+  programa encerrado à força: só as que têm o nome e a trava do programa, com a trava livre.
+
+Medido com 20 mil arquivos pequenos, em compilação de depuração: de 1,5 a 2,3 s por foto, de 0,5 a 0,8 s
+pelo diff e de 6 a 8 s pela execução inteira com agentes falsos.
+
+Limites:
+- A lista de segredos vale para nomes de arquivo, então o conteúdo de uma pasta `.env/` entra no diff.
+- De uma pasta ignorada só se percebe se ela surgiu ou sumiu. De um arquivo ignorado ou de segredo, só o
+  tamanho e a data: uma edição que restaure os dois não é percebida, e gravar o mesmo conteúdo de novo conta
+  como mudança.
+- O que for escrito dentro de `.git` só aparece se for referência, índice, configuração, `info/*` ou
+  `hooks/*`. O que houver em uma pasta `.git` aninhada não aparece, só o commit dela. Também não aparece o que
+  mudar em `.botbullpen`.
+- O conteúdo de um commit que já não está no disco nem no índice é avisado (`CurrentCommit`), não revisado.
+- Um arquivo preparado com um filtro do usuário, `ident` ou `working-tree-encoding` conta como não revisado,
+  porque o Git guarda outro conteúdo.
+- Fluxos alternativos do NTFS não são vistos. Trocar só maiúsculas em um nome aparece como um arquivo
+  removido e outro criado.
+- Se um agente rodar `git clean -fdx`, a trava do projeto some, e outra execução poderia começar ao mesmo
+  tempo. O registro é gravado de novo.
+- Configuração nova que o Git grave sozinho no uso normal tem de entrar em `changes_in_normal_work`, para não
+  virar aviso à toa.

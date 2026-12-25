@@ -1,42 +1,47 @@
 //! What the agents changed: the difference between two snapshots of the project.
 //!
-//! A snapshot is a Git tree written through a temporary index, so the user's index, branch and
-//! commits are never touched. The tree and file objects stay unreachable in the repository, and
-//! `git gc` removes them later.
+//! A snapshot is a Git tree in a repository of this program, in the system temp directory. The
+//! repository of the user is only read, and what an agent writes there cannot change a snapshot.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use super::git_command::GitRunner;
-use super::git_state::{GitChange, GitState, Objects, StagedObjects};
-use super::hidden_items::{DiskState, HiddenItems, NotShown, NotShownReason};
-use super::repository::{Repository, Settings, changed_settings, refuse_unsafe_filters};
+use super::git_state::{GitChange, GitState};
+use super::hidden_items::{HiddenItems, NotShown};
+use super::private_repository::PrivateRepository;
+use super::project_walk::ProjectWalk;
+use super::repository::{IgnoreLists, Repository};
 use super::run_record::RECORDS_FOLDER;
-use super::temporary_index::{Entry, TemporaryIndex, is_behind};
+use super::snapshot_files::{SnapshotFiles, store_files};
+use super::temporary_folder::{TemporaryFolder, remove_abandoned_folders};
 use crate::agents::CancelToken;
 
-/// The content of the project at one moment, without ignored and secret files.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// The content of the project at one moment, without ignored and secret files. The files stay in a
+/// temporary folder until the last copy of this value is dropped.
+#[derive(Debug, Clone)]
 pub struct Snapshot {
-    pub(super) tree_id: String,
-    /// What the tree has.
-    pub(super) files: Objects,
     pub(super) repository: Repository,
-    settings: Settings,
-    pub(super) git: GitState,
+    ignore_lists: IgnoreLists,
+    /// The files, with Unix line endings.
+    pub(super) tree_id: String,
+    pub(super) files: SnapshotFiles,
     /// What the tree does not have. An item stays here in the next snapshots, also when an agent
     /// changes the ignore rules: what was ignored belongs to the user.
-    hidden: HiddenItems,
-    /// The files that a sparse checkout left out of the disk since the first snapshot. The tree has
-    /// them as they are in the index.
-    left_out_of_disk: HashSet<Vec<u8>>,
+    pub(super) hidden: HiddenItems,
+    pub(super) git: GitState,
+    /// Where the content of the files is, in the format of git.
+    pub(super) packs: Vec<PathBuf>,
+    /// The folder of the packs, deleted with this value.
+    _folder: Arc<TemporaryFolder>,
 }
 
 impl Snapshot {
     /// Whether nothing changed between them, except what no snapshot has.
     pub(super) fn has_the_same_files(&self, other: &Self) -> bool {
-        self.tree_id == other.tree_id
+        self.files == other.files
     }
 
     /// The paths of the files whose content is not the one of `before`, also the new and the removed
@@ -45,18 +50,16 @@ impl Snapshot {
         let files = before.files.keys().chain(self.files.keys());
         files
             .filter(|path| before.files.get(*path) != self.files.get(*path))
-            .map(|path| String::from_utf8_lossy(path).into_owned())
+            .cloned()
             .collect()
     }
 
     /// The paths of the files of the project, from its folder. The other ones of the repository are
     /// not here.
     pub(super) fn project_files(&self) -> impl Iterator<Item = &str> {
-        let prefix = self.repository.project_prefix.as_bytes();
         self.files
             .keys()
-            .filter_map(|path| path.strip_prefix(prefix))
-            .filter_map(|path| str::from_utf8(path).ok())
+            .filter_map(|path| path.strip_prefix(&self.repository.project_prefix))
     }
 
     /// What changed since `before` in the items that no snapshot has.
@@ -69,23 +72,6 @@ impl Snapshot {
     #[must_use]
     pub fn git_changes_since(&self, before: &Self) -> BTreeSet<GitChange> {
         self.git.changes_since(&before.git)
-    }
-
-    /// The first snapshot already refused the unsafe filters.
-    fn refuse_other_settings(
-        &self,
-        repository: &Repository,
-        settings: &Settings,
-    ) -> Result<(), SnapshotError> {
-        let changed = if *repository == self.repository {
-            changed_settings(&self.settings, settings)
-        } else {
-            vec![".git".to_owned()]
-        };
-        if changed.is_empty() {
-            return Ok(());
-        }
-        Err(SnapshotError::SettingsChanged { settings: changed })
     }
 }
 
@@ -104,25 +90,16 @@ pub enum SnapshotError {
     /// point to another folder. The snapshots would not show the project.
     #[error("the files of the repository are not in the folder")]
     FilesElsewhere,
-    /// The repository itself, not the user, tells git to run a command for each file. It would run
-    /// without a request.
-    #[error("the repository has an unsafe filter: {setting}")]
-    UnsafeFilter { setting: String },
     /// An ignore rule covers the whole project, so git would never see a change.
     #[error("git ignores the folder of the project")]
     ProjectIgnored,
-    /// What an agent, or the user, changed in the settings of the repository since the first
-    /// snapshot. From then on a diff can hide or replace content, so there is none.
-    #[error("the settings of the repository changed: {}", settings.join(", "))]
-    SettingsChanged { settings: Vec<String> },
     /// The user cancelled while git was working.
     #[error("cancelled")]
     Cancelled,
     #[error("git failed: {detail}")]
     GitFailed { detail: String },
-    /// A file or folder of the project that Git cannot read, so nobody can review it: another program
-    /// keeps it open, the user has no access, it has a name that Windows reserves (`nul`), or it is a
-    /// repository without commits.
+    /// A file or folder of the project that nobody can review: another program keeps it open, the user
+    /// has no access, or its name is not valid Unicode. A folder ends in `/`.
     #[error("could not read {path}")]
     NotReadable { path: String },
 }
@@ -134,10 +111,18 @@ impl SnapshotError {
             detail: format!("could not {action}: {}", error.kind()),
         }
     }
+
+    pub(super) fn not_readable(path: &str) -> Self {
+        Self::NotReadable {
+            path: path.to_owned(),
+        }
+    }
 }
 
-/// Checks that `project` is in a Git repository, without reading its files.
+/// Checks that `project` is in a Git repository, without reading its files. Before that, it deletes
+/// what the runs that were killed left in the temp directory.
 pub(super) fn check_repository(project: &Path, cancel: &CancelToken) -> Result<(), SnapshotError> {
+    remove_abandoned_folders();
     Repository::find(project, &GitRunner::new(project, cancel)?).map(drop)
 }
 
@@ -145,111 +130,69 @@ pub(super) fn check_repository(project: &Path, cancel: &CancelToken) -> Result<(
 ///
 /// # Errors
 ///
-/// Returns [`SnapshotError`] when `project` is not in a Git repository or git fails.
+/// Returns [`SnapshotError`] when `project` is not in a Git repository, git fails, or a file cannot be
+/// read.
 pub fn take_snapshot(project: &Path, cancel: &CancelToken) -> Result<Snapshot, SnapshotError> {
-    record_project(project, None, cancel)
+    let runner = GitRunner::new(project, cancel)?;
+    let repository = Repository::find(project, &runner)?;
+    let ignore_lists = repository.ignore_lists(&runner)?;
+    record_project(repository, ignore_lists, None, runner)
 }
 
 /// Records the current content after the agents worked, to compare with `before`.
 ///
-/// The agents may have changed the ignore rules or the index, so what counts comes from `before`:
-/// its files stay in the snapshot while they are on disk, and the files that were ignored stay out.
+/// The agents may have changed the ignore rules or the repository, so what counts comes from `before`:
+/// where the project is, the ignore rules outside of it, the files that stay in the snapshot although
+/// they are ignored now, and the ignored ones that stay out.
 ///
 /// # Errors
 ///
-/// Returns [`SnapshotError`] when `project` is not in a Git repository or git fails.
+/// Returns [`SnapshotError`] when git fails or a file cannot be read.
 pub fn take_snapshot_since(
-    project: &Path,
     before: &Snapshot,
     cancel: &CancelToken,
 ) -> Result<Snapshot, SnapshotError> {
-    record_project(project, Some(before), cancel)
+    record_project(
+        before.repository.clone(),
+        before.ignore_lists.clone(),
+        Some(before),
+        GitRunner::new(&before.repository.root, cancel)?,
+    )
 }
 
 fn record_project(
-    project: &Path,
+    repository: Repository,
+    ignore_lists: IgnoreLists,
     before: Option<&Snapshot>,
-    cancel: &CancelToken,
+    runner: GitRunner,
 ) -> Result<Snapshot, SnapshotError> {
-    let runner = GitRunner::new(project, cancel)?;
-    let repository = Repository::find(project, &runner)?;
-    let references = repository.references(&runner)?;
-    let settings = repository.settings(&references, &runner)?;
-    // Before any command that reads the files, because a filter runs then.
-    match before {
-        Some(before) => before.refuse_other_settings(&repository, &settings)?,
-        None => refuse_unsafe_filters(&settings)?,
+    let git = GitState::read(&repository, &runner)?;
+    let private = PrivateRepository::create(&runner, &repository.object_format)?;
+    private.use_ignore_lists(&ignore_lists)?;
+    let found = ProjectWalk {
+        repository: &repository,
+        private: &private,
+        runner: &runner,
+        before,
+        tracked_although_ignored: &repository.tracked_although_ignored(&runner)?,
+        records: &format!("{}{RECORDS_FOLDER}", repository.project_prefix),
     }
-
-    let index = TemporaryIndex::copy_from_user(&repository, &runner)?;
-    let user_entries = index.list()?;
-    let left_out_of_disk =
-        index.clear_user_marks(&user_entries, before.map(|before| &before.left_out_of_disk))?;
-    index.remove_secret_files()?;
-    let links = index.visible_links()?;
-    let (entries, behind_links): (Vec<_>, Vec<_>) = user_entries
-        .iter()
-        .partition(|entry| !is_behind(&links, &entry.path));
-    index.remove(behind_links.iter().map(|entry| &entry.path))?;
-    if let Some(before) = before {
-        index.track_files_of(before, &entries, &links)?;
-    }
-
-    // The evidence of the runs is not part of the project, whatever the ignore rules say.
-    let records = format!("{}{RECORDS_FOLDER}", repository.project_prefix).into_bytes();
-    let left_out: Vec<Vec<u8>> = links.iter().cloned().chain([records]).collect();
-    // First, because it reads every file, and then the index is up to date for `git status`.
-    let mut files = index.add_everything(&left_out)?;
-    let status = index.status(&left_out)?;
-    let mut hidden = match before {
-        Some(before) => before.hidden.read_again(&repository.root)?,
-        None => HiddenItems::default(),
-    };
-    for path in &status.ignored {
-        if !hidden.ignores(path) {
-            hidden.add_from_disk(&repository.root, path, NotShownReason::Ignored)?;
-        }
-    }
-    if hidden.ignores(repository.project_prefix.trim_end_matches('/').as_bytes()) {
+    .run()?;
+    if found
+        .hidden
+        .ignores(repository.project_prefix.trim_end_matches('/'))
+    {
         return Err(SnapshotError::ProjectIgnored);
     }
-
-    if let Some(before) = before {
-        // What the agents exposed by changing the ignore rules or with `git add --force`.
-        let exposed: Vec<Vec<u8>> = files
-            .extract_if(|path, _| before.hidden.ignores(path))
-            .map(|(path, _)| path)
-            .collect();
-        index.remove(&exposed)?;
-    }
-    index.add_filtered_files(&mut hidden, &files)?;
-    for path in &links {
-        hidden.add(path, NotShownReason::FolderLink, DiskState::Unknown);
-    }
-    index.add_nested_repositories(&mut hidden, &files)?;
-    let known = entries.iter().map(|entry| &entry.path);
-    index.add_secret_files(&mut hidden, known.chain(&status.untracked), &files)?;
-
+    let (tree_id, files) = store_files(&found.files, &repository.root, &private, &runner)?;
     Ok(Snapshot {
-        tree_id: index.write_tree()?,
+        packs: private.packs()?,
+        repository,
+        ignore_lists,
+        tree_id,
         files,
-        settings,
-        git: GitState {
-            branch: status.branch,
-            commit: status.commit,
-            references,
-            staged: staged_objects(user_entries),
-        },
-        repository: repository.clone(),
-        hidden,
-        left_out_of_disk,
+        hidden: found.hidden,
+        git,
+        _folder: Arc::new(runner.into_folder()),
     })
-}
-
-fn staged_objects(entries: Vec<Entry>) -> StagedObjects {
-    let mut staged = StagedObjects::new();
-    for entry in entries {
-        staged.entry(entry.path).or_default().push(entry.object);
-    }
-    staged
 }

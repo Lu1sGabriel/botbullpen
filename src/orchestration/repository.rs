@@ -1,24 +1,13 @@
-//! The repository of the project: where it is, and the settings that change what a snapshot shows.
-//!
-//! No diff shows what is inside `.git`. An agent that writes there could hide a change from the
-//! reviewer, or leave a command for the next `git commit`, so the settings of the first snapshot are
-//! compared with the ones of every later snapshot.
+//! The repository of the project. The program only reads lists there: no command of this file reads the
+//! content of the files of the project, so none can run a filter.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::{fs, io};
+use std::{env, fs, io};
 
 use super::SnapshotError;
 use super::git_command::GitRunner;
-
-/// The commands that `git lfs install --local` writes. Any other command in the settings of the
-/// repository would run without a request, because git runs it for each file of a snapshot.
-const LFS_COMMANDS: &[&[u8]] = &[
-    b"git-lfs clean -- %f",
-    b"git-lfs filter-process",
-    b"git-lfs filter-process --skip",
-];
 
 /// The name of each setting, as the user would find it, and its value.
 pub(super) type Settings = BTreeMap<String, Vec<u8>>;
@@ -27,88 +16,144 @@ pub(super) type Settings = BTreeMap<String, Vec<u8>>;
 pub(super) type References = BTreeMap<String, String>;
 
 /// Where git keeps the repository that contains the project.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub(super) struct Repository {
-    /// The top folder of the files. From there the pathspecs reach every file.
+    /// The top folder of the files, in the form that allows any name (`\\?\` on Windows). In the usual
+    /// one, Windows takes the dot or the space out of the end of a name, and finds another folder.
     pub(super) root: PathBuf,
+    /// The same folder, for git.
+    pub(super) work_tree: PathBuf,
     /// The path of the project from the root, empty or ending in `/`.
     pub(super) project_prefix: String,
-    /// The index of the user.
-    pub(super) index: PathBuf,
+    /// The kind of the object ids: `sha1` or `sha256`.
+    pub(super) object_format: String,
     /// `.git`, or the private part of it that belongs to a linked worktree.
     git_folder: PathBuf,
     /// `.git`, also in a linked worktree.
     common_folder: PathBuf,
 }
 
+/// The ignore rules that are not in a `.gitignore`. The ones of the first snapshot count for the whole
+/// run, because no diff shows them.
+#[derive(Debug, Clone)]
+pub(super) struct IgnoreLists {
+    /// `.git/info/exclude`.
+    pub(super) repository: Vec<u8>,
+    /// The global list of the user.
+    pub(super) global: Vec<u8>,
+}
+
 impl Repository {
     /// # Errors
     ///
-    /// [`SnapshotError::NotAGitRepository`], or another one when git fails.
+    /// [`SnapshotError::NotAGitRepository`], [`SnapshotError::FilesElsewhere`], or another one when git
+    /// fails.
     pub(super) fn find(project: &Path, runner: &GitRunner) -> Result<Self, SnapshotError> {
-        let output = runner
-            .run(
-                runner
-                    .git(project)
-                    .args(["rev-parse", "--show-cdup"])
-                    .args(["--show-prefix", "--path-format=absolute"])
-                    .args(["--git-dir", "--git-common-dir"])
-                    .args(["--git-path", "index"]),
-            )
-            .map_err(|error| match error {
-                // Git has no specific exit code for this. The text is stable because of `LC_ALL=C`.
-                SnapshotError::GitFailed { detail } if detail.contains("not a git repository") => {
-                    SnapshotError::NotAGitRepository
-                }
-                other => other,
-            })?;
-        let lines: Vec<&str> = utf8(&output)?.lines().collect();
-        let [path_to_root, prefix, git_folder, common_folder, index] = lines[..] else {
-            // Git leaves out the way to the root when the folder is not among the files.
-            return Err(SnapshotError::FilesElsewhere);
+        let output = runner.run(
+            runner
+                .git(project)
+                .args(["rev-parse", "--path-format=absolute"])
+                .args(["--show-toplevel", "--show-prefix"])
+                .args(["--git-dir", "--git-common-dir"])
+                .arg("--show-object-format"),
+        )?;
+        let output = str::from_utf8(&output).map_err(|_| SnapshotError::GitFailed {
+            detail: "the path of the repository is not valid UTF-8".to_owned(),
+        })?;
+        let lines: Vec<&str> = output.lines().collect();
+        let [work_tree, prefix, git_folder, common_folder, object_format] = lines[..] else {
+            return Err(SnapshotError::GitFailed {
+                detail: format!("unexpected answer about the repository: {output}"),
+            });
         };
-        let repository = Self {
-            root: project.join(path_to_root),
-            project_prefix: prefix.to_owned(),
-            index: index.into(),
-            git_folder: git_folder.into(),
-            common_folder: common_folder.into(),
-        };
-        repository.check_contains(project)?;
-        Ok(repository)
-    }
-
-    /// `core.worktree` can point to another folder. The snapshots would show that one, not the
-    /// project.
-    fn check_contains(&self, project: &Path) -> Result<(), SnapshotError> {
         let real_path = |folder: &Path| {
             fs::canonicalize(folder)
                 .map_err(|error| SnapshotError::from_io("find the root of the repository", &error))
         };
-        if real_path(project)?.starts_with(real_path(&self.root)?) {
-            return Ok(());
+        let root = real_path(Path::new(work_tree))?;
+        // `core.worktree` can point to another folder. The snapshots would show that one, not the
+        // project.
+        if !real_path(project)?.starts_with(&root) {
+            return Err(SnapshotError::FilesElsewhere);
         }
-        Err(SnapshotError::FilesElsewhere)
+        Ok(Self {
+            root,
+            work_tree: work_tree.into(),
+            project_prefix: prefix.to_owned(),
+            object_format: object_format.to_owned(),
+            git_folder: git_folder.into(),
+            common_folder: common_folder.into(),
+        })
     }
 
-    /// Reads the settings that can change what a snapshot shows, or run a command.
-    pub(super) fn settings(
+    /// A git command in this repository, also when an agent creates another one around the project.
+    pub(super) fn git(&self, runner: &GitRunner) -> Command {
+        let mut command = runner.git(&self.work_tree);
+        command
+            .env("GIT_DIR", &self.git_folder)
+            .env("GIT_WORK_TREE", &self.work_tree);
+        command
+    }
+
+    /// The ignore rules that are not in the project.
+    pub(super) fn ignore_lists(&self, runner: &GitRunner) -> Result<IgnoreLists, SnapshotError> {
+        // Where git looks when there is no setting.
+        let default_list = env::var_os("XDG_CONFIG_HOME")
+            .filter(|folder| !folder.is_empty())
+            .map_or_else(
+                || "~/.config/git/ignore".into(),
+                |folder| Path::new(&folder).join("git/ignore"),
+            );
+        let global = runner.run(
+            self.git(runner)
+                .args(["config", "--get", "-z", "--type=path", "--default"])
+                .arg(default_list)
+                .arg("core.excludesFile"),
+        )?;
+        let global = String::from_utf8_lossy(&global);
+        Ok(IgnoreLists {
+            repository: read_if_exists(&self.common_folder.join("info/exclude"))?,
+            global: read_if_exists(&self.work_tree.join(global.trim_end_matches('\0')))?,
+        })
+    }
+
+    /// The files that are in the index although an ignore rule covers them.
+    pub(super) fn tracked_although_ignored(
         &self,
-        references: &References,
         runner: &GitRunner,
-    ) -> Result<Settings, SnapshotError> {
-        let mut settings = read_settings(runner.git(&self.root), runner)?;
+    ) -> Result<BTreeSet<String>, SnapshotError> {
+        let output = runner.run(self.git(runner).args([
+            "ls-files",
+            "--cached",
+            "--ignored",
+            "--exclude-standard",
+            "-z",
+        ]))?;
+        Ok(texts(&output).collect())
+    }
+
+    /// What the settings of git say now, to tell the user what changed. An agent could leave there a
+    /// command for the next `git commit`, or another address for the next `git push`.
+    pub(super) fn settings(&self, runner: &GitRunner) -> Result<Settings, SnapshotError> {
+        let output =
+            runner.run(
+                self.git(runner)
+                    .args(["config", "--list", "--show-scope", "-z"]),
+            )?;
+        let mut settings = Settings::new();
+        for (scope, key, value) in parse_config(&output) {
+            if let Some(name) = name_of_setting(&scope, &key, value) {
+                let values = settings.entry(name).or_default();
+                values.extend_from_slice(value);
+                // A setting can have several values.
+                values.push(0);
+            }
+        }
         // The same folder, except in a linked worktree.
         for folder in BTreeSet::from([&self.git_folder, &self.common_folder]) {
             self.read_folder(&folder.join("info"), &mut settings)?;
         }
         self.read_folder(&self.common_folder.join("hooks"), &mut settings)?;
-        settings.extend(
-            references
-                .iter()
-                .filter(|(name, _)| name.starts_with("refs/replace/"))
-                .map(|(name, id)| (name.clone(), id.clone().into_bytes())),
-        );
         Ok(settings)
     }
 
@@ -142,8 +187,7 @@ impl Repository {
 
     pub(super) fn references(&self, runner: &GitRunner) -> Result<References, SnapshotError> {
         let output = runner.run(
-            runner
-                .git(&self.root)
+            self.git(runner)
                 .args(["for-each-ref", "--format=%(refname) %(objectname)"]),
         )?;
         Ok(String::from_utf8_lossy(&output)
@@ -154,51 +198,22 @@ impl Repository {
     }
 }
 
-/// The entries of `git config` that matter, by name. `git` is a command in the folder of a repository.
-pub(super) fn read_settings(
-    mut git: Command,
-    runner: &GitRunner,
-) -> Result<Settings, SnapshotError> {
-    let output = runner.run(git.args(["config", "--list", "--show-scope", "-z"]))?;
-    let mut settings = Settings::new();
-    for (scope, key, value) in parse_config(&output) {
-        if let Some(name) = name_of_setting(&scope, &key) {
-            let values = settings.entry(name).or_default();
-            values.extend_from_slice(value);
-            // A setting can have several values.
-            values.push(0);
+fn read_if_exists(file: &Path) -> Result<Vec<u8>, SnapshotError> {
+    match fs::read(file) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        other => {
+            other.map_err(|error| SnapshotError::from_io("read an ignore list of git", &error))
         }
     }
-    Ok(settings)
 }
 
-/// Refuses the filters of the repository itself, before any command that would run them. The filters
-/// of the user are a choice of the user, and stay.
-pub(super) fn refuse_unsafe_filters(settings: &Settings) -> Result<(), SnapshotError> {
-    let unsafe_filter = settings.iter().find(|(name, values)| {
-        let runs_a_command = name.starts_with("filter.")
-            && matches!(name.rsplit_once('.'), Some((_, "clean" | "process")));
-        runs_a_command
-            && values
-                .split(|byte| *byte == 0)
-                .any(|value| !value.is_empty() && !LFS_COMMANDS.contains(&value))
-    });
-    match unsafe_filter {
-        Some((name, _)) => Err(SnapshotError::UnsafeFilter {
-            setting: name.clone(),
-        }),
-        None => Ok(()),
-    }
-}
-
-/// The names of the settings that are not the same in both.
-pub(super) fn changed_settings(before: &Settings, after: &Settings) -> Vec<String> {
-    let names: BTreeSet<&String> = before.keys().chain(after.keys()).collect();
-    names
-        .into_iter()
-        .filter(|name| before.get(*name) != after.get(*name))
-        .cloned()
-        .collect()
+/// Splits what git prints with `-z`. A name that is not valid UTF-8 cannot be one of the project,
+/// whose snapshot would fail.
+pub(super) fn texts(output: &[u8]) -> impl Iterator<Item = String> {
+    output
+        .split(|byte| *byte == 0)
+        .filter(|text| !text.is_empty())
+        .map(|text| String::from_utf8_lossy(text).into_owned())
 }
 
 /// Splits the output of `git config --list --show-scope -z` into scope, key and value. Each entry is
@@ -220,30 +235,28 @@ fn parse_config(output: &[u8]) -> Vec<(String, String, &[u8])> {
         .collect()
 }
 
-/// The name to show for a setting, or `None` when it cannot change a snapshot or run a command.
-fn name_of_setting(scope: &str, key: &str) -> Option<String> {
+/// The name to show for a setting, or `None` when a change in it does not matter.
+fn name_of_setting(scope: &str, key: &str, value: &[u8]) -> Option<String> {
+    if changes_in_normal_work(key, value) {
+        return None;
+    }
     match scope {
-        "local" | "worktree" => (!changes_in_normal_work(key)).then(|| key.to_owned()),
-        "global" | "system" => {
-            let matters = key.starts_with("core.") || key.starts_with("filter.");
-            matters.then(|| format!("{key} ({scope})"))
-        }
+        "local" | "worktree" => Some(key.to_owned()),
+        "global" | "system" => Some(format!("{key} ({scope})")),
         // The ones that this program sends.
         _ => None,
     }
 }
 
-/// What git, Git LFS and the editors write by themselves while the user works in another branch.
-fn changes_in_normal_work(key: &str) -> bool {
-    key.starts_with("branch.")
-        || key == "lfs.repositoryformatversion"
-        || (key.starts_with("lfs.") && matches!(key.rsplit_once('.'), Some((_, "access"))))
-}
-
-pub(super) fn utf8(path: &[u8]) -> Result<&str, SnapshotError> {
-    str::from_utf8(path).map_err(|_| SnapshotError::GitFailed {
-        detail: format!("not valid UTF-8: {}", String::from_utf8_lossy(path)),
-    })
+/// What git, Git LFS and the editors write by themselves while the user works in another branch. The
+/// remote of a branch has a name there: an address would send the next `git push` to another place.
+fn changes_in_normal_work(key: &str, value: &[u8]) -> bool {
+    let last_part = key.rsplit_once('.').map(|(_, part)| part);
+    if key.starts_with("branch.") {
+        let is_target = matches!(last_part, Some("remote" | "pushremote"));
+        return !(is_target && value.iter().any(|byte| b":/\\".contains(byte)));
+    }
+    key == "lfs.repositoryformatversion" || (key.starts_with("lfs.") && last_part == Some("access"))
 }
 
 #[cfg(test)]
@@ -270,25 +283,21 @@ mod tests {
     }
 
     #[test]
-    fn only_the_commands_of_git_lfs_are_safe_filters() {
+    fn only_the_settings_of_the_normal_work_do_not_matter() {
         let cases = [
-            ("filter.lfs.clean", "git-lfs clean -- %f\0", true),
-            ("filter.lfs.process", "git-lfs filter-process\0", true),
-            ("filter.x.clean", "\0", true),
-            ("filter.x.smudge", "anything\0", true),
-            ("core.pager", "less\0", true),
-            ("filter.lfs.clean", "git-lfs clean -- %f; evil\0", false),
-            ("filter.x.clean", "\0evil\0", false),
-            ("filter.x.process", "evil\0", false),
+            ("branch.main.remote", "origin", false),
+            ("branch.main.merge", "refs/heads/main", false),
+            ("branch.main.remote", "https://example.invalid/x", true),
+            ("branch.main.pushremote", "git@example.invalid:x", true),
+            ("branch.main.pushremote", "..\\other", true),
+            ("lfs.https://example.invalid.access", "basic", false),
+            ("lfs.url", "https://example.invalid", true),
+            ("remote.origin.pushurl", "x", true),
         ];
-        for (name, values, is_safe) in cases {
-            let settings = Settings::from([(name.to_owned(), values.as_bytes().to_vec())]);
+        for (key, value, matters) in cases {
+            let name = name_of_setting("local", key, value.as_bytes());
 
-            assert_eq!(
-                refuse_unsafe_filters(&settings).is_ok(),
-                is_safe,
-                "{name} {values}"
-            );
+            assert_eq!(name.is_some(), matters, "{key} {value}");
         }
     }
 }

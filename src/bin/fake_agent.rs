@@ -65,6 +65,8 @@ fn main() -> io::Result<()> {
         ["-p", ..] => follow_script(&arguments),
         ["acp"] => AcpAgent::start()?.serve(),
         ["usage", "--json"] => play_usage(),
+        // What `orchestration` gives to every git.
+        ["-c", "core.quotePath=false", ..] => hang(Path::new("git.lock")),
         _ => Err(io::Error::other("unknown behavior")),
     }
 }

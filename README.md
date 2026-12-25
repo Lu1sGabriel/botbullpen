@@ -94,34 +94,37 @@ contam: nenhum agente recebe mais de 500 KB.
 **O que muda e o revisor não vê por inteiro.** O programa lista estes itens pelo nome, no pedido do revisor
 e no resultado:
 
-- arquivos binários, e os que o `.gitattributes` do projeto marca com `-diff`;
-- arquivos guardados por um filtro do Git, como o Git LFS (o diff mostra o que o filtro gravou), ou com o
-  atributo `ident`;
+- arquivos binários e os com mais de 16 MB;
+- mudanças de fim de linha (de Windows ou de Unix): o diff mostra só o que mudou no texto;
 - arquivos de segredo (`.env`, `.env.*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa*`, `id_ed25519*`,
   `*credentials*.json`). A lista vale para nomes de arquivo: o conteúdo de uma pasta `.env/` entra no diff;
 - arquivos e pastas ignorados pelo Git que surgiram, sumiram ou mudaram. De uma pasta que já era ignorada,
   o que muda dentro dela **não** é percebido;
-- submódulos e repositórios aninhados;
+- submódulos e repositórios aninhados com outro commit, ou que surgiram ou sumiram. Os arquivos deles entram
+  no diff como os outros;
 - atalhos para outra pasta (junções do Windows). O programa não os segue e os lista em toda execução.
+
+O diff mostra o que está no disco, não o que o Git guardaria: filtros, Git LFS e `.gitattributes` não mudam
+nada nele.
+
+**O que mudou no Git** também vai no pedido do revisor e no resultado, mesmo quando a revisão não aconteceu:
+commit, branch, tag, o que foi preparado com `git add`, e as configurações, os hooks e os arquivos de
+`.git/info`. Nada disso invalida a revisão, então confira antes do próximo `git commit` ou `git push`: uma
+configuração pode rodar um comando ou trocar o destino do envio. O conteúdo de um commit que já não está no
+disco não foi revisado.
 
 **A revisão não vale** (o resultado é "a revisão não aconteceu") se, durante a execução:
 
-- a configuração do repositório mudar: opções locais, hooks, `info/exclude`, `info/attributes`. Se você
-  mudar uma delas nesse meio tempo, o resultado é o mesmo;
 - um arquivo de texto virar binário;
-- o que está preparado para o próximo commit (`git add`) for diferente do que foi revisado;
-- o Git não conseguir ler um arquivo ou uma pasta. O programa diz qual, quando o Git informa.
+- o que está preparado para o próximo commit (`git add`) for diferente do que foi revisado. Conta como
+  diferente o que um filtro seu ou o `working-tree-encoding` transformar; o Git LFS e o fim de linha, não;
+- um arquivo ou uma pasta não puder ser lido, ou tiver um nome que não é Unicode válido. O programa diz qual.
 
 **O que ninguém percebe:**
 
 - o que o agente fizer fora do repositório do projeto, ou em outras partes de `.git`;
-- uma mudança em um arquivo ignorado ou de segredo que mantenha o tamanho e a data. O mesmo vale para um
-  arquivo com filtro, se o que o Git guarda dele também não mudar;
-- com `core.autocrlf`, uma mudança só de fim de linha.
-
-**Um repositório com filtro próprio é recusado.** Se a configuração local dele mandar o Git rodar um comando
-em cada arquivo (`filter.*.clean` ou `filter.*.process`), a execução não começa. Os comandos do Git LFS e os
-filtros da sua configuração global são aceitos.
+- uma mudança em um arquivo ignorado ou de segredo que mantenha o tamanho e a data;
+- um conteúdo escondido em um fluxo alternativo do NTFS (`arquivo.txt:outro`).
 
 **Arquivos de segredo:**
 
@@ -171,8 +174,10 @@ não são achados, e este exemplo não tem opção para informar o caminho.
 - No Windows, tudo o que um agente iniciou termina com ele. Nos outros sistemas, um comando que se solta
   sozinho (`cmd &`), ou o que o agente deixou aberto, pode continuar rodando, mudar o projeto depois do
   "aprovado" e sobreviver ao `parar`.
-- Em projetos grandes, cada execução lê todos os arquivos três vezes para comparar o conteúdo: medido entre
-  3 e 6 segundos por vez, com 20 mil arquivos pequenos.
+- Cada execução lê todos os arquivos três vezes e guarda uma cópia de cada vez na pasta temporária do
+  sistema, menos dos que passam de 16 MB. As cópias são apagadas no fim; se o programa for encerrado à força,
+  na próxima execução. Medido, sem contar os agentes: de 6 a 8 segundos no total com 20 mil arquivos pequenos. A
+  primeira leitura depois de ligar o computador demora mais, por causa do antivírus.
 - **O "só leitura" não é garantido no `agy`.** A proteção é o programa negar o que o `agy` pergunta, e
   uma regra `allow` ou `toolPermission: "always-proceed"` nas suas configurações libera sem pergunta.
   Se os arquivos mudarem durante a revisão, ela não vale.

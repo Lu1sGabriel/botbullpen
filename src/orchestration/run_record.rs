@@ -98,8 +98,8 @@ impl RunRecord {
     ///
     /// # Errors
     ///
-    /// When the file cannot be written, for example because an agent removed the folder, or put a
-    /// link in its place.
+    /// When the file cannot be written, for example because an agent put a link in the place of the
+    /// folder.
     pub(super) fn write(&self, file: &str, content: &str) -> Result<(), RecordError> {
         self.keep(file, content);
         self.write_file(file, content)
@@ -130,9 +130,11 @@ impl RunRecord {
     }
 
     fn write_file(&self, file: &str, content: &str) -> Result<(), RecordError> {
+        // An agent that runs `git clean -fdx` deletes all of them.
         for folder in [&self.records, &self.runs, &self.folder] {
-            check_type(folder, FileType::is_dir)?;
+            ensure_folder(folder)?;
         }
+        hide_from_git(&self.records)?;
         replace_file(&self.folder.join(file), content)
     }
 }
@@ -382,17 +384,20 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_removed_during_the_run_is_an_error() {
+    fn a_folder_removed_during_the_run_is_created_again() {
         let project = Project::new();
         let record = RunRecord::create_at(&project.0, 7).unwrap();
-        fs::remove_dir_all(record.folder()).unwrap();
+        record.write("request.txt", "the request").unwrap();
+        fs::remove_dir_all(project.0.join(".botbullpen")).unwrap();
 
-        let error = record.write("plan.md", "the plan").unwrap_err();
+        record.write("plan.md", "the plan").unwrap();
+        record.write_all().unwrap();
 
-        assert_eq!(
-            error.to_string(),
-            "could not write 7 of the run record: entity not found"
-        );
+        let read = |file| fs::read_to_string(record.folder().join(file)).unwrap();
+        assert_eq!(read("request.txt"), "the request");
+        assert_eq!(read("plan.md"), "the plan");
+        let gitignore = project.0.join(".botbullpen").join(".gitignore");
+        assert_eq!(fs::read_to_string(gitignore).unwrap(), "*\n");
     }
 
     /// An agent may have left a file with the name of the evidence, also as another name (hard link)

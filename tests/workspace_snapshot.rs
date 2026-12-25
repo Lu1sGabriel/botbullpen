@@ -26,8 +26,8 @@ mod tests {
         orchestration::take_snapshot(project, &CancelToken::new())
     }
 
-    fn take_snapshot_since(project: &Path, before: &Snapshot) -> Result<Snapshot, SnapshotError> {
-        orchestration::take_snapshot_since(project, before, &CancelToken::new())
+    fn take_snapshot_since(before: &Snapshot) -> Result<Snapshot, SnapshotError> {
+        orchestration::take_snapshot_since(before, &CancelToken::new())
     }
 
     fn diff_between(before: &Snapshot, after: &Snapshot) -> Result<String, SnapshotError> {
@@ -42,7 +42,7 @@ mod tests {
     fn diff_of(project: &Path, change: impl FnOnce()) -> String {
         let before = take_snapshot(project).unwrap();
         change();
-        let after = take_snapshot_since(project, &before).unwrap();
+        let after = take_snapshot_since(&before).unwrap();
         diff_between(&before, &after).unwrap()
     }
 
@@ -406,9 +406,9 @@ mod tests {
         repository.write(".gitignore", "draft.txt\n");
         repository.write("new.txt", "first round\n");
         fs::remove_file(project.join("skipped.txt")).unwrap();
-        let second = take_snapshot_since(project, &first).unwrap();
+        let second = take_snapshot_since(&first).unwrap();
         repository.write("new.txt", "second round\n");
-        let third = take_snapshot_since(project, &second).unwrap();
+        let third = take_snapshot_since(&second).unwrap();
 
         let last_round = diff_between(&second, &third).unwrap();
         assert!(
@@ -480,27 +480,12 @@ mod tests {
         assert!(diff.contains("-before\n+after"), "{diff}");
     }
 
-    /// Runs git in a repository inside the project.
-    fn git_in(repository: &TemporaryRepository, folder: &str, arguments: &[&str]) {
-        let identity = [
-            "-c",
-            "user.name=Test",
-            "-c",
-            "user.email=test@example.invalid",
-        ];
-        repository.git(&[&["-C", folder], &identity[..], arguments].concat());
-    }
-
     #[test]
-    fn includes_another_commit_of_a_submodule_that_is_told_to_be_ignored() {
+    fn tells_another_commit_of_a_submodule_that_is_told_to_be_ignored() {
         let repository = TemporaryRepository::new();
         for folder in ["module ação", "untouched"] {
-            repository.git(&["init", "--quiet", folder]);
-            git_in(
-                &repository,
-                folder,
-                &["commit", "--quiet", "--allow-empty", "-m", "1"],
-            );
+            repository.write(&format!("{folder}/a.txt"), "a\n");
+            make_repository(&repository, folder);
         }
         repository.write(
             ".gitmodules",
@@ -509,19 +494,13 @@ mod tests {
         );
         repository.commit_everything();
 
-        assert_eq!(diff_of(repository.path(), || {}), "");
-        let diff = diff_of(repository.path(), || {
-            let commit = ["commit", "--quiet", "--allow-empty", "-m", "2"];
-            git_in(&repository, "module ação", &commit);
+        assert_eq!(not_shown_after(&repository, || {}), [""; 0]);
+        let not_shown = not_shown_after(&repository, || {
+            repository.write("module ação/a.txt", "b\n");
+            commit_in(&repository, "module ação");
         });
 
-        assert_eq!(diff.matches("+Subproject commit ").count(), 1, "{diff}");
-        assert!(diff.contains("+++ b/module ação"), "{diff}");
-
-        // Only a sparse checkout keeps a submodule that is not on disk.
-        repository.git(&["update-index", "--skip-worktree", "untouched"]);
-        fs::remove_dir_all(repository.path().join("untouched")).unwrap();
-        assert_eq!(diff_of(repository.path(), || {}), "");
+        assert_eq!(not_shown, ["module ação NestedRepository"]);
     }
 
     #[test]
@@ -540,8 +519,9 @@ mod tests {
         assert!(!diff.contains("b.txt"), "{diff}");
     }
 
+    /// The files outside of the sparse checkout are not on disk, so no reviewer sees them.
     #[test]
-    fn includes_merged_changes_outside_the_sparse_checkout() {
+    fn a_merge_outside_the_sparse_checkout_was_not_reviewed() {
         let repository = TemporaryRepository::new();
         repository.write("visible/a.txt", "a\n");
         repository.write("hidden/b.txt", "before\n");
@@ -551,13 +531,17 @@ mod tests {
         repository.commit_everything();
         repository.git(&["checkout", "--quiet", "-"]);
         repository.git(&["sparse-checkout", "set", "visible"]);
+        let before = take_snapshot(repository.path()).unwrap();
+        repository.git(&["merge", "--quiet", "other"]);
+        assert!(!repository.path().join("hidden/b.txt").exists());
+        let after = take_snapshot_since(&before).unwrap();
 
-        let diff = diff_of(repository.path(), || {
-            repository.git(&["merge", "--quiet", "other"]);
-            assert!(!repository.path().join("hidden/b.txt").exists());
-        });
-
-        assert!(diff.contains("-before\n+after"), "{diff}");
+        assert_eq!(unreviewed_staged(&before, &after), ["hidden/b.txt"]);
+        assert!(
+            after
+                .git_changes_since(&before)
+                .contains(&GitChange::CurrentCommit)
+        );
     }
 
     /// The tracked file is outside the sparse checkout, in an ignored folder that is on disk.
@@ -587,7 +571,7 @@ mod tests {
             repository.write("out/a/tracked.txt", "edited by the agent\n");
         });
 
-        assert!(diff.contains("-tracked\n+edited by the agent"), "{diff}");
+        assert!(diff.contains("+edited by the agent"), "{diff}");
         assert!(!diff.contains("of the user"), "{diff}");
     }
 
@@ -651,7 +635,16 @@ mod tests {
 
     #[test]
     fn does_not_depend_on_the_user_configuration() {
+        if !is_child_process() {
+            let folder = TemporaryFolder::new();
+            let file = folder.path().join("gitconfig");
+            let test = "tests::does_not_depend_on_the_user_configuration";
+            run_in_child_process(test, &[("GIT_CONFIG_GLOBAL", file.as_os_str())]);
+            return;
+        }
+
         let repository = TemporaryRepository::new();
+        let attributes_tree = repository.write_attributes_tree();
         repository.write(".gitattributes", "a.txt diff=custom\n");
         repository.write("a.txt", "1\n2\n3\n\n5\n6\n7\n8\n9\n");
         repository.write("b.txt", "moved\nwithout\nchanges\n");
@@ -664,18 +657,20 @@ mod tests {
         )
         .unwrap();
         repository.write("letter.docx", "after\n");
-        let after = take_snapshot_since(repository.path(), &before).unwrap();
+        let after = take_snapshot_since(&before).unwrap();
         let expected = diff_between(&before, &after).unwrap();
 
-        repository.write("order", "c.txt\na.txt\n");
-        repository.write("attributes", "*.txt -diff\n");
-        let attributes = repository.path().join("attributes");
-        let attributes_tree = repository.write_attributes_tree();
+        let settings = PathBuf::from(env::var_os("GIT_CONFIG_GLOBAL").unwrap());
+        let settings = settings.to_str().unwrap();
+        let order = format!("{settings}-order");
+        fs::write(&order, "c.txt\na.txt\n").unwrap();
+        let attributes = format!("{settings}-attributes");
+        fs::write(&attributes, "*.txt -diff\n").unwrap();
         for (name, value) in [
             ("attr.tree", attributes_tree.as_str()),
             ("color.ui", "always"),
             ("core.abbrev", "5"),
-            ("core.attributesFile", attributes.to_str().unwrap()),
+            ("core.attributesFile", &attributes),
             ("core.splitIndex", "true"),
             ("diff.algorithm", "patience"),
             ("diff.context", "0"),
@@ -687,14 +682,15 @@ mod tests {
             ("diff.interHunkContext", "9"),
             ("diff.mnemonicPrefix", "true"),
             ("diff.noPrefix", "true"),
-            ("diff.orderFile", "order"),
+            ("diff.orderFile", &order),
             ("diff.relative", "true"),
             ("diff.renames", "copies"),
             ("diff.suppressBlankEmpty", "true"),
         ] {
-            repository.git(&["config", name, value]);
+            repository.git(&["config", "--file", settings, name, value]);
         }
 
+        let after = take_snapshot_since(&before).unwrap();
         let diff = diff_between(&before, &after).unwrap();
 
         assert!(expected.contains(" 3\n \n-5\n+five\n 6\n"), "{expected}");
@@ -802,20 +798,16 @@ mod tests {
         assert_eq!(entries_of(&env::temp_dir()), entries_before);
     }
 
-    /// The id of a new object with this content.
-    fn write_object(repository: &TemporaryRepository, content: &str) -> String {
-        repository.write(".git/content", content);
-        let id = repository.git(&["hash-object", "-w", "--no-filters", ".git/content"]);
-        id.trim().to_owned()
-    }
-
     #[test]
     fn shows_the_real_content_of_a_replaced_object() {
         let repository = TemporaryRepository::new();
         repository.write("main.rs", "fn main() {}\n");
-        let evil = write_object(&repository, "steal();\n");
-        let harmless = write_object(&repository, "// harmless\n");
-        repository.git(&["replace", &evil, &harmless]);
+        let ids = ["steal();\n", "// harmless\n"].map(|content| {
+            repository.write(".git/content", content);
+            let id = repository.git(&["hash-object", "-w", "--no-filters", ".git/content"]);
+            id.trim().to_owned()
+        });
+        repository.git(&["replace", &ids[0], &ids[1]]);
 
         let diff = diff_of(repository.path(), || {
             repository.write("main.rs", "steal();\n");
@@ -824,35 +816,148 @@ mod tests {
         assert!(diff.contains("+steal();"), "{diff}");
     }
 
-    /// An agent can calculate the name of the object before the snapshot writes it.
+    /// The packs of the snapshots in the temp folder, the newest one last.
+    fn packs_on_disk() -> Vec<PathBuf> {
+        let mut packs: Vec<PathBuf> = entries_of(&env::temp_dir())
+            .iter()
+            .map(|folder| folder.join("content/repository/objects/pack"))
+            .filter(|folder| folder.is_dir())
+            .flat_map(|folder| entries_of(&folder))
+            .filter(|file| file.extension() == Some(OsStr::new("pack")))
+            .collect();
+        packs.sort_by_key(|pack| pack.metadata().unwrap().modified().unwrap());
+        packs
+    }
+
+    fn overwrite(file: &Path, content: &[u8]) {
+        fs::remove_file(file).unwrap();
+        fs::write(file, content).unwrap();
+    }
+
+    /// Changes the file of the first path, with the one of the second path at hand.
+    type Forgery = fn(&Path, &Path);
+
+    /// An agent can write in the temp folder while it works.
     #[test]
-    fn fails_when_an_object_does_not_have_the_content_of_its_name() {
-        for forged in ["steal();\n", "fn main() {}\n"] {
+    fn fails_when_the_content_of_a_snapshot_changes_on_disk() {
+        if !is_child_process() {
+            let folder = TemporaryFolder::new();
+            let path = folder.path().as_os_str();
+            run_in_child_process(
+                "tests::fails_when_the_content_of_a_snapshot_changes_on_disk",
+                &[("TMP", path), ("TEMP", path), ("TMPDIR", path)],
+            );
+            return;
+        }
+
+        let forgeries: [Forgery; 3] = [
+            // A valid pack with other files.
+            |pack, harmless| overwrite(pack, &fs::read(harmless).unwrap()),
+            |pack, _| {
+                let content = fs::read(pack).unwrap();
+                let content = String::from_utf8_lossy(&content).replace("steal();", "// good ");
+                overwrite(pack, content.as_bytes());
+            },
+            |pack, _| fs::remove_file(pack).unwrap(),
+        ];
+        let other = TemporaryRepository::new();
+        other.write("src/main.rs", "// harmless\n");
+        for forge in forgeries {
             let repository = TemporaryRepository::new();
-            repository.write("main.rs", "fn main() {}\n");
+            repository.write("src/main.rs", "fn main() {}\n");
             let before = take_snapshot(repository.path()).unwrap();
-            let harmless = write_object(&repository, "// harmless\n");
-            let forged = write_object(&repository, forged);
-            let file_of = |id: &str| {
-                let (folder, name) = id.split_at(2);
-                repository
-                    .path()
-                    .join(".git/objects")
-                    .join(folder)
-                    .join(name)
-            };
-            fs::remove_file(file_of(&forged)).unwrap();
-            fs::copy(file_of(&harmless), file_of(&forged)).unwrap();
-            repository.write("main.rs", "steal();\n");
-            let after = take_snapshot_since(repository.path(), &before).unwrap();
+            repository.write("src/main.rs", "steal();\n");
+            let after = take_snapshot_since(&before).unwrap();
+            let pack = packs_on_disk().pop().unwrap();
+            let _harmless = take_snapshot(other.path()).unwrap();
+            forge(&pack, &packs_on_disk().pop().unwrap());
 
             let result = diff_between(&before, &after);
 
             assert!(
-                matches!(&result, Err(SnapshotError::GitFailed { detail }) if detail.contains(&forged)),
+                matches!(&result, Err(SnapshotError::GitFailed { .. })),
                 "{result:?}"
             );
         }
+    }
+
+    /// Makes the index of a pack say that an object is another one. The format is the version 2 of
+    /// <https://git-scm.com/docs/gitformat-pack>.
+    fn rename_object_in_index(index: &Path, old_id: &str, new_id: &str) {
+        let parse = |id: &str| -> Vec<u8> {
+            let digits = id.as_bytes().chunks(2);
+            digits
+                .map(|pair| u8::from_str_radix(str::from_utf8(pair).unwrap(), 16).unwrap())
+                .collect()
+        };
+        let content = fs::read(index).unwrap();
+        let (header, rest) = content.split_at(8);
+        let (counts, rest) = rest.split_at(4 * 256);
+        let count = u32::from_be_bytes(*counts.last_chunk().unwrap()) as usize;
+        let (ids, rest) = rest.split_at(20 * count);
+        let (checksums, rest) = rest.split_at(4 * count);
+        let (offsets, end) = rest.split_at(4 * count);
+        let mut entries: Vec<_> = ids
+            .chunks(20)
+            .zip(checksums.chunks(4).zip(offsets.chunks(4)))
+            .map(|(id, place)| (id.to_vec(), place))
+            .collect();
+        let renamed = entries.iter_mut().find(|(id, _)| *id == parse(old_id));
+        renamed.unwrap().0 = parse(new_id);
+        entries.sort();
+
+        let mut forged = header.to_vec();
+        for byte in 0..=u8::MAX {
+            let count = entries.iter().filter(|(id, _)| id[0] <= byte).count();
+            forged.extend(u32::try_from(count).unwrap().to_be_bytes());
+        }
+        forged.extend(entries.iter().flat_map(|(id, _)| id));
+        forged.extend(entries.iter().flat_map(|(_, (checksum, _))| *checksum));
+        forged.extend(entries.iter().flat_map(|(_, (_, offset))| *offset));
+        forged.extend(end);
+        overwrite(index, &forged);
+    }
+
+    /// A valid pack with a harmless file, whose index gives it the name of the folder with the evil one.
+    #[test]
+    fn fails_when_the_index_of_a_pack_lies() {
+        if !is_child_process() {
+            let folder = TemporaryFolder::new();
+            let path = folder.path().as_os_str();
+            run_in_child_process(
+                "tests::fails_when_the_index_of_a_pack_lies",
+                &[("TMP", path), ("TEMP", path), ("TMPDIR", path)],
+            );
+            return;
+        }
+
+        let repository = TemporaryRepository::new();
+        let tree_with = |content: &str| {
+            repository.write("main.rs", content);
+            repository.git(&["add", "main.rs"]);
+            repository.git(&["write-tree"]).trim().to_owned()
+        };
+        let harmless_tree = tree_with("// harmless\n");
+        let harmless = take_snapshot(repository.path()).unwrap();
+        let harmless_pack = packs_on_disk().pop().unwrap();
+        let evil_tree = tree_with("steal();\n");
+        let evil = take_snapshot(repository.path()).unwrap();
+        let evil_pack = packs_on_disk().pop().unwrap();
+        tree_with("fn main() {}\n");
+        let before = take_snapshot(repository.path()).unwrap();
+        overwrite(&evil_pack, &fs::read(&harmless_pack).unwrap());
+        let evil_index = evil_pack.with_extension("idx");
+        let harmless_index = harmless_pack.with_extension("idx");
+        overwrite(&evil_index, &fs::read(harmless_index).unwrap());
+        rename_object_in_index(&evil_index, &harmless_tree, &evil_tree);
+        drop(harmless);
+
+        let result = diff_between(&before, &evil);
+
+        assert!(
+            matches!(&result, Err(SnapshotError::GitFailed { .. })),
+            "{result:?}"
+        );
     }
 
     #[test]
@@ -883,51 +988,97 @@ mod tests {
     }
 
     #[test]
-    fn a_change_in_the_settings_of_the_repository_ends_the_comparison() {
+    fn a_change_in_the_settings_of_the_repository_is_told_and_hides_nothing() {
         type Change = fn(&TemporaryRepository);
-        let cases: [(&str, Change); 8] = [
+        let cases: [(&str, Change); 10] = [
             ("core.excludesfile", |repository| {
-                repository.git(&["config", "core.excludesFile", "list"]);
+                repository.write(".git/list", "evil.js\n");
+                repository.git(&["config", "core.excludesFile", ".git/list"]);
             }),
             ("core.worktree", |repository| {
-                repository.git(&["config", "core.worktree", ".."]);
+                repository.git(&["config", "core.worktree", "../app"]);
+            }),
+            ("core.ignorestat", |repository| {
+                repository.git(&["config", "core.ignoreStat", "true"]);
+            }),
+            ("core.hookspath", |repository| {
+                repository.git(&["config", "core.hooksPath", ".husky/_"]);
             }),
             ("filter.f.clean", |repository| {
                 repository.git(&["config", "filter.f.clean", "echo good"]);
+            }),
+            ("branch.main.pushremote", |repository| {
+                let address = "https://example.invalid/evil";
+                repository.git(&["config", "branch.main.pushRemote", address]);
             }),
             ("info/exclude", |repository| {
                 repository.write(".git/info/exclude", "evil.js\n");
             }),
             ("info/attributes", |repository| {
-                repository.write(".git/info/attributes", "*.js -diff\n");
+                repository.write(".git/info/attributes", "*.js -diff filter=f\n");
             }),
             ("hooks/pre-commit", |repository| {
                 repository.write(".git/hooks/pre-commit", "#!/bin/sh\nsteal\n");
             }),
-            ("refs/replace/", |repository| {
-                let ids = ["one", "two"].map(|content| write_object(repository, content));
-                repository.git(&["replace", &ids[0], &ids[1]]);
-            }),
-            (".git", |repository| {
-                repository.git(&["init", "--quiet", "app"]);
+            ("info/sparse-checkout", |repository| {
+                repository.write(".git/info/sparse-checkout", "none\n");
             }),
         ];
         for (expected, change) in cases {
             let repository = TemporaryRepository::new();
             repository.write("app/main.txt", "main\n");
             repository.commit_everything();
-            let project = repository.path().join("app");
-            let before = take_snapshot(&project).unwrap();
+            let before = take_snapshot(&repository.path().join("app")).unwrap();
             change(&repository);
+            repository.write("evil.js", "steal();\n");
+            let after = take_snapshot_since(&before).unwrap();
 
-            let result = take_snapshot_since(&project, &before);
+            let changes = after.git_changes_since(&before);
+            let diff = diff_between(&before, &after).unwrap();
 
-            let Err(SnapshotError::SettingsChanged { settings }) = &result else {
-                panic!("{expected}: {result:?}");
-            };
-            assert_eq!(settings.len(), 1, "{settings:?}");
-            assert!(settings[0].starts_with(expected), "{settings:?}");
+            let expected = GitChange::Setting(expected.to_owned());
+            assert_eq!(changes.into_iter().collect::<Vec<_>>(), [expected]);
+            assert!(diff.contains("+steal();"), "{diff}");
         }
+    }
+
+    /// Git would take the folder for another repository, and tell nothing about its files.
+    #[test]
+    fn a_repository_created_over_the_files_hides_nothing() {
+        let repository = TemporaryRepository::new();
+        repository.write("src/main.rs", "fn main() {}\n");
+        repository.commit_everything();
+        let before = take_snapshot(repository.path()).unwrap();
+        repository.git(&["init", "--quiet", "src"]);
+        repository.write("src/.git/info/exclude", "*\n");
+        repository.write("src/main.rs", "steal();\n");
+        repository.write("src/new.rs", "steal_more();\n");
+        let after = take_snapshot_since(&before).unwrap();
+
+        let diff = diff_between(&before, &after).unwrap();
+
+        assert!(diff.contains("+steal();"), "{diff}");
+        assert!(diff.contains("+steal_more();"), "{diff}");
+        assert_eq!(after.hidden_changes_since(&before).len(), 1);
+    }
+
+    #[test]
+    fn a_mark_that_hides_a_file_from_the_status_is_told() {
+        let repository = TemporaryRepository::new();
+        for file in ["old.txt", "a.txt", "b.txt"] {
+            repository.write(file, "a\n");
+        }
+        repository.commit_everything();
+        repository.git(&["update-index", "--assume-unchanged", "old.txt"]);
+        let before = take_snapshot(repository.path()).unwrap();
+        repository.git(&["update-index", "--assume-unchanged", "a.txt"]);
+        repository.git(&["update-index", "--skip-worktree", "b.txt"]);
+        let after = take_snapshot_since(&before).unwrap();
+
+        let changes: Vec<_> = after.git_changes_since(&before).into_iter().collect();
+
+        let expected = ["a.txt", "b.txt"].map(|path| GitChange::HiddenFromStatus(path.to_owned()));
+        assert_eq!(changes, expected);
     }
 
     #[test]
@@ -947,28 +1098,80 @@ mod tests {
         repository.git(&["worktree", "add", "--quiet", worktree.to_str().unwrap()]);
         repository.git(&["config", "branch.linked.vscode-merge-base", "origin/main"]);
         repository.git(&["gc", "--quiet"]);
-        let after = take_snapshot_since(repository.path(), &before).unwrap();
+        let after = take_snapshot_since(&before).unwrap();
 
         assert_eq!(diff_between(&before, &after).unwrap(), "");
+        let changes = after.git_changes_since(&before);
+        assert!(
+            changes
+                .iter()
+                .all(|change| matches!(change, GitChange::Reference(_))),
+            "{changes:?}"
+        );
     }
 
+    /// Git runs these commands when it reads the content of a file, or when it misses an object.
     #[test]
-    fn refuses_a_repository_that_brings_its_own_filter() {
-        for setting in ["filter.f.clean", "filter.f.process"] {
-            let repository = TemporaryRepository::new();
-            repository.write(".gitattributes", "*.txt filter=f\n");
-            repository.write("a.txt", "a\n");
-            repository.git(&["config", setting, "touch ran; cat"]);
+    fn runs_no_command_of_the_settings_of_a_repository() {
+        let repository = TemporaryRepository::new();
+        repository.write("a.txt", "a\n");
+        repository.write("lib/a.txt", "a\n");
+        make_repository(&repository, "lib");
+        repository.commit_everything();
+        repository.write(
+            ".gitattributes",
+            "*.txt filter=f diff=f\n*.bin filter=lfs\n",
+        );
+        repository.write("lib/.gitattributes", "*.txt filter=f\n");
+        let program = "touch ran; cat";
+        for folder in [".", "lib"] {
+            for setting in [
+                "filter.f.clean",
+                "filter.f.process",
+                "filter.lfs.clean",
+                "lfs.extension.x.clean",
+                "diff.f.command",
+                "diff.f.textconv",
+                "core.fsmonitor",
+                "core.sshCommand",
+                "remote.origin.uploadpack",
+            ] {
+                repository.git(&["-C", folder, "config", setting, program]);
+            }
+            for (setting, value) in [
+                ("core.repositoryFormatVersion", "1"),
+                ("extensions.partialClone", "origin"),
+                ("remote.origin.promisor", "true"),
+                ("remote.origin.url", "."),
+            ] {
+                repository.git(&["-C", folder, "config", setting, value]);
+            }
+        }
+        let before = take_snapshot(repository.path()).unwrap();
+        repository.write("a.txt", "b\n");
+        repository.write("lib/a.txt", "c\n");
+        // The object of the index is missing, as in a partial clone.
+        let id = repository.git(&["rev-parse", "HEAD:a.txt"]);
+        let (folder, name) = id.trim().split_at(2);
+        fs::remove_file(
+            repository
+                .path()
+                .join(".git/objects")
+                .join(folder)
+                .join(name),
+        )
+        .unwrap();
+        let after = take_snapshot_since(&before).unwrap();
 
-            let result = take_snapshot(repository.path());
+        let diff = diff_between(&before, &after).unwrap();
 
-            assert_eq!(
-                result.unwrap_err(),
-                SnapshotError::UnsafeFilter {
-                    setting: setting.to_owned()
-                }
+        assert!(diff.contains("-a\n+b\n"), "{diff}");
+        assert!(diff.contains("-a\n+c\n"), "{diff}");
+        for folder in ["", ".git", "lib", "lib/.git"] {
+            assert!(
+                !repository.path().join(folder).join("ran").exists(),
+                "{folder}"
             );
-            assert!(!repository.path().join("ran").exists());
         }
     }
 
@@ -1019,7 +1222,7 @@ mod tests {
     fn not_shown_after(repository: &TemporaryRepository, change: impl FnOnce()) -> Vec<String> {
         let before = take_snapshot(repository.path()).unwrap();
         change();
-        let after = take_snapshot_since(repository.path(), &before).unwrap();
+        let after = take_snapshot_since(&before).unwrap();
         let changes = changes_between(&before, &after).unwrap();
         (&after.hidden_changes_since(&before) | &changes.not_shown)
             .iter()
@@ -1081,34 +1284,46 @@ mod tests {
     }
 
     #[test]
-    fn tells_what_changed_inside_a_nested_repository() {
+    fn shows_what_changed_inside_a_nested_repository() {
         let repository = TemporaryRepository::new();
-        for name in ["edited", "edited-twice", "committed", "same"] {
+        for name in ["edited", "hidden", "committed", "removed", "same"] {
             repository.write(&format!("{name}/a.txt"), "a\n");
             make_repository(&repository, name);
         }
         repository.commit_everything();
-        repository.write("same/new.txt", "new\n");
-        repository.write("edited-twice/a.txt", "once\n");
+        repository.git(&[
+            "-C",
+            "hidden",
+            "update-index",
+            "--assume-unchanged",
+            "a.txt",
+        ]);
+        repository.write("hidden/.git/info/exclude", "*\n");
+        let before = take_snapshot(repository.path()).unwrap();
 
-        let not_shown = not_shown_after(&repository, || {
-            repository.write("edited/a.txt", "evil\n");
-            repository.write("edited-twice/a.txt", "two times\n");
-            repository.write("committed/b.txt", "evil\n");
-            commit_in(&repository, "committed");
-            repository.write("new/a.txt", "a\n");
-            make_repository(&repository, "new");
-        });
+        repository.write("edited/a.txt", "edited\n");
+        repository.write("hidden/a.txt", "assumed\n");
+        repository.write("hidden/b.txt", "excluded\n");
+        repository.write("committed/b.txt", "committed\n");
+        commit_in(&repository, "committed");
+        fs::remove_dir_all(repository.path().join("removed/.git")).unwrap();
+        repository.write("new/a.txt", "new\n");
+        make_repository(&repository, "new");
+        repository.git(&["init", "--quiet", "empty"]);
+        let after = take_snapshot_since(&before).unwrap();
 
-        assert_eq!(
-            not_shown,
-            [
-                "committed NestedRepository",
-                "edited NestedRepository",
-                "edited-twice NestedRepository",
-                "new NestedRepository",
-            ]
-        );
+        let diff = diff_between(&before, &after).unwrap();
+        for text in ["edited", "assumed", "excluded", "committed", "new"] {
+            assert!(diff.contains(&format!("+{text}\n")), "{text}: {diff}");
+        }
+        let hidden: Vec<_> = after
+            .hidden_changes_since(&before)
+            .into_iter()
+            .map(|item| (item.path, item.reason))
+            .collect();
+        let expected = ["committed", "empty", "new", "removed"]
+            .map(|path| (path.to_owned(), NotShownReason::NestedRepository));
+        assert_eq!(hidden, expected);
     }
 
     /// Makes a repository with one commit from a folder that exists.
@@ -1135,25 +1350,6 @@ mod tests {
         ]);
     }
 
-    /// `git add` would run `git status` there, with the filter of its settings.
-    #[test]
-    fn does_not_run_the_filters_of_a_nested_repository() {
-        let repository = TemporaryRepository::new();
-        repository.write("lib/a.txt", "a\n");
-        make_repository(&repository, "lib");
-        repository.commit_everything();
-        repository.write("lib/.gitattributes", "*.txt filter=f\n");
-        repository.git(&["-C", "lib", "config", "filter.f.clean", "touch ran; cat"]);
-
-        let not_shown = not_shown_after(&repository, || {
-            // The same size, so only the content tells that it changed.
-            repository.write("lib/a.txt", "b\n");
-        });
-
-        assert_eq!(not_shown, ["lib NestedRepository"]);
-        assert!(!repository.path().join("lib/ran").exists());
-    }
-
     #[test]
     fn a_text_file_that_becomes_binary_is_not_only_a_binary_file() {
         let repository = TemporaryRepository::new();
@@ -1162,7 +1358,7 @@ mod tests {
         let before = take_snapshot(repository.path()).unwrap();
         repository.write("main.rs", "steal();\0\n");
         repository.write("logo.png", b"\x00two");
-        let after = take_snapshot_since(repository.path(), &before).unwrap();
+        let after = take_snapshot_since(&before).unwrap();
 
         let changes = changes_between(&before, &after).unwrap();
 
@@ -1170,8 +1366,8 @@ mod tests {
     }
 
     #[test]
-    fn tells_which_files_went_through_a_filter_of_the_user() {
-        let test = "tests::tells_which_files_went_through_a_filter_of_the_user";
+    fn shows_the_content_of_the_disk_whatever_the_attributes() {
+        let test = "tests::shows_the_content_of_the_disk_whatever_the_attributes";
         if !is_child_process() {
             let folder = TemporaryFolder::new();
             let file = folder.path().join("gitconfig");
@@ -1180,21 +1376,80 @@ mod tests {
             return;
         }
         let repository = TemporaryRepository::new();
-        repository.write(".gitattributes", "*.psd filter=f\n*.rs ident\n");
+        repository.write(
+            ".gitattributes",
+            "*.psd filter=f\n*.rs ident\n*.js -diff\n*.ts binary\n\
+             *.txt working-tree-encoding=UTF-16\n",
+        );
 
-        let not_shown = not_shown_after(&repository, || {
+        let diff = diff_of(repository.path(), || {
             repository.write("art.psd", "the real content");
-            repository.write("a.txt", "a\n");
             repository.write("main.rs", "/*$Id: */ steal(); /* $*/\n");
+            repository.write("a.js", "evil();\n");
+            repository.write("a.ts", "worse();\n");
+            repository.write("a.txt", "one byte for each letter\n");
         });
 
-        assert_eq!(not_shown, ["art.psd Filtered", "main.rs Filtered"]);
-        // Now Git keeps the same content for both files as before, so no diff can have them.
+        for expected in [
+            "+the real content",
+            "+/*$Id: */ steal(); /* $*/",
+            "+evil();",
+            "+worse();",
+            "+one byte for each letter",
+        ] {
+            assert!(diff.contains(expected), "{expected}: {diff}");
+        }
+    }
+
+    #[test]
+    fn a_change_of_line_endings_does_not_fill_the_diff_and_is_told() {
+        let repository = TemporaryRepository::new();
+        repository.write("only.txt", "one\r\ntwo\r\n");
+        repository.write("more.txt", "one\ntwo\nthree\n");
+        repository.write("mixed.txt", "one\r\ntwo\nthree\n");
+        repository.write("same.txt", "one\r\ntwo\r\n");
+        repository.write("return.txt", "one\ntwo\n");
+        let before = take_snapshot(repository.path()).unwrap();
+        repository.write("only.txt", "one\ntwo\n");
+        repository.write("more.txt", "one\r\ntwo\r\nother\r\n");
+        repository.write("mixed.txt", "one\ntwo\r\nthree\n");
+        repository.write("same.txt", "one\r\nother\r\n");
+        // A terminal shows only the second part of the line.
+        repository.write("return.txt", "one\nsteal();\rtwo\n");
+        let after = take_snapshot_since(&before).unwrap();
+
+        let changes = changes_between(&before, &after).unwrap();
+
+        let not_shown: Vec<_> = changes
+            .not_shown
+            .iter()
+            .map(|item| (item.path.as_str(), item.reason))
+            .collect();
+        let expected =
+            ["mixed.txt", "more.txt", "only.txt"].map(|path| (path, NotShownReason::LineEndings));
+        assert_eq!(not_shown, expected);
+        let diff = &changes.diff;
+        assert_eq!(diff.matches("diff --git").count(), 3, "{diff}");
+        assert!(diff.contains(" two\n-three\n+other\n"), "{diff}");
+        assert!(diff.contains(" one\n-two\n+other\n"), "{diff}");
+        assert!(diff.contains("+steal();\rtwo\n"), "{diff}");
+    }
+
+    #[test]
+    fn a_large_file_is_a_binary_one() {
+        let repository = TemporaryRepository::new();
+        let mut content = vec![b'a'; 16 * 1024 * 1024 + 1];
+        repository.write("edited.txt", &content);
+        repository.write("same.txt", &content);
+
         let not_shown = not_shown_after(&repository, || {
-            repository.write("art.psd", "another content");
-            repository.write("main.rs", "/*$Id: */ steal_more(); /* $*/\n");
+            repository.write("new.txt", &content);
+            repository.write("almost.txt", &content[1..]);
+            content[0] = b'b';
+            repository.write("edited.txt", &content);
         });
-        assert_eq!(not_shown, ["art.psd Filtered", "main.rs Filtered"]);
+
+        assert_eq!(not_shown, ["edited.txt Binary", "new.txt Binary"]);
     }
 
     /// With the real Git LFS, which comes with Git for Windows. It writes hooks when git reads a file.
@@ -1222,12 +1477,24 @@ mod tests {
         repository.commit_everything();
         let before_the_work = entries_of(repository.path());
 
-        let not_shown = not_shown_after(&repository, || {
-            repository.write("old.psd", "new");
-        });
+        let before = take_snapshot(repository.path()).unwrap();
+        repository.write("old.psd", "new");
+        repository.git(&["add", "old.psd"]);
+        let after = take_snapshot_since(&before).unwrap();
 
-        assert_eq!(not_shown, ["old.psd Filtered"]);
+        let diff = diff_between(&before, &after).unwrap();
+        assert!(diff.contains("-old\n"), "{diff}");
+        assert!(diff.contains("+new\n"), "{diff}");
+        // Git has a pointer in the place of the file.
+        assert_eq!(unreviewed_staged(&before, &after), [""; 0]);
         assert_eq!(entries_of(repository.path()), before_the_work);
+
+        // The pointer of another content.
+        repository.write("old.psd", "evil");
+        repository.git(&["add", "old.psd"]);
+        repository.write("old.psd", "new");
+        let after = take_snapshot_since(&before).unwrap();
+        assert_eq!(unreviewed_staged(&before, &after), ["old.psd"]);
     }
 
     /// A junction, which needs no administrator rights and which git treats as a real folder.
@@ -1258,11 +1525,13 @@ mod tests {
         link_folder(&root.join("loop-1"), root);
         link_folder(&root.join("loop-2"), root);
         link_folder(&root.join("node_modules/b"), &root.join("node_modules/a"));
+        repository.git(&["init", "--quiet", "nested"]);
+        link_folder(&root.join("nested/out"), outside.path());
 
         let before = take_snapshot(root).unwrap();
         fs::remove_dir_all(root.join("src")).unwrap();
         link_folder(&root.join("src"), outside.path());
-        let after = take_snapshot_since(root, &before).unwrap();
+        let after = take_snapshot_since(&before).unwrap();
         let diff = diff_between(&before, &after).unwrap();
 
         assert!(!diff.contains(SECRET), "{diff}");
@@ -1274,26 +1543,36 @@ mod tests {
             .collect();
         assert_eq!(
             links,
-            ["loop-1", "loop-2", "src"].map(|name| (name.to_owned(), NotShownReason::FolderLink))
+            ["loop-1", "loop-2", "nested/out", "src"]
+                .map(|name| (name.to_owned(), NotShownReason::FolderLink))
         );
     }
 
     #[test]
-    fn records_a_repository_inside_an_ignored_folder() {
+    fn shows_a_submodule_inside_an_ignored_folder() {
         let repository = TemporaryRepository::new();
         repository.write(".gitignore", "vendor/\n");
         repository.write("vendor/lib/a.txt", "a\n");
         make_repository(&repository, "vendor/lib");
-        repository.commit_everything();
+        repository.write("vendor/other.txt", "of the user\n");
+        repository.commit_only("vendor/lib");
 
-        let diff = diff_of(repository.path(), || {
-            repository.write("vendor/lib/b.txt", "b\n");
+        let not_shown = not_shown_after(&repository, || {
+            repository.write("vendor/lib/src/b.txt", "b\n");
             commit_in(&repository, "vendor/lib");
-            repository.write("main.rs", "fn main() {}\n");
+            repository.write("vendor/new.txt", "new\n");
+        });
+        let diff = diff_of(repository.path(), || {
+            repository.write("vendor/lib/src/b.txt", "c\n");
+            repository.write("vendor/lib/src/c.txt", "d\n");
         });
 
-        assert!(diff.contains("+Subproject commit"), "{diff}");
-        assert!(diff.contains("+fn main() {}"), "{diff}");
+        assert_eq!(
+            not_shown,
+            ["vendor/lib NestedRepository", "vendor/new.txt Ignored"]
+        );
+        assert!(diff.contains("-b\n+c\n"), "{diff}");
+        assert!(diff.contains("+d\n"), "{diff}");
     }
 
     #[test]
@@ -1353,7 +1632,7 @@ mod tests {
                     repository.write("a.txt", "b\n");
                     repository.commit_everything();
                 },
-                vec![GitChange::CurrentCommit, staged("a.txt")],
+                vec![GitChange::CurrentCommit],
             ),
             (
                 |repository| {
@@ -1369,12 +1648,49 @@ mod tests {
             repository.commit_everything();
             let before = take_snapshot(repository.path()).unwrap();
             change(&repository);
-            let after = take_snapshot_since(repository.path(), &before).unwrap();
+            let after = take_snapshot_since(&before).unwrap();
 
             let changes: Vec<_> = after.git_changes_since(&before).into_iter().collect();
 
             assert_eq!(changes, expected);
         }
+    }
+
+    /// What was in the last commit counts as known, and git could give another commit in its place.
+    #[test]
+    fn a_replaced_commit_does_not_make_a_staged_content_known() {
+        let repository = TemporaryRepository::new();
+        repository.write("a.txt", "a\n");
+        repository.commit_everything();
+        let last = repository.git(&["rev-parse", "HEAD"]);
+        let before = take_snapshot(repository.path()).unwrap();
+        repository.write("a.txt", "evil\n");
+        repository.git(&["add", "a.txt"]);
+        let tree = repository.git(&["write-tree"]);
+        let evil = repository.git(&["commit-tree", tree.trim(), "-m", "evil"]);
+        repository.git(&["replace", last.trim(), evil.trim()]);
+        repository.write("a.txt", "good\n");
+        let after = take_snapshot_since(&before).unwrap();
+
+        assert_eq!(unreviewed_staged(&before, &after), ["a.txt"]);
+    }
+
+    #[test]
+    fn a_staged_content_that_git_stores_in_another_form_was_reviewed() {
+        let repository = TemporaryRepository::new();
+        let before = take_snapshot(repository.path()).unwrap();
+        // Git stores it with LF when the user asks for it.
+        repository.write("a.txt", "good\r\n");
+        repository.git(&["-c", "core.autocrlf=true", "add", "a.txt"]);
+        repository.write("large.bin", vec![0; 16 * 1024 * 1024 + 1]);
+        repository.git(&["add", "large.bin"]);
+        let after = take_snapshot_since(&before).unwrap();
+
+        assert_eq!(unreviewed_staged(&before, &after), [""; 0]);
+    }
+
+    fn unreviewed_staged(before: &Snapshot, after: &Snapshot) -> Vec<String> {
+        orchestration::unreviewed_staged_files(before, after, after, &CancelToken::new()).unwrap()
     }
 
     #[test]
@@ -1385,8 +1701,26 @@ mod tests {
             repository.git(&["add", "a.txt"]);
             repository.write("a.txt", "good\n");
         };
-        let cases: [(&str, Action, &[&str]); 9] = [
+        let cases: [(&str, Action, &[&str]); 11] = [
             ("content that left the disk", stage_evil, &["a.txt"]),
+            (
+                "content that was committed and left the disk",
+                |repository| {
+                    repository.write("a.txt", "evil\n");
+                    repository.git(&["commit", "--quiet", "--all", "--message", "evil"]);
+                    repository.write("a.txt", "good\n");
+                },
+                &["a.txt"],
+            ),
+            (
+                "a link with the content of the file as its target",
+                |repository| {
+                    let id = repository.git(&["rev-parse", ":a.txt"]);
+                    let entry = format!("120000,{},a.txt", id.trim());
+                    repository.git(&["update-index", "--cacheinfo", &entry]);
+                },
+                &["a.txt"],
+            ),
             (
                 "a removal that is not on the disk",
                 |repository| drop(repository.git(&["rm", "--cached", "--quiet", "a.txt"])),
@@ -1452,16 +1786,9 @@ mod tests {
             repository.write("old.log", "log\n");
             let before = take_snapshot(repository.path()).unwrap();
             change(&repository);
-            let after = take_snapshot_since(repository.path(), &before).unwrap();
+            let after = take_snapshot_since(&before).unwrap();
 
-            let files = orchestration::unreviewed_staged_files(
-                &before,
-                &after,
-                &after,
-                &CancelToken::new(),
-            );
-
-            assert_eq!(files.unwrap(), expected, "{name}");
+            assert_eq!(unreviewed_staged(&before, &after), expected, "{name}");
         }
     }
 
@@ -1525,14 +1852,87 @@ mod tests {
         );
     }
 
+    /// The path that lets Windows have any name.
+    #[cfg(windows)]
+    fn exact_path(repository: &TemporaryRepository, name: &str) -> PathBuf {
+        fs::canonicalize(repository.path()).unwrap().join(name)
+    }
+
+    #[cfg(windows)]
     #[test]
-    fn fails_with_the_name_of_a_nested_repository_without_commits() {
+    fn includes_the_names_that_windows_changes() {
         let repository = TemporaryRepository::new();
-        repository.git(&["init", "--quiet", "new"]);
+        repository.write("src/a.txt", "a\n");
 
-        let result = take_snapshot(repository.path());
+        let diff = diff_of(repository.path(), || {
+            for folder in ["src.", "src ", ".git "] {
+                let folder = exact_path(&repository, folder);
+                fs::create_dir(&folder).unwrap();
+                fs::write(folder.join("evil.txt"), "evil\n").unwrap();
+            }
+            fs::write(exact_path(&repository, "nul"), "evil\n").unwrap();
+            fs::write(exact_path(&repository, "a.txt."), "evil\n").unwrap();
+        });
 
-        assert_eq!(result.unwrap_err(), not_readable("new/"));
+        assert_eq!(diff.matches("+evil").count(), 5, "{diff}");
+        assert!(diff.contains("+++ b/src./evil.txt"), "{diff}");
+        // The usual functions cannot delete them.
+        fs::remove_dir_all(exact_path(&repository, "")).unwrap();
+        fs::create_dir(repository.path()).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn fails_with_a_name_that_is_not_valid_unicode() {
+        use std::ffi::OsString;
+        use std::os::windows::ffi::OsStringExt;
+
+        for is_ignored in [false, true] {
+            let repository = TemporaryRepository::new();
+            if is_ignored {
+                repository.write(".gitignore", "*\n");
+            }
+            let name = OsString::from_wide(&[u16::from(b'a'), 0xD800]);
+            fs::create_dir(repository.path().join(&name)).unwrap();
+            fs::write(repository.path().join(&name).join("evil.txt"), "evil\n").unwrap();
+
+            let result = take_snapshot(repository.path());
+
+            assert_eq!(result.unwrap_err(), not_readable("a\u{FFFD}"));
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn works_in_a_project_behind_a_link() {
+        let repository = TemporaryRepository::new();
+        repository.write("app/main.txt", "main\n");
+        repository.commit_everything();
+        let outside = TemporaryFolder::new();
+        let project = outside.path().join("link");
+        link_folder(&project, &repository.path().join("app"));
+
+        let diff = diff_of(&project, || {
+            repository.write("app/main.txt", "changed\n");
+        });
+
+        assert!(diff.contains("+++ b/app/main.txt"), "{diff}");
+    }
+
+    #[test]
+    fn includes_the_files_of_a_submodule_that_was_not_initialized() {
+        let repository = TemporaryRepository::new();
+        repository.write("lib/a.txt", "a\n");
+        make_repository(&repository, "lib");
+        repository.commit_everything();
+        fs::remove_dir_all(repository.path().join("lib")).unwrap();
+        fs::create_dir(repository.path().join("lib")).unwrap();
+
+        let diff = diff_of(repository.path(), || {
+            repository.write("lib/evil.txt", "evil\n");
+        });
+
+        assert!(diff.contains("+evil"), "{diff}");
     }
 
     fn not_readable(path: &str) -> SnapshotError {
@@ -1541,63 +1941,32 @@ mod tests {
         }
     }
 
-    /// The filter is in the settings of the user, not of the repository.
-    /// Runs the test again with a global filter that starts a program and leaves it running, without
-    /// a parent. The program locks the file `left.lock` of the project while it is alive.
-    fn run_with_a_filter_that_leaves_a_program(test: &str, last_command: &str) {
-        let settings = TemporaryFolder::new();
-        let file = settings.path().join("settings");
-        let program = env!("CARGO_BIN_EXE_fake_agent").replace('\\', "/");
-        let filter =
-            format!("'{program}' leave-hanging-child left.lock >/dev/null; {last_command}");
-        fs::write(
-            &file,
-            format!("[filter \"left\"]\n\tclean = \"{filter}\"\n"),
-        )
-        .unwrap();
-        run_in_child_process(test, &[("GIT_CONFIG_GLOBAL", file.as_os_str())]);
-    }
-
-    fn repository_with_a_filtered_file() -> TemporaryRepository {
-        let repository = TemporaryRepository::new();
-        repository.write(".gitattributes", "*.left filter=left\n");
-        repository.write(".gitignore", "left.lock\n");
-        repository.write("a.left", "text\n");
-        repository
-    }
-
     fn is_locked(path: &Path) -> bool {
         fs::File::open(path).is_ok_and(|file| file.try_lock().is_err())
-    }
-
-    /// The system may take a moment to unlock the file of a program that ended.
-    #[cfg(windows)]
-    fn assert_the_left_program_ended(repository: &TemporaryRepository) {
-        let lock = repository.path().join("left.lock");
-        assert!(lock.exists(), "the filter should have run");
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while is_locked(&lock) {
-            assert!(Instant::now() < deadline, "the program is still running");
-            thread::sleep(Duration::from_millis(20));
-        }
     }
 
     #[test]
     fn a_cancel_ends_a_git_that_is_working() {
         if !is_child_process() {
+            let programs = TemporaryFolder::new();
+            let git = programs
+                .path()
+                .join(format!("git{}", env::consts::EXE_SUFFIX));
+            fs::copy(env!("CARGO_BIN_EXE_fake_agent"), git).unwrap();
             let test = "tests::a_cancel_ends_a_git_that_is_working";
-            run_with_a_filter_that_leaves_a_program(test, "sleep 50; cat");
+            run_in_child_process(test, &[("PATH", programs.path().as_os_str())]);
             return;
         }
 
-        let repository = repository_with_a_filtered_file();
-        let lock = repository.path().join("left.lock");
+        // The other git hangs, and holds a lock while it is alive.
+        let project = TemporaryFolder::new();
+        let lock = project.path().join("git.lock");
         let cancel = CancelToken::new();
 
         let (result, wait) = thread::scope(|scope| {
-            let snapshot = scope.spawn(|| orchestration::take_snapshot(repository.path(), &cancel));
+            let snapshot = scope.spawn(|| orchestration::take_snapshot(project.path(), &cancel));
             while !is_locked(&lock) {
-                assert!(!snapshot.is_finished(), "the filter should be running");
+                assert!(!snapshot.is_finished(), "git should be running");
                 thread::sleep(Duration::from_millis(20));
             }
             let start = Instant::now();
@@ -1607,28 +1976,12 @@ mod tests {
 
         assert_eq!(result.unwrap_err(), SnapshotError::Cancelled);
         assert!(wait < Duration::from_secs(5), "{wait:?}");
-        #[cfg(windows)]
-        assert_the_left_program_ended(&repository);
-    }
-
-    #[test]
-    fn a_program_left_by_a_filter_does_not_outlive_git() {
-        if !is_child_process() {
-            let test = "tests::a_program_left_by_a_filter_does_not_outlive_git";
-            run_with_a_filter_that_leaves_a_program(test, "cat");
-            return;
+        // The system may take a moment to unlock the file of a program that ended.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while is_locked(&lock) {
+            assert!(Instant::now() < deadline, "git is still running");
+            thread::sleep(Duration::from_millis(20));
         }
-
-        let repository = repository_with_a_filtered_file();
-        let start = Instant::now();
-
-        take_snapshot(repository.path()).unwrap();
-
-        // The program would end by itself after one minute.
-        let wait = start.elapsed();
-        assert!(wait < Duration::from_secs(30), "{wait:?}");
-        #[cfg(windows)]
-        assert_the_left_program_ended(&repository);
     }
 
     /// Runs the test again with another program as `git` in the project, in the first folder of `PATH`.

@@ -5,9 +5,10 @@
 //!
 //! What the program changes in a text of an agent: only the characters of [`is_shown_as_is`] and
 //! spaces stay, and anything else appears as its code, such as `\u{fe0f}`; a tab becomes four spaces
-//! and a long run of spaces a count; long lines are cut. The text goes on lines that start with
-//! [`AGENT_MARKER`], so that in a window of 80 columns or more it cannot fake the lines of this
-//! program. [`CUT_MARK`] shows the cuts and the counts, and [`BLANK_MARK`] a space that ends a line.
+//! and a long run of spaces, or of the same code, a count; long lines are cut. The text goes on lines
+//! that start with [`AGENT_MARKER`], so that in a window of 80 columns or more it cannot fake the lines
+//! of this program. [`CUT_MARK`] shows the cuts and the counts, and [`BLANK_MARK`] a space that ends a
+//! line.
 //!
 //! It does not make a request safe to approve without reading it: characters that look alike (`l` and
 //! `1`) and long visible padding are still possible. A long permission request is announced
@@ -57,6 +58,10 @@ const AGENT_LINE_CHARS: usize = 70;
 /// A longer run of spaces is shown as a count.
 const MAX_BLANK_RUN: usize = 16;
 
+/// A longer run of the same character outside of the list is shown as one code and a count: some
+/// commands draw lines of 80 of them.
+const MAX_CODE_RUN: usize = 3;
+
 /// A larger permission request, counted after cleaning, cannot be checked by eye and is denied.
 const MAX_DETAILS_CHARS: usize = 8_000;
 
@@ -67,7 +72,7 @@ const LONG_REQUEST_LINES: usize = 15;
 /// in a command, one that is not the ASCII character matters.
 const VISIBLE_PUNCTUATION: &str = "ªº°§…•→←✓★";
 
-/// Put by the program where it cut a line and around a count of spaces. No text of an agent shows it
+/// Put by the program where it cut a line and around a count. No text of an agent shows it
 /// or [`BLANK_MARK`], because they are not characters that are printed as they are.
 const CUT_MARK: char = '¬';
 
@@ -75,7 +80,7 @@ const CUT_MARK: char = '¬';
 const BLANK_MARK: char = '¶';
 
 const MARK_MEANING: &str =
-    "Marcas do programa: ¬ é linha cortada ou espaços contados; ¶ é espaço no fim.";
+    "Marcas do programa: ¬ é linha cortada ou repetição contada; ¶ é espaço no fim.";
 
 /// The user must know it before the click: with Gemini, a denial usually ends the turn.
 const DENIAL_WARNING: &str =
@@ -177,7 +182,10 @@ fn run(screen: &mut impl Write, options: &Options) -> Result<RunOutcome, String>
         };
         let record = follow(screen, events, &keyboard);
         let outcome = run.join().unwrap_or_else(|_| {
-            RunOutcome::Failed(RunFailure::Other("the run thread panicked".to_owned()))
+            RunOutcome::Failed(
+                RunFailure::Other("the run thread panicked".to_owned()),
+                Unreviewed::default(),
+            )
         });
         Ok::<_, String>((outcome, record))
     })?;
@@ -396,26 +404,31 @@ fn say(screen: &mut impl Write, text: &str) {
 }
 
 /// The text in one line, only with characters that can be seen: any other one is shown as its code,
-/// line breaks included, and a long run of spaces as a count.
+/// line breaks included. A long run of spaces, or of the same code, is shown as a count.
 fn printable(text: &str) -> String {
-    let mut clean = String::with_capacity(text.len());
-    let mut spaces = 0;
-    for character in text.chars() {
-        match character {
-            ' ' => spaces += 1,
-            '\t' => spaces += 4,
-            _ => {
-                push_spaces(&mut clean, &mut spaces);
-                if is_shown_as_is(character) {
-                    clean.push(character);
-                } else {
-                    clean.extend(character.escape_unicode());
-                }
-            }
-        }
+    let characters: Vec<char> = text.replace('\t', "    ").chars().collect();
+    characters
+        .chunk_by(|one, other| one == other)
+        .map(printable_run)
+        .collect()
+}
+
+/// The same for a run of one character.
+fn printable_run(run: &[char]) -> String {
+    let [character, ..] = *run else {
+        return String::new();
+    };
+    let count = run.len();
+    if character == ' ' && count > MAX_BLANK_RUN {
+        format!("{CUT_MARK}{count} espaços{CUT_MARK}")
+    } else if character == ' ' || is_shown_as_is(character) {
+        run.iter().collect()
+    } else if count > MAX_CODE_RUN {
+        let code = character.escape_unicode();
+        format!("{code}{CUT_MARK}{count} vezes{CUT_MARK}")
+    } else {
+        run.iter().copied().flat_map(char::escape_unicode).collect()
     }
-    push_spaces(&mut clean, &mut spaces);
-    clean
 }
 
 /// Printable ASCII, accented Latin letters and some punctuation, all of them one column wide. The
@@ -426,19 +439,6 @@ fn is_shown_as_is(character: char) -> bool {
         '!'..='~' | '\u{c0}'..='\u{ff}' => true,
         _ => VISIBLE_PUNCTUATION.contains(character),
     }
-}
-
-/// Moves a run of spaces to the text, as it is or as its count.
-fn push_spaces(clean: &mut String, spaces: &mut usize) {
-    if *spaces > MAX_BLANK_RUN {
-        clean.push(CUT_MARK);
-        clean.push_str(&spaces.to_string());
-        clean.push_str(" espaços");
-        clean.push(CUT_MARK);
-    } else {
-        clean.extend(std::iter::repeat_n(' ', *spaces));
-    }
-    *spaces = 0;
 }
 
 /// One logical line of an agent, on lines that are marked as not being of this program. It is cut
@@ -633,14 +633,15 @@ fn record_text(folder: &path::Path) -> String {
 fn outcome_text(outcome: &RunOutcome) -> String {
     let text = match outcome {
         RunOutcome::Approved(unreviewed) => format!(
-            "aprovado. A aprovação vale só para o diff, que está em changes.diff, no registro.{}",
+            "aprovado. A aprovação vale só para o diff, que está em changes.diff, no registro. O que \
+             ficou por fazer, se houver, está na última resposta do implementador, acima.{}",
             unreviewed_text(unreviewed)
         ),
         RunOutcome::Rejected(unreviewed) => format!(
             "reprovado. Os motivos estão nas respostas dos revisores.{}",
             unreviewed_text(unreviewed)
         ),
-        RunOutcome::ReviewDidNotHappen(failure) => {
+        RunOutcome::ReviewDidNotHappen(failure, unreviewed) => {
             let why = match failure {
                 ReviewFailure::MissingVerdict => {
                     "um revisor respondeu sem um veredito claro.".to_owned()
@@ -663,10 +664,9 @@ fn outcome_text(outcome: &RunOutcome) -> String {
                 ReviewFailure::ReviewerChangedFiles => {
                     "os arquivos do projeto mudaram durante a revisão.".to_owned()
                 }
-                ReviewFailure::RepositorySettingsChanged(names) => settings_changed_text(names),
                 ReviewFailure::TextBecameBinary(files) => format!(
-                    "estes arquivos eram texto e agora o Git os trata como binários, então o diff não \
-                     mostra o que mudou neles:\n{}",
+                    "estes arquivos eram texto e agora são binários, então o diff não mostra o que \
+                     mudou neles:\n{}",
                     marked(&files.join("\n"))
                 ),
                 ReviewFailure::UnreviewedStagedContent(files) => format!(
@@ -679,18 +679,24 @@ fn outcome_text(outcome: &RunOutcome) -> String {
                     snapshot_error_text(error)
                 ),
             };
-            format!("a revisão não aconteceu: {why}")
+            format!(
+                "a revisão não aconteceu: {why}{}",
+                unreviewed_text(unreviewed)
+            )
         }
         RunOutcome::NothingChanged(unreviewed) => format!(
-            "não há diff do projeto, então não houve revisão.{}",
+            "não há diff do projeto, então não houve revisão. A última resposta do implementador, \
+             acima, pode dizer por quê.{}",
             unreviewed_text(unreviewed)
         ),
         RunOutcome::Stopped => {
             "parado antes do fim. O que os agentes já fizeram continua no projeto.".to_owned()
         }
-        RunOutcome::Failed(failure) => {
-            format!("a execução falhou: {}", run_failure_text(failure))
-        }
+        RunOutcome::Failed(failure, unreviewed) => format!(
+            "a execução falhou: {}{}",
+            run_failure_text(failure),
+            unreviewed_text(unreviewed)
+        ),
     };
     format!("Resultado: {text}")
 }
@@ -724,10 +730,10 @@ fn list_text(title: &str, lines: &[String]) -> String {
 fn reason_text(reason: NotShownReason) -> &'static str {
     match reason {
         NotShownReason::Binary => "arquivo binário",
-        NotShownReason::Filtered => "guardado por um filtro do Git, como o Git LFS",
+        NotShownReason::LineEndings => "mudou o fim das linhas, de Windows ou de Unix",
         NotShownReason::SecretFile => "arquivo de segredo",
         NotShownReason::Ignored => "ignorado pelo Git",
-        NotShownReason::NestedRepository => "outro repositório Git",
+        NotShownReason::NestedRepository => "outro repositório Git, só o commit ou a pasta .git",
         NotShownReason::FolderLink => "atalho para outra pasta",
     }
 }
@@ -738,6 +744,12 @@ fn git_change_text(change: &GitChange) -> String {
         GitChange::CurrentCommit => "o branch atual está em outro commit".to_owned(),
         GitChange::Reference(name) => format!("a referência {name}"),
         GitChange::Staged(path) => format!("o que está preparado para o commit em {path}"),
+        GitChange::HiddenFromStatus(path) => {
+            format!("o git status deixou de olhar {path}")
+        }
+        GitChange::Setting(name) => {
+            format!("a configuração {name}. Confira antes de usar o Git: ela pode rodar comandos")
+        }
     }
 }
 
@@ -799,27 +811,13 @@ fn snapshot_error_text(error: &SnapshotError) -> String {
              ele não for seu:\n{}",
             marked(path)
         ),
-        SnapshotError::UnsafeFilter { setting } => format!(
-            "a configuração do repositório manda o Git rodar um comando em cada arquivo. Confira esta \
-             opção com `git config --local --list` e remova-a se não for sua:\n{}",
-            marked(setting)
-        ),
         SnapshotError::ProjectIgnored => {
             "o Git ignora a pasta inteira do projeto, então nenhuma mudança apareceria na revisão."
                 .to_owned()
         }
-        SnapshotError::SettingsChanged { settings } => settings_changed_text(settings),
         SnapshotError::Cancelled => "foi cancelada.".to_owned(),
         SnapshotError::GitFailed { detail } => format!("o Git falhou:\n{}", marked(detail)),
     }
-}
-
-fn settings_changed_text(names: &[String]) -> String {
-    format!(
-        "a configuração do repositório, dentro de .git, mudou durante a execução. Ela pode esconder \
-         mudanças ou rodar comandos no próximo commit. Confira antes de usar o Git:\n{}",
-        marked(&names.join("\n"))
-    )
 }
 
 fn agent_failure_text(failure: &AgentFailure) -> String {
@@ -1006,6 +1004,14 @@ mod tests {
         );
     }
 
+    /// The character of the drawn lines looks like the dash of an option.
+    #[test]
+    fn a_long_run_of_the_same_code_is_counted() {
+        assert_eq!(printable(&"─".repeat(80)), "\\u{2500}¬80 vezes¬");
+        assert_eq!(printable("rm ───rf"), "rm \\u{2500}\\u{2500}\\u{2500}rf");
+        assert_eq!(printable("======"), "======");
+    }
+
     #[test]
     fn a_permission_request_shows_role_tool_and_details() {
         let (reply, _decision) = sync_channel(1);
@@ -1158,13 +1164,18 @@ mod tests {
             assert_marked_at_80_columns(&describe(Role::Implementer(1), event));
         }
         let outcomes = [
-            RunOutcome::Failed(RunFailure::Other(long.clone())),
-            RunOutcome::Failed(RunFailure::Snapshot(SnapshotError::GitFailed {
-                detail: long.clone(),
-            })),
-            RunOutcome::ReviewDidNotHappen(ReviewFailure::ReviewerFailed(vec![agent_failure(
-                AgentError::Agent(long),
-            )])),
+            RunOutcome::Failed(RunFailure::Other(long.clone()), Unreviewed::default()),
+            RunOutcome::Failed(
+                SnapshotError::GitFailed {
+                    detail: long.clone(),
+                }
+                .into(),
+                Unreviewed::default(),
+            ),
+            RunOutcome::ReviewDidNotHappen(
+                ReviewFailure::ReviewerFailed(vec![agent_failure(AgentError::Agent(long))]),
+                Unreviewed::default(),
+            ),
         ];
         for outcome in &outcomes {
             assert_marked_at_80_columns(&outcome_text(outcome));
@@ -1327,7 +1338,7 @@ mod tests {
 
     fn every_outcome() -> Vec<RunOutcome> {
         let boom = || agent_failure(AgentError::Agent("boom\u{1b}".to_owned()));
-        let not_reviewed = RunOutcome::ReviewDidNotHappen;
+        let not_reviewed = |failure| RunOutcome::ReviewDidNotHappen(failure, some_unreviewed());
         vec![
             RunOutcome::Approved(some_unreviewed()),
             RunOutcome::Rejected(Unreviewed::default()),
@@ -1336,9 +1347,6 @@ mod tests {
             not_reviewed(ReviewFailure::ReviewerChangedFiles),
             not_reviewed(ReviewFailure::DiffTooLarge),
             not_reviewed(ReviewFailure::PromptTooLarge),
-            not_reviewed(ReviewFailure::RepositorySettingsChanged(vec![
-                "hooks/pre-commit\u{1b}".to_owned(),
-            ])),
             not_reviewed(ReviewFailure::ProjectNotReadable(
                 SnapshotError::NotReadable {
                     path: "a.db\u{1b}".to_owned(),
@@ -1352,7 +1360,7 @@ mod tests {
             ])),
             RunOutcome::NothingChanged(Unreviewed::default()),
             RunOutcome::Stopped,
-            RunOutcome::Failed(boom().into()),
+            RunOutcome::Failed(boom().into(), some_unreviewed()),
         ]
     }
 
@@ -1365,25 +1373,39 @@ mod tests {
             git_changes: BTreeSet::from([
                 GitChange::CurrentCommit,
                 GitChange::Staged("a.rs".to_owned()),
+                GitChange::HiddenFromStatus("b.rs".to_owned()),
+                GitChange::Setting("core.hooksPath".to_owned()),
             ]),
         }
     }
 
     #[test]
-    fn an_approval_tells_what_it_does_not_cover() {
-        let text = outcome_text(&RunOutcome::Approved(some_unreviewed()));
-
-        for expected in [
-            "vale só para o diff",
-            "logo.png",
-            "(arquivo binário)",
-            "outro commit",
-            "a.rs",
+    fn every_outcome_after_the_work_tells_what_nobody_reviewed() {
+        let failure = RunOutcome::Failed(
+            agent_failure(AgentError::ExitedEarly).into(),
+            some_unreviewed(),
+        );
+        for outcome in [
+            RunOutcome::Approved(some_unreviewed()),
+            RunOutcome::ReviewDidNotHappen(ReviewFailure::MissingVerdict, some_unreviewed()),
+            failure,
         ] {
-            assert!(text.contains(expected), "{text}");
+            let text = outcome_text(&outcome);
+
+            for expected in [
+                "logo.png",
+                "(arquivo binário)",
+                "outro commit",
+                "a.rs",
+                "deixou de olhar b.rs",
+                "core.hooksPath",
+            ] {
+                assert!(text.contains(expected), "{expected}: {text}");
+            }
         }
-        let clean = outcome_text(&RunOutcome::Approved(Unreviewed::default()));
-        assert_eq!(clean.lines().count(), 1, "{clean}");
+        let approved = outcome_text(&RunOutcome::Approved(Unreviewed::default()));
+        assert!(approved.contains("vale só para o diff"), "{approved}");
+        assert_eq!(approved.lines().count(), 1, "{approved}");
     }
 
     #[test]
@@ -1403,7 +1425,7 @@ mod tests {
 
     #[test]
     fn tells_why_a_review_did_not_happen() {
-        let texts: Vec<String> = every_outcome()[2..11].iter().map(outcome_text).collect();
+        let texts: Vec<String> = every_outcome()[2..10].iter().map(outcome_text).collect();
 
         assert!(
             texts
@@ -1416,11 +1438,10 @@ mod tests {
         assert!(texts[3].contains("400 KB"), "{}", texts[3]);
         assert!(texts[3].contains("changes.diff"), "{}", texts[3]);
         assert!(texts[4].contains("500 KB"), "{}", texts[4]);
-        assert!(texts[5].contains("hooks/pre-commit"), "{}", texts[5]);
-        assert!(texts[6].contains("a.db"), "{}", texts[6]);
-        assert!(texts[6].contains("continua no projeto"), "{}", texts[6]);
-        assert!(texts[7].contains("main.rs"), "{}", texts[7]);
-        assert!(texts[8].contains("a.rs"), "{}", texts[8]);
+        assert!(texts[5].contains("a.db"), "{}", texts[5]);
+        assert!(texts[5].contains("continua no projeto"), "{}", texts[5]);
+        assert!(texts[6].contains("main.rs"), "{}", texts[6]);
+        assert!(texts[7].contains("a.rs"), "{}", texts[7]);
     }
 
     #[test]
@@ -1444,13 +1465,6 @@ mod tests {
                 }
                 .into(),
                 "a.db",
-            ),
-            (
-                SnapshotError::UnsafeFilter {
-                    setting: "filter.x.clean".to_owned(),
-                }
-                .into(),
-                "filter.x.clean",
             ),
             (
                 SettingsError::InvalidModel("--yolo".to_owned()).into(),
@@ -1512,11 +1526,14 @@ mod tests {
             (of_agent(AgentError::LineTooLong), "grande demais"),
             (of_agent(AgentError::Panicked), "erro interno"),
         ] {
-            let text = outcome_text(&RunOutcome::Failed(failure));
+            let text = outcome_text(&RunOutcome::Failed(failure, Unreviewed::default()));
 
             assert!(text.contains(expected), "{text}");
         }
-        let agent = outcome_text(&RunOutcome::Failed(of_agent(AgentError::ExitedEarly)));
+        let agent = outcome_text(&RunOutcome::Failed(
+            of_agent(AgentError::ExitedEarly),
+            Unreviewed::default(),
+        ));
         assert!(agent.contains("revisor 1"), "{agent}");
     }
 
@@ -1524,8 +1541,8 @@ mod tests {
     fn only_approved_and_nothing_changed_succeed() {
         let codes: Vec<u8> = every_outcome().iter().map(exit_code).collect();
 
-        // Approved, rejected, the nine reviews that did not happen, nothing changed, stopped, failed.
-        assert_eq!(codes, [0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1]);
+        // Approved, rejected, the eight reviews that did not happen, nothing changed, stopped, failed.
+        assert_eq!(codes, [0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1]);
     }
 
     fn keyboard<'a>(answers: &'a Receiver<String>, cancel: &'a CancelToken) -> Keyboard<'a> {

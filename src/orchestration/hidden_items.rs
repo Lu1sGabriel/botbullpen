@@ -9,7 +9,6 @@ use std::time::SystemTime;
 use std::{fs, io};
 
 use super::SnapshotError;
-use super::repository::utf8;
 
 /// An item that changed during the run without its content in the diff.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -22,17 +21,18 @@ pub struct NotShown {
 /// Why no diff has the content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum NotShownReason {
-    /// The diff only tells that it changed.
+    /// The diff only tells that it changed. A file over 16 MB counts as binary.
     Binary,
-    /// Git keeps other content in its place: the pointers of Git LFS, what another filter writes, or the
-    /// file without the text of `$Id: ... $`, when it has the attribute `ident`.
-    Filtered,
+    /// The lines have another ending now (Windows or Unix). The diff has only the other changes of the
+    /// file, or nothing.
+    LineEndings,
     /// Its name is one of the [`SECRET_FILE_PATTERNS`](super::SECRET_FILE_PATTERNS).
     SecretFile,
     /// An ignore rule of Git covers it. When it is a folder, only its creation or its removal is
     /// noticed, not the changes inside.
     Ignored,
-    /// Another repository inside this one. The diff has at most the names of its commits.
+    /// Another repository inside this one was created or removed, or has another commit. The diff has
+    /// its files, and nothing of its `.git`.
     NestedRepository,
     /// A link to a folder that can be anywhere, as a Windows junction. No snapshot follows it, so it is
     /// always in the list.
@@ -49,18 +49,15 @@ pub(super) enum DiskState {
         modified: Option<SystemTime>,
     },
     Link(PathBuf),
-    /// Its commit, and each line of its status with the state of the file.
-    Repository {
-        commit: Vec<u8>,
-        changes: Vec<(Vec<u8>, DiskState)>,
-    },
+    /// The current commit, or `None` when git finds none.
+    Repository(Option<String>),
     /// Nobody can tell whether it changed.
     Unknown,
 }
 
 impl DiskState {
     /// The state of the item itself, not of what a link points to.
-    pub(super) fn of(item: &Path) -> io::Result<Self> {
+    fn of(item: &Path) -> io::Result<Self> {
         let metadata = match fs::symlink_metadata(item) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Self::Missing),
             other => other?,
@@ -79,15 +76,20 @@ impl DiskState {
 }
 
 /// The items of one moment, by path.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(super) struct HiddenItems(BTreeMap<Vec<u8>, (NotShownReason, DiskState)>);
+#[derive(Debug, Clone, Default)]
+pub(super) struct HiddenItems(BTreeMap<String, (NotShownReason, DiskState)>);
 
 impl HiddenItems {
-    /// The same items, as they are on disk now.
+    /// The same items, as they are on disk now. Whoever looks for nested repositories and links finds
+    /// them again: until then a repository is missing, and the diff shows that a link is gone.
     pub(super) fn read_again(&self, root: &Path) -> Result<Self, SnapshotError> {
         let mut now = Self::default();
         for (path, (reason, _)) in &self.0 {
-            now.add_from_disk(root, path, *reason)?;
+            match reason {
+                NotShownReason::NestedRepository => now.add(path, *reason, DiskState::Missing),
+                NotShownReason::FolderLink => {}
+                _ => now.add_from_disk(root, path, *reason)?,
+            }
         }
         Ok(now)
     }
@@ -95,23 +97,35 @@ impl HiddenItems {
     pub(super) fn add_from_disk(
         &mut self,
         root: &Path,
-        path: &[u8],
+        path: &str,
         reason: NotShownReason,
     ) -> Result<(), SnapshotError> {
-        let state = DiskState::of(&root.join(utf8(path)?))
-            .map_err(|error| SnapshotError::from_io("look for a file", &error))?;
+        let state =
+            DiskState::of(&root.join(path)).map_err(|_| SnapshotError::not_readable(path))?;
         self.add(path, reason, state);
         Ok(())
     }
 
-    pub(super) fn add(&mut self, path: &[u8], reason: NotShownReason, state: DiskState) {
-        self.0.insert(path.to_vec(), (reason, state));
+    pub(super) fn add(&mut self, path: &str, reason: NotShownReason, state: DiskState) {
+        self.0.insert(path.to_owned(), (reason, state));
+    }
+
+    pub(super) fn contains(&self, path: &str) -> bool {
+        self.0.contains_key(path)
     }
 
     /// Whether an ignore rule covers the path or a folder above it.
-    pub(super) fn ignores(&self, path: &[u8]) -> bool {
+    pub(super) fn ignores(&self, path: &str) -> bool {
         with_folders_above(path)
             .any(|path| matches!(self.0.get(path), Some((NotShownReason::Ignored, _))))
+    }
+
+    /// The commit of a nested repository.
+    pub(super) fn nested_commit(&self, path: &str) -> Option<&str> {
+        match self.0.get(path) {
+            Some((_, DiskState::Repository(commit))) => commit.as_deref(),
+            _ => None,
+        }
     }
 
     /// The items that are not the same as `before`, or that nobody can compare.
@@ -126,7 +140,7 @@ impl HiddenItems {
                 *now == DiskState::Unknown || now != old
             })
             .map(|(path, (reason, _))| NotShown {
-                path: String::from_utf8_lossy(path).into_owned(),
+                path: path.clone(),
                 reason: *reason,
             })
             .collect()
@@ -134,69 +148,9 @@ impl HiddenItems {
 }
 
 /// The path, and then each folder that contains it.
-pub(super) fn with_folders_above(path: &[u8]) -> impl Iterator<Item = &[u8]> {
-    let folders = path
-        .iter()
-        .enumerate()
-        .filter(|(_, byte)| **byte == b'/')
-        .map(|(end, _)| &path[..end]);
+fn with_folders_above(path: &str) -> impl Iterator<Item = &str> {
+    let folders = path.match_indices('/').map(|(end, _)| &path[..end]);
     std::iter::once(path).chain(folders)
-}
-
-/// The links to folders that git would follow, by their paths from the root. Git records any other link
-/// as a file with its target. It treats a junction as a real folder, though: a snapshot would have
-/// the content of another place, or never end when the junction points to a folder above it.
-///
-/// A junction always has an absolute target, and a relative link is never a junction.
-#[cfg(windows)]
-pub(super) fn followed_links(
-    root: &Path,
-    should_stop: &dyn Fn() -> bool,
-) -> Result<Vec<Vec<u8>>, SnapshotError> {
-    use std::os::windows::fs::FileTypeExt;
-
-    let mut links = Vec::new();
-    let mut folders = vec![(root.to_owned(), String::new())];
-    while let Some((folder, prefix)) = folders.pop() {
-        if should_stop() {
-            return Err(SnapshotError::Cancelled);
-        }
-        // Git tells the folders that cannot be listed, with an error that names them.
-        let Ok(entries) = fs::read_dir(&folder) else {
-            continue;
-        };
-        let mut below = Vec::new();
-        let mut is_nested_repository = false;
-        for entry in entries.flatten() {
-            let Ok(file_type) = entry.file_type() else {
-                continue;
-            };
-            let name = entry.file_name();
-            if name.eq_ignore_ascii_case(".git") {
-                is_nested_repository = !prefix.is_empty();
-            } else if file_type.is_symlink_dir() {
-                if fs::read_link(entry.path()).map_or(true, |target| target.is_absolute()) {
-                    links.push(format!("{prefix}{}", name.to_string_lossy()).into_bytes());
-                }
-            } else if file_type.is_dir() {
-                below.push((entry.path(), format!("{prefix}{}/", name.to_string_lossy())));
-            }
-        }
-        // Git does not enter another repository.
-        if !is_nested_repository {
-            folders.append(&mut below);
-        }
-    }
-    Ok(links)
-}
-
-/// Only Windows has links that git follows.
-#[cfg(not(windows))]
-pub(super) fn followed_links(
-    _root: &Path,
-    _should_stop: &dyn Fn() -> bool,
-) -> Result<Vec<Vec<u8>>, SnapshotError> {
-    Ok(Vec::new())
 }
 
 #[cfg(test)]
@@ -207,9 +161,9 @@ mod tests {
 
     #[test]
     fn a_path_comes_with_the_folders_above_it() {
-        let paths: Vec<&[u8]> = with_folders_above(b"a/b/c.txt").collect();
+        let paths: Vec<&str> = with_folders_above("a/b/c.txt").collect();
 
-        assert_eq!(paths, [b"a/b/c.txt".as_slice(), b"a", b"a/b"]);
+        assert_eq!(paths, ["a/b/c.txt", "a", "a/b"]);
     }
 
     #[test]
@@ -230,7 +184,7 @@ mod tests {
         let items = |list: &[(&str, NotShownReason, DiskState)]| {
             let mut items = HiddenItems::default();
             for (path, reason, state) in list {
-                items.add(path.as_bytes(), *reason, state.clone());
+                items.add(path, *reason, state.clone());
             }
             items
         };

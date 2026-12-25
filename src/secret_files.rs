@@ -1,6 +1,6 @@
 //! The files that hold secrets and must stay out of what the program shows or sends to agents.
 
-/// Name patterns of secret files, matched in any folder.
+/// Name patterns of secret files, matched in any folder. `*` stands for any text.
 pub const SECRET_FILE_PATTERNS: &[&str] = &[
     ".env",
     ".env.*",
@@ -13,23 +13,25 @@ pub const SECRET_FILE_PATTERNS: &[&str] = &[
     "*credentials*.json",
 ];
 
-/// Git pathspecs that leave every secret file out of a command such as `git diff`.
-///
-/// They ignore case (`icase`), because on Windows and macOS `.ENV` or `KEY.PEM` hold secrets too.
-#[must_use]
-pub fn git_exclude_pathspecs() -> Vec<String> {
+/// Whether a file with this name holds secrets. The case does not matter, because on Windows and macOS
+/// `.ENV` or `KEY.PEM` hold secrets too.
+pub(crate) fn is_secret_file_name(name: &str) -> bool {
+    let name = name.to_lowercase();
     SECRET_FILE_PATTERNS
         .iter()
-        .map(|pattern| format!(":(exclude,glob,icase)**/{pattern}"))
-        .collect()
+        .any(|pattern| matches_pattern(&name, pattern))
 }
 
-/// Git pathspecs that select every secret file, the opposite of [`git_exclude_pathspecs`].
-pub(crate) fn git_secret_pathspecs() -> Vec<String> {
-    SECRET_FILE_PATTERNS
-        .iter()
-        .map(|pattern| format!(":(glob,icase)**/{pattern}"))
-        .collect()
+fn matches_pattern(name: &str, pattern: &str) -> bool {
+    let Some((start, rest)) = pattern.split_once('*') else {
+        return name == pattern;
+    };
+    name.strip_prefix(start).is_some_and(|name| {
+        name.char_indices()
+            .map(|(position, _)| &name[position..])
+            .chain([""])
+            .any(|name| matches_pattern(name, rest))
+    })
 }
 
 #[cfg(test)]
@@ -37,11 +39,36 @@ mod tests {
     use super::*;
 
     #[test]
-    fn excludes_every_secret_pattern_in_any_folder() {
-        let pathspecs = git_exclude_pathspecs();
+    fn knows_the_names_of_secret_files() {
+        let secret = [
+            ".env",
+            ".ENV",
+            ".env.local",
+            "a.pem",
+            "B.KEY",
+            "id_rsa",
+            "id_rsa.pub",
+            "id_ed25519_work",
+            "credentials.json",
+            "my-credentials-2.json",
+            "AÇÃO.PFX",
+        ];
+        let normal = [
+            ".envrc",
+            "env",
+            "a.pem.txt",
+            "key",
+            "my_id_rsa",
+            "credentials.txt",
+            "credential.json",
+            "",
+        ];
 
-        assert!(pathspecs.contains(&":(exclude,glob,icase)**/.env".to_owned()));
-        assert!(pathspecs.contains(&":(exclude,glob,icase)**/*.pem".to_owned()));
-        assert_eq!(pathspecs.len(), SECRET_FILE_PATTERNS.len());
+        for name in secret {
+            assert!(is_secret_file_name(name), "{name}");
+        }
+        for name in normal {
+            assert!(!is_secret_file_name(name), "{name}");
+        }
     }
 }

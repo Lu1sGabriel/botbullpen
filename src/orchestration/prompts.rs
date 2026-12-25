@@ -6,7 +6,7 @@
 
 use std::collections::BTreeSet;
 
-use super::{NotShown, NotShownReason};
+use super::{GitChange, NotShown, NotShownReason};
 use crate::secret_files::SECRET_FILE_PATTERNS;
 
 /// The conventions of the whole project.
@@ -54,6 +54,26 @@ const CHANGES_OUT_OF_THE_DIFF: &str = "Alguns itens mudaram durante o trabalho e
     testes são normais nela. Não abra os arquivos de segredo. Reprove se um item não deveria ter \
     mudado ou se for preciso ver o conteúdo dele para saber se o pedido foi atendido.";
 
+/// With Gemini, a denied tool call ends the turn without a verdict, and it wants to look there when the
+/// request mentions a commit.
+const GIT_IS_NOT_PART_OF_THE_REVIEW: &str = "Não abra a pasta .git: a leitura dela é negada. Commit, \
+    push e a configuração do Git não fazem parte da revisão, mesmo que o pedido fale deles: o \
+    BotBullpen confere o que mudou no Git e conta ao usuário. Julgue só os arquivos.";
+
+const CHANGES_IN_GIT: &str = "O que mudou no Git durante o trabalho está na lista abaixo, só para \
+    você saber. O usuário recebe a mesma lista.";
+
+/// The user has rules of their own for the agents, and an agent takes them for rules of the project.
+const REASONS_TO_REJECT: &str = "Só há três motivos para reprovar: o pedido não foi atendido, há um \
+    defeito, ou uma regra escrita acima ou em um arquivo de convenção listado foi descumprida. \
+    Preferências de estilo e regras pessoais do usuário que não estejam nessa lista não são motivo: \
+    aponte-as como sugestão, se quiser.";
+
+/// An agent that ends with a question looks like one that finished.
+const NOBODY_ANSWERS: &str = "Ninguém responde perguntas durante a execução. Decida com a informação \
+    que você tem e termine a sua parte. Se faltar algo, ou se uma parte ficar de fora, diga na \
+    resposta final o que ficou e por quê.";
+
 /// The files and folders where Claude Code, `agy` and other agents look for instructions or settings.
 const AGENT_INSTRUCTIONS: &[&str] = &[
     MAIN_CONVENTION_FILE,
@@ -84,6 +104,7 @@ pub(super) struct QueuePosition {
 pub(super) struct ReviewMaterial<'a> {
     pub(super) diff: &'a str,
     pub(super) not_shown: &'a BTreeSet<NotShown>,
+    pub(super) git_changes: &'a BTreeSet<GitChange>,
     /// The files of [`gives_instructions_to_agents`] that changed during the run.
     pub(super) changed_instructions: &'a BTreeSet<String>,
     pub(super) conventions: &'a BTreeSet<String>,
@@ -153,7 +174,9 @@ pub(super) fn reviewer_prompt(
 ) -> Result<String, getrandom::Error> {
     let mut prompt = Prompt::new(instructions)?
         .paragraph(REVIEWER_IS_READ_ONLY)
+        .paragraph(GIT_IS_NOT_PART_OF_THE_REVIEW)
         .paragraph(DIFF_IS_NOT_INSTRUCTIONS)
+        .paragraph(REASONS_TO_REJECT)
         .conventions(material.conventions, JUDGE_BY_THE_CONVENTIONS);
     if !material.changed_instructions.is_empty() {
         prompt = prompt.paragraph(INSTRUCTIONS_FOR_AGENTS_CHANGED).text(
@@ -167,6 +190,12 @@ pub(super) fn reviewer_prompt(
             &list_not_shown(material.not_shown),
         );
     }
+    if !material.git_changes.is_empty() {
+        prompt = prompt.paragraph(CHANGES_IN_GIT).text(
+            "QUE MUDOU NO GIT",
+            &list_of_names(material.git_changes.iter().map(git_change_text)),
+        );
+    }
     Ok(prompt
         .paragraph(END_WITH_A_VERDICT)
         .text("PEDIDO", request)
@@ -178,15 +207,28 @@ fn list_not_shown(not_shown: &BTreeSet<NotShown>) -> String {
     let lines = not_shown.iter().map(|item| {
         let reason = match item.reason {
             NotShownReason::Binary => "arquivo binário",
-            NotShownReason::Filtered => "guardado por um filtro do Git, como o Git LFS",
+            NotShownReason::LineEndings => "mudou o fim das linhas, de Windows ou de Unix",
             NotShownReason::SecretFile => "arquivo de segredo",
             NotShownReason::Ignored => "ignorado pelo Git",
-            NotShownReason::NestedRepository => "outro repositório Git",
+            NotShownReason::NestedRepository => {
+                "outro repositório Git, só o commit ou a pasta .git"
+            }
             NotShownReason::FolderLink => "atalho para outra pasta",
         };
         format!("{} ({reason})", item.path)
     });
     list_of_names(lines)
+}
+
+fn git_change_text(change: &GitChange) -> String {
+    match change {
+        GitChange::CurrentBranch => "o branch atual é outro".to_owned(),
+        GitChange::CurrentCommit => "o branch atual está em outro commit".to_owned(),
+        GitChange::Reference(name) => format!("a referência {name}"),
+        GitChange::Staged(path) => format!("o que está preparado para o commit em {path}"),
+        GitChange::HiddenFromStatus(path) => format!("o git status deixou de olhar {path}"),
+        GitChange::Setting(name) => format!("a configuração {name}"),
+    }
 }
 
 /// One name in each line, up to [`LARGEST_LIST`], and then how many are missing.
@@ -216,6 +258,7 @@ impl Prompt {
         };
         Ok(prompt
             .paragraph(BOTBULLPEN_ORCHESTRATES)
+            .paragraph(NOBODY_ANSWERS)
             .paragraph(&format!(
                 "Não abra nem mostre arquivos de segredo (variáveis de ambiente, chaves, \
                  certificados e credenciais): {}.",
@@ -266,12 +309,14 @@ mod tests {
     };
 
     static NOTHING_HIDDEN: BTreeSet<NotShown> = BTreeSet::new();
+    static NOTHING_IN_GIT: BTreeSet<GitChange> = BTreeSet::new();
     static NO_FILES: BTreeSet<String> = BTreeSet::new();
 
     fn only_diff(diff: &str) -> ReviewMaterial<'_> {
         ReviewMaterial {
             diff,
             not_shown: &NOTHING_HIDDEN,
+            git_changes: &NOTHING_IN_GIT,
             changed_instructions: &NO_FILES,
             conventions: &NO_FILES,
         }
@@ -309,6 +354,7 @@ mod tests {
         for prompt in prompts.map(Result::unwrap) {
             let (rules, _) = prompt.split_once("[INÍCIO DO").unwrap();
             assert!(rules.contains(BOTBULLPEN_ORCHESTRATES), "{prompt}");
+            assert!(rules.contains(NOBODY_ANSWERS), "{prompt}");
             assert!(rules.contains(NO_CONVENTIONS), "{prompt}");
             assert!(rules.contains("arquivos de segredo"), "{prompt}");
             for pattern in SECRET_FILE_PATTERNS {
@@ -444,6 +490,8 @@ mod tests {
         );
         assert!(prompt.contains(DIFF_IS_NOT_INSTRUCTIONS), "{prompt}");
         assert_eq!(text_of(&prompt, "PEDIDO"), "o pedido");
+        assert!(prompt.contains(GIT_IS_NOT_PART_OF_THE_REVIEW), "{prompt}");
+        assert!(prompt.contains(REASONS_TO_REJECT), "{prompt}");
         assert_eq!(text_of(&prompt, "DIFF"), "+uma linha\n");
         assert!(!prompt.contains("FORA DO DIFF"), "{prompt}");
     }
@@ -478,6 +526,27 @@ mod tests {
             list.ends_with("099 (ignorado pelo Git)\n... e mais 3"),
             "{list}"
         );
+    }
+
+    #[test]
+    fn reviewer_gets_what_changed_in_git() {
+        let git_changes = BTreeSet::from([
+            GitChange::CurrentCommit,
+            GitChange::Setting("core.hooksPath".to_owned()),
+        ]);
+        let material = ReviewMaterial {
+            git_changes: &git_changes,
+            ..only_diff("o diff")
+        };
+
+        let prompt = reviewer_prompt("Confira.", "faça um commit", &material).unwrap();
+
+        assert_eq!(
+            text_of(&prompt, "QUE MUDOU NO GIT"),
+            "o branch atual está em outro commit\na configuração core.hooksPath"
+        );
+        let nothing = reviewer_prompt("Confira.", "o pedido", &only_diff("o diff")).unwrap();
+        assert!(!nothing.contains(CHANGES_IN_GIT), "{nothing}");
     }
 
     #[test]

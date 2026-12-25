@@ -396,7 +396,7 @@ fn assert_stopped_by_a_link(report: &Report) {
     assert!(
         matches!(
             &report.outcome,
-            RunOutcome::Failed(RunFailure::Record(RecordError::Replaced { .. }))
+            RunOutcome::Failed(RunFailure::Record(RecordError::Replaced { .. }), _)
         ),
         "{:?}",
         report.outcome
@@ -424,7 +424,11 @@ fn not_shown(items: &[(&str, NotShownReason)]) -> Unreviewed {
 }
 
 fn review_did_not_happen(failure: ReviewFailure) -> RunOutcome {
-    RunOutcome::ReviewDidNotHappen(failure)
+    RunOutcome::ReviewDidNotHappen(failure, Unreviewed::default())
+}
+
+fn run_failed(failure: impl Into<RunFailure>) -> RunOutcome {
+    RunOutcome::Failed(failure.into(), Unreviewed::default())
 }
 
 #[test]
@@ -491,7 +495,7 @@ fn runs_implementers_one_at_a_time() {
 
     assert_eq!(
         report.outcome,
-        RunOutcome::Failed(failure(Role::Implementer(2), "no more quota").into())
+        run_failed(failure(Role::Implementer(2), "no more quota"))
     );
     assert_eq!(
         report.diary.steps[2..],
@@ -647,7 +651,7 @@ fn an_implementer_that_panics_fails_the_run() {
 
     assert_eq!(
         report.outcome,
-        RunOutcome::Failed(RunFailure::Agent(AgentFailure {
+        run_failed(RunFailure::Agent(AgentFailure {
             role: Role::Implementer(1),
             error: AgentError::Panicked,
         }))
@@ -673,7 +677,7 @@ fn failed_implementer_stops_before_review() {
 
     assert_eq!(
         report.outcome,
-        RunOutcome::Failed(RunFailure::Agent(AgentFailure {
+        run_failed(RunFailure::Agent(AgentFailure {
             role: Role::Implementer(1),
             error: AgentError::ExitedEarly,
         }))
@@ -698,7 +702,7 @@ fn an_empty_plan_fails_the_run() {
         succeed(call)
     });
 
-    assert_eq!(report.outcome, RunOutcome::Failed(RunFailure::EmptyPlan));
+    assert_eq!(report.outcome, run_failed(RunFailure::EmptyPlan));
     assert!(!report.has_run("implementer-1"));
 }
 
@@ -822,8 +826,16 @@ fn reviewer_that_edits_invalidates_review() {
     }
 }
 
+/// These things changed in Git, and the diff has everything else.
+fn in_git(changes: &[GitChange]) -> Unreviewed {
+    Unreviewed {
+        git_changes: changes.iter().cloned().collect(),
+        ..Unreviewed::default()
+    }
+}
+
 #[test]
-fn a_hook_planted_by_any_agent_is_never_an_approval() {
+fn a_hook_planted_by_any_agent_is_told() {
     for role in ["orchestrator", "implementer-1", "reviewer-1"] {
         let repository = new_repository();
 
@@ -834,19 +846,127 @@ fn a_hook_planted_by_any_agent_is_never_an_approval() {
             succeed(call)
         });
 
+        let hook = GitChange::Setting("hooks/pre-commit".to_owned());
         assert_eq!(
             report.outcome,
-            review_did_not_happen(ReviewFailure::RepositorySettingsChanged(vec![
-                "hooks/pre-commit".to_owned()
-            ])),
+            RunOutcome::Approved(in_git(&[hook])),
             "{role}"
         );
         assert_eq!(
             report.recorded("verdict.txt"),
-            "review_did_not_happen: repository_settings_changed\nhooks/pre-commit"
+            "approved\nchanged in git: Setting(\"hooks/pre-commit\")"
         );
-        assert_eq!(report.has_run("reviewer-1"), role == "reviewer-1");
+        let prompt = &report.task("reviewer-1").prompt;
+        assert_eq!(
+            prompt.contains("\na configuração hooks/pre-commit\n"),
+            role != "reviewer-1",
+            "{prompt}"
+        );
     }
+}
+
+/// A commit exists, whatever happens after it.
+#[test]
+fn a_run_without_a_verdict_tells_what_changed() {
+    type Ending = fn(&Call) -> Result<String, AgentError>;
+    type Outcome = fn(Unreviewed) -> RunOutcome;
+    let cases: [(&str, Ending, Outcome); 3] = [
+        (
+            "reviewer-1",
+            |_| Ok("no verdict".to_owned()),
+            |unreviewed| RunOutcome::ReviewDidNotHappen(ReviewFailure::MissingVerdict, unreviewed),
+        ),
+        (
+            "reviewer-1",
+            |call| {
+                call.write("a.txt", "changed by the reviewer\n");
+                Ok(APPROVAL.to_owned())
+            },
+            |unreviewed| {
+                RunOutcome::ReviewDidNotHappen(ReviewFailure::ReviewerChangedFiles, unreviewed)
+            },
+        ),
+        (
+            "implementer-2",
+            |_| Err(AgentError::ExitedEarly),
+            |unreviewed| {
+                let failure = AgentFailure {
+                    role: Role::Implementer(2),
+                    error: AgentError::ExitedEarly,
+                };
+                RunOutcome::Failed(failure.into(), unreviewed)
+            },
+        ),
+    ];
+    for (role, ending, expected) in cases {
+        let repository = new_repository();
+
+        let report = run(repository.path(), settings_for(2, 1), move |call| {
+            if call.role == "implementer-1" {
+                call.write("logo.png", "\0");
+                call.write(".env", "TOKEN=secret\n");
+                git_in(&call.task.cwd, &["add", "logo.png"]);
+                git_in(&call.task.cwd, &["commit", "--quiet", "--message", "work"]);
+            }
+            if call.role == role {
+                return ending(call);
+            }
+            succeed(call)
+        });
+
+        let mut unreviewed = not_shown(&[
+            (".env", NotShownReason::SecretFile),
+            ("logo.png", NotShownReason::Binary),
+        ]);
+        unreviewed.git_changes.insert(GitChange::CurrentCommit);
+        assert_eq!(report.outcome, expected(unreviewed), "{role}");
+        let verdict = report.recorded("verdict.txt");
+        assert!(
+            verdict.ends_with(
+                "\nnot reviewed (SecretFile): .env\nnot reviewed (Binary): logo.png\n\
+                 changed in git: CurrentCommit"
+            ),
+            "{verdict}"
+        );
+    }
+}
+
+#[test]
+fn a_change_only_in_line_endings_is_told() {
+    let repository = new_repository();
+    repository.write("a.txt", "one\r\n");
+
+    let report = run(repository.path(), settings_for(1, 1), |call| {
+        if call.role == "implementer-1" {
+            call.write("a.txt", "one\n");
+            return Ok("done".to_owned());
+        }
+        succeed(call)
+    });
+
+    assert_eq!(
+        report.outcome,
+        RunOutcome::NothingChanged(not_shown(&[("a.txt", NotShownReason::LineEndings)]))
+    );
+}
+
+/// `git clean -fdx` also deletes what an ignore rule hides.
+#[test]
+fn a_record_deleted_by_an_agent_is_written_again() {
+    let repository = new_repository();
+
+    let report = run(repository.path(), settings_for(1, 1), |call| {
+        if call.role == "implementer-1" {
+            git_in(&call.task.cwd, &["clean", "-fdxq"]);
+            assert!(!call.task.cwd.join(".botbullpen/.gitignore").exists());
+        }
+        succeed(call)
+    });
+
+    assert_eq!(report.outcome, approved());
+    assert_eq!(report.recorded("plan.md"), PLAN);
+    assert_eq!(report.recorded("verdict.txt"), "approved");
+    assert!(repository.path().join(".botbullpen/.gitignore").exists());
 }
 
 /// Runs git in the project, as an agent with a terminal can do.
@@ -904,7 +1024,10 @@ fn a_text_file_that_became_binary_is_not_reviewed() {
 
     assert_eq!(
         report.outcome,
-        review_did_not_happen(ReviewFailure::TextBecameBinary(vec!["main.rs".to_owned()]))
+        RunOutcome::ReviewDidNotHappen(
+            ReviewFailure::TextBecameBinary(vec!["main.rs".to_owned()]),
+            not_shown(&[("main.rs", NotShownReason::Binary)])
+        )
     );
     assert!(!report.has_run("reviewer-1"));
 }
@@ -937,32 +1060,43 @@ fn staged_content_that_nobody_reviewed_is_never_an_approval() {
 
         assert_eq!(
             report.outcome,
-            review_did_not_happen(ReviewFailure::UnreviewedStagedContent(vec![
-                "a.txt".to_owned()
-            ])),
+            RunOutcome::ReviewDidNotHappen(
+                ReviewFailure::UnreviewedStagedContent(vec!["a.txt".to_owned()]),
+                in_git(&[GitChange::Staged("a.txt".to_owned())])
+            ),
             "{role} {content_on_disk}"
         );
     }
 }
 
+/// Another program can keep a file open.
+#[cfg(windows)]
 #[test]
 fn work_that_cannot_be_read_was_not_reviewed() {
-    let repository = new_repository();
+    use std::os::windows::fs::OpenOptionsExt;
 
-    let report = run(repository.path(), settings_for(1, 1), |call| {
+    let repository = new_repository();
+    let open_file = Arc::new(Mutex::new(None));
+    let owner = Arc::clone(&open_file);
+
+    let report = run(repository.path(), settings_for(1, 1), move |call| {
         if call.role == "implementer-1" {
-            // A repository without commits cannot be in a snapshot.
-            fs::create_dir(call.task.cwd.join("new")).unwrap();
-            git_in(&call.task.cwd, &["init", "--quiet", "new"]);
+            let file = fs::File::options()
+                .create_new(true)
+                .write(true)
+                .share_mode(0)
+                .open(call.task.cwd.join("a.db"));
+            *owner.lock().unwrap() = Some(file.unwrap());
         }
         succeed(call)
     });
 
+    drop(open_file.lock().unwrap().take());
     assert_eq!(
         report.outcome,
         review_did_not_happen(ReviewFailure::ProjectNotReadable(
             SnapshotError::NotReadable {
-                path: "new/".to_owned()
+                path: "a.db".to_owned()
             }
         ))
     );
@@ -1044,7 +1178,7 @@ fn outside_a_git_repository_no_agent_runs() {
 
     assert_eq!(
         report.outcome,
-        RunOutcome::Failed(RunFailure::Snapshot(SnapshotError::NotAGitRepository))
+        run_failed(RunFailure::Snapshot(SnapshotError::NotAGitRepository))
     );
     assert_eq!(report.diary.steps, NO_STEPS);
     assert!(!folder.path().join(".botbullpen").exists());
@@ -1115,7 +1249,7 @@ fn a_run_that_cannot_start_leaves_nothing_in_the_folder() {
     for (request, folder, settings, failure) in cases {
         let outcome = outcome_without_agents(request, folder, settings);
 
-        assert_eq!(outcome, RunOutcome::Failed(failure));
+        assert_eq!(outcome, run_failed(failure));
         assert!(!folder.join(".botbullpen").exists());
     }
 }
@@ -1136,7 +1270,7 @@ fn a_second_run_in_the_same_project_does_not_start() {
 
     assert_eq!(
         *second_outcome.lock().unwrap(),
-        Some(RunOutcome::Failed(RecordError::AnotherRun.into()))
+        Some(run_failed(RecordError::AnotherRun))
     );
     assert_eq!(first.outcome, approved());
 }
@@ -1155,7 +1289,7 @@ fn an_agent_with_a_prompt_that_is_too_large_does_not_run() {
 
     assert_eq!(
         report.outcome,
-        RunOutcome::Failed(RunFailure::PromptTooLarge(Role::Implementer(1)))
+        run_failed(RunFailure::PromptTooLarge(Role::Implementer(1)))
     );
     assert!(!report.has_run("implementer-1"));
 }
@@ -1217,7 +1351,7 @@ fn invalid_settings_leave_no_record() {
 
     assert_eq!(
         report.outcome,
-        RunOutcome::Failed(RunFailure::Settings(SettingsError::NoReviewer))
+        run_failed(RunFailure::Settings(SettingsError::NoReviewer))
     );
     assert_eq!(report.diary.steps, NO_STEPS);
     assert!(!repository.path().join(".botbullpen").exists());
@@ -1297,7 +1431,7 @@ fn a_record_that_cannot_be_written_is_never_an_approval() {
         assert!(
             matches!(
                 &report.outcome,
-                RunOutcome::Failed(RunFailure::Record(RecordError::NotWritten { item, .. }))
+                RunOutcome::Failed(RunFailure::Record(RecordError::NotWritten { item, .. }), _)
                     if item == file
             ),
             "{:?}",
@@ -1774,7 +1908,7 @@ fn a_project_that_one_agent_refuses_stops_the_run_before_the_first_one() {
         events.push(event);
     }
 
-    let RunOutcome::Failed(RunFailure::Agent(failure)) = run.outcome() else {
+    let RunOutcome::Failed(RunFailure::Agent(failure), _) = run.outcome() else {
         panic!("unexpected events: {events:?}");
     };
     assert_eq!(failure.role, Role::Reviewer(1));
