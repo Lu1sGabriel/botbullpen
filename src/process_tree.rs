@@ -2,6 +2,8 @@
 
 use std::io;
 use std::process::{ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use process_wrap::std::{ChildWrapper, CommandWrap, KillOnDrop};
 #[cfg(windows)]
@@ -12,6 +14,11 @@ use process_wrap::std::{CreationFlags, JobObject};
 /// Reference: <https://learn.microsoft.com/windows/win32/procthread/process-creation-flags>.
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// How long to wait for the end of the group. Windows ends it at once, except for a process that is
+/// stuck in the system, such as in a driver, and that one would block the program for ever.
+const LONGEST_END: Duration = Duration::from_secs(5);
+const END_CHECK_INTERVAL: Duration = Duration::from_millis(5);
 
 /// A process and, on Windows, everything that it started. None of them outlives this value, nor this
 /// program, even when it is ended by force.
@@ -29,10 +36,11 @@ impl ProcessTree {
         command
             .wrap(CreationFlags(CREATE_NO_WINDOW))
             .wrap(JobObject);
-        // The last one, because its drop ends the group of the wrappers before it, and waits for it.
+        // It asks the Job Object to end with its last handle. The process that it gives waits without
+        // a limit when it is dropped, so only the one inside of it, which does not, is kept.
         command.wrap(KillOnDrop);
         Ok(Self {
-            child: command.spawn()?,
+            child: command.spawn()?.into_inner(),
         })
     }
 
@@ -45,11 +53,25 @@ impl ProcessTree {
         ))
     }
 
-    /// `None` while the process runs. Only the process itself matters: the outer wrappers wait for the
-    /// whole group, and a program that it left behind would look like a process that is still working.
-    /// There are two wrappers on Windows and one on other systems, where the process gives itself as
-    /// its own inner process.
+    /// `None` while the process runs. Only the process itself matters: the wrapper of the Job Object
+    /// waits for the whole group, and a program that it left behind would look like a process that is
+    /// still working. On other systems there is no wrapper, and the process gives itself.
     pub(crate) fn exit_status(&mut self) -> io::Result<Option<ExitStatus>> {
-        self.child.inner_mut().inner_mut().try_wait()
+        self.child.inner_mut().try_wait()
+    }
+}
+
+impl Drop for ProcessTree {
+    /// Ends the group and waits until it is over, so that nothing still writes in the project after
+    /// that, but not longer than [`LONGEST_END`].
+    fn drop(&mut self) {
+        let end = Instant::now() + LONGEST_END;
+        // When it fails, or the time is over, Windows still ends the group when the handle closes.
+        if self.child.start_kill().is_err() {
+            return;
+        }
+        while matches!(self.child.try_wait(), Ok(None)) && Instant::now() < end {
+            thread::sleep(END_CHECK_INTERVAL);
+        }
     }
 }

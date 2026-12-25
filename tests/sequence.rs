@@ -1050,17 +1050,36 @@ fn outside_a_git_repository_no_agent_runs() {
     assert!(!folder.path().join(".botbullpen").exists());
 }
 
-/// The outcome of a run that cannot reach any agent.
+/// The outcome of a run where no agent works.
 fn outcome_without_agents(request: &str, project: &Path, settings: &RunSettings) -> RunOutcome {
     let (events, _listener) = sync_channel(16);
-    run_sequence(
+    outcome_without_agents_for(&events, request, project, settings)
+}
+
+fn outcome_without_agents_for(
+    events: &SyncSender<RunEvent>,
+    request: &str,
+    project: &Path,
+    settings: &RunSettings,
+) -> RunOutcome {
+    let diary = Arc::default();
+    let agents = |kind| -> Arc<dyn Agent> {
+        Arc::new(ScriptedAgent {
+            kind,
+            script: Arc::new(succeed),
+            diary: Arc::clone(&diary),
+        })
+    };
+    let outcome = run_sequence(
         request,
         project,
         settings,
-        &|_| panic!("no agent should run"),
-        &events,
+        &agents,
+        events,
         &CancelToken::new(),
-    )
+    );
+    assert_eq!(diary.lock().unwrap().steps, NO_STEPS);
+    outcome
 }
 
 #[test]
@@ -1628,24 +1647,13 @@ fn without_a_reader_the_run_stops_and_denies_permissions() {
 #[test]
 fn without_a_reader_from_the_start_no_agent_runs() {
     let repository = new_repository();
-    let (ran, agents_that_ran) = channel();
     let (events, receiver) = sync_channel(1);
     drop(receiver);
 
-    let outcome = run_sequence(
-        "request",
-        repository.path(),
-        &settings_for(1, 1),
-        &|_| {
-            ran.send(()).unwrap();
-            Arc::new(GeminiAgent::new(PathBuf::from(FAKE_AGENT)))
-        },
-        &events,
-        &CancelToken::new(),
-    );
+    let outcome =
+        outcome_without_agents_for(&events, REQUEST, repository.path(), &settings_for(1, 1));
 
     assert_eq!(outcome, RunOutcome::Stopped);
-    assert!(agents_that_ran.try_recv().is_err());
 }
 
 /// The agent says nothing, so only the cancel can end the run.
@@ -1752,6 +1760,33 @@ impl RealAgents {
             agents,
         )
     }
+}
+
+/// The reviewer is the last one to start, and the work of the others would be lost.
+#[test]
+fn a_project_that_one_agent_refuses_stops_the_run_before_the_first_one() {
+    let agents = RealAgents::new();
+    agents.repository.write(".agents/hooks.json", "{}");
+
+    let run = agents.start();
+    let mut events = Vec::new();
+    while let Some(event) = run.next_event() {
+        events.push(event);
+    }
+
+    let RunOutcome::Failed(RunFailure::Agent(failure)) = run.outcome() else {
+        panic!("unexpected events: {events:?}");
+    };
+    assert_eq!(failure.role, Role::Reviewer(1));
+    assert!(
+        matches!(failure.error, AgentError::UnsafeProjectFile { .. }),
+        "{failure}"
+    );
+    assert!(
+        matches!(events.as_slice(), [RunEvent::Finished(_)]),
+        "{events:?}"
+    );
+    assert!(!agents.repository.path().join(".botbullpen").exists());
 }
 
 /// Reads the events until the implementer asks for permission.

@@ -8,7 +8,7 @@ A camada que conversa com os agentes de IA (Claude Code e Antigravity/Gemini).
   pode editar), o pedido de permissão, os eventos, os limites de uso e os erros.
 - `process.rs`: inicia o programa do agente e troca linhas JSON com ele (`send` e `receive`).
 - `json_text.rs`: lê o JSON dos agentes, também com um texto cortado no meio de um caractere.
-- `repository.rs`: acha a raiz do repositório de uma tarefa.
+- `repository.rs`: acha a raiz do repositório mais externo que contém uma tarefa.
 - `cancel.rs`: o sinal de "Parar tudo" (`CancelToken`), um por execução, compartilhado por clones.
 - `locate.rs`: acha o programa de cada agente no computador.
 - `adapter.rs`: o que a orquestração pede a um agente (`Agent` e `AgentTask`) e a entrega de eventos
@@ -57,7 +57,8 @@ mais um adaptador, sem refazer a sequência.
 - O processo termina no cancelamento e no `Drop`. No Windows ele fica em um Job Object (`process-wrap`),
   então tudo o que ele iniciou termina junto em qualquer caso: parada, saída do próprio agente e fim do
   BotBullpen, mesmo à força. Nos outros sistemas a parada encerra só o próprio agente, e o fim do
-  BotBullpen à força não encerra nada.
+  BotBullpen à força não encerra nada. Quem encerra espera o grupo acabar por até 5 segundos
+  (`LONGEST_END`): um processo preso no Windows não trava o programa, mas pode sobrar depois da parada.
 - O fim do agente é o fim do processo dele, não do grupo: um programa que ele deixou aberto não pode
   parecer um agente que ainda trabalha.
 - Um agente que precisa gravar o próprio estado antes de sair (`start_with_grace`) tem um prazo depois do
@@ -71,8 +72,11 @@ mais um adaptador, sem refazer a sequência.
   antes de sair ainda é entregue.
 - O stderr do agente é sempre lido, porque um canal cheio travaria o agente. Só os últimos 2 KB são
   guardados, para explicar uma saída antes da hora (`ExitedWithError`; sem texto, `ExitedEarly`). O Claude
-  pode repetir ali os próprios argumentos, e o adaptador dele apaga o endereço secreto do hook.
-- Linha de até 16 MiB; acima disso é erro. Linha que não começa com `{` é ignorada. Linha que começa e não
+  pode repetir ali os próprios argumentos, e o adaptador dele apaga o endereço secreto do hook. De uma
+  última linha maior que isso fica o fim, sem a primeira palavra: ela pode ser um pedaço desse endereço,
+  que o adaptador não reconheceria.
+- Linha de até 16 MiB; acima disso é erro. Linha que não começa com `{` é ignorada, a não ser que tenha o
+  começo de uma mensagem (`{"jsonrpc"` ou `{"type"`) depois de outro texto. Essa, e a que começa e não
   é JSON válido é erro: ela podia ser o fim do turno, e ignorá-la travaria a execução. Metade de um
   caractere (`\ud83d` sozinho) vira o caractere de substituição (`json_text.rs`).
 - O agente não herda as variáveis `CLAUDE*`, `ANTHROPIC*` (inclusive `ANTHROPIC_API_KEY`), `AI_AGENT*` e
@@ -81,8 +85,11 @@ mais um adaptador, sem refazer a sequência.
   conta do usuário e o Git Bash.
 - Caminho configurado que não existe não é trocado por outro programa. Caminho relativo nunca vale, e no
   Windows só `.exe`.
-- O repositório da tarefa nunca fornece o programa, mesmo que uma pasta dele esteja no `PATH`: um agente
-  poderia gravar um lá. Só o caminho configurado pelo usuário escapa disso. Limite: se a pasta pessoal
-  inteira for um repositório Git e o projeto não tiver o próprio, o programa dela não é achado, e é preciso
-  configurar o caminho.
+- O repositório da tarefa nunca fornece o programa, nem decide onde ele está: um agente poderia gravar um
+  lá, ou trocar uma pasta do `PATH` por um atalho (junção). Cada pasta do caminho e cada alvo de atalho são
+  conferidos (`depends_on`).
+- O repositório da tarefa é o mais externo que a contém (`repository.rs`), porque um agente poderia criar um
+  `.git` na pasta da tarefa. Custo: um submódulo ou um worktree conta como parte do de fora, e, se a pasta
+  pessoal inteira for um repositório Git, os programas instalados nela não são achados. A saída é passar o
+  caminho configurado a `locate_program`; para o Git não há essa opção.
 - `src/bin/fake_agent.rs` é só ajudante dos testes em `tests/`.

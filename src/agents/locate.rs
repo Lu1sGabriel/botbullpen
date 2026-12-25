@@ -1,11 +1,14 @@
 //! Finds the program of each agent on this computer.
 
-use std::env;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
+use std::{env, fs};
 
 use super::AgentKind;
 use super::repository::repository_root;
+
+/// More links than this, one leading to the next, are not followed.
+const MOST_LINKS: usize = 16;
 
 /// The full path of the agent's program, or `None` when it is not installed.
 ///
@@ -13,8 +16,10 @@ use super::repository::repository_root;
 /// the answer is `None`: running another copy in silence would hide the mistake. Without it, the
 /// order is `PATH` and then the folder where the agent's installer puts the program.
 ///
-/// The repository of `project_folder` never provides the program, unless the user configured it: an
-/// agent could write one there. On Windows only `.exe` files count, because a batch file would run
+/// The outermost repository that contains `project_folder` never provides the program, nor decides
+/// where it is, because an agent could write there: a folder inside of it does not count, even when it
+/// is a link to another place. A personal folder that is a repository hides its own programs for the
+/// same reason. Only the path configured by the user is free of this rule. On Windows only `.exe` files count, because a batch file would run
 /// through `cmd.exe`, where arguments are not safe.
 #[must_use]
 pub fn locate_program(
@@ -32,8 +37,8 @@ pub fn locate_program(
     locate_outside_project(name, installer_folder(kind).as_deref(), project_folder)
 }
 
-/// The full path of a program, from `PATH` and then from `last_folder`, never from the repository of
-/// `project_folder`. The name has no extension.
+/// The full path of a program, from `PATH` and then from `last_folder`, with the rule of
+/// [`locate_program`] about the repository of `project_folder`. The name has no extension.
 ///
 /// It finds nothing when `project_folder` cannot be read, because then nobody knows what to skip.
 pub(crate) fn locate_outside_project(
@@ -53,20 +58,33 @@ fn find_outside_project(
     project_folder: &Path,
 ) -> Option<PathBuf> {
     let repository = repository_root(project_folder).ok()?;
-    let is_outside = |folder: &PathBuf| {
-        folder
-            .canonicalize()
-            .is_ok_and(|folder| !folder.starts_with(&repository))
-    };
     let file_name = format!("{name}{}", env::consts::EXE_SUFFIX);
 
     search_path
         .into_iter()
         .flat_map(env::split_paths)
         .chain(last_folder.map(Path::to_path_buf))
-        .filter(is_outside)
         .map(|folder| folder.join(&file_name))
-        .find(|path| is_program(path))
+        .find(|path| is_program(path) && !depends_on(path, &repository, MOST_LINKS))
+}
+
+/// Whether something inside `repository` is on the way of `path`, so that who writes there decides what
+/// `path` is. Each folder of the path may be a link, and so may the target of a link. A way that cannot
+/// be followed counts too.
+fn depends_on(path: &Path, repository: &Path, links_left: usize) -> bool {
+    path.ancestors().any(|step| {
+        let is_outside = step
+            .canonicalize()
+            .is_ok_and(|resolved| !resolved.starts_with(repository));
+        if !is_outside {
+            return true;
+        }
+        let Ok(target) = fs::read_link(step) else {
+            return false;
+        };
+        let target = step.parent().unwrap_or(step).join(target);
+        links_left == 0 || depends_on(&target, repository, links_left - 1)
+    })
 }
 
 fn is_program(path: &Path) -> bool {
@@ -92,15 +110,13 @@ mod tests {
     use std::sync::atomic::{AtomicU32, Ordering};
 
     use super::*;
+    use crate::agents::repository::tests::link_folder;
 
     static NEXT_FOLDER: AtomicU32 = AtomicU32::new(0);
 
     /// The folders that may hold the program: configured, on `PATH`, of the installer and of the
     /// project.
-    ///
-    /// They are in `target`, inside the current folder, so they also have a relative path.
     struct Computer {
-        relative_root: PathBuf,
         root: PathBuf,
         file_name: String,
     }
@@ -109,11 +125,8 @@ mod tests {
         fn with_program_in(folders: &[&str]) -> Self {
             let number = NEXT_FOLDER.fetch_add(1, Ordering::Relaxed);
             let name = format!("botbullpen locate ação {}-{number}", std::process::id());
-            let relative_root = Path::new("target").join(name);
-            let current_folder = env::current_dir().expect("a current folder");
             let computer = Self {
-                root: current_folder.join(&relative_root),
-                relative_root,
+                root: env::temp_dir().join(name),
                 file_name: format!("claude{}", env::consts::EXE_SUFFIX),
             };
             for folder in ["configured", "first", "second", "installer", "project/.git"] {
@@ -178,12 +191,8 @@ mod tests {
         let computer = Computer::with_program_in(&["first", "installer"]);
         let missing = computer.program_in("configured");
         let folder = computer.root.join("first");
-        let relative = computer
-            .relative_root
-            .join("first")
-            .join(&computer.file_name);
 
-        for configured in [missing, folder, relative] {
+        for configured in [missing, folder] {
             let found = computer.locate(&configured);
             assert_eq!(found, None, "{}", configured.display());
         }
@@ -215,6 +224,48 @@ mod tests {
 
         let configured = computer.program_in("project");
         assert_eq!(computer.locate(&configured), Some(configured));
+    }
+
+    /// An agent can replace a folder of the project that is on `PATH` by a link to another place.
+    #[test]
+    fn a_link_that_the_project_decides_never_leads_to_the_program() {
+        let computer =
+            Computer::with_program_in(&["first", "first/bin", "second", "project/tools"]);
+        let path = |relative: &str| computer.root.join(relative);
+        let link = |link: &str, target: &str| link_folder(&path(link), &path(target));
+        link("project/scripts", "first");
+        link("project/venv", "first");
+        link("to_link", "project/scripts");
+        link("to_tools", "project/tools");
+        link("elsewhere", "second");
+
+        for folder in [
+            "project/scripts",
+            "project/venv/bin",
+            "to_link",
+            "to_link/bin",
+            "to_tools",
+        ] {
+            assert_eq!(computer.find(&[path(folder)]), None, "{folder}");
+        }
+        assert_eq!(
+            computer.find(&[path("elsewhere")]),
+            Some(computer.program_in("elsewhere"))
+        );
+    }
+
+    #[test]
+    fn a_repository_planted_in_the_project_does_not_make_the_rest_of_it_outside() {
+        let computer = Computer::with_program_in(&["project/tools"]);
+        let app = computer.root.join("project/app");
+        fs::create_dir_all(app.join(".git")).expect("a new folder");
+        fs::write(app.join(".git/HEAD"), "").expect("a new file");
+        let tools = computer.root.join("project/tools").into_os_string();
+
+        assert_eq!(
+            find_outside_project("claude", Some(&tools), None, &app),
+            None
+        );
     }
 
     #[test]
@@ -252,16 +303,23 @@ mod tests {
         assert_eq!(computer.find_in(None, None), None);
     }
 
+    /// It would depend on the current folder.
     #[test]
-    fn relative_folders_never_provide_the_program() {
-        let computer = Computer::with_program_in(&["first"]);
-        let relative = computer.relative_root.join("first");
-        assert!(relative.join(&computer.file_name).is_file());
-        let search_path = env::join_paths([&relative]).expect("a valid PATH");
+    fn a_relative_path_is_never_a_program() {
+        let name = format!(
+            "botbullpen {}{}",
+            std::process::id(),
+            env::consts::EXE_SUFFIX
+        );
+        let relative = Path::new("target").join(name);
+        fs::create_dir_all("target").expect("a folder");
+        fs::write(&relative, "").expect("a new file");
+        let absolute = env::current_dir().expect("a folder").join(&relative);
 
-        let found = computer.find_in(Some(&search_path), Some(&relative));
+        let found = [&absolute, &relative].map(|path| is_program(path));
+        fs::remove_file(&relative).expect("the new file");
 
-        assert_eq!(found, None);
+        assert_eq!(found, [true, false]);
     }
 
     #[cfg(windows)]

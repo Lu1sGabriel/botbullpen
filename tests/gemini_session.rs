@@ -226,7 +226,10 @@ fn asks_permission(id: &str, title: &str) -> Value {
         "method": "session/request_permission",
         "params": {
             "sessionId": "session-1",
-            "toolCall": { "toolCallId": id, "name": "run_command", "title": title },
+            "toolCall": {
+                "toolCallId": id, "name": "run_command", "title": title,
+                "rawInput": { "command": title },
+            },
             "options": [
                 { "optionId": "always", "name": "Allow always", "kind": "allow_always" },
                 { "optionId": "allow", "name": "Allow", "kind": "allow_once" },
@@ -998,6 +1001,27 @@ fn the_decision_of_the_user_reaches_the_agent() {
 }
 
 /// Each decision belongs to its own request, and the turn goes on while the user thinks.
+/// The agent would take the answer to one of them as the answer to the other.
+#[test]
+fn a_request_with_the_id_of_one_that_waits_is_an_error() {
+    let steps = json!([
+        asks_permission("p1", "echo one"),
+        asks_permission("p1", "del /s data"),
+        { "wait_for_answer_to": "p1" },
+        ends("end_turn"),
+    ]);
+    let run = start_manual(&steps);
+    let _first = run.next_permission();
+
+    let outcome = run.finish();
+
+    assert!(
+        matches!(outcome.result, Err(AgentError::Protocol(_))),
+        "{:?}",
+        outcome.result
+    );
+}
+
 #[test]
 fn several_requests_wait_at_the_same_time() {
     let steps = json!([
@@ -1137,6 +1161,53 @@ fn a_request_that_does_not_tell_what_it_does_is_denied_and_told() {
         "id": "p1", "method": "session/request_permission", "params": {},
     } });
     assert_denied_without_asking(&empty, &cancelled(), ("other", reason));
+}
+
+/// The agent may ask again for what the user denied, and tell only what changed.
+#[test]
+fn a_request_repeated_after_a_denial_still_shows_what_it_does() {
+    let ask_again = |id: &str| {
+        let mut request = asks_permission(id, "Run command");
+        request["print"]["params"]["toolCall"] =
+            json!({ "toolCallId": "call_1", "title": "Run command" });
+        request
+    };
+    let steps = json!([
+        tool_update(
+            "tool_call",
+            &json!({ "kind": "execute", "rawInput": { "command": "del /s data" } })
+        ),
+        ask_again("p1"),
+        { "wait_for_answer_to": "p1" },
+        ask_again("p2"),
+        { "wait_for_answer_to": "p2" },
+        tool_update("tool_call_update", &json!({ "status": "failed", "rawOutput": "not found" })),
+        says("done"),
+        ends("end_turn"),
+    ]);
+    let run = start_manual(&steps);
+
+    for decision in [Decision::Deny, Decision::Allow] {
+        let request = run.next_permission();
+        assert!(
+            request.details.contains("del /s data"),
+            "{}",
+            request.details
+        );
+        request.reply.send(decision).expect("it is waiting");
+    }
+
+    let outcome = run.finish();
+    assert_eq!(outcome.result.expect("an answer"), "done");
+    // The user allowed it in the end, so this failure is not the denial.
+    assert!(
+        outcome
+            .events
+            .iter()
+            .any(|event| matches!(event, AgentEvent::Notice(Notice::ToolFailed { .. }))),
+        "{:?}",
+        outcome.events
+    );
 }
 
 /// The answer to a click on allow would allow the next operations too, or nothing.

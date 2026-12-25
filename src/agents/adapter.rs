@@ -1,6 +1,6 @@
 //! What the orchestration asks from an agent, whatever its protocol is.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{SyncSender, TrySendError};
 use std::thread;
 use std::time::Duration;
@@ -37,6 +37,18 @@ pub struct AgentTask {
 
 /// Runs tasks with one kind of agent.
 pub trait Agent: Send + Sync {
+    /// Looks for something in the folder of a future task that would make [`run`](Self::run) refuse it,
+    /// so that nobody works before a refusal. By default there is nothing.
+    ///
+    /// `run` has to look again, because the folder changes between the tasks.
+    ///
+    /// # Errors
+    ///
+    /// The error that `run` would give.
+    fn check_project(&self, _folder: &Path) -> Result<(), AgentError> {
+        Ok(())
+    }
+
     /// Runs the task until the agent answers, and returns the answer.
     ///
     /// The last event is `Finished` or `Failed`, except after a cancel, which sends no more events.

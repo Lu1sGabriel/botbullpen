@@ -60,7 +60,8 @@ cargo run --example run_in_console -- <pasta do projeto> "<pedido>" [--manual]
 
 Ctrl+C fecha o programa na hora: não há resultado e o `verdict.txt` não é gravado. No Windows, os
 agentes e o que eles iniciaram terminam junto, mesmo quando o programa é encerrado à força (medido com
-um agente falso). Nos outros sistemas, eles podem continuar rodando.
+um agente falso). A exceção é um processo preso no próprio Windows: o programa o espera por 5 segundos e
+segue. Nos outros sistemas, eles podem continuar rodando.
 
 Uma conversa do `agy` interrompida assim fica marcada como interrompida, e o `agy server` a executa de
 novo quando inicia.
@@ -150,11 +151,16 @@ do modo automático. O `agy` não tem essa regra.
 
 **Projetos que o Gemini recusa:** o `agy` roda sem perguntar os comandos (hooks) que estiverem nas pastas
 `.agents`, `.agent`, `_agents` e `_agent` do projeto, até em tarefa só de leitura. Por isso o programa não
-o inicia quando uma delas tem algo além de regras e skills, ou quando existe um `.gemini/config.json`. A
-mensagem diz qual é o arquivo.
+o inicia quando uma delas, na pasta do projeto ou em uma acima até o repositório mais externo, tem algo além
+de regras, skills, workflows em `.md` e arquivos comuns como `README.md`. Nem quando existe um
+`.gemini/config.json`. Isso é conferido antes do primeiro agente, se algum papel usa o Gemini, e de novo a
+cada início do `agy`. A mensagem diz qual é o arquivo, que pode ser inofensivo: tire-o dessas pastas, ou use
+o Claude no papel do Gemini.
 
-**Onde os programas são procurados:** no `PATH` e na pasta do instalador, nunca dentro do repositório do
-projeto.
+**Onde os programas são procurados:** `claude`, `agy` e `git`, no `PATH` (os dois primeiros, também na pasta
+do instalador), nunca dentro do repositório do projeto nem por um atalho que passe por ele. Vale o
+repositório mais externo: se a sua pasta pessoal inteira for um repositório Git, os programas instalados nela
+não são achados, e este exemplo não tem opção para informar o caminho.
 
 **Variáveis de ambiente:** os agentes não recebem as que começam com `CLAUDE`, `ANTHROPIC`, `AI_AGENT` e
 `HERDR`, inclusive `ANTHROPIC_API_KEY`: use o login do próprio `claude`. As exceções são `CLAUDE_CONFIG_DIR` e

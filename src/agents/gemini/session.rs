@@ -1,7 +1,7 @@
 //! One turn of Gemini: starts the CLI, prepares a session and follows the prompt until the answer.
 
-use std::collections::HashMap;
-use std::path::PathBuf;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, sync_channel};
 use std::time::{Duration, Instant};
 
@@ -86,6 +86,10 @@ impl GeminiAgent {
 }
 
 impl Agent for GeminiAgent {
+    fn check_project(&self, folder: &Path) -> Result<(), AgentError> {
+        check_project_files(folder)
+    }
+
     fn run(
         &self,
         task: &AgentTask,
@@ -105,6 +109,7 @@ impl Agent for GeminiAgent {
                 confirmed_mode: None,
                 pending_permissions: Vec::new(),
                 tool_calls: HashMap::new(),
+                denied_tool_calls: HashSet::new(),
                 was_denied: false,
                 current_message: String::new(),
                 current_message_id: None,
@@ -141,6 +146,8 @@ struct Conversation<'a> {
     /// What is known about each tool call that did not end, by its id. A permission request may tell
     /// only what changed since.
     tool_calls: HashMap<String, Value>,
+    /// The ids of the ones that were denied. The agent repeats a denial as a failure of the tool.
+    denied_tool_calls: HashSet<String>,
     /// Whether a request was denied and no other tool call came after it.
     was_denied: bool,
     /// The text of the agent since its last tool call.
@@ -367,8 +374,8 @@ impl Conversation<'_> {
         Ok(())
     }
 
-    /// Keeps what changed in a tool call. The failure of one that is not known was already told, as a
-    /// denial, or belongs to nothing that the user saw.
+    /// Keeps what changed in a tool call. A failure is told, unless the tool was denied, which was
+    /// already told, or is not known.
     fn update_tool_call(&mut self, update: &Value) -> Result<(), AgentError> {
         let id = update["toolCallId"].as_str().unwrap_or_default();
         let Some(call) = self.tool_calls.get_mut(id) else {
@@ -379,7 +386,8 @@ impl Conversation<'_> {
         if has_failed || call["status"] == "completed" {
             let tool = tool_name(call);
             self.tool_calls.remove(id);
-            if has_failed {
+            let was_denied = self.denied_tool_calls.remove(id);
+            if has_failed && !was_denied {
                 return self.tell(tool_failed(tool, &failure_reason(update)));
             }
         }
@@ -396,6 +404,16 @@ impl Conversation<'_> {
             is_of_this_session,
             options,
         } = asked;
+        // One answer could be taken as the answer to the other request.
+        if self
+            .pending_permissions
+            .iter()
+            .any(|pending| pending.id == id)
+        {
+            return Err(AgentError::Protocol(
+                "two permission requests with the same id".to_owned(),
+            ));
+        }
         // The text before the request is not the answer that comes after it.
         self.finish_message()?;
 
@@ -484,8 +502,9 @@ impl Conversation<'_> {
     ) -> Result<(), AgentError> {
         if decision == Decision::Deny {
             self.was_denied = true;
-            // The agent repeats the denial as a failure of the tool.
-            self.tool_calls.remove(tool_call_id);
+            self.denied_tool_calls.insert(tool_call_id.to_owned());
+        } else {
+            self.denied_tool_calls.remove(tool_call_id);
         }
         self.answer_permission(id, &permission_result(decision, options))
     }

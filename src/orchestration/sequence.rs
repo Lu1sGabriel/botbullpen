@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::thread;
 use std::time::{Duration, Instant};
-use std::{fmt, io};
+use std::{fmt, io, iter};
 
 use super::prompts::{
     MAIN_CONVENTION_FILE, QueuePosition, ReviewMaterial, gives_instructions_to_agents,
@@ -275,7 +275,7 @@ pub fn run_sequence(
     events: &SyncSender<RunEvent>,
     cancel: &CancelToken,
 ) -> RunOutcome {
-    let outcome = match open_record(request, project, settings, cancel) {
+    let outcome = match open_record(request, project, settings, agents, cancel) {
         Ok(record) => {
             let run = Run {
                 request,
@@ -299,6 +299,7 @@ fn open_record(
     request: &str,
     project: &Path,
     settings: &RunSettings,
+    agents: Agents,
     cancel: &CancelToken,
 ) -> Result<RunRecord, StepError> {
     settings.validate()?;
@@ -309,7 +310,26 @@ fn open_record(
         return Err(RunFailure::RelativeProjectPath.into());
     }
     check_repository(project, cancel)?;
+    check_agents(project, settings, agents)?;
     Ok(RunRecord::create(project)?)
+}
+
+/// A project that the agent of a later role refuses would waste the work of the ones before it.
+fn check_agents(
+    project: &Path,
+    settings: &RunSettings,
+    agents: Agents,
+) -> Result<(), AgentFailure> {
+    let implementers = (1..).map(Role::Implementer).zip(&settings.implementers);
+    let reviewers = (1..).map(Role::Reviewer).zip(&settings.reviewers);
+    iter::once((Role::Orchestrator, &settings.orchestrator))
+        .chain(implementers)
+        .chain(reviewers)
+        .try_for_each(|(role, assignment)| {
+            agents(assignment.agent)
+                .check_project(project)
+                .map_err(|error| AgentFailure { role, error })
+        })
 }
 
 /// Decides the outcome. After a cancel it is always the same, because the cancel also makes agents

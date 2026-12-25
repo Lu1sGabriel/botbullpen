@@ -65,7 +65,9 @@ Quem garante a ordem dos papéis é o programa, não a memória de um agente.
 - Diff maior que `LARGEST_DIFF_BYTES` (400 KB) não vai para nenhum revisor: `DiffTooLarge`, com o
   `changes.diff` guardado. O valor é uma estimativa: a uns 4 bytes por token, ocupa cerca de metade de um
   contexto de 200 mil tokens. Nenhum prompt passa de `LARGEST_PROMPT_BYTES` (500 KB).
-- Uma execução que não pode começar não grava nada na pasta: as conferências vêm antes do registro.
+- Uma execução que não pode começar não grava nada na pasta: as conferências vêm antes do registro. Uma
+  delas pergunta ao agente de cada papel se ele recusa o projeto (`Agent::check_project`), para a recusa do
+  revisor não vir depois do trabalho dos outros. O agente confere de novo a cada início.
 - Uma execução por pasta de projeto. A trava é do sistema (`File::try_lock`): se o programa cair, ela é
   solta. Limite: duas pastas do mesmo repositório não se travam, e cada execução vê o que a outra mudar.
 - Falha leva variante (`RunFailure`, `AgentFailure`), e a tela traduz.

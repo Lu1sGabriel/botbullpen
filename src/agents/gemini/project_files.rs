@@ -10,81 +10,111 @@ use std::path::{Path, PathBuf};
 use std::{fs, io};
 
 use crate::agents::AgentError;
-use crate::agents::repository::repository_root;
+use crate::agents::repository::project_folders;
 
 /// The folders where `agy` looks for the customizations of a project.
 const CUSTOMIZATION_FOLDERS: [&str; 4] = [".agents", ".agent", "_agents", "_agent"];
 
-/// What may be in them, because the documentation says that these are only text for the model. The
-/// rest may run commands (hooks, MCP servers, plugins, agents) or is not known.
-const TEXT_ONLY_ITEMS: [&str; 6] = [
+/// What may be in them, because the documentation says that these are only text for the model, or
+/// because Git, an editor or the system puts them in any folder. The rest may run commands (hooks, MCP
+/// servers, plugins, agents) or is not known.
+const TEXT_ONLY_ITEMS: [&str; 11] = [
     "rules",
     "rules.json",
     "skills",
     "skills.json",
     "AGENTS.md",
     "GEMINI.md",
+    "README.md",
+    ".gitignore",
+    ".gitkeep",
+    ".DS_Store",
+    "Thumbs.db",
 ];
+
+/// A folder of the customizations that may have text for the model (`.md`) and also programs.
+const WORKFLOWS_FOLDER: &str = "workflows";
 
 const SETTINGS_FILE: &str = ".gemini/config.json";
 
-/// Looks in the folder of the task and in each parent, up to the root of the repository.
+/// Looks in the folder of the task and in each parent, up to the outermost repository.
+///
+/// `agy` 1.6.4 stops at the closest `.git`, even at one that Git does not accept. The search goes on
+/// here, because an agent could write that `.git`, and another version could look further. When the
+/// folder is a link, the parents of the link and of its target are checked.
 ///
 /// The names are opened, and not compared, so the file system decides whether their case matters, as
 /// it does for `agy`.
 ///
 /// # Errors
 ///
-/// - [`AgentError::UnsafeProjectFile`] with the first file that is not accepted, or with a folder that
-///   cannot be read.
+/// - [`AgentError::UnsafeProjectFile`] with the first file that is not accepted.
+/// - [`AgentError::ProjectFolderNotReadable`] when nobody can tell what a folder has.
 /// - [`AgentError::FolderNotFound`] when `folder` does not exist.
 pub(super) fn check_project_files(folder: &Path) -> Result<(), AgentError> {
-    let root = repository_root(folder).map_err(|_| AgentError::FolderNotFound)?;
-    let folder = folder
+    let resolved = folder
         .canonicalize()
         .map_err(|_| AgentError::FolderNotFound)?;
-    for level in folder
-        .ancestors()
-        .take_while(|level| level.starts_with(&root))
-    {
-        if let Some(path) = find_unsafe_file(level) {
-            return Err(AgentError::UnsafeProjectFile { path: shown(&path) });
+    project_folders(&resolved)
+        .chain(project_folders(folder))
+        .try_for_each(check_level)
+}
+
+fn check_level(folder: &Path) -> Result<(), AgentError> {
+    let settings = folder.join(SETTINGS_FILE);
+    if !is_missing(&fs::symlink_metadata(&settings)) {
+        return Err(unsafe_file(&settings));
+    }
+    CUSTOMIZATION_FOLDERS
+        .iter()
+        .try_for_each(|name| check_customizations(&folder.join(name)))
+}
+
+fn check_customizations(folder: &Path) -> Result<(), AgentError> {
+    for item in items_of(folder)? {
+        let name = item.file_name().unwrap_or_default();
+        if name.eq_ignore_ascii_case(WORKFLOWS_FOLDER) {
+            check_workflows(&item)?;
+        } else if !TEXT_ONLY_ITEMS
+            .iter()
+            .any(|accepted| name.eq_ignore_ascii_case(accepted))
+        {
+            return Err(unsafe_file(&item));
         }
     }
     Ok(())
 }
 
-fn find_unsafe_file(folder: &Path) -> Option<PathBuf> {
-    let settings = folder.join(SETTINGS_FILE);
-    if !is_missing(&fs::symlink_metadata(&settings)) {
-        return Some(settings);
+fn check_workflows(folder: &Path) -> Result<(), AgentError> {
+    let is_text = |item: &PathBuf| {
+        let has_text_extension = item
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("md"));
+        has_text_extension && item.is_file()
+    };
+    match items_of(folder)?.iter().find(|item| !is_text(item)) {
+        Some(item) => Err(unsafe_file(item)),
+        None => Ok(()),
     }
-    CUSTOMIZATION_FOLDERS
-        .iter()
-        .find_map(|name| find_unsafe_item(&folder.join(name)))
 }
 
-fn find_unsafe_item(customizations: &Path) -> Option<PathBuf> {
-    let items = fs::read_dir(customizations);
+/// A folder that does not exist has no items.
+fn items_of(folder: &Path) -> Result<Vec<PathBuf>, AgentError> {
+    let items = fs::read_dir(folder).and_then(|items| {
+        items
+            .map(|item| item.map(|item| item.path()))
+            .collect::<io::Result<Vec<_>>>()
+    });
     if is_missing(&items) {
-        return None;
+        return Ok(Vec::new());
     }
-    let Ok(items) = items else {
-        return Some(customizations.to_path_buf());
-    };
-    for item in items {
-        let Ok(item) = item else {
-            return Some(customizations.to_path_buf());
-        };
-        let name = item.file_name();
-        if !TEXT_ONLY_ITEMS
-            .iter()
-            .any(|accepted| name.eq_ignore_ascii_case(accepted))
-        {
-            return Some(item.path());
-        }
-    }
-    None
+    items.map_err(|_| AgentError::ProjectFolderNotReadable {
+        path: shown(folder),
+    })
+}
+
+fn unsafe_file(path: &Path) -> AgentError {
+    AgentError::UnsafeProjectFile { path: shown(path) }
 }
 
 fn is_missing<T>(result: &io::Result<T>) -> bool {
@@ -102,7 +132,7 @@ fn shown(path: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agents::repository::tests::ProjectFolder;
+    use crate::agents::repository::tests::{ProjectFolder, link_folder};
 
     fn project() -> ProjectFolder {
         let project = ProjectFolder::new();
@@ -129,6 +159,13 @@ mod tests {
             ".agents/skills.json",
             ".agents/agents.MD",
             ".agent/GEMINI.md",
+            ".agents/README.md",
+            ".agents/.gitignore",
+            ".agents/.gitkeep",
+            ".agents/.DS_Store",
+            ".agents/Thumbs.db",
+            ".agents/workflows/release.md",
+            ".agents/workflows/OTHER.MD",
             "a/_agents/rules/two.md",
             ".gemini/settings.json",
             "hooks.json",
@@ -141,21 +178,28 @@ mod tests {
 
     #[test]
     fn a_file_that_may_run_commands_is_refused_at_any_level() {
-        for file in [
-            ".agents/hooks.json",
-            "a/.agents/hooks.json",
-            "a/b/.agents/mcp_config.json",
-            ".agent/plugins",
-            "_agents/plugins.json",
-            "_agent/agents",
-            ".agents/something_new",
-            ".gemini/config.json",
+        for (file, refused) in [
+            (".agents/hooks.json", ".agents/hooks.json"),
+            ("a/.agents/hooks.json", "a/.agents/hooks.json"),
+            ("a/b/.agents/mcp_config.json", "a/b/.agents/mcp_config.json"),
+            (".agent/plugins/x/plugin.json", ".agent/plugins"),
+            ("_agents/plugins.json", "_agents/plugins.json"),
+            ("_agent/agents/one.md", "_agent/agents"),
+            (".agents/commands/one.md", ".agents/commands"),
+            (".agents/something_new", ".agents/something_new"),
+            (".agents/workflows/run.py", ".agents/workflows/run.py"),
+            (".agents/workflows/x.md/run.py", ".agents/workflows/x.md"),
+            (".gemini/config.json", ".gemini/config.json"),
         ] {
             let project = project();
             project.write(".agents/rules/one.md");
+            project.write(".agents/workflows/one.md");
             project.write(file);
 
-            assert_refused(&project, &file.replace('/', std::path::MAIN_SEPARATOR_STR));
+            assert_refused(
+                &project,
+                &refused.replace('/', std::path::MAIN_SEPARATOR_STR),
+            );
         }
     }
 
@@ -173,7 +217,46 @@ mod tests {
         let project = project();
         project.write(".agents");
 
-        assert_refused(&project, ".agents");
+        let expected = AgentError::ProjectFolderNotReadable {
+            path: shown(&project.path(".agents")),
+        };
+        assert_eq!(check_project_files(&project.path("a/b")), Err(expected));
+    }
+
+    #[test]
+    fn a_repository_inside_the_project_does_not_hide_the_files_above_it() {
+        for repository in ["a/b/.git/HEAD", "a/b/.git", "a/.git/HEAD"] {
+            let project = project();
+            project.write(repository);
+            project.write(".agents/hooks.json");
+
+            assert_refused(
+                &project,
+                &[".agents", "hooks.json"].join(std::path::MAIN_SEPARATOR_STR),
+            );
+        }
+    }
+
+    /// Nobody promises which of the two paths `agy` follows.
+    #[test]
+    fn both_sides_of_a_link_to_the_folder_are_checked() {
+        for hooks in ["repository/.agents/hooks.json", "links/.agents/hooks.json"] {
+            let project = ProjectFolder::new();
+            project.write("repository/.git/HEAD");
+            project.write("repository/app/file");
+            project.write("links/.git/HEAD");
+            let link = project.path("links/app");
+            link_folder(&link, &project.path("repository/app"));
+            assert_eq!(check_project_files(&link), Ok(()));
+            project.write(hooks);
+
+            let result = check_project_files(&link);
+
+            assert!(
+                matches!(result, Err(AgentError::UnsafeProjectFile { .. })),
+                "{hooks}: {result:?}"
+            );
+        }
     }
 
     /// The files of the user and of other projects do not belong to this one.

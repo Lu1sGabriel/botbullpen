@@ -194,8 +194,12 @@ fn find_agents(
     project: &Path,
 ) -> Result<impl Fn(AgentKind) -> Arc<dyn Agent> + Send + use<>, String> {
     let find = |kind, name| {
-        locate_program(kind, None, project)
-            .ok_or_else(|| format!("Programa `{name}` não encontrado. Instale e faça login."))
+        locate_program(kind, None, project).ok_or_else(|| {
+            format!(
+                "Programa `{name}` não encontrado fora do repositório do projeto. Instale e faça \
+                     login."
+            )
+        })
     };
     let claude: Arc<dyn Agent> = Arc::new(ClaudeAgent::new(find(AgentKind::Claude, "claude")?));
     let gemini: Arc<dyn Agent> = Arc::new(GeminiAgent::new(find(AgentKind::Gemini, "agy")?));
@@ -835,8 +839,13 @@ fn agent_error_text(error: &AgentError) -> String {
         ),
         AgentError::FolderNotFound => "a pasta do projeto não existe mais.".to_owned(),
         AgentError::UnsafeProjectFile { path } => format!(
-            "o projeto tem um arquivo que faz o `agy` rodar comandos sem perguntar.\nConfira e \
-             remova, ou use outro agente neste papel:\n{}",
+            "o projeto tem um arquivo que pode fazer o `agy` rodar comandos sem perguntar.\nTire o \
+             arquivo das pastas do `agy`, ou use o Claude neste papel:\n{}",
+            marked(&path.to_string_lossy())
+        ),
+        AgentError::ProjectFolderNotReadable { path } => format!(
+            "não foi possível ler uma pasta onde o `agy` procura arquivos do projeto.\nEla pode ter \
+             um que rode comandos. Libere a leitura, ou use o Claude neste papel:\n{}",
             marked(&path.to_string_lossy())
         ),
         AgentError::UnsupportedVersion { found, minimum } => format!(
@@ -1481,6 +1490,18 @@ mod tests {
             ),
             (of_agent(AgentError::ModelNotAvailable), "o modelo"),
             (of_agent(AgentError::FolderNotUnicode), "Renomeie"),
+            (
+                of_agent(AgentError::UnsafeProjectFile {
+                    path: "project/.agents/hooks.json".into(),
+                }),
+                "    | project/.agents/hooks.json",
+            ),
+            (
+                of_agent(AgentError::ProjectFolderNotReadable {
+                    path: "project/.agents".into(),
+                }),
+                "Libere a leitura",
+            ),
             (of_agent(AgentError::NotReadyInTime), "demorou demais"),
             (of_agent(AgentError::AnswerTooLong), "grande demais"),
             (of_agent(AgentError::StoppedAfterDenial), "negada"),

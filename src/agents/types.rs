@@ -47,10 +47,14 @@ pub enum AgentError {
     Spawn(io::ErrorKind),
     #[error("the folder of the task does not exist")]
     FolderNotFound,
-    /// The program of the agent would run commands because of this file of the project, without asking,
+    /// The program of the agent may run commands because of this file of the project, without asking,
     /// even in a read-only task.
     #[error("the project has a file that may run commands without a request: {}", path.display())]
     UnsafeProjectFile { path: PathBuf },
+    /// This folder of the project may have a file as the one of
+    /// [`UnsafeProjectFile`](Self::UnsafeProjectFile), and nobody can tell.
+    #[error("a folder of the project cannot be read: {}", path.display())]
+    ProjectFolderNotReadable { path: PathBuf },
     /// `found` is `None` when the agent did not tell its version.
     #[error("the agent must have version {minimum} or newer, and it has {found:?}")]
     UnsupportedVersion {

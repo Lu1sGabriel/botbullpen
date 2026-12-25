@@ -24,9 +24,9 @@ do programa não conheça o protocolo do `agy`. Por padrão o Gemini é o reviso
 - Canal fechado nega. Cancelamento, fim da execução e pedido retirado pelo agente (`$/cancel_request`)
   cancelam.
 - No protocolo, o pedido pode trazer só o que mudou na ferramenta. O adaptador guarda o que já foi dito
-  de cada `toolCallId` da nossa sessão e mostra tudo junto. Ferramenta que muda algo (`edit`, `delete`,
-  `move`, `execute`) sem entrada nem conteúdo, ou qualquer uma sem descrição, é negada com `Blocked`: o
-  usuário não veria o que está aprovando. O pedido de um subagente depende só do que ele mesmo traz. Na
+  de cada `toolCallId` da nossa sessão, também depois de uma negação, e mostra tudo junto. Sem entrada nem
+  conteúdo, o título só basta para `read`, `search`, `think` e `fetch`. Qualquer outro tipo, ou nenhum, é
+  negado com `Blocked`: o usuário não veria o que está aprovando. O pedido de um subagente depende só do que ele mesmo traz. Na
   1.6.4, os pedidos capturados de arquivo e de comando trazem tudo.
 - Vários pedidos podem esperar ao mesmo tempo, cada um com o próprio canal. Enquanto isso o adaptador
   continua lendo o agente e olha as decisões a cada 50 ms, porque a biblioteca padrão não espera as duas
@@ -40,15 +40,23 @@ do programa não conheça o protocolo do `agy`. Por padrão o Gemini é o reviso
 - Medido na 1.6.4, no Windows: hooks `SessionStart` e `PreInvocation` de `.agents/hooks.json` rodaram em
   uma tarefa só de leitura, sem pedido. Um implementador poderia deixar esse arquivo para o revisor.
 - Antes de cada início do `agy` (a tarefa e a consulta de limites), `check_project_files` olha a pasta da
-  tarefa e cada pasta acima, até a raiz do repositório. Em `.agents`, `.agent`, `_agents` e `_agent` só
-  são aceitos os nomes que a documentação descreve como texto: `rules`, `rules.json`, `skills`,
-  `skills.json`, `AGENTS.md` e `GEMINI.md`. Qualquer outro item, um `.gemini/config.json` ou uma pasta
-  que não pode ser lida recusa o início (`UnsafeProjectFile`). Custo: um projeto com workflows ou
-  plugins nessas pastas não roda com o Gemini até que o usuário os tire.
+  tarefa e cada pasta acima, até o repositório mais externo. Em `.agents`, `.agent`, `_agents` e `_agent` só
+  são aceitos os nomes que a documentação descreve como texto (`rules`, `rules.json`, `skills`,
+  `skills.json`, `AGENTS.md`, `GEMINI.md`), a pasta `workflows` só com arquivos `.md` (a documentação cita
+  também workflows em Python) e arquivos comuns de qualquer pasta (`README.md`, `.gitignore`, `.gitkeep`,
+  `.DS_Store`, `Thumbs.db`). Qualquer outro item, ou um `.gemini/config.json`, recusa o início
+  (`UnsafeProjectFile`), mesmo sem prova de que rode comandos. Uma pasta que não pode ser lida também
+  (`ProjectFolderNotReadable`). Custo: um projeto com plugins ou subagentes nessas pastas não roda com o
+  Gemini até que o usuário os tire.
 - Medido uma vez de cada jeito na 1.6.4: hooks gravados depois de a sessão ficar pronta, mas antes do
   primeiro pedido, rodaram; gravados no meio do turno, depois da primeira ferramenta, não rodaram naquela
   sessão. Então um implementador não ganha comandos na própria sessão com esse arquivo, e a próxima é
   recusada.
+- Medido uma vez na 1.6.4: com hooks na pasta da tarefa e em duas pastas acima, e um `.git` com um `HEAD`
+  vazio na pasta da tarefa, só rodaram os da própria pasta. O `agy` para no `.git` mais próximo, mesmo que o
+  Git não o aceite. A nossa busca continua até o mais externo, porque um agente poderia criar esse `.git`, e
+  outra versão pode olhar mais longe. Custo: um submódulo é recusado pelos hooks do repositório de fora.
+- Se a pasta da tarefa é um atalho, são olhadas as pastas acima do atalho e as acima do destino.
 - Limites: as configurações pessoais do `agy` não são olhadas, e sobra a janela entre a conferência e o
   primeiro pedido (perto de 2 segundos), em que outro programa poderia gravar o arquivo.
 

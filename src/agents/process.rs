@@ -16,7 +16,7 @@ use std::env;
 use std::ffi::OsStr;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::Path;
-use std::process::{ChildStderr, ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
@@ -31,6 +31,9 @@ use crate::process_tree::ProcessTree;
 
 /// The longest line accepted from an agent, with its line break. Nothing above it is kept in memory.
 const LONGEST_LINE_BYTES: usize = 16 * 1024 * 1024;
+
+/// How the messages of `agy` and of Claude start.
+const MESSAGE_STARTS: [&[u8]; 2] = [br#"{"jsonrpc""#, br#"{"type""#];
 
 /// How much of the end of the error output is kept.
 const KEPT_ERROR_BYTES: usize = 2 * 1024;
@@ -474,7 +477,7 @@ fn forward_output(stdout: ChildStdout, output: &SyncSender<Output>) {
 }
 
 /// Reads the error output until it closes, so that the agent never waits for it, and gives its end.
-fn read_last_errors(mut stderr: ChildStderr) -> String {
+fn read_last_errors(mut stderr: impl Read) -> String {
     let mut kept = Vec::new();
     let mut piece = [0; KEPT_ERROR_BYTES];
     let mut is_cut = false;
@@ -492,10 +495,14 @@ fn read_last_errors(mut stderr: ChildStderr) -> String {
     }
 
     let text = String::from_utf8_lossy(&kept);
-    // The start of a cut line would say little, or half of something that must not be shown.
+    if !is_cut {
+        return text.trim().to_owned();
+    }
     let text = match text.split_once('\n') {
-        Some((_, rest)) if is_cut => rest,
-        _ => &text,
+        // The rest of a cut line says little when there are others.
+        Some((_, lines)) if !lines.trim().is_empty() => lines,
+        // The first word may be cut too. Half of a secret would not be recognized, nor hidden.
+        _ => text.trim_start_matches(char::is_alphanumeric),
     };
     text.trim().to_owned()
 }
@@ -503,14 +510,16 @@ fn read_last_errors(mut stderr: ChildStderr) -> String {
 /// Gives nothing for a line that is not a message: other text that the program prints, and a message
 /// without its line break, because the program ended while it was writing it.
 fn read_message(line: &[u8]) -> Option<Output> {
-    if !line.trim_ascii_start().starts_with(b"{") {
-        return None;
+    let is_message = line.trim_ascii_start().starts_with(b"{");
+    if is_message && let Ok(message) = parse_json(line) {
+        return Some(Output::Message(message));
     }
-    match parse_json(line) {
-        Ok(message) => Some(Output::Message(message)),
-        Err(_) if line.ends_with(b"\n") => Some(Output::Unreadable),
-        Err(_) => None,
-    }
+    // Other text may come before a message in the same line, and the run would wait for that message.
+    let has_message = is_message
+        || MESSAGE_STARTS
+            .iter()
+            .any(|start| line.windows(start.len()).any(|part| part == *start));
+    (has_message && line.ends_with(b"\n")).then_some(Output::Unreadable)
 }
 
 /// Writes every line of the owner, until a write fails or the owner is gone.
@@ -600,6 +609,37 @@ mod tests {
 
     fn complete(text: &str) -> Line {
         Line::Complete(text.as_bytes().to_vec())
+    }
+
+    #[test]
+    fn a_long_last_line_of_the_error_output_keeps_its_end() {
+        let secret = "0123456789abcdef".repeat(4);
+        let end = format!("\" {}: the reason", "b ".repeat(990));
+        assert!(end.len() < KEPT_ERROR_BYTES && end.len() + secret.len() > KEPT_ERROR_BYTES);
+
+        for line_break in ["", "\n", "\r\n\n"] {
+            let start = "a line before\nfailed: http://127.0.0.1/";
+            let output = format!("{start}{secret}{end}{line_break}");
+            // The part of the secret that was not cut is not shown either.
+            assert_eq!(read_last_errors(output.as_bytes()), end);
+        }
+    }
+
+    #[test]
+    fn a_message_with_other_text_before_it_is_not_ignored() {
+        for message in [r#"{"jsonrpc":"2.0","id":1}"#, r#"{"type":"result"}"#] {
+            for line in [
+                format!("a warning{message}\n"),
+                format!("\u{1b}[0m {message}\n"),
+            ] {
+                let output = read_message(line.as_bytes());
+                assert!(matches!(output, Some(Output::Unreadable)), "{line}");
+            }
+        }
+        for noise in ["a warning\n", "{ not first\n", "", "a warning {\"jsonrpc\""] {
+            let noise = noise.replace("{ not", "is { not");
+            assert!(read_message(noise.as_bytes()).is_none(), "{noise}");
+        }
     }
 
     #[test]

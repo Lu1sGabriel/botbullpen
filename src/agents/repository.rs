@@ -3,23 +3,36 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// The folder of the repository that contains `folder`, or `folder` itself when there is none.
+/// The outermost folder with a repository that contains `folder`, or `folder` itself when there is none.
 ///
 /// The path is canonical, so it can be compared with another canonical path.
 ///
-/// An empty `.git` does not count, because Git does not accept it either: an agent could write one in
-/// a folder of the project to make the rest of the repository look like it is outside.
+/// A closer repository does not count: an agent could write a `.git` in the folder of the task, and the
+/// rest of the project would look like it is outside. The cost is that a submodule, a worktree or a
+/// project inside a personal folder that is a repository belongs to the outer one.
 ///
 /// # Errors
 ///
 /// When `folder` does not exist or cannot be read.
 pub(super) fn repository_root(folder: &Path) -> io::Result<PathBuf> {
     let folder = folder.canonicalize()?;
-    let root = folder.ancestors().find(|ancestor| has_repository(ancestor));
+    let root = project_folders(&folder).last();
     Ok(root.unwrap_or(&folder).to_path_buf())
 }
 
-/// `.git` is a file in a worktree and in a submodule.
+/// `folder` and each folder above it, up to the outermost one with a repository. The path is used as it
+/// is, without following links.
+pub(super) fn project_folders(folder: &Path) -> impl Iterator<Item = &Path> {
+    let levels = folder
+        .ancestors()
+        .zip(1..)
+        .filter(|(ancestor, _)| has_repository(ancestor))
+        .last()
+        .map_or(1, |(_, level)| level);
+    folder.ancestors().take(levels)
+}
+
+/// `.git` is a file in a worktree and in a submodule. An empty folder is not a repository for Git either.
 fn has_repository(folder: &Path) -> bool {
     let git = folder.join(".git");
     git.is_file() || git.join("HEAD").is_file()
@@ -27,6 +40,7 @@ fn has_repository(folder: &Path) -> bool {
 
 #[cfg(test)]
 pub(super) mod tests {
+    use std::process::{Command, Stdio};
     use std::sync::atomic::{AtomicU32, Ordering};
     use std::{env, fs};
 
@@ -64,6 +78,22 @@ pub(super) mod tests {
         }
     }
 
+    /// Makes `link` another name of the folder `target`. On Windows it is a junction, which needs no
+    /// special permission, as an agent would do.
+    pub(crate) fn link_folder(link: &Path, target: &Path) {
+        let without_prefix = |path: &Path| path.to_str().unwrap().replace(r"\\?\", "");
+        let status = if cfg!(windows) {
+            Command::new("cmd")
+                .args(["/c", "mklink", "/J"])
+                .args([without_prefix(link), without_prefix(target)])
+                .stdout(Stdio::null())
+                .status()
+        } else {
+            Command::new("ln").arg("-s").args([target, link]).status()
+        };
+        assert!(status.expect("a shell command").success());
+    }
+
     impl Drop for ProjectFolder {
         fn drop(&mut self) {
             if let Err(error) = fs::remove_dir_all(&self.path) {
@@ -72,21 +102,19 @@ pub(super) mod tests {
         }
     }
 
+    /// An agent could write a `.git` in the folder of the task, so a closer one does not matter.
     #[test]
-    fn finds_the_closest_repository() {
+    fn finds_the_outermost_repository() {
         let project = ProjectFolder::new();
         project.write(".git/HEAD");
         project.write("a/b/file");
         project.write("worktree/.git");
         project.write("worktree/c/file");
+        project.write("planted/.git/HEAD");
 
-        for (folder, root) in [("", ""), ("a/b", ""), ("worktree/c", "worktree")] {
+        for folder in ["", "a/b", "worktree", "worktree/c", "planted"] {
             let found = repository_root(&project.path(folder)).expect("a folder");
-            assert_eq!(
-                found,
-                project.path(root).canonicalize().unwrap(),
-                "{folder}"
-            );
+            assert_eq!(found, project.path, "{folder}");
         }
     }
 

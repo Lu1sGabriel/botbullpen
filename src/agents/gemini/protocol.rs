@@ -21,8 +21,9 @@ const METHOD_NOT_FOUND: i64 = -32601;
 /// What the agent answers when the user is not signed in.
 const AUTHENTICATION_REQUIRED: i64 = -32000;
 
-/// The kinds of tool calls that change something. Their title alone does not tell what they do.
-const KINDS_THAT_CHANGE: [&str; 4] = ["edit", "delete", "move", "execute"];
+/// The kinds of tool calls that change nothing. The title of any other does not tell what it does, and
+/// a kind that is missing or not known here could be a command.
+const KINDS_THAT_ONLY_READ: [&str; 4] = ["read", "search", "think", "fetch"];
 
 /// What one message of the agent means for the run.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -221,15 +222,15 @@ fn parse_result(message: &Value) -> Result<Value, AgentError> {
 }
 
 /// Whether the user can see what a tool call does, and so decide about it. A title is enough only for
-/// a tool that changes nothing.
+/// a tool that tells that it changes nothing.
 pub(super) fn is_described(tool_call: &Value) -> bool {
-    let changes_something = KINDS_THAT_CHANGE
+    let only_reads = KINDS_THAT_ONLY_READ
         .iter()
         .any(|kind| tool_call["kind"] == *kind);
     ["rawInput", "content"]
         .iter()
         .any(|field| has_something_to_show(&tool_call[field]))
-        || (!changes_something && has_something_to_show(&tool_call["title"]))
+        || (only_reads && has_something_to_show(&tool_call["title"]))
 }
 
 /// Puts in a tool call what an update brings. A field that is missing or null did not change.
@@ -506,11 +507,20 @@ mod tests {
                 assert!(!with_kind(json!(kind), &nothing), "{kind} {nothing}");
             }
         }
-        for kind in ["execute", "edit", "delete", "move"] {
+        for kind in [
+            "execute",
+            "edit",
+            "delete",
+            "move",
+            "switch_mode",
+            "other",
+            "new",
+        ] {
             assert!(!with_kind(json!(kind), &title), "{kind}");
         }
-        for kind in [json!("read"), json!("fetch"), json!(null)] {
-            assert!(with_kind(kind.clone(), &title), "{kind}");
+        assert!(!with_kind(json!(null), &title));
+        for kind in ["read", "search", "think", "fetch"] {
+            assert!(with_kind(json!(kind), &title), "{kind}");
         }
         assert!(!is_described(&json!(null)));
         assert!(!is_described(&json!("rm")));
