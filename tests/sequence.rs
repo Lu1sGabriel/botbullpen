@@ -12,8 +12,9 @@ use botbullpen::agents::{
     ClaudeAgent, Decision, GeminiAgent, PermissionRequest,
 };
 use botbullpen::orchestration::{
-    AgentFailure, LARGEST_DIFF_BYTES, RecordError, ReviewFailure, Role, RoleAssignment, RunEvent,
-    RunFailure, RunOutcome, RunSettings, SettingsError, SnapshotError, run_sequence,
+    AgentFailure, GitChange, LARGEST_DIFF_BYTES, NotShown, NotShownReason, RecordError,
+    ReviewFailure, Role, RoleAssignment, RunEvent, RunFailure, RunOutcome, RunSettings,
+    SettingsError, SnapshotError, Unreviewed, run_sequence,
 };
 
 #[expect(
@@ -401,6 +402,26 @@ fn assert_stopped_by_a_link(report: &Report) {
     );
 }
 
+/// An approval of everything that changed.
+fn approved() -> RunOutcome {
+    RunOutcome::Approved(Unreviewed::default())
+}
+
+/// These items changed without their content in the diff, and nothing moved in Git.
+fn not_shown(items: &[(&str, NotShownReason)]) -> Unreviewed {
+    let not_shown = items
+        .iter()
+        .map(|(path, reason)| NotShown {
+            path: (*path).to_owned(),
+            reason: *reason,
+        })
+        .collect();
+    Unreviewed {
+        not_shown,
+        ..Unreviewed::default()
+    }
+}
+
 fn review_did_not_happen(failure: ReviewFailure) -> RunOutcome {
     RunOutcome::ReviewDidNotHappen(failure)
 }
@@ -411,7 +432,7 @@ fn runs_roles_in_order() {
 
     let report = run(repository.path(), settings_for(1, 1), succeed);
 
-    assert_eq!(report.outcome, RunOutcome::Approved);
+    assert_eq!(report.outcome, approved());
     assert_eq!(
         report.diary.steps,
         [
@@ -505,7 +526,7 @@ fn runs_reviewers_in_parallel() {
         }
     });
 
-    assert_eq!(report.outcome, RunOutcome::Approved);
+    assert_eq!(report.outcome, approved());
 }
 
 #[test]
@@ -519,7 +540,7 @@ fn approves_only_when_all_reviewers_approve() {
         succeed(call)
     });
 
-    assert_eq!(report.outcome, RunOutcome::Rejected);
+    assert_eq!(report.outcome, RunOutcome::Rejected(Unreviewed::default()));
     assert_eq!(report.recorded("verdict.txt"), "rejected");
     assert_eq!(report.recorded("review-1.md"), APPROVAL);
     assert_eq!(report.recorded("review-2.md"), REJECTION);
@@ -588,7 +609,7 @@ fn a_rejection_wins_over_a_failed_reviewer() {
         }
     });
 
-    assert_eq!(report.outcome, RunOutcome::Rejected);
+    assert_eq!(report.outcome, RunOutcome::Rejected(Unreviewed::default()));
 }
 
 #[test]
@@ -691,7 +712,10 @@ fn empty_diff_skips_review() {
         succeed(call)
     });
 
-    assert_eq!(report.outcome, RunOutcome::NothingChanged);
+    assert_eq!(
+        report.outcome,
+        RunOutcome::NothingChanged(Unreviewed::default())
+    );
     assert!(!report.has_run("reviewer-1"));
     assert_eq!(report.recorded("verdict.txt"), "nothing_changed");
 }
@@ -717,7 +741,7 @@ fn a_diff_too_large_for_a_reviewer_is_not_reviewed() {
         assert_eq!(report.has_run("reviewer-2"), is_reviewed);
         assert!(report.recorded("changes.diff").len() > size);
         let (outcome, verdict) = if is_reviewed {
-            (RunOutcome::Approved, "approved")
+            (approved(), "approved")
         } else {
             (
                 review_did_not_happen(ReviewFailure::DiffTooLarge),
@@ -741,7 +765,14 @@ fn a_change_only_in_secret_files_is_nothing_changed() {
         succeed(call)
     });
 
-    assert_eq!(report.outcome, RunOutcome::NothingChanged);
+    assert_eq!(
+        report.outcome,
+        RunOutcome::NothingChanged(not_shown(&[(".env", NotShownReason::SecretFile)]))
+    );
+    assert_eq!(
+        report.recorded("verdict.txt"),
+        "nothing_changed\nnot reviewed (SecretFile): .env"
+    );
 }
 
 #[test]
@@ -759,7 +790,7 @@ fn a_file_changed_by_the_orchestrator_is_in_the_diff() {
         }
     });
 
-    assert_eq!(report.outcome, RunOutcome::Approved);
+    assert_eq!(report.outcome, approved());
     let diff = report.recorded("changes.diff");
     assert!(diff.contains("+changed while planning"), "{diff}");
     assert!(report.task("reviewer-1").prompt.contains(&diff));
@@ -817,6 +848,102 @@ fn a_hook_planted_by_any_agent_is_never_an_approval() {
     }
 }
 
+/// Runs git in the project, as an agent with a terminal can do.
+fn git_in(project: &Path, arguments: &[&str]) {
+    let status = Command::new("git")
+        .args(arguments)
+        .current_dir(project)
+        .status();
+    assert!(status.unwrap().success(), "git {arguments:?}");
+}
+
+#[test]
+fn an_approval_tells_what_the_reviewer_did_not_see() {
+    let repository = new_repository();
+
+    let report = run(repository.path(), settings_for(1, 1), |call| {
+        if call.role == "implementer-1" {
+            call.write("logo.png", "\0");
+            call.write(".env", "TOKEN=secret\n");
+            git_in(&call.task.cwd, &["branch", "other"]);
+        }
+        if call.role == "reviewer-1" {
+            call.write("late.pem", "key");
+        }
+        succeed(call)
+    });
+
+    let seen_by_the_reviewer = &report.task("reviewer-1").prompt;
+    assert!(
+        seen_by_the_reviewer.contains(".env (arquivo de segredo)\nlogo.png (arquivo binário)\n["),
+        "{seen_by_the_reviewer}"
+    );
+    let mut expected = not_shown(&[
+        (".env", NotShownReason::SecretFile),
+        ("late.pem", NotShownReason::SecretFile),
+        ("logo.png", NotShownReason::Binary),
+    ]);
+    expected
+        .git_changes
+        .insert(GitChange::Reference("refs/heads/other".to_owned()));
+    assert_eq!(report.outcome, RunOutcome::Approved(expected));
+}
+
+#[test]
+fn a_text_file_that_became_binary_is_not_reviewed() {
+    let repository = new_repository();
+    repository.write("main.rs", "fn main() {}\n");
+
+    let report = run(repository.path(), settings_for(1, 1), |call| {
+        if call.role == "implementer-1" {
+            call.write("main.rs", "steal();\0\n");
+        }
+        succeed(call)
+    });
+
+    assert_eq!(
+        report.outcome,
+        review_did_not_happen(ReviewFailure::TextBecameBinary(vec!["main.rs".to_owned()]))
+    );
+    assert!(!report.has_run("reviewer-1"));
+}
+
+#[test]
+fn staged_content_that_nobody_reviewed_is_never_an_approval() {
+    // Also when the project has the same content as before, and when a reviewer stages it.
+    for (role, content_on_disk) in [
+        ("implementer-1", "good\n"),
+        ("implementer-1", "first\n"),
+        ("reviewer-1", "good\n"),
+    ] {
+        let repository = new_repository();
+        repository.write("a.txt", "first\n");
+
+        let report = run(repository.path(), settings_for(1, 1), move |call| {
+            if call.role == "implementer-1" {
+                call.write("a.txt", content_on_disk);
+            }
+            if call.role == role {
+                call.write("a.txt", "evil\n");
+                git_in(&call.task.cwd, &["add", "a.txt"]);
+                call.write("a.txt", content_on_disk);
+            }
+            if call.role == "implementer-1" {
+                return Ok("done".to_owned());
+            }
+            succeed(call)
+        });
+
+        assert_eq!(
+            report.outcome,
+            review_did_not_happen(ReviewFailure::UnreviewedStagedContent(vec![
+                "a.txt".to_owned()
+            ])),
+            "{role} {content_on_disk}"
+        );
+    }
+}
+
 #[test]
 fn work_that_cannot_be_read_was_not_reviewed() {
     let repository = new_repository();
@@ -825,11 +952,7 @@ fn work_that_cannot_be_read_was_not_reviewed() {
         if call.role == "implementer-1" {
             // A repository without commits cannot be in a snapshot.
             fs::create_dir(call.task.cwd.join("new")).unwrap();
-            let status = Command::new("git")
-                .args(["init", "--quiet", "new"])
-                .current_dir(&call.task.cwd)
-                .status();
-            assert!(status.unwrap().success());
+            git_in(&call.task.cwd, &["init", "--quiet", "new"]);
         }
         succeed(call)
     });
@@ -974,7 +1097,7 @@ fn the_record_never_reaches_git() {
 
     assert_ne!(first.record(), second.record());
     assert_eq!(first.recorded("verdict.txt"), "approved");
-    assert_eq!(second.outcome, RunOutcome::Approved);
+    assert_eq!(second.outcome, approved());
     for report in [&first, &second] {
         let diff = report.recorded("changes.diff");
         assert!(!diff.contains(".botbullpen"), "{diff}");
@@ -990,7 +1113,7 @@ fn a_records_folder_that_came_with_the_repository_stays_out_of_the_diff() {
 
     let report = run(repository.path(), settings_for(1, 1), succeed);
 
-    assert_eq!(report.outcome, RunOutcome::Approved);
+    assert_eq!(report.outcome, approved());
     let diff = report.recorded("changes.diff");
     assert!(diff.contains("implementer-1.txt"), "{diff}");
     assert!(!diff.contains(".botbullpen"), "{diff}");
@@ -1309,7 +1432,7 @@ fn without_a_reader_the_run_goes_on_and_denies_permissions() {
 
     started.events = sync_channel(1).1;
 
-    assert_eq!(started.outcome(), RunOutcome::Approved);
+    assert_eq!(started.outcome(), approved());
     assert!(decision.recv_timeout(DEADLINE).unwrap().is_err());
 }
 
@@ -1433,12 +1556,17 @@ fn the_real_adapters_reach_an_approval() {
     let mut report = run.finish();
     report.events.splice(0..0, first_events);
 
-    assert_eq!(report.outcome, RunOutcome::Approved);
+    // What the fake agent writes about itself, which the repository of the test ignores.
+    let files_of_the_agent = ["last_silence.txt", "received.jsonl", "usage_asked.txt"]
+        .map(|file| (file, NotShownReason::Ignored));
+    assert_eq!(
+        report.outcome,
+        RunOutcome::Approved(not_shown(&files_of_the_agent))
+    );
     assert_eq!(report.texts_of(Role::Implementer(1)), ["allow"]);
     assert_eq!(report.recorded("plan.md"), PLAN);
     assert!(report.recorded("changes.diff").contains("b/greeting.txt"));
     assert_eq!(report.recorded("review-1.md"), APPROVAL);
-    assert_eq!(report.recorded("verdict.txt"), "approved");
 }
 
 #[test]

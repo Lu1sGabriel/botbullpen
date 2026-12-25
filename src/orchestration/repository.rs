@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::{fs, io};
 
 use super::SnapshotError;
@@ -99,18 +100,7 @@ impl Repository {
         references: &References,
         runner: &GitRunner,
     ) -> Result<Settings, SnapshotError> {
-        let output =
-            runner.run(git(&self.root).args(["config", "--list", "--show-scope", "-z"]))?;
-        let mut settings = Settings::new();
-        for (scope, key, value) in parse_config(&output) {
-            if let Some(name) = name_of_setting(&scope, &key) {
-                let values = settings.entry(name).or_default();
-                values.extend_from_slice(value);
-                // A setting can have several values.
-                values.push(0);
-            }
-        }
-
+        let mut settings = read_settings(git(&self.root), runner)?;
         // The same folder, except in a linked worktree.
         for folder in BTreeSet::from([&self.git_folder, &self.common_folder]) {
             self.read_folder(&folder.join("info"), &mut settings)?;
@@ -162,6 +152,24 @@ impl Repository {
             .map(|(name, id)| (name.to_owned(), id.to_owned()))
             .collect())
     }
+}
+
+/// The entries of `git config` that matter, by name. `git` is a command in the folder of a repository.
+pub(super) fn read_settings(
+    mut git: Command,
+    runner: &GitRunner,
+) -> Result<Settings, SnapshotError> {
+    let output = runner.run(git.args(["config", "--list", "--show-scope", "-z"]))?;
+    let mut settings = Settings::new();
+    for (scope, key, value) in parse_config(&output) {
+        if let Some(name) = name_of_setting(&scope, &key) {
+            let values = settings.entry(name).or_default();
+            values.extend_from_slice(value);
+            // A setting can have several values.
+            values.push(0);
+        }
+    }
+    Ok(settings)
 }
 
 /// Refuses the filters of the repository itself, before any command that would run them. The filters

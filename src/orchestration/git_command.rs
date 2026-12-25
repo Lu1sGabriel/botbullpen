@@ -108,6 +108,15 @@ impl<'a> GitRunner<'a> {
     /// [`SnapshotError::Cancelled`] after a cancel, which also ends a git that is running, and
     /// another [`SnapshotError`] when git fails or could not read part of the project.
     pub(super) fn run(&self, command: &mut Command) -> Result<Vec<u8>, SnapshotError> {
+        self.run_with_code(command, 0)
+    }
+
+    /// The same, for a command that also uses this exit code for a normal answer.
+    pub(super) fn run_with_code(
+        &self,
+        command: &mut Command,
+        normal_code: i32,
+    ) -> Result<Vec<u8>, SnapshotError> {
         self.stop_if_cancelled()?;
         let number = self.next_command.replace(self.next_command.get() + 1);
         let output = self.temporary_file(&format!("output-{number}"));
@@ -132,12 +141,28 @@ impl<'a> GitRunner<'a> {
         let is_forged = errors
             .lines()
             .any(|line| line.starts_with("error: hash mismatch"));
-        if status.success() && !is_forged {
+        let is_normal = status.success() || status.code() == Some(normal_code);
+        if is_normal && !is_forged {
             return read(&output);
         }
         Err(SnapshotError::GitFailed {
             detail: format!("{status}: {}", errors.trim()),
         })
+    }
+
+    /// A file with these texts, each one ended by NUL, to be the input of a command: a pipe could
+    /// block with both sides waiting.
+    pub(super) fn input_file(&self, texts: &[&[u8]]) -> Result<fs::File, SnapshotError> {
+        let list = self.temporary_file("input");
+        let mut content = texts.join(&0);
+        content.push(0);
+        fs::write(&list, content)
+            .and_then(|()| fs::File::open(&list))
+            .map_err(|error| SnapshotError::from_io("write the input of git", &error))
+    }
+
+    pub(super) fn is_cancelled(&self) -> bool {
+        self.cancel.is_cancelled()
     }
 
     pub(super) fn stop_if_cancelled(&self) -> Result<(), SnapshotError> {

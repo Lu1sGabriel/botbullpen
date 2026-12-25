@@ -4,6 +4,7 @@
 //! passes its events on to the channel of the run and then waits for its answer, so no event of an
 //! agent can come after its step.
 
+use std::collections::BTreeSet;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -14,8 +15,9 @@ use std::time::{Duration, Instant};
 use super::prompts::{QueuePosition, implementer_prompt, orchestrator_prompt, reviewer_prompt};
 use super::run_record::{RecordError, RunRecord};
 use super::{
-    RoleAssignment, RunSettings, SettingsError, SnapshotError, Verdict, combine_verdicts,
-    diff_between, parse_verdict, take_snapshot, take_snapshot_since,
+    GitChange, NotShown, RoleAssignment, RunSettings, SettingsError, Snapshot, SnapshotError,
+    Verdict, changes_between, combine_verdicts, parse_verdict, take_snapshot, take_snapshot_since,
+    unreviewed_staged_files,
 };
 use crate::agents::{
     Agent, AgentAccess, AgentError, AgentEvent, AgentKind, AgentTask, CancelToken, Delivery,
@@ -72,15 +74,30 @@ pub enum RunEvent {
 /// How a run ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RunOutcome {
-    /// Every reviewer approved, and none of them changed the project.
-    Approved,
-    Rejected,
+    /// Every reviewer approved the diff, and none of them changed the project. The approval does not
+    /// cover what is in [`Unreviewed`]: a screen must show it next to the approval.
+    Approved(Unreviewed),
+    Rejected(Unreviewed),
     ReviewDidNotHappen(ReviewFailure),
-    /// The agents left the project as it was, so there was nothing to review.
-    NothingChanged,
+    /// The agents left the project as it was, except for what no snapshot has.
+    NothingChanged(Unreviewed),
     /// The user cancelled before the outcome was known.
     Stopped,
     Failed(RunFailure),
+}
+
+/// What changed during the run and no reviewer saw. The user may have changed it, too.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Unreviewed {
+    pub not_shown: BTreeSet<NotShown>,
+    pub git_changes: BTreeSet<GitChange>,
+}
+
+impl Unreviewed {
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.not_shown.is_empty() && self.git_changes.is_empty()
+    }
 }
 
 /// Why a run could not reach the review, or save its evidence. The texts are in English, for logs.
@@ -128,6 +145,11 @@ pub enum ReviewFailure {
     /// The names of what changed in the settings of the repository, inside `.git`, during the run.
     /// They can hide a change from the diff or run a command in the next commit.
     RepositorySettingsChanged(Vec<String>),
+    /// The files that had text and that the diff only names now, because git takes them for binary.
+    TextBecameBinary(Vec<String>),
+    /// The files whose staged content is not the one of the reviewed diff. The next commit would have
+    /// it.
+    UnreviewedStagedContent(Vec<String>),
     /// The project could not be read after the agents worked. What they did is still there, and
     /// nobody reviewed it.
     ProjectNotReadable(SnapshotError),
@@ -139,15 +161,28 @@ pub enum ReviewFailure {
 impl fmt::Display for RunOutcome {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Approved => write!(formatter, "approved"),
-            Self::Rejected => write!(formatter, "rejected"),
+            Self::Approved(unreviewed) => write!(formatter, "approved{unreviewed}"),
+            Self::Rejected(unreviewed) => write!(formatter, "rejected{unreviewed}"),
             Self::ReviewDidNotHappen(failure) => {
                 write!(formatter, "review_did_not_happen: {failure}")
             }
-            Self::NothingChanged => write!(formatter, "nothing_changed"),
+            Self::NothingChanged(unreviewed) => write!(formatter, "nothing_changed{unreviewed}"),
             Self::Stopped => write!(formatter, "stopped"),
             Self::Failed(reason) => write!(formatter, "failed\n{reason}"),
         }
+    }
+}
+
+/// One line for each item, each one after a line break, so nothing at all when there is no item.
+impl fmt::Display for Unreviewed {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for NotShown { path, reason } in &self.not_shown {
+            write!(formatter, "\nnot reviewed ({reason:?}): {path}")?;
+        }
+        for change in &self.git_changes {
+            write!(formatter, "\nchanged in git: {change:?}")?;
+        }
+        Ok(())
     }
 }
 
@@ -164,6 +199,14 @@ impl fmt::Display for ReviewFailure {
             Self::RepositorySettingsChanged(names) => {
                 write!(formatter, "repository_settings_changed")?;
                 write_lines(formatter, names)
+            }
+            Self::TextBecameBinary(files) => {
+                write!(formatter, "text_became_binary")?;
+                write_lines(formatter, files)
+            }
+            Self::UnreviewedStagedContent(files) => {
+                write!(formatter, "unreviewed_staged_content")?;
+                write_lines(formatter, files)
             }
             Self::ProjectNotReadable(error) => {
                 write!(formatter, "project_not_readable\n{error}")
@@ -291,24 +334,60 @@ impl Run<'_> {
         let plan = self.orchestrate(agents)?;
         self.implement(agents, &plan)?;
 
-        self.stop_if_cancelled()?;
-        let after =
-            take_snapshot_since(self.project, &before, self.cancel).map_err(not_reviewed)?;
-        let diff = diff_between(&before, &after, self.cancel).map_err(not_reviewed)?;
-        if diff.is_empty() {
-            return Ok(RunOutcome::NothingChanged);
+        let after = self.snapshot_since(&before)?;
+        let changes = changes_between(&before, &after, self.cancel).map_err(not_reviewed)?;
+        self.refuse_unreviewed_staged_files(&before, &after, &after)?;
+        if changes.diff.is_empty() {
+            return Ok(RunOutcome::NothingChanged(Unreviewed {
+                not_shown: after.hidden_changes_since(&before),
+                git_changes: after.git_changes_since(&before),
+            }));
         }
-        self.record.write("changes.diff", &diff)?;
-        if diff.len() > LARGEST_DIFF_BYTES {
-            return Ok(RunOutcome::ReviewDidNotHappen(ReviewFailure::DiffTooLarge));
+        self.record.write("changes.diff", &changes.diff)?;
+        if !changes.text_became_binary.is_empty() {
+            return Err(StepError::NotReviewed(ReviewFailure::TextBecameBinary(
+                changes.text_became_binary,
+            )));
+        }
+        if changes.diff.len() > LARGEST_DIFF_BYTES {
+            return Err(StepError::NotReviewed(ReviewFailure::DiffTooLarge));
         }
 
-        let reviews = self.review(agents, &diff)?;
+        let not_shown_with = |hidden: BTreeSet<NotShown>| &hidden | &changes.not_shown;
+        let not_shown = not_shown_with(after.hidden_changes_since(&before));
+        let reviews = self.review(agents, &changes.diff, &not_shown)?;
 
-        self.stop_if_cancelled()?;
-        let after_review =
-            take_snapshot_since(self.project, &after, self.cancel).map_err(not_reviewed)?;
-        combine_reviews(reviews, !after.has_the_same_files(&after_review))
+        let after_review = self.snapshot_since(&after)?;
+        self.refuse_unreviewed_staged_files(&before, &after, &after_review)?;
+        combine_reviews(
+            reviews,
+            !after.has_the_same_files(&after_review),
+            Unreviewed {
+                not_shown: not_shown_with(after_review.hidden_changes_since(&before)),
+                git_changes: after_review.git_changes_since(&before),
+            },
+        )
+    }
+
+    /// A snapshot after an agent worked.
+    fn snapshot_since(&self, before: &Snapshot) -> Result<Snapshot, StepError> {
+        take_snapshot_since(self.project, before, self.cancel).map_err(not_reviewed)
+    }
+
+    fn refuse_unreviewed_staged_files(
+        &self,
+        before: &Snapshot,
+        reviewed: &Snapshot,
+        now: &Snapshot,
+    ) -> Result<(), StepError> {
+        let files =
+            unreviewed_staged_files(before, reviewed, now, self.cancel).map_err(not_reviewed)?;
+        if files.is_empty() {
+            return Ok(());
+        }
+        Err(StepError::NotReviewed(
+            ReviewFailure::UnreviewedStagedContent(files),
+        ))
     }
 
     fn orchestrate(&self, agents: Agents) -> Result<String, StepError> {
@@ -347,10 +426,11 @@ impl Run<'_> {
         &self,
         agents: Agents,
         diff: &str,
+        not_shown: &BTreeSet<NotShown>,
     ) -> Result<Vec<Result<Verdict, StepError>>, StepError> {
         let mut jobs = Vec::with_capacity(self.settings.reviewers.len());
         for (number, assignment) in (1..).zip(&self.settings.reviewers) {
-            let prompt = reviewer_prompt(&assignment.instructions, self.request, diff)?;
+            let prompt = reviewer_prompt(&assignment.instructions, self.request, diff, not_shown)?;
             jobs.push(Job {
                 role: Role::Reviewer(number),
                 agent: agents(assignment.agent),
@@ -461,6 +541,7 @@ fn failed(role: Role, error: AgentError) -> StepError {
 fn combine_reviews(
     reviews: Vec<Result<Verdict, StepError>>,
     reviewers_changed_files: bool,
+    unreviewed: Unreviewed,
 ) -> Result<RunOutcome, StepError> {
     let mut verdicts = Vec::with_capacity(reviews.len());
     let mut failures = Vec::new();
@@ -481,8 +562,8 @@ fn combine_reviews(
         ));
     }
     Ok(match combine_verdicts(&verdicts) {
-        Verdict::Approved => RunOutcome::Approved,
-        Verdict::Rejected => RunOutcome::Rejected,
+        Verdict::Approved => RunOutcome::Approved(unreviewed),
+        Verdict::Rejected => RunOutcome::Rejected(unreviewed),
         Verdict::Missing if failures.is_empty() => {
             RunOutcome::ReviewDidNotHappen(ReviewFailure::MissingVerdict)
         }

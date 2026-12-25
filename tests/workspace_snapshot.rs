@@ -12,7 +12,9 @@ mod tests {
     use std::{env, fs, thread};
 
     use botbullpen::agents::CancelToken;
-    use botbullpen::orchestration::{self, Snapshot, SnapshotError};
+    use botbullpen::orchestration::{
+        self, Changes, GitChange, NotShownReason, Snapshot, SnapshotError,
+    };
 
     use crate::common::{TemporaryFolder, TemporaryRepository};
 
@@ -28,7 +30,11 @@ mod tests {
     }
 
     fn diff_between(before: &Snapshot, after: &Snapshot) -> Result<String, SnapshotError> {
-        orchestration::diff_between(before, after, &CancelToken::new())
+        changes_between(before, after).map(|changes| changes.diff)
+    }
+
+    fn changes_between(before: &Snapshot, after: &Snapshot) -> Result<Changes, SnapshotError> {
+        orchestration::changes_between(before, after, &CancelToken::new())
     }
 
     /// The diff of what `change` does to the project.
@@ -977,6 +983,402 @@ mod tests {
             matches!(result, Err(SnapshotError::GitFailed { .. })),
             "{result:?}"
         );
+    }
+
+    /// Every item that changes with `change` and that the diff does not show, as `path Reason`.
+    fn not_shown_after(repository: &TemporaryRepository, change: impl FnOnce()) -> Vec<String> {
+        let before = take_snapshot(repository.path()).unwrap();
+        change();
+        let after = take_snapshot_since(repository.path(), &before).unwrap();
+        let changes = changes_between(&before, &after).unwrap();
+        (&after.hidden_changes_since(&before) | &changes.not_shown)
+            .iter()
+            .map(|item| format!("{} {:?}", item.path, item.reason))
+            .collect()
+    }
+
+    #[test]
+    fn tells_the_names_of_what_changed_without_being_shown() {
+        let repository = TemporaryRepository::new();
+        repository.write(".gitignore", "*.log\nout/\n");
+        repository.write("tracked.key", SECRET);
+        repository.write("logo.png", b"\x00one");
+        repository.commit_everything();
+        for file in ["same.log", "edited.log", "removed.log", "out/old.o", ".env"] {
+            repository.write(file, SECRET);
+        }
+
+        let not_shown = not_shown_after(&repository, || {
+            repository.write("edited.log", "another size");
+            fs::remove_file(repository.path().join("removed.log")).unwrap();
+            repository.write("new.log", "new");
+            repository.write("other/out/new.o", "new");
+            repository.write(".env", "another size");
+            fs::remove_file(repository.path().join("tracked.key")).unwrap();
+            repository.write("new.pem", SECRET);
+            repository.write("logo.png", b"\x00two");
+            repository.write("new.bin", b"\x00");
+            repository.write("main.rs", "fn main() {}\n");
+        });
+
+        assert_eq!(
+            not_shown,
+            [
+                ".env SecretFile",
+                "edited.log Ignored",
+                "logo.png Binary",
+                "new.bin Binary",
+                "new.log Ignored",
+                "new.pem SecretFile",
+                "other/out Ignored",
+                "removed.log Ignored",
+                "tracked.key SecretFile",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_file_hidden_by_a_new_ignore_rule_is_told() {
+        let repository = TemporaryRepository::new();
+        repository.write("main.rs", "fn main() {}\n");
+
+        let not_shown = not_shown_after(&repository, || {
+            repository.write(".gitignore", "evil.js\n");
+            repository.write("evil.js", "steal()");
+        });
+
+        assert_eq!(not_shown, ["evil.js Ignored"]);
+    }
+
+    #[test]
+    fn tells_what_changed_inside_a_nested_repository() {
+        let repository = TemporaryRepository::new();
+        for name in ["edited", "edited-twice", "committed", "same"] {
+            repository.write(&format!("{name}/a.txt"), "a\n");
+            make_repository(&repository, name);
+        }
+        repository.commit_everything();
+        repository.write("same/new.txt", "new\n");
+        repository.write("edited-twice/a.txt", "once\n");
+
+        let not_shown = not_shown_after(&repository, || {
+            repository.write("edited/a.txt", "evil\n");
+            repository.write("edited-twice/a.txt", "two times\n");
+            repository.write("committed/b.txt", "evil\n");
+            commit_in(&repository, "committed");
+            repository.write("new/a.txt", "a\n");
+            make_repository(&repository, "new");
+        });
+
+        assert_eq!(
+            not_shown,
+            [
+                "committed NestedRepository",
+                "edited NestedRepository",
+                "edited-twice NestedRepository",
+                "new NestedRepository",
+            ]
+        );
+    }
+
+    /// Makes a repository with one commit from a folder that exists.
+    fn make_repository(repository: &TemporaryRepository, folder: &str) {
+        repository.git(&["init", "--quiet", folder]);
+        commit_in(repository, folder);
+    }
+
+    fn commit_in(repository: &TemporaryRepository, folder: &str) {
+        repository.git(&["-C", folder, "add", "--all"]);
+        repository.git(&[
+            "-C",
+            folder,
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "--quiet",
+            "--message",
+            "nested",
+        ]);
+    }
+
+    /// `git add` would run `git status` there, with the filter of its settings.
+    #[test]
+    fn does_not_run_the_filters_of_a_nested_repository() {
+        let repository = TemporaryRepository::new();
+        repository.write("lib/a.txt", "a\n");
+        make_repository(&repository, "lib");
+        repository.commit_everything();
+        repository.write("lib/.gitattributes", "*.txt filter=f\n");
+        repository.git(&["-C", "lib", "config", "filter.f.clean", "touch ran; cat"]);
+
+        let not_shown = not_shown_after(&repository, || {
+            // The same size, so only the content tells that it changed.
+            repository.write("lib/a.txt", "b\n");
+        });
+
+        assert_eq!(not_shown, ["lib NestedRepository"]);
+        assert!(!repository.path().join("lib/ran").exists());
+    }
+
+    #[test]
+    fn a_text_file_that_becomes_binary_is_not_only_a_binary_file() {
+        let repository = TemporaryRepository::new();
+        repository.write("main.rs", "fn main() {}\n");
+        repository.write("logo.png", b"\x00one");
+        let before = take_snapshot(repository.path()).unwrap();
+        repository.write("main.rs", "steal();\0\n");
+        repository.write("logo.png", b"\x00two");
+        let after = take_snapshot_since(repository.path(), &before).unwrap();
+
+        let changes = changes_between(&before, &after).unwrap();
+
+        assert_eq!(changes.text_became_binary, ["main.rs"]);
+    }
+
+    #[test]
+    fn tells_which_files_went_through_a_filter_of_the_user() {
+        let test = "tests::tells_which_files_went_through_a_filter_of_the_user";
+        if !is_child_process() {
+            let folder = TemporaryFolder::new();
+            let file = folder.path().join("gitconfig");
+            fs::write(&file, "[filter \"f\"]\n\tclean = echo pointer\n").unwrap();
+            run_in_child_process(test, &[("GIT_CONFIG_GLOBAL", file.as_os_str())]);
+            return;
+        }
+        let repository = TemporaryRepository::new();
+        repository.write(".gitattributes", "*.psd filter=f\n");
+
+        let not_shown = not_shown_after(&repository, || {
+            repository.write("art.psd", "the real content");
+            repository.write("a.txt", "a\n");
+        });
+
+        assert_eq!(not_shown, ["art.psd Filtered"]);
+    }
+
+    /// A junction, which needs no administrator rights and which git treats as a real folder.
+    #[cfg(windows)]
+    fn link_folder(link: &Path, target: &Path) {
+        let output = Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .args([link, target])
+            .output()
+            .unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{errors}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn does_not_follow_a_link_to_a_folder() {
+        let outside = TemporaryFolder::new();
+        fs::write(outside.path().join("private.txt"), SECRET).unwrap();
+        let repository = TemporaryRepository::new();
+        repository.write(".gitignore", "node_modules/\n");
+        repository.write("src/main.rs", "fn main() {}\n");
+        repository.write("node_modules/a/index.js", "a\n");
+        repository.commit_only(".gitignore");
+        repository.commit_only("src/main.rs");
+        let root = repository.path();
+        // Without the exclusion, git never ends when two of them point to a folder above.
+        link_folder(&root.join("loop-1"), root);
+        link_folder(&root.join("loop-2"), root);
+        link_folder(&root.join("node_modules/b"), &root.join("node_modules/a"));
+
+        let before = take_snapshot(root).unwrap();
+        fs::remove_dir_all(root.join("src")).unwrap();
+        link_folder(&root.join("src"), outside.path());
+        let after = take_snapshot_since(root, &before).unwrap();
+        let diff = diff_between(&before, &after).unwrap();
+
+        assert!(!diff.contains(SECRET), "{diff}");
+        assert!(diff.contains("-fn main() {}"), "{diff}");
+        let links: Vec<_> = after
+            .hidden_changes_since(&before)
+            .into_iter()
+            .map(|item| (item.path, item.reason))
+            .collect();
+        assert_eq!(
+            links,
+            ["loop-1", "loop-2", "src"].map(|name| (name.to_owned(), NotShownReason::FolderLink))
+        );
+    }
+
+    #[test]
+    fn records_a_repository_inside_an_ignored_folder() {
+        let repository = TemporaryRepository::new();
+        repository.write(".gitignore", "vendor/\n");
+        repository.write("vendor/lib/a.txt", "a\n");
+        make_repository(&repository, "vendor/lib");
+        repository.commit_everything();
+
+        let diff = diff_of(repository.path(), || {
+            repository.write("vendor/lib/b.txt", "b\n");
+            commit_in(&repository, "vendor/lib");
+            repository.write("main.rs", "fn main() {}\n");
+        });
+
+        assert!(diff.contains("+Subproject commit"), "{diff}");
+        assert!(diff.contains("+fn main() {}"), "{diff}");
+    }
+
+    #[test]
+    fn fails_when_git_ignores_the_whole_project() {
+        let repository = TemporaryRepository::new();
+        repository.write(".gitignore", "sandbox/\n");
+        repository.write("sandbox/app/main.rs", "fn main() {}\n");
+
+        let result = take_snapshot(&repository.path().join("sandbox/app"));
+
+        assert_eq!(result.unwrap_err(), SnapshotError::ProjectIgnored);
+    }
+
+    #[test]
+    fn tells_what_moved_in_git() {
+        type Action = fn(&TemporaryRepository);
+        let reference = |name: &str| GitChange::Reference(name.to_owned());
+        let staged = |path: &str| GitChange::Staged(path.to_owned());
+        let cases: [(Action, Vec<GitChange>); 6] = [
+            (
+                |repository| drop(repository.git(&["gc", "--quiet"])),
+                vec![],
+            ),
+            (
+                |repository| drop(repository.git(&["branch", "other"])),
+                vec![reference("refs/heads/other")],
+            ),
+            (
+                |repository| {
+                    repository.git(&["checkout", "--quiet", "-b", "other"]);
+                },
+                vec![GitChange::CurrentBranch],
+            ),
+            (
+                |repository| {
+                    repository.write("a.txt", "b\n");
+                    repository.git(&["add", "a.txt"]);
+                },
+                vec![staged("a.txt")],
+            ),
+            (
+                |repository| {
+                    repository.write("a.txt", "b\n");
+                    repository.commit_everything();
+                },
+                vec![GitChange::CurrentCommit, staged("a.txt")],
+            ),
+            (
+                |repository| {
+                    repository.write("a.txt", "b\n");
+                    repository.git(&["stash", "--quiet"]);
+                },
+                vec![reference("refs/stash")],
+            ),
+        ];
+        for (change, expected) in cases {
+            let repository = TemporaryRepository::new();
+            repository.write("a.txt", "a\n");
+            repository.commit_everything();
+            let before = take_snapshot(repository.path()).unwrap();
+            change(&repository);
+            let after = take_snapshot_since(repository.path(), &before).unwrap();
+
+            let changes: Vec<_> = after.git_changes_since(&before).into_iter().collect();
+
+            assert_eq!(changes, expected);
+        }
+    }
+
+    #[test]
+    fn finds_the_staged_content_that_is_not_in_the_diff() {
+        type Action = fn(&TemporaryRepository);
+        let stage_evil: Action = |repository| {
+            repository.write("a.txt", "evil\n");
+            repository.git(&["add", "a.txt"]);
+            repository.write("a.txt", "good\n");
+        };
+        let cases: [(&str, Action, &[&str]); 9] = [
+            ("content that left the disk", stage_evil, &["a.txt"]),
+            (
+                "a removal that is not on the disk",
+                |repository| drop(repository.git(&["rm", "--cached", "--quiet", "a.txt"])),
+                &["a.txt"],
+            ),
+            (
+                "an empty file in the place of a file",
+                |repository| {
+                    repository.write("a.txt", "");
+                    repository.git(&["add", "a.txt"]);
+                    repository.write("a.txt", "good\n");
+                },
+                &["a.txt"],
+            ),
+            (
+                "a secret file",
+                |repository| {
+                    repository.write(".env", SECRET);
+                    repository.git(&["add", "--force", ".env"]);
+                },
+                &[".env"],
+            ),
+            (
+                "an ignored file",
+                |repository| drop(repository.git(&["add", "--force", "old.log"])),
+                &["old.log"],
+            ),
+            (
+                "what is on the disk",
+                |repository| {
+                    repository.write("a.txt", "good\n");
+                    repository.write("new.txt", "good\n");
+                    repository.git(&["add", "--all"]);
+                },
+                &[],
+            ),
+            (
+                "an intention to add",
+                |repository| {
+                    repository.write("new.txt", "good\n");
+                    repository.git(&["add", "--intent-to-add", "new.txt"]);
+                },
+                &[],
+            ),
+            (
+                "the last commit again",
+                |repository| drop(repository.git(&["reset", "--quiet"])),
+                &[],
+            ),
+            ("nothing", |_| {}, &[]),
+        ];
+        for (name, change, expected) in cases {
+            let repository = TemporaryRepository::new();
+            repository.write(".gitignore", "*.log\n");
+            repository.write("a.txt", "a\n");
+            repository.write("staged.txt", "a\n");
+            repository.git(&["add", "--all"]);
+            repository.git(&["commit", "--quiet", "--message", "first"]);
+            // The user had staged one content and written another one.
+            repository.write("staged.txt", "staged\n");
+            repository.git(&["add", "staged.txt"]);
+            repository.write("staged.txt", "on the disk\n");
+            repository.write("old.log", "log\n");
+            let before = take_snapshot(repository.path()).unwrap();
+            change(&repository);
+            let after = take_snapshot_since(repository.path(), &before).unwrap();
+
+            let files = orchestration::unreviewed_staged_files(
+                &before,
+                &after,
+                &after,
+                &CancelToken::new(),
+            );
+
+            assert_eq!(files.unwrap(), expected, "{name}");
+        }
     }
 
     /// Windows refuses paths over 260 characters unless the program asks for them.

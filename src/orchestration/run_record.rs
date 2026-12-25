@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 use std::{fs, io};
 
-const RECORDS_FOLDER: &str = ".botbullpen";
+pub(super) const RECORDS_FOLDER: &str = ".botbullpen";
 
 /// Hides the whole records folder, this rule included, from Git.
 const IGNORE_EVERYTHING: &str = "*\n";

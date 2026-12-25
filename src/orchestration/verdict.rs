@@ -13,6 +13,8 @@ pub enum Verdict {
 ///
 /// The line must be exactly `APROVADO` or `REPROVADO`, ignoring surrounding spaces and markdown
 /// asterisks. Anything else is [`Verdict::Missing`], so a doubtful answer never counts as approval.
+/// So is a review that also has the opposite verdict alone in another line: nobody can tell which one
+/// is the conclusion and which one is a quotation.
 #[must_use]
 pub fn parse_verdict(review: &str) -> Verdict {
     let last_line = review
@@ -20,7 +22,17 @@ pub fn parse_verdict(review: &str) -> Verdict {
         .rev()
         .find(|line| !line.trim().is_empty())
         .unwrap_or_default();
-    match last_line.trim_matches(|c: char| c.is_whitespace() || c == '*') {
+    let verdict = verdict_of(last_line);
+    let contradicts =
+        |line| !matches!(verdict_of(line), Verdict::Missing) && verdict_of(line) != verdict;
+    if review.lines().any(contradicts) {
+        return Verdict::Missing;
+    }
+    verdict
+}
+
+fn verdict_of(line: &str) -> Verdict {
+    match line.trim_matches(|c: char| c.is_whitespace() || c == '*') {
         "APROVADO" => Verdict::Approved,
         "REPROVADO" => Verdict::Rejected,
         _ => Verdict::Missing,
@@ -51,6 +63,7 @@ mod tests {
             ("ok\nAPROVADO", Verdict::Approved),
             ("**REPROVADO**", Verdict::Rejected),
             ("REPROVADO antes\nAPROVADO", Verdict::Approved),
+            ("APROVADO\nok\nAPROVADO", Verdict::Approved),
             ("ok\r\n  ** APROVADO **  \r\n\r\n   \n", Verdict::Approved),
         ];
         for (review, expected) in cases {
@@ -66,6 +79,8 @@ mod tests {
             "APROVADO se corrigir\n",
             "APROVADO REPROVADO",
             "APROVADO ou REPROVADO",
+            "REPROVADO\nAPROVADO",
+            "**APROVADO**\nREPROVADO",
             "APROVADO\nmas veja os detalhes",
             "APROVADO\n**",
             "aprovado",

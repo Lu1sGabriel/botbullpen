@@ -29,8 +29,9 @@ use botbullpen::agents::{
     GeminiAgent, PermissionRequest, QuotaWindow, ResetTime, WindowKind, locate_program,
 };
 use botbullpen::orchestration::{
-    AgentFailure, LARGEST_DIFF_BYTES, RecordError, ReviewFailure, Role, RunEvent, RunFailure,
-    RunOutcome, RunSettings, SettingsError, SnapshotError, run_sequence,
+    AgentFailure, GitChange, LARGEST_DIFF_BYTES, NotShownReason, RecordError, ReviewFailure, Role,
+    RunEvent, RunFailure, RunOutcome, RunSettings, SettingsError, SnapshotError, Unreviewed,
+    run_sequence,
 };
 use serde_json::Value;
 
@@ -538,10 +539,14 @@ fn record_text(folder: &path::Path) -> String {
 
 fn outcome_text(outcome: &RunOutcome) -> String {
     let text = match outcome {
-        RunOutcome::Approved => "aprovado.".to_owned(),
-        RunOutcome::Rejected => {
-            "reprovado. Os motivos estão nas respostas dos revisores.".to_owned()
-        }
+        RunOutcome::Approved(unreviewed) => format!(
+            "aprovado. A aprovação vale só para o diff, que está em changes.diff, no registro.{}",
+            unreviewed_text(unreviewed)
+        ),
+        RunOutcome::Rejected(unreviewed) => format!(
+            "reprovado. Os motivos estão nas respostas dos revisores.{}",
+            unreviewed_text(unreviewed)
+        ),
         RunOutcome::ReviewDidNotHappen(failure) => {
             let why = match failure {
                 ReviewFailure::MissingVerdict => {
@@ -561,6 +566,16 @@ fn outcome_text(outcome: &RunOutcome) -> String {
                     "os arquivos do projeto mudaram durante a revisão.".to_owned()
                 }
                 ReviewFailure::RepositorySettingsChanged(names) => settings_changed_text(names),
+                ReviewFailure::TextBecameBinary(files) => format!(
+                    "estes arquivos eram texto e agora o Git os trata como binários, então o diff não \
+                     mostra o que mudou neles:\n{}",
+                    marked(&files.join("\n"))
+                ),
+                ReviewFailure::UnreviewedStagedContent(files) => format!(
+                    "o próximo commit teria um conteúdo destes arquivos que ninguém revisou. Confira \
+                     com `git diff --cached`:\n{}",
+                    marked(&files.join("\n"))
+                ),
                 ReviewFailure::ProjectNotReadable(error) => format!(
                     "{}\nO que os agentes fizeram continua no projeto, sem revisão.",
                     snapshot_error_text(error)
@@ -568,7 +583,10 @@ fn outcome_text(outcome: &RunOutcome) -> String {
             };
             format!("a revisão não aconteceu: {why}")
         }
-        RunOutcome::NothingChanged => "nada mudou no projeto, então não houve revisão.".to_owned(),
+        RunOutcome::NothingChanged(unreviewed) => format!(
+            "não há diff do projeto, então não houve revisão.{}",
+            unreviewed_text(unreviewed)
+        ),
         RunOutcome::Stopped => {
             "parado antes do fim. O que os agentes já fizeram continua no projeto.".to_owned()
         }
@@ -577,6 +595,52 @@ fn outcome_text(outcome: &RunOutcome) -> String {
         }
     };
     format!("Resultado: {text}")
+}
+
+/// What an approval does not cover, or nothing.
+fn unreviewed_text(unreviewed: &Unreviewed) -> String {
+    let not_shown: Vec<String> = unreviewed
+        .not_shown
+        .iter()
+        .map(|item| format!("{} ({})", item.path, reason_text(item.reason)))
+        .collect();
+    let git_changes: Vec<String> = unreviewed.git_changes.iter().map(git_change_text).collect();
+    format!(
+        "{}{}",
+        list_text("Mudou e nenhum revisor viu o conteúdo:", &not_shown),
+        list_text(
+            "Mudou no Git durante a execução, por você ou por um agente:",
+            &git_changes
+        )
+    )
+}
+
+/// The title and the lines after it, or nothing without lines.
+fn list_text(title: &str, lines: &[String]) -> String {
+    if lines.is_empty() {
+        return String::new();
+    }
+    format!("\n{title}\n{}", marked(&lines.join("\n")))
+}
+
+fn reason_text(reason: NotShownReason) -> &'static str {
+    match reason {
+        NotShownReason::Binary => "arquivo binário",
+        NotShownReason::Filtered => "guardado por um filtro do Git, como o Git LFS",
+        NotShownReason::SecretFile => "arquivo de segredo",
+        NotShownReason::Ignored => "ignorado pelo Git",
+        NotShownReason::NestedRepository => "outro repositório Git",
+        NotShownReason::FolderLink => "atalho para outra pasta",
+    }
+}
+
+fn git_change_text(change: &GitChange) -> String {
+    match change {
+        GitChange::CurrentBranch => "o branch atual é outro".to_owned(),
+        GitChange::CurrentCommit => "o branch atual está em outro commit".to_owned(),
+        GitChange::Reference(name) => format!("a referência {name}"),
+        GitChange::Staged(path) => format!("o que está preparado para o commit em {path}"),
+    }
 }
 
 fn run_failure_text(failure: &RunFailure) -> String {
@@ -615,6 +679,10 @@ fn snapshot_error_text(error: &SnapshotError) -> String {
              opção com `git config --local --list` e remova-a se não for sua:\n{}",
             marked(setting)
         ),
+        SnapshotError::ProjectIgnored => {
+            "o Git ignora a pasta inteira do projeto, então nenhuma mudança apareceria na revisão."
+                .to_owned()
+        }
         SnapshotError::SettingsChanged { settings } => settings_changed_text(settings),
         SnapshotError::Cancelled => "foi cancelada.".to_owned(),
         SnapshotError::GitFailed { detail } => format!("o Git falhou:\n{}", marked(detail)),
@@ -665,7 +733,7 @@ fn agent_error_text(error: &AgentError) -> String {
 fn exit_code(outcome: &RunOutcome) -> u8 {
     u8::from(!matches!(
         outcome,
-        RunOutcome::Approved | RunOutcome::NothingChanged
+        RunOutcome::Approved(_) | RunOutcome::NothingChanged(_)
     ))
 }
 
@@ -674,7 +742,10 @@ mod tests {
     use std::io::{BufReader, Cursor, Read};
     use std::sync::mpsc::sync_channel;
 
+    use std::collections::BTreeSet;
+
     use botbullpen::agents::PermissionRequest;
+    use botbullpen::orchestration::NotShown;
 
     use super::*;
 
@@ -1039,8 +1110,8 @@ mod tests {
         let boom = || agent_failure(AgentError::Agent("boom\u{1b}".to_owned()));
         let not_reviewed = RunOutcome::ReviewDidNotHappen;
         vec![
-            RunOutcome::Approved,
-            RunOutcome::Rejected,
+            RunOutcome::Approved(some_unreviewed()),
+            RunOutcome::Rejected(Unreviewed::default()),
             not_reviewed(ReviewFailure::MissingVerdict),
             not_reviewed(ReviewFailure::ReviewerFailed(vec![boom()])),
             not_reviewed(ReviewFailure::ReviewerChangedFiles),
@@ -1053,10 +1124,46 @@ mod tests {
                     path: "a.db\u{1b}".to_owned(),
                 },
             )),
-            RunOutcome::NothingChanged,
+            not_reviewed(ReviewFailure::TextBecameBinary(vec![
+                "main.rs\u{1b}".to_owned(),
+            ])),
+            not_reviewed(ReviewFailure::UnreviewedStagedContent(vec![
+                "a.rs\u{1b}".to_owned(),
+            ])),
+            RunOutcome::NothingChanged(Unreviewed::default()),
             RunOutcome::Stopped,
             RunOutcome::Failed(boom().into()),
         ]
+    }
+
+    fn some_unreviewed() -> Unreviewed {
+        Unreviewed {
+            not_shown: BTreeSet::from([NotShown {
+                path: "logo.png\u{1b}".to_owned(),
+                reason: NotShownReason::Binary,
+            }]),
+            git_changes: BTreeSet::from([
+                GitChange::CurrentCommit,
+                GitChange::Staged("a.rs".to_owned()),
+            ]),
+        }
+    }
+
+    #[test]
+    fn an_approval_tells_what_it_does_not_cover() {
+        let text = outcome_text(&RunOutcome::Approved(some_unreviewed()));
+
+        for expected in [
+            "vale só para o diff",
+            "logo.png",
+            "(arquivo binário)",
+            "outro commit",
+            "a.rs",
+        ] {
+            assert!(text.contains(expected), "{text}");
+        }
+        let clean = outcome_text(&RunOutcome::Approved(Unreviewed::default()));
+        assert_eq!(clean.lines().count(), 1, "{clean}");
     }
 
     #[test]
@@ -1068,7 +1175,7 @@ mod tests {
             assert!(!text.contains('\u{1b}'), "{text}");
             assert_eq!(
                 text.to_lowercase().contains("aprovado"),
-                outcome == RunOutcome::Approved,
+                matches!(outcome, RunOutcome::Approved(_)),
                 "{text}"
             );
         }
@@ -1076,7 +1183,7 @@ mod tests {
 
     #[test]
     fn tells_why_a_review_did_not_happen() {
-        let texts: Vec<String> = every_outcome()[2..8].iter().map(outcome_text).collect();
+        let texts: Vec<String> = every_outcome()[2..10].iter().map(outcome_text).collect();
 
         assert!(
             texts
@@ -1091,6 +1198,8 @@ mod tests {
         assert!(texts[4].contains("hooks/pre-commit"), "{}", texts[4]);
         assert!(texts[5].contains("a.db"), "{}", texts[5]);
         assert!(texts[5].contains("continua no projeto"), "{}", texts[5]);
+        assert!(texts[6].contains("main.rs"), "{}", texts[6]);
+        assert!(texts[7].contains("a.rs"), "{}", texts[7]);
     }
 
     #[test]
@@ -1150,8 +1259,8 @@ mod tests {
     fn only_approved_and_nothing_changed_succeed() {
         let codes: Vec<u8> = every_outcome().iter().map(exit_code).collect();
 
-        // Approved, rejected, the six reviews that did not happen, nothing changed, stopped, failed.
-        assert_eq!(codes, [0, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1]);
+        // Approved, rejected, the eight reviews that did not happen, nothing changed, stopped, failed.
+        assert_eq!(codes, [0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1]);
     }
 
     fn answered_with(answer: &'static str, typed_before: &[&str]) -> (Decision, String) {
