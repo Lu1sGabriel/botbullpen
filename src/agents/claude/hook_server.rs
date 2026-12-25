@@ -26,7 +26,8 @@ use serde_json::{Value, json};
 use crate::agents::adapter::{Delivery, deliver};
 use crate::agents::json_text::parse_json;
 use crate::agents::{
-    AgentAccess, AgentError, AgentEvent, AgentTask, CancelToken, Decision, PermissionRequest,
+    AgentAccess, AgentError, AgentEvent, AgentTask, BlockReason, CancelToken, Decision,
+    PermissionRequest,
 };
 use crate::secret_files::SECRET_FILE_PATTERNS;
 
@@ -264,12 +265,17 @@ impl Answer {
     }
 }
 
-/// Claude also reports the denials of this hook in its messages. This tells the ones that need no
-/// event: the user made the decision, or the hook already sent the event.
-pub(super) fn is_already_reported(reason: &str) -> bool {
-    [Answer::DeniedByTheUser, Answer::DeniedToReadOnlyTask]
-        .iter()
-        .any(|answer| answer.message() == reason)
+/// The reason of a denial that Claude reports, or `None` when the user already knows it: Claude also
+/// reports the denials of this hook. The user made that decision, or the hook already sent the event.
+pub(super) fn untold_reason(reported: String) -> Option<BlockReason> {
+    let is_from = |answer: Answer| answer.message() == reported;
+    if is_from(Answer::DeniedByTheUser) || is_from(Answer::DeniedToReadOnlyTask) {
+        return None;
+    }
+    if is_from(Answer::NotDecided) {
+        return Some(BlockReason::NotDecided);
+    }
+    Some(BlockReason::Agent(reported))
 }
 
 /// The fields of the hook input that matter here.
@@ -387,7 +393,7 @@ impl PermissionDesk {
         if self.access == AgentAccess::ReadOnly {
             let event = AgentEvent::Blocked {
                 tool: input.tool_name,
-                reason: Answer::DeniedToReadOnlyTask.message().to_owned(),
+                reason: BlockReason::ReadOnlyTask,
             };
             // The answer is the same when nobody receives the event.
             let _ = deliver(&self.events, event, should_stop);
@@ -839,6 +845,19 @@ mod tests {
     }
 
     #[test]
+    fn a_denial_that_the_user_knows_is_not_told_again() {
+        let untold = |answer: Answer| untold_reason(answer.message().to_owned());
+
+        assert_eq!(untold(Answer::DeniedByTheUser), None);
+        assert_eq!(untold(Answer::DeniedToReadOnlyTask), None);
+        assert_eq!(untold(Answer::NotDecided), Some(BlockReason::NotDecided));
+        assert_eq!(
+            untold_reason("Too risky".to_owned()),
+            Some(BlockReason::Agent("Too risky".to_owned()))
+        );
+    }
+
+    #[test]
     fn read_only_task_denies_without_asking() {
         let setup = start(AgentAccess::ReadOnly);
 
@@ -846,8 +865,8 @@ mod tests {
 
         let event = setup.events.try_recv();
         assert!(
-            matches!(&event, Ok(AgentEvent::Blocked { tool, reason })
-                if tool == "Write" && is_already_reported(reason)),
+            matches!(&event, Ok(AgentEvent::Blocked { tool, reason: BlockReason::ReadOnlyTask })
+                if tool == "Write"),
             "{event:?}"
         );
         assert!(setup.events.try_recv().is_err());

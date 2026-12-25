@@ -128,10 +128,10 @@ pub enum AgentEvent {
         name: String,
         summary: String,
     },
-    /// The agent's own safety check refused a tool call.
+    /// A tool call was refused without a decision of the user.
     Blocked {
         tool: String,
-        reason: String,
+        reason: BlockReason,
     },
     Permission(PermissionRequest),
     Quota(Vec<QuotaWindow>),
@@ -139,6 +139,20 @@ pub enum AgentEvent {
     Failed(AgentError),
     /// Something that the user should know, and that does not end the run.
     Notice(Notice),
+}
+
+/// Why a tool call was refused.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BlockReason {
+    ReadOnlyTask,
+    /// The request does not tell what the tool would do, so nobody could decide about it.
+    NotDescribed,
+    /// The agent only offers to allow this request and also the next ones.
+    CannotBeAllowedOnce,
+    /// The user did not answer in time, or the request was not valid.
+    NotDecided,
+    /// The agent's own safety check, or a rule of the user, in the words of the agent.
+    Agent(String),
 }
 
 /// The subject of an [`AgentEvent::Notice`].

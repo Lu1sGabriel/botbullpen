@@ -247,8 +247,7 @@ impl Drop for GitRunner<'_> {
 /// The only place that decides which git runs. An agent could write one in the project.
 fn git_program(project_folder: &Path) -> Result<PathBuf, SnapshotError> {
     // Without the folder nobody knows which programs are in the project.
-    fs::read_dir(project_folder)
-        .map_err(|error| SnapshotError::from_io("open the project folder", &error))?;
+    fs::read_dir(project_folder).map_err(|_| SnapshotError::FolderNotReadable)?;
     locate_outside_project("git", None, project_folder).ok_or(SnapshotError::GitNotFound)
 }
 

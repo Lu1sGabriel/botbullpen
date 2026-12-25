@@ -92,11 +92,18 @@ impl Snapshot {
 /// Why a snapshot or a diff could not be made.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SnapshotError {
+    /// It does not exist, it is a file, or the user has no access.
+    #[error("the folder of the project cannot be read")]
+    FolderNotReadable,
     #[error("the folder is not inside a Git repository")]
     NotAGitRepository,
     /// It is not installed, or it is only inside the project, where an agent could have put it.
     #[error("git was not found outside of the project")]
     GitNotFound,
+    /// The folder is the inside of a repository, such as a bare one, or the settings of the repository
+    /// point to another folder. The snapshots would not show the project.
+    #[error("the files of the repository are not in the folder")]
+    FilesElsewhere,
     /// The repository itself, not the user, tells git to run a command for each file. It would run
     /// without a request.
     #[error("the repository has an unsafe filter: {setting}")]

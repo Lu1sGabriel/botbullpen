@@ -5,7 +5,7 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::SyncSender;
 
-use super::hook_server::{HookServer, is_already_reported};
+use super::hook_server::{HookServer, untold_reason};
 use super::limits::read_claude_usage;
 use super::protocol::{
     AUTOMATIC_MODE, ClaudeSignal, MANUAL_MODE, MINIMUM_VERSION, claude_arguments,
@@ -139,7 +139,7 @@ impl Turn<'_> {
             ClaudeSignal::PermissionDenied { id, tool, reason } => {
                 // The result of the tool repeats the denial as a failure.
                 self.tools.remove(&id);
-                if !is_already_reported(&reason) {
+                if let Some(reason) = untold_reason(reason) {
                     self.tell(AgentEvent::Blocked { tool, reason })?;
                 }
             }

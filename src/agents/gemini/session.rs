@@ -17,8 +17,8 @@ use super::protocol::{
 };
 use crate::agents::adapter::{may_tell_quota, tell, tell_quota, tell_the_end, tool_failed};
 use crate::agents::{
-    Agent, AgentAccess, AgentError, AgentEvent, AgentTask, CancelToken, Decision, JsonLinesProcess,
-    Notice, PermissionRequest,
+    Agent, AgentAccess, AgentError, AgentEvent, AgentTask, BlockReason, CancelToken, Decision,
+    JsonLinesProcess, Notice, PermissionRequest,
 };
 
 /// How long the CLI may take to end the session and exit. It took less than 2 seconds in version
@@ -412,20 +412,17 @@ impl Conversation<'_> {
         }
         let tool = tool_name(&tool_call);
         let refusal = if self.task.access == AgentAccess::ReadOnly {
-            Some("This task is read-only.")
+            Some(BlockReason::ReadOnlyTask)
         } else if !is_described(&tool_call) {
-            Some("The request does not tell what the tool would do.")
+            Some(BlockReason::NotDescribed)
         } else if !can_be_allowed_once(&options) {
-            Some("The agent does not offer to allow it only once.")
+            Some(BlockReason::CannotBeAllowedOnce)
         } else {
             None
         };
         if let Some(reason) = refusal {
             self.decide(&id, &tool_call_id, &options, Decision::Deny)?;
-            return self.tell(AgentEvent::Blocked {
-                tool,
-                reason: reason.to_owned(),
-            });
+            return self.tell(AgentEvent::Blocked { tool, reason });
         }
 
         let (reply, decision) = sync_channel(1);

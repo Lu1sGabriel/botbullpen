@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 use std::{fs, thread};
 
 use botbullpen::agents::{
-    Agent, AgentAccess, AgentError, AgentEvent, AgentMode, AgentTask, CancelToken, Decision,
-    GeminiAgent, Notice, PermissionRequest, QuotaWindow, ResetTime, WindowKind,
+    Agent, AgentAccess, AgentError, AgentEvent, AgentMode, AgentTask, BlockReason, CancelToken,
+    Decision, GeminiAgent, Notice, PermissionRequest, QuotaWindow, ResetTime, WindowKind,
 };
 use serde_json::{Value, json};
 
@@ -1069,8 +1069,8 @@ fn a_read_only_task_denies_requests_without_asking() {
         panic!("unexpected events: {:?}", outcome.events);
     };
     assert_eq!(
-        (tool.as_str(), reason.as_str()),
-        ("write_file", "This task is read-only.")
+        (tool.as_str(), reason),
+        ("write_file", &BlockReason::ReadOnlyTask)
     );
     let denied: Value = serde_json::from_str(&selected("deny")).expect("JSON");
     assert!(
@@ -1098,7 +1098,7 @@ fn requests_that_cannot_be_served_get_an_error() {
 }
 
 /// A request that nobody could decide about: it is denied, and the user sees why.
-fn assert_denied_without_asking(request: &Value, denial: &str, told: (&str, &str)) {
+fn assert_denied_without_asking(request: &Value, denial: &str, told: (&str, &BlockReason)) {
     let steps = json!([
         tool_update("tool_call", &json!({ "kind": "execute", "title": "Run command" })),
         request,
@@ -1119,12 +1119,12 @@ fn assert_denied_without_asking(request: &Value, denial: &str, told: (&str, &str
     else {
         panic!("unexpected events: {:?}", outcome.events);
     };
-    assert_eq!((tool.as_str(), reason.as_str()), told);
+    assert_eq!((tool.as_str(), reason), told);
 }
 
 #[test]
 fn a_request_that_does_not_tell_what_it_does_is_denied_and_told() {
-    let reason = "The request does not tell what the tool would do.";
+    let reason = &BlockReason::NotDescribed;
     let mut request = asks_permission("p1", "Run command");
     request["print"]["params"]["toolCall"] = json!({ "toolCallId": "call_1" });
     assert_denied_without_asking(&request, &selected("deny"), ("run_command", reason));
@@ -1151,10 +1151,7 @@ fn a_request_that_cannot_be_allowed_once_is_denied_and_told() {
     assert_denied_without_asking(
         &request,
         &selected("deny"),
-        (
-            "run_command",
-            "The agent does not offer to allow it only once.",
-        ),
+        ("run_command", &BlockReason::CannotBeAllowedOnce),
     );
 }
 

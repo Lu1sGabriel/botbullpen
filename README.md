@@ -79,7 +79,8 @@ O orquestrador e o revisor são sempre só leitura. O modo vale só para o imple
 
 Em `.botbullpen/runs/<número>/`, dentro do projeto: `request.txt`, `plan.md`, `changes.diff`,
 `review-1.md` e `verdict.txt`. A pasta se esconde do Git sozinha. O programa mostra o caminho. Os agentes
-podem escrever ali, então tudo é gravado de novo no fim.
+podem escrever ali, então tudo é gravado de novo no fim. As respostas dos revisores só aparecem ali no fim
+da execução, para um revisor não ler a de outro.
 
 Só uma execução por vez trabalha em cada pasta de projeto.
 
@@ -165,7 +166,7 @@ projeto.
   sozinho (`cmd &`), ou o que o agente deixou aberto, pode continuar rodando, mudar o projeto depois do
   "aprovado" e sobreviver ao `parar`.
 - Em projetos grandes, cada execução lê todos os arquivos três vezes para comparar o conteúdo: medido entre
-  3 e 5 segundos por vez, com 20 mil arquivos pequenos.
+  3 e 6 segundos por vez, com 20 mil arquivos pequenos.
 - **O "só leitura" não é garantido no `agy`.** A proteção é o programa negar o que o `agy` pergunta, e
   uma regra `allow` ou `toolPermission: "always-proceed"` nas suas configurações libera sem pergunta.
   Se os arquivos mudarem durante a revisão, ela não vale.

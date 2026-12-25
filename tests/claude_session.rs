@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 use std::{env, fs, thread};
 
 use botbullpen::agents::{
-    Agent, AgentAccess, AgentError, AgentEvent, AgentMode, AgentTask, CancelToken, ClaudeAgent,
-    Decision, Notice, PermissionRequest, QuotaWindow, ResetTime, WindowKind,
+    Agent, AgentAccess, AgentError, AgentEvent, AgentMode, AgentTask, BlockReason, CancelToken,
+    ClaudeAgent, Decision, Notice, PermissionRequest, QuotaWindow, ResetTime, WindowKind,
 };
 use serde_json::{Value, json};
 
@@ -151,11 +151,11 @@ fn texts(events: &[AgentEvent]) -> Vec<&str> {
         .collect()
 }
 
-fn blocked(events: &[AgentEvent]) -> Vec<(&str, &str)> {
+fn blocked(events: &[AgentEvent]) -> Vec<(&str, &BlockReason)> {
     events
         .iter()
         .filter_map(|event| match event {
-            AgentEvent::Blocked { tool, reason } => Some((tool.as_str(), reason.as_str())),
+            AgentEvent::Blocked { tool, reason } => Some((tool.as_str(), reason)),
             _ => None,
         })
         .collect()
@@ -521,7 +521,7 @@ fn a_read_only_task_blocks_requests_and_tells_it_once() {
 
     assert_eq!(result.expect("an answer"), "done");
     assert_eq!(texts(&events), ["deny"]);
-    assert_eq!(blocked(&events), [("Write", "This task is read-only.")]);
+    assert_eq!(blocked(&events), [("Write", &BlockReason::ReadOnlyTask)]);
     assert!(
         !events
             .iter()
@@ -540,7 +540,8 @@ fn tells_what_the_agent_blocked_but_not_what_the_user_denied() {
 
     let (_, events) = start_manual(&steps).finish();
 
-    assert_eq!(blocked(&events), [("Write", "Too risky")]);
+    let reason = BlockReason::Agent("Too risky".to_owned());
+    assert_eq!(blocked(&events), [("Write", &reason)]);
 }
 
 /// A refusal by a rule may come only as the result of the tool, and then the tool looks like one that

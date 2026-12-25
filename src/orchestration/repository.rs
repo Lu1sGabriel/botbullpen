@@ -64,10 +64,8 @@ impl Repository {
             })?;
         let lines: Vec<&str> = utf8(&output)?.lines().collect();
         let [path_to_root, prefix, git_folder, common_folder, index] = lines[..] else {
-            return Err(SnapshotError::GitFailed {
-                detail: "the repository has no working folder, or git gave an unexpected answer"
-                    .to_owned(),
-            });
+            // Git leaves out the way to the root when the folder is not among the files.
+            return Err(SnapshotError::FilesElsewhere);
         };
         let repository = Self {
             root: project.join(path_to_root),
@@ -90,10 +88,7 @@ impl Repository {
         if real_path(project)?.starts_with(real_path(&self.root)?) {
             return Ok(());
         }
-        Err(SnapshotError::GitFailed {
-            detail: "the settings of the repository point to the files of another folder"
-                .to_owned(),
-        })
+        Err(SnapshotError::FilesElsewhere)
     }
 
     /// Reads the settings that can change what a snapshot shows, or run a command.

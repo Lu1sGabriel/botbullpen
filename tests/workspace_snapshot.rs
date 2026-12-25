@@ -980,10 +980,39 @@ mod tests {
 
         let result = take_snapshot(repository.path());
 
-        assert!(
-            matches!(result, Err(SnapshotError::GitFailed { .. })),
-            "{result:?}"
-        );
+        assert_eq!(result.unwrap_err(), SnapshotError::FilesElsewhere);
+    }
+
+    #[test]
+    fn a_project_that_is_not_a_folder_has_its_own_error() {
+        let repository = TemporaryRepository::new();
+        repository.write("a.txt", "a\n");
+
+        for path in ["missing", "a.txt"] {
+            let result = take_snapshot(&repository.path().join(path));
+
+            assert_eq!(
+                result.unwrap_err(),
+                SnapshotError::FolderNotReadable,
+                "{path}"
+            );
+        }
+    }
+
+    #[test]
+    fn refuses_a_repository_without_files() {
+        let repository = TemporaryRepository::new();
+        repository.git(&["init", "--quiet", "--bare", "bare"]);
+
+        for folder in ["bare", ".git"] {
+            let result = take_snapshot(&repository.path().join(folder));
+
+            assert_eq!(
+                result.unwrap_err(),
+                SnapshotError::FilesElsewhere,
+                "{folder}"
+            );
+        }
     }
 
     /// Every item that changes with `change` and that the diff does not show, as `path Reason`.
@@ -1669,17 +1698,5 @@ mod tests {
         let result = take_snapshot(folder.path());
 
         assert!(matches!(result, Err(SnapshotError::NotAGitRepository)));
-    }
-
-    #[test]
-    fn fails_with_the_reason_when_git_cannot_run() {
-        let folder = TemporaryFolder::new();
-
-        let result = take_snapshot(&folder.path().join("missing"));
-
-        let Err(SnapshotError::GitFailed { detail }) = result else {
-            panic!("expected GitFailed, got {result:?}");
-        };
-        assert_ne!(detail, "");
     }
 }

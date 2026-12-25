@@ -1,5 +1,6 @@
 //! Runs the whole sequence with scripted agents, in real Git repositories.
 
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, channel, sync_channel};
@@ -1664,6 +1665,9 @@ fn a_cancel_works_without_a_reader() {
     assert_eq!(started.outcome(), RunOutcome::Stopped);
 }
 
+/// Locked by the fake implementer while it is alive.
+const IMPLEMENTER_LOCK: &str = "implementer.lock";
+
 /// The adapters of the product, with the fake program in the place of both CLIs.
 struct RealAgents {
     repository: TemporaryRepository,
@@ -1671,8 +1675,10 @@ struct RealAgents {
 }
 
 impl RealAgents {
-    /// The implementer asks for permission before it writes `greeting.txt`.
+    /// The implementer locks [`IMPLEMENTER_LOCK`] and asks for permission before it writes
+    /// `greeting.txt`.
     fn new() -> Self {
+        let usage_folder = TemporaryFolder::new();
         let claude = |steps: &[Value]| {
             let init = json!({ "print": {
                 "type": "system", "subtype": "init", "model": "test",
@@ -1689,8 +1695,9 @@ impl RealAgents {
         let claude_script = json!({
             "orchestrator": claude(&[answers(PLAN)]),
             "implementer-1": claude(&[
+                json!({ "lock_until_the_end": usage_folder.path().join(IMPLEMENTER_LOCK) }),
                 json!({ "ask_permission": request }),
-                json!({ "write_if_allowed": "greeting.txt" }),
+                json!({ "write_if_allowed_or_hang": "greeting.txt" }),
                 answers("done"),
             ]),
         });
@@ -1712,8 +1719,13 @@ impl RealAgents {
         );
         Self {
             repository,
-            usage_folder: TemporaryFolder::new(),
+            usage_folder,
         }
+    }
+
+    fn is_implementer_alive(&self) -> bool {
+        let lock = File::open(self.usage_folder.path().join(IMPLEMENTER_LOCK)).unwrap();
+        lock.try_lock().is_err()
     }
 
     fn start(&self) -> StartedRun {
@@ -1786,10 +1798,12 @@ fn the_real_adapters_stop_during_a_pending_permission() {
     let run = agents.start();
 
     let (first_events, request) = next_permission(&run);
+    assert!(agents.is_implementer_alive());
     run.cancel.cancel();
     let mut report = run.finish();
     report.events.splice(0..0, first_events);
 
+    assert!(!agents.is_implementer_alive());
     assert_eq!(report.outcome, RunOutcome::Stopped);
     // Nobody waits for the decision anymore.
     assert!(request.reply.send(Decision::Allow).is_err());

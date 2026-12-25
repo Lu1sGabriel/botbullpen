@@ -52,8 +52,8 @@ mais um adaptador, sem refazer a sequência.
   serviço, outro modelo no lugar, limite atingido, ferramenta que falhou, aviso do agente. A falha de uma
   ferramenta já negada não se repete, e o motivo leva só os primeiros 500 caracteres.
 - Troca de modo de permissão no meio do turno é erro nos dois adaptadores.
-- Os erros levam variantes, não textos de tela (a tradução fica na interface). `AgentEvent::Failed` leva o
-  próprio `AgentError`.
+- Os erros e o motivo de uma ferramenta bloqueada (`BlockReason`) levam variantes, não textos de tela (a
+  tradução fica na interface). `AgentEvent::Failed` leva o próprio `AgentError`.
 - O processo termina no cancelamento e no `Drop`. No Windows ele fica em um Job Object (`process-wrap`),
   então tudo o que ele iniciou termina junto em qualquer caso: parada, saída do próprio agente e fim do
   BotBullpen, mesmo à força. Nos outros sistemas a parada encerra só o próprio agente, e o fim do
@@ -85,5 +85,4 @@ mais um adaptador, sem refazer a sequência.
   poderia gravar um lá. Só o caminho configurado pelo usuário escapa disso. Limite: se a pasta pessoal
   inteira for um repositório Git e o projeto não tiver o próprio, o programa dela não é achado, e é preciso
   configurar o caminho.
-- `src/bin/fake_agent.rs` é só ajudante dos testes de `tests/agent_process.rs`,
-  `tests/claude_session.rs`, `tests/gemini_session.rs` e `tests/sequence.rs`.
+- `src/bin/fake_agent.rs` é só ajudante dos testes em `tests/`.

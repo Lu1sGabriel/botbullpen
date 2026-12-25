@@ -243,6 +243,8 @@ mod tests {
             let number = NEXT_PROJECT.fetch_add(1, Ordering::Relaxed);
             let name = format!("botbullpen record ação {}-{number}", process::id());
             let folder = env::temp_dir().join(name);
+            // Left by a test that was killed and had the same process number.
+            let _ = fs::remove_dir_all(&folder);
             fs::create_dir(&folder).unwrap();
             Self(folder)
         }

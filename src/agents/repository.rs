@@ -44,6 +44,8 @@ pub(super) mod tests {
             let number = NEXT_FOLDER.fetch_add(1, Ordering::Relaxed);
             let name = format!("botbullpen project ação {}-{number}", std::process::id());
             let path = env::temp_dir().join(name);
+            // Left by a test that was killed and had the same process number.
+            let _ = fs::remove_dir_all(&path);
             fs::create_dir(&path).expect("a new folder");
             Self {
                 path: path.canonicalize().expect("the new folder"),

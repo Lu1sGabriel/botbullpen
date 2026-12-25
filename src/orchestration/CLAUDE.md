@@ -72,8 +72,8 @@ Quem garante a ordem dos papéis é o programa, não a memória de um agente.
 - Canal de eventos cheio faz a execução esperar, e só o cancelamento interrompe a espera: quem chama lê os
   eventos em outra thread. O canal precisa de lugar para pelo menos um evento. Se ninguém mais ouve, a
   execução para no próximo evento, como em um cancelamento: ninguém veria o que os agentes fazem. Um
-  pedido de permissão que ninguém recebe é negado. `Finished` é o último evento; depois de um cancelamento, com o canal cheio, ele pode se perder,
-  mas o resultado também é o retorno da função.
+  pedido de permissão que ninguém recebe é negado. `Finished` é o último evento; depois de um cancelamento,
+  com o canal cheio, ele pode se perder, mas o resultado também é o retorno da função.
 - Os arquivos de convenção (`CLAUDE.md` em qualquer pasta do projeto e `.claude/rules/**/*.md`) vão no
   prompt pelo nome, ou o prompt diz que não há nenhum. Orquestrador e implementadores os seguem. O revisor
   só os usa como critério, porque um implementador ou um repositório baixado pode escrever neles; ele
@@ -109,7 +109,7 @@ Quem garante a ordem dos papéis é o programa, não a memória de um agente.
   que também estão no `.gitignore`. Os arquivos de segredo saem da cópia antes do `git add`.
 - A cópia recebe uma data de 1970, para o Git ler o conteúdo de todo arquivo. Com a data original, uma
   edição que mantém o tamanho e a data não aparece. Isso custa a leitura de todos os arquivos a cada foto:
-  de 3 a 5 s com 20 mil arquivos, contra 0,3 s se confiasse na data.
+  de 3 a 6 s com 20 mil arquivos, contra 0,3 s se confiasse na data.
 - Na cópia, os arquivos marcados com `assume-unchanged` ou `skip-worktree` perdem a marca: uma mudança
   fora do diff seria aprovada sem ninguém ver. Só fica marcado o que o sparse checkout já deixava fora do
   disco na primeira foto. Reduzir o sparse checkout durante a execução aparece como exclusão.

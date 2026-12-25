@@ -10,7 +10,7 @@ use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
-use std::{env, thread};
+use std::{env, mem, thread};
 
 use botbullpen::agents::{CancelToken, JsonLinesProcess};
 use serde_json::{Value, json};
@@ -239,11 +239,12 @@ fn take_script_steps(arguments: &[&str], steps: &[Value]) -> io::Result<AfterSte
         } else if let Some(hook_input) = step.get("ask_permission") {
             last_decision = read_decision(send_hook_input(arguments, hook_input)?)?;
             print_text(&last_decision)?;
-        } else if let Some(path) = step.get("write_if_allowed") {
-            // As the CLI, which does not run a tool that was denied.
-            if last_decision == "allow" {
-                fs::write(path.as_str().unwrap_or_default(), "")?;
+        } else if let Some(path) = step.get("write_if_allowed_or_hang") {
+            // Without the permission it goes on with something else, so only the program can end it.
+            if last_decision != "allow" {
+                thread::sleep(LONGEST_HANG);
             }
+            fs::write(path.as_str().unwrap_or_default(), "")?;
         } else if let Some(hook_input) = step.get("ask_permission_and_exit_when_exists") {
             let _connection = send_hook_input(arguments, &hook_input["input"])?;
             let signal = Path::new(hook_input["path"].as_str().unwrap_or_default());
@@ -258,6 +259,11 @@ fn take_script_steps(arguments: &[&str], steps: &[Value]) -> io::Result<AfterSte
             fs::write(path.as_str().unwrap_or_default(), "")?;
         } else if step.get("print_garbage").is_some() {
             print_garbage()?;
+        } else if let Some(lock) = step.get("lock_until_the_end") {
+            let file = File::create(lock.as_str().unwrap_or_default())?;
+            file.lock()?;
+            // Never closed, so the lock lasts as long as the process.
+            mem::forget(file);
         } else if let Some(lock) = step.get("hang_holding") {
             hang_holding(lock)?;
         } else if step.get("complain_about_arguments").is_some() {

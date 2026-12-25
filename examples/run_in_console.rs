@@ -25,8 +25,9 @@ use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use botbullpen::agents::{
-    Agent, AgentError, AgentEvent, AgentKind, AgentMode, CancelToken, ClaudeAgent, Decision,
-    GeminiAgent, Notice, PermissionRequest, QuotaWindow, ResetTime, WindowKind, locate_program,
+    Agent, AgentError, AgentEvent, AgentKind, AgentMode, BlockReason, CancelToken, ClaudeAgent,
+    Decision, GeminiAgent, Notice, PermissionRequest, QuotaWindow, ResetTime, WindowKind,
+    locate_program,
 };
 use botbullpen::orchestration::{
     AgentFailure, GitChange, LARGEST_DIFF_BYTES, LARGEST_PROMPT_BYTES, NotShownReason, RecordError,
@@ -486,8 +487,9 @@ fn describe(role: Role, event: &AgentEvent) -> String {
             marked(&format!("{name}: {summary}"))
         ),
         AgentEvent::Blocked { tool, reason } => format!(
-            "teve uma ferramenta bloqueada:\n{}",
-            marked(&format!("{tool}: {reason}"))
+            "teve uma ferramenta bloqueada:\n{}\n{}",
+            marked(tool),
+            block_reason_text(reason)
         ),
         AgentEvent::Permission(request) => {
             permission_text(request).unwrap_or_else(|| too_large(&request.tool))
@@ -502,6 +504,23 @@ fn describe(role: Role, event: &AgentEvent) -> String {
         AgentEvent::Notice(notice) => format!("aviso: {}", notice_text(notice)),
     };
     format!("[{}] {what}", role_name(role))
+}
+
+fn block_reason_text(reason: &BlockReason) -> String {
+    match reason {
+        BlockReason::ReadOnlyTask => "Motivo: este papel é só leitura.".to_owned(),
+        BlockReason::NotDescribed => {
+            "Motivo: o pedido não diz o que a ferramenta faria.".to_owned()
+        }
+        BlockReason::CannotBeAllowedOnce => {
+            "Motivo: o agente só aceita uma permissão que vale também para os próximos pedidos."
+                .to_owned()
+        }
+        BlockReason::NotDecided => {
+            "Motivo: ninguém respondeu a tempo, ou o pedido chegou com defeito.".to_owned()
+        }
+        BlockReason::Agent(reason) => format!("O que o agente informou:\n{}", marked(reason)),
+    }
 }
 
 fn notice_text(notice: &Notice) -> String {
@@ -758,7 +777,15 @@ fn run_failure_text(failure: &RunFailure) -> String {
 
 fn snapshot_error_text(error: &SnapshotError) -> String {
     match error {
+        SnapshotError::FolderNotReadable => {
+            "a pasta do projeto não existe ou não pode ser lida. Confira o caminho.".to_owned()
+        }
         SnapshotError::NotAGitRepository => "a pasta não está em um repositório Git.".to_owned(),
+        SnapshotError::FilesElsewhere => {
+            "a pasta é a parte interna de um repositório Git, ou a configuração dele aponta para os \
+             arquivos de outra pasta (`core.worktree`). Use a pasta onde estão os arquivos do projeto."
+                .to_owned()
+        }
         SnapshotError::GitNotFound => {
             "o Git não foi encontrado. Instale-o. Um Git de dentro do projeto não é usado."
                 .to_owned()
@@ -1086,7 +1113,7 @@ mod tests {
             },
             AgentEvent::Blocked {
                 tool: long.clone(),
-                reason: long.clone(),
+                reason: BlockReason::Agent(long.clone()),
             },
             AgentEvent::Started {
                 model: Some(long.clone()),
@@ -1396,7 +1423,12 @@ mod tests {
             (SettingsError::NoImplementer.into(), "um implementador"),
             (SettingsError::NoReviewer.into(), "um revisor"),
             (SnapshotError::NotAGitRepository.into(), "repositório Git"),
+            (SnapshotError::FolderNotReadable.into(), "Confira o caminho"),
             (SnapshotError::GitNotFound.into(), "Git não foi encontrado"),
+            (
+                SnapshotError::FilesElsewhere.into(),
+                "arquivos de outra pasta",
+            ),
             (
                 SnapshotError::NotReadable {
                     path: "a.db".to_owned(),
