@@ -1,6 +1,8 @@
 //! The fixed sequence orchestrate, implement, review, and the settings of one run.
 
+mod git_command;
 mod prompts;
+mod repository;
 mod run_record;
 mod sequence;
 mod settings;

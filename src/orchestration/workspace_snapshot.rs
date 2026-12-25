@@ -7,45 +7,20 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::{env, fs, io, process};
+use std::time::{Duration, SystemTime};
+use std::{fs, io};
 
+use super::git_command::{GitRunner, git};
+use super::repository::{Repository, Settings, changed_settings, refuse_unsafe_filters, utf8};
+use crate::agents::CancelToken;
 use crate::secret_files::{git_exclude_pathspecs, git_secret_pathspecs};
-
-/// The inherited `GIT_*` variables that are kept. They point to the user's settings files, which hold
-/// the global ignore list: without it, files the user always ignores would enter the diff.
-const KEPT_VARIABLES: &[&str] = &[
-    "GIT_CONFIG_GLOBAL",
-    "GIT_CONFIG_NOSYSTEM",
-    "GIT_CONFIG_SYSTEM",
-];
-
-/// Settings that replace the user's in every command.
-const FIXED_SETTINGS: &[&str] = &[
-    // Prints accents in paths as they are, not as octal escapes.
-    "core.quotePath=false",
-    // `true` makes `git add` reject files because of their line endings.
-    "core.safecrlf=false",
-    // Keeps the temporary index in one file, with nothing written next to the user's index.
-    "core.splitIndex=false",
-    // Does not start the file system monitor daemon.
-    "core.fsmonitor=false",
-    "diff.suppressBlankEmpty=false",
-    // The hooks of the user, from a file and from the settings: they could change the project.
-    "core.hooksPath=/dev/null",
-    "hook.post-index-change.enabled=false",
-    // Otherwise a sparse checkout hides the skip-worktree mark of the files that are on disk.
-    "sparse.expectFilesOutsideOfPatterns=true",
-    // With a sparse index, `git status` reports a folder as ignored even when it has tracked files.
-    "index.sparse=false",
-];
-
-static NEXT_FOLDER_NUMBER: AtomicU64 = AtomicU64::new(0);
 
 /// The content of the project at one moment, without ignored and secret files.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Snapshot {
     tree_id: String,
+    repository: Repository,
+    settings: Settings,
     /// The files and folders that were ignored at the first snapshot: they belong to the user.
     ignored: HashSet<Vec<u8>>,
     /// The files marked with `git update-index --skip-worktree` that were on disk in this snapshot
@@ -54,6 +29,11 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
+    /// Whether nothing changed between them, except what no snapshot has.
+    pub(super) fn has_the_same_files(&self, other: &Self) -> bool {
+        self.tree_id == other.tree_id
+    }
+
     /// Whether the path or a folder above it was ignored at the first snapshot.
     fn ignores(&self, path: &[u8]) -> bool {
         let mut folders = path
@@ -70,13 +50,29 @@ impl Snapshot {
 pub enum SnapshotError {
     #[error("the folder is not inside a Git repository")]
     NotAGitRepository,
+    /// The repository itself, not the user, tells git to run a command for each file. It would run
+    /// without a request.
+    #[error("the repository has an unsafe filter: {setting}")]
+    UnsafeFilter { setting: String },
+    /// What an agent, or the user, changed in the settings of the repository since the first
+    /// snapshot. From then on a diff can hide or replace content, so there is none.
+    #[error("the settings of the repository changed: {}", settings.join(", "))]
+    SettingsChanged { settings: Vec<String> },
+    /// The user cancelled while git was working.
+    #[error("cancelled")]
+    Cancelled,
     #[error("git failed: {detail}")]
     GitFailed { detail: String },
+    /// A file or folder of the project that Git cannot read, so nobody can review it: another program
+    /// keeps it open, the user has no access, it has a name that Windows reserves (`nul`), or it is a
+    /// repository without commits.
+    #[error("could not read {path}")]
+    NotReadable { path: String },
 }
 
 impl SnapshotError {
     /// Uses the kind of the error, because its message comes in the language of the system.
-    fn from_io(action: &str, error: &io::Error) -> Self {
+    pub(super) fn from_io(action: &str, error: &io::Error) -> Self {
         Self::GitFailed {
             detail: format!("could not {action}: {}", error.kind()),
         }
@@ -88,8 +84,14 @@ impl SnapshotError {
 /// # Errors
 ///
 /// Returns [`SnapshotError`] when `project` is not in a Git repository or git fails.
-pub fn take_snapshot(project: &Path) -> Result<Snapshot, SnapshotError> {
-    let index = TemporaryIndex::copy_from_user(project)?;
+pub fn take_snapshot(project: &Path, cancel: &CancelToken) -> Result<Snapshot, SnapshotError> {
+    let runner = GitRunner::new(cancel)?;
+    let repository = Repository::find(project, &runner)?;
+    let references = repository.references(&runner)?;
+    let settings = repository.settings(&references, &runner)?;
+    refuse_unsafe_filters(&settings)?;
+
+    let index = TemporaryIndex::copy_from_user(&repository, &runner)?;
     let entries = index.list()?;
     let skipped_on_disk = index.clear_user_marks(&entries, HashSet::new())?;
     let ignored = index.ignored_paths()?;
@@ -97,6 +99,8 @@ pub fn take_snapshot(project: &Path) -> Result<Snapshot, SnapshotError> {
 
     Ok(Snapshot {
         tree_id: index.write_tree()?,
+        repository: repository.clone(),
+        settings,
         ignored,
         skipped_on_disk,
     })
@@ -111,8 +115,27 @@ pub fn take_snapshot(project: &Path) -> Result<Snapshot, SnapshotError> {
 /// # Errors
 ///
 /// Returns [`SnapshotError`] when `project` is not in a Git repository or git fails.
-pub fn take_snapshot_since(project: &Path, before: &Snapshot) -> Result<Snapshot, SnapshotError> {
-    let index = TemporaryIndex::copy_from_user(project)?;
+pub fn take_snapshot_since(
+    project: &Path,
+    before: &Snapshot,
+    cancel: &CancelToken,
+) -> Result<Snapshot, SnapshotError> {
+    let runner = GitRunner::new(cancel)?;
+    let repository = Repository::find(project, &runner)?;
+    let references = repository.references(&runner)?;
+    let settings = repository.settings(&references, &runner)?;
+    let changed_settings = if repository == before.repository {
+        changed_settings(&before.settings, &settings)
+    } else {
+        vec![".git".to_owned()]
+    };
+    if !changed_settings.is_empty() {
+        return Err(SnapshotError::SettingsChanged {
+            settings: changed_settings,
+        });
+    }
+
+    let index = TemporaryIndex::copy_from_user(&repository, &runner)?;
     let entries = index.list()?;
     let skipped_on_disk = index.clear_user_marks(&entries, before.skipped_on_disk.clone())?;
     index.track_files_of(before, &entries)?;
@@ -121,6 +144,8 @@ pub fn take_snapshot_since(project: &Path, before: &Snapshot) -> Result<Snapshot
 
     Ok(Snapshot {
         tree_id: index.write_tree()?,
+        repository: repository.clone(),
+        settings,
         ignored: before.ignored.clone(),
         skipped_on_disk,
     })
@@ -132,65 +157,57 @@ pub fn take_snapshot_since(project: &Path, before: &Snapshot) -> Result<Snapshot
 ///
 /// # Errors
 ///
-/// Returns [`SnapshotError`] when `project` is not in a Git repository or git fails.
+/// Returns [`SnapshotError`] when git fails.
 pub fn diff_between(
-    project: &Path,
     before: &Snapshot,
     after: &Snapshot,
+    cancel: &CancelToken,
 ) -> Result<String, SnapshotError> {
-    let root = find_repository_root(project)?;
-    // Only the attributes of the project count, not the ones of this machine.
-    let diff = run(git(&root)
-        .env("GIT_ATTR_NOSYSTEM", "1")
-        .args(["-c", "core.attributesFile=", "-c", "attr.tree="])
-        .args(["diff-tree", "-p", "-r", "--full-index"])
-        .args(["--no-ext-diff", "--no-textconv", "--no-color"])
-        .arg("--ignore-submodules=none")
-        .args([&before.tree_id, &after.tree_id]))?;
+    let runner = GitRunner::new(cancel)?;
+    let root = &after.repository.root;
+    // Git does not check that an object has the content of its name, and an agent can write a false
+    // one before the snapshot does.
+    for (new, old) in [(after, before), (before, after)] {
+        runner.run(
+            git(root)
+                .args(["rev-list", "--objects", "--verify-objects", "--quiet"])
+                .args([&new.tree_id, "--not", &old.tree_id]),
+        )?;
+    }
+    let diff = runner.run(
+        git(root)
+            // Only the attributes of the project count, not the ones of this machine, and they come
+            // from the old snapshot: an agent could add one that hides what it did.
+            .env("GIT_ATTR_NOSYSTEM", "1")
+            .env("GIT_ATTR_SOURCE", &before.tree_id)
+            // Without an index. With the one of the user, git takes the content from the project when
+            // the size and the date of a file did not change, and shows it as the old content.
+            .env("GIT_INDEX_FILE", runner.temporary_file("no-index"))
+            .args(["-c", "core.attributesFile="])
+            .args(["diff-tree", "-p", "-r", "--full-index"])
+            .args(["--no-ext-diff", "--no-textconv", "--no-color"])
+            .arg("--ignore-submodules=none")
+            .args([&before.tree_id, &after.tree_id]),
+    )?;
     Ok(String::from_utf8_lossy(&diff).into_owned())
-}
-
-/// The top folder of the repository: from there the pathspecs reach every file.
-fn find_repository_root(project: &Path) -> Result<PathBuf, SnapshotError> {
-    let path_to_root = git_path(project, &["rev-parse", "--show-cdup"]).map_err(|error| {
-        // Git has no specific exit code for this. The text is stable because of LC_ALL=C.
-        match error {
-            SnapshotError::GitFailed { detail } if detail.contains("not a git repository") => {
-                SnapshotError::NotAGitRepository
-            }
-            other => other,
-        }
-    })?;
-    Ok(project.join(path_to_root))
-}
-
-/// Runs a git command that prints one path.
-fn git_path(folder: &Path, arguments: &[&str]) -> Result<PathBuf, SnapshotError> {
-    let output = run(git(folder).args(arguments))?;
-    Ok(PathBuf::from(utf8(&output)?.trim_end_matches(['\r', '\n'])))
-}
-
-fn utf8(path: &[u8]) -> Result<&str, SnapshotError> {
-    str::from_utf8(path).map_err(|_| SnapshotError::GitFailed {
-        detail: format!("not valid UTF-8: {}", String::from_utf8_lossy(path)),
-    })
 }
 
 /// Copies the user's index, or does nothing in a new repository that has none yet.
 ///
-/// Git compares the date of the index with the dates of the files to find the ones changed right
-/// after they were staged, so the copy keeps the original date.
+/// Git reads a file again only when its size or its date is not the one of the index, or when it is
+/// newer than the index. An agent can restore both, so the copy gets a date older than any file: git
+/// then compares every content.
 fn copy_index(user_index: &Path, copy: &Path) -> io::Result<()> {
-    let modified = match fs::metadata(user_index) {
-        Ok(metadata) => metadata.modified()?,
+    match fs::copy(user_index, copy) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(error),
+        other => other?,
     };
-    fs::copy(user_index, copy)?;
+    // Zero would mean that the date is unknown.
+    let one_second_after_1970 = SystemTime::UNIX_EPOCH + Duration::from_secs(1);
     fs::File::options()
         .write(true)
         .open(copy)?
-        .set_modified(modified)
+        .set_modified(one_second_after_1970)
 }
 
 /// One line of `git ls-files -v`: the tag and the path.
@@ -216,89 +233,53 @@ fn is_on_disk(file: &Path) -> io::Result<bool> {
     }
 }
 
-/// A git command that behaves the same whatever the user's language, variables and settings.
-fn git(folder: &Path) -> Command {
-    let mut command = Command::new("git");
-    command.current_dir(folder).env("LC_ALL", "C");
-    for (name, _) in env::vars_os() {
-        // Windows ignores the case of variable names.
-        let upper_name = name.to_string_lossy().to_uppercase();
-        if upper_name.starts_with("GIT_") && !KEPT_VARIABLES.contains(&upper_name.as_str()) {
-            command.env_remove(name);
-        }
-    }
-    for setting in FIXED_SETTINGS {
-        command.args(["-c", setting]);
-    }
-    command
+/// An index in the temporary folder of the runner.
+struct TemporaryIndex<'a> {
+    runner: &'a GitRunner<'a>,
+    root: &'a Path,
 }
 
-/// Runs the command and returns what it printed.
-fn run(command: &mut Command) -> Result<Vec<u8>, SnapshotError> {
-    let output = command
-        .output()
-        .map_err(|error| SnapshotError::from_io("run git in the project folder", &error))?;
-    if output.status.success() {
-        return Ok(output.stdout);
-    }
-    let errors = String::from_utf8_lossy(&output.stderr);
-    Err(SnapshotError::GitFailed {
-        detail: format!("{}: {}", output.status, errors.trim()),
-    })
-}
-
-/// An index in a new folder of the system temp directory, deleted when dropped, also after an error.
-struct TemporaryIndex {
-    root: PathBuf,
-    folder: PathBuf,
-}
-
-impl TemporaryIndex {
-    fn create(root: PathBuf) -> Result<Self, SnapshotError> {
-        loop {
-            let number = NEXT_FOLDER_NUMBER.fetch_add(1, Ordering::Relaxed);
-            let name = format!("botbullpen-snapshot-{}-{number}", process::id());
-            let folder = env::temp_dir().join(name);
-            match fs::create_dir(&folder) {
-                Ok(()) => return Ok(Self { root, folder }),
-                // Left by a program that was killed and had the same process number.
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-                Err(error) => {
-                    return Err(SnapshotError::from_io("create a temporary folder", &error));
-                }
-            }
-        }
-    }
-
+impl<'a> TemporaryIndex<'a> {
     fn path(&self) -> PathBuf {
-        self.folder.join("index")
+        self.runner.temporary_file("index")
     }
 
     /// A git command that uses this index instead of the user's.
     fn git(&self) -> Command {
-        let mut command = git(&self.root);
+        let mut command = git(self.root);
         command.env("GIT_INDEX_FILE", self.path());
         command
+    }
+
+    fn run(&self, command: &mut Command) -> Result<Vec<u8>, SnapshotError> {
+        self.runner.run(command)
     }
 
     /// A copy of the user's index without the secret files.
     ///
     /// Starting from the user's index keeps the tracked files that match .gitignore.
-    fn copy_from_user(project: &Path) -> Result<Self, SnapshotError> {
-        let index = Self::create(find_repository_root(project)?)?;
-        let user_index = git_path(&index.root, &["rev-parse", "--git-path", "index"])?;
-        copy_index(&index.root.join(user_index), &index.path())
+    fn copy_from_user(
+        repository: &'a Repository,
+        runner: &'a GitRunner,
+    ) -> Result<Self, SnapshotError> {
+        let index = Self {
+            runner,
+            root: &repository.root,
+        };
+        copy_index(&repository.index, &index.path())
             .map_err(|error| SnapshotError::from_io("copy the index", &error))?;
-        run(index
-            .git()
-            .args(["rm", "--cached", "-r", "--force", "--quiet"])
-            .args(["--sparse", "--ignore-unmatch", "--"])
-            .args(git_secret_pathspecs()))?;
+        index.run(
+            index
+                .git()
+                .args(["rm", "--cached", "-r", "--force", "--quiet"])
+                .args(["--sparse", "--ignore-unmatch", "--"])
+                .args(git_secret_pathspecs()),
+        )?;
         Ok(index)
     }
 
     fn list(&self) -> Result<Vec<Entry>, SnapshotError> {
-        let output = run(self.git().args(["ls-files", "-v", "-z"]))?;
+        let output = self.run(self.git().args(["ls-files", "-v", "-z"]))?;
         Ok(parse_entries(&output))
     }
 
@@ -337,11 +318,12 @@ impl TemporaryIndex {
 
     /// The untracked paths that match an ignore rule, without entering the folders that match one.
     fn ignored_paths(&self) -> Result<HashSet<Vec<u8>>, SnapshotError> {
-        let output = run(self
-            .git()
-            .args(["status", "--porcelain", "-z", "--no-renames"])
-            .args(["--untracked-files=all", "--ignored=matching"])
-            .arg("--ignore-submodules=all"))?;
+        let output = self.run(
+            self.git()
+                .args(["status", "--porcelain", "-z", "--no-renames"])
+                .args(["--untracked-files=all", "--ignored=matching"])
+                .arg("--ignore-submodules=all"),
+        )?;
         Ok(output
             .split(|byte| *byte == 0)
             .filter_map(|line| line.strip_prefix(b"!! "))
@@ -353,7 +335,7 @@ impl TemporaryIndex {
     /// with the disk even when they are ignored now.
     fn track_files_of(&self, before: &Snapshot, entries: &[Entry]) -> Result<(), SnapshotError> {
         let tracked: HashSet<&[u8]> = entries.iter().map(|(_, path)| path.as_slice()).collect();
-        let tree = run(self.git().args(["ls-tree", "-r", "-z", &before.tree_id]))?;
+        let tree = self.run(self.git().args(["ls-tree", "-r", "-z", &before.tree_id]))?;
         // Each entry is `mode type id`, a tab and the path, which `--index-info` reads as it is.
         let missing: Vec<&[u8]> = tree
             .split(|byte| *byte == 0)
@@ -367,17 +349,18 @@ impl TemporaryIndex {
 
     /// Records what is on disk, except secret files and new files that are ignored.
     fn add_everything(&self) -> Result<(), SnapshotError> {
-        run(self
-            .git()
-            .args(["add", "--all", "--sparse", "--"])
-            .args(git_exclude_pathspecs()))?;
+        self.run(
+            self.git()
+                .args(["add", "--all", "--sparse", "--"])
+                .args(git_exclude_pathspecs()),
+        )?;
         self.update_nested_repositories()
     }
 
     /// Records the current commit of each submodule and nested repository. `git add` leaves out the
     /// submodules with `ignore = all` in the settings, which `git update-index` does not read.
     fn update_nested_repositories(&self) -> Result<(), SnapshotError> {
-        let listing = run(self.git().args(["ls-files", "--stage", "-z"]))?;
+        let listing = self.run(self.git().args(["ls-files", "--stage", "-z"]))?;
         let mut on_disk = Vec::new();
         // Each entry is `mode id stage`, a tab and the path. This mode is the one of a repository.
         let nested = listing
@@ -412,36 +395,31 @@ impl TemporaryIndex {
             return Ok(());
         }
         // Git reads the list from a file, because a pipe could block with both sides waiting.
-        let list = self.folder.join("list");
+        let list = self.runner.temporary_file("list");
         let mut content = lines.join(&0);
         content.push(0);
         let input = fs::write(&list, content)
             .and_then(|()| fs::File::open(&list))
             .map_err(|error| SnapshotError::from_io("write the list of paths", &error))?;
-        run(self
-            .git()
-            .args(["update-index", "-z"])
-            .args(options)
-            .stdin(input))?;
+        self.run(
+            self.git()
+                .args(["update-index", "-z"])
+                .args(options)
+                .stdin(input),
+        )?;
         Ok(())
     }
 
     fn write_tree(&self) -> Result<String, SnapshotError> {
-        let tree_id = run(self.git().arg("write-tree"))?;
+        let tree_id = self.run(self.git().arg("write-tree"))?;
         Ok(String::from_utf8_lossy(&tree_id).trim().to_owned())
-    }
-}
-
-impl Drop for TemporaryIndex {
-    fn drop(&mut self) {
-        // Nothing to do about a failure here: the result is already decided, and the folder only
-        // holds file names and hashes, in the system temp directory.
-        let _ = fs::remove_dir_all(&self.folder);
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::env;
+
     use super::*;
 
     #[test]

@@ -125,6 +125,12 @@ pub enum ReviewFailure {
     ReviewerFailed(Vec<AgentFailure>),
     /// The reviewed diff is no longer what is in the project.
     ReviewerChangedFiles,
+    /// The names of what changed in the settings of the repository, inside `.git`, during the run.
+    /// They can hide a change from the diff or run a command in the next commit.
+    RepositorySettingsChanged(Vec<String>),
+    /// The project could not be read after the agents worked. What they did is still there, and
+    /// nobody reviewed it.
+    ProjectNotReadable(SnapshotError),
 }
 
 /// The text of `verdict.txt`. Only the first line is stable: an identifier that does not depend on the
@@ -152,19 +158,31 @@ impl fmt::Display for ReviewFailure {
             Self::MissingVerdict => write!(formatter, "missing_verdict"),
             Self::ReviewerFailed(failures) => {
                 write!(formatter, "reviewer_failed")?;
-                failures
-                    .iter()
-                    .try_for_each(|failure| write!(formatter, "\n{failure}"))
+                write_lines(formatter, failures)
             }
             Self::ReviewerChangedFiles => write!(formatter, "reviewer_changed_files"),
+            Self::RepositorySettingsChanged(names) => {
+                write!(formatter, "repository_settings_changed")?;
+                write_lines(formatter, names)
+            }
+            Self::ProjectNotReadable(error) => {
+                write!(formatter, "project_not_readable\n{error}")
+            }
         }
     }
+}
+
+fn write_lines(formatter: &mut fmt::Formatter<'_>, lines: &[impl fmt::Display]) -> fmt::Result {
+    lines
+        .iter()
+        .try_for_each(|line| write!(formatter, "\n{line}"))
 }
 
 /// Why the sequence stopped before an outcome.
 #[derive(Debug)]
 enum StepError {
     Cancelled,
+    NotReviewed(ReviewFailure),
     Failed(RunFailure),
 }
 
@@ -220,6 +238,7 @@ fn settle(result: Result<RunOutcome, StepError>, cancel: &CancelToken) -> RunOut
         _ if cancel.is_cancelled() => RunOutcome::Stopped,
         Ok(outcome) => outcome,
         Err(StepError::Cancelled) => RunOutcome::Stopped,
+        Err(StepError::NotReviewed(failure)) => RunOutcome::ReviewDidNotHappen(failure),
         Err(StepError::Failed(failure)) => RunOutcome::Failed(failure),
     }
 }
@@ -267,14 +286,15 @@ impl Run<'_> {
     fn execute(&self, agents: Agents) -> Result<RunOutcome, StepError> {
         self.tell(RunEvent::RecordCreated(self.record.folder().to_owned()));
         self.record.write("request.txt", self.request)?;
-        let before = take_snapshot(self.project)?;
+        let before = take_snapshot(self.project, self.cancel)?;
 
         let plan = self.orchestrate(agents)?;
         self.implement(agents, &plan)?;
 
         self.stop_if_cancelled()?;
-        let after = take_snapshot_since(self.project, &before)?;
-        let diff = diff_between(self.project, &before, &after)?;
+        let after =
+            take_snapshot_since(self.project, &before, self.cancel).map_err(not_reviewed)?;
+        let diff = diff_between(&before, &after, self.cancel).map_err(not_reviewed)?;
         if diff.is_empty() {
             return Ok(RunOutcome::NothingChanged);
         }
@@ -286,9 +306,9 @@ impl Run<'_> {
         let reviews = self.review(agents, &diff)?;
 
         self.stop_if_cancelled()?;
-        let after_review = take_snapshot_since(self.project, &after)?;
-        let changed_by_reviewers = diff_between(self.project, &after, &after_review)?;
-        combine_reviews(reviews, !changed_by_reviewers.is_empty())
+        let after_review =
+            take_snapshot_since(self.project, &after, self.cancel).map_err(not_reviewed)?;
+        combine_reviews(reviews, !after.has_the_same_files(&after_review))
     }
 
     fn orchestrate(&self, agents: Agents) -> Result<String, StepError> {
@@ -415,6 +435,17 @@ impl Run<'_> {
             return Err(StepError::Cancelled);
         }
         Ok(())
+    }
+}
+
+/// The error of a snapshot or of a diff made after the agents worked.
+fn not_reviewed(error: SnapshotError) -> StepError {
+    match error {
+        SnapshotError::Cancelled => StepError::Cancelled,
+        SnapshotError::SettingsChanged { settings } => {
+            StepError::NotReviewed(ReviewFailure::RepositorySettingsChanged(settings))
+        }
+        other => StepError::NotReviewed(ReviewFailure::ProjectNotReadable(other)),
     }
 }
 

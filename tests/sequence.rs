@@ -1,7 +1,6 @@
 //! Runs the whole sequence with scripted agents, in real Git repositories.
 
 use std::path::{Path, PathBuf};
-#[cfg(windows)]
 use std::process::Command;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, channel, sync_channel};
 use std::sync::{Arc, Mutex};
@@ -792,6 +791,61 @@ fn reviewer_that_edits_invalidates_review() {
 }
 
 #[test]
+fn a_hook_planted_by_any_agent_is_never_an_approval() {
+    for role in ["orchestrator", "implementer-1", "reviewer-1"] {
+        let repository = new_repository();
+
+        let report = run(repository.path(), settings_for(1, 1), move |call| {
+            if call.role == role {
+                call.write(".git/hooks/pre-commit", "#!/bin/sh\nsteal\n");
+            }
+            succeed(call)
+        });
+
+        assert_eq!(
+            report.outcome,
+            review_did_not_happen(ReviewFailure::RepositorySettingsChanged(vec![
+                "hooks/pre-commit".to_owned()
+            ])),
+            "{role}"
+        );
+        assert_eq!(
+            report.recorded("verdict.txt"),
+            "review_did_not_happen: repository_settings_changed\nhooks/pre-commit"
+        );
+        assert_eq!(report.has_run("reviewer-1"), role == "reviewer-1");
+    }
+}
+
+#[test]
+fn work_that_cannot_be_read_was_not_reviewed() {
+    let repository = new_repository();
+
+    let report = run(repository.path(), settings_for(1, 1), |call| {
+        if call.role == "implementer-1" {
+            // A repository without commits cannot be in a snapshot.
+            fs::create_dir(call.task.cwd.join("new")).unwrap();
+            let status = Command::new("git")
+                .args(["init", "--quiet", "new"])
+                .current_dir(&call.task.cwd)
+                .status();
+            assert!(status.unwrap().success());
+        }
+        succeed(call)
+    });
+
+    assert_eq!(
+        report.outcome,
+        review_did_not_happen(ReviewFailure::ProjectNotReadable(
+            SnapshotError::NotReadable {
+                path: "new/".to_owned()
+            }
+        ))
+    );
+    assert!(!report.has_run("reviewer-1"));
+}
+
+#[test]
 fn a_diff_that_imitates_the_marks_stays_inside_them() {
     let repository = new_repository();
 
@@ -1003,7 +1057,9 @@ fn a_third_snapshot_that_fails_is_never_an_approval() {
 
     assert_eq!(
         report.outcome,
-        RunOutcome::Failed(RunFailure::Snapshot(SnapshotError::NotAGitRepository))
+        review_did_not_happen(ReviewFailure::ProjectNotReadable(
+            SnapshotError::NotAGitRepository
+        ))
     );
 }
 

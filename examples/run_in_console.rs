@@ -560,6 +560,11 @@ fn outcome_text(outcome: &RunOutcome) -> String {
                 ReviewFailure::ReviewerChangedFiles => {
                     "os arquivos do projeto mudaram durante a revisão.".to_owned()
                 }
+                ReviewFailure::RepositorySettingsChanged(names) => settings_changed_text(names),
+                ReviewFailure::ProjectNotReadable(error) => format!(
+                    "{}\nO que os agentes fizeram continua no projeto, sem revisão.",
+                    snapshot_error_text(error)
+                ),
             };
             format!("a revisão não aconteceu: {why}")
         }
@@ -590,16 +595,38 @@ fn run_failure_text(failure: &RunFailure) -> String {
             "uma parte do registro é um link ou não é do tipo esperado:\n{}",
             marked(item)
         ),
-        RunFailure::Snapshot(SnapshotError::NotAGitRepository) => {
-            "a pasta não está em um repositório Git.".to_owned()
-        }
-        RunFailure::Snapshot(SnapshotError::GitFailed { detail }) => {
-            format!("o Git falhou:\n{}", marked(detail))
-        }
+        RunFailure::Snapshot(error) => snapshot_error_text(error),
         RunFailure::EmptyPlan => "o orquestrador respondeu sem um plano.".to_owned(),
         RunFailure::Agent(failure) => agent_failure_text(failure),
         RunFailure::Other(reason) => format!("erro interno:\n{}", marked(reason)),
     }
+}
+
+fn snapshot_error_text(error: &SnapshotError) -> String {
+    match error {
+        SnapshotError::NotAGitRepository => "a pasta não está em um repositório Git.".to_owned(),
+        SnapshotError::NotReadable { path } => format!(
+            "não foi possível ler um item do projeto. Feche o programa que o usa, ou apague o item se \
+             ele não for seu:\n{}",
+            marked(path)
+        ),
+        SnapshotError::UnsafeFilter { setting } => format!(
+            "a configuração do repositório manda o Git rodar um comando em cada arquivo. Confira esta \
+             opção com `git config --local --list` e remova-a se não for sua:\n{}",
+            marked(setting)
+        ),
+        SnapshotError::SettingsChanged { settings } => settings_changed_text(settings),
+        SnapshotError::Cancelled => "foi cancelada.".to_owned(),
+        SnapshotError::GitFailed { detail } => format!("o Git falhou:\n{}", marked(detail)),
+    }
+}
+
+fn settings_changed_text(names: &[String]) -> String {
+    format!(
+        "a configuração do repositório, dentro de .git, mudou durante a execução. Ela pode esconder \
+         mudanças ou rodar comandos no próximo commit. Confira antes de usar o Git:\n{}",
+        marked(&names.join("\n"))
+    )
 }
 
 fn agent_failure_text(failure: &AgentFailure) -> String {
@@ -1018,6 +1045,14 @@ mod tests {
             not_reviewed(ReviewFailure::ReviewerFailed(vec![boom()])),
             not_reviewed(ReviewFailure::ReviewerChangedFiles),
             not_reviewed(ReviewFailure::DiffTooLarge),
+            not_reviewed(ReviewFailure::RepositorySettingsChanged(vec![
+                "hooks/pre-commit\u{1b}".to_owned(),
+            ])),
+            not_reviewed(ReviewFailure::ProjectNotReadable(
+                SnapshotError::NotReadable {
+                    path: "a.db\u{1b}".to_owned(),
+                },
+            )),
             RunOutcome::NothingChanged,
             RunOutcome::Stopped,
             RunOutcome::Failed(boom().into()),
@@ -1041,7 +1076,7 @@ mod tests {
 
     #[test]
     fn tells_why_a_review_did_not_happen() {
-        let texts: Vec<String> = every_outcome()[2..6].iter().map(outcome_text).collect();
+        let texts: Vec<String> = every_outcome()[2..8].iter().map(outcome_text).collect();
 
         assert!(
             texts
@@ -1053,6 +1088,9 @@ mod tests {
         assert!(texts[2].contains("mudaram"), "{}", texts[2]);
         assert!(texts[3].contains("400 KB"), "{}", texts[3]);
         assert!(texts[3].contains("changes.diff"), "{}", texts[3]);
+        assert!(texts[4].contains("hooks/pre-commit"), "{}", texts[4]);
+        assert!(texts[5].contains("a.db"), "{}", texts[5]);
+        assert!(texts[5].contains("continua no projeto"), "{}", texts[5]);
     }
 
     #[test]
@@ -1064,6 +1102,20 @@ mod tests {
             (SettingsError::NoImplementer.into(), "um implementador"),
             (SettingsError::NoReviewer.into(), "um revisor"),
             (SnapshotError::NotAGitRepository.into(), "repositório Git"),
+            (
+                SnapshotError::NotReadable {
+                    path: "a.db".to_owned(),
+                }
+                .into(),
+                "a.db",
+            ),
+            (
+                SnapshotError::UnsafeFilter {
+                    setting: "filter.x.clean".to_owned(),
+                }
+                .into(),
+                "filter.x.clean",
+            ),
             (RunFailure::EmptyPlan, "sem um plano"),
             (
                 record(RecordError::Replaced { item: item() }),
@@ -1098,8 +1150,8 @@ mod tests {
     fn only_approved_and_nothing_changed_succeed() {
         let codes: Vec<u8> = every_outcome().iter().map(exit_code).collect();
 
-        // Approved, rejected, the four reviews that did not happen, nothing changed, stopped, failed.
-        assert_eq!(codes, [0, 1, 1, 1, 1, 1, 0, 1, 1]);
+        // Approved, rejected, the six reviews that did not happen, nothing changed, stopped, failed.
+        assert_eq!(codes, [0, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1]);
     }
 
     fn answered_with(answer: &'static str, typed_before: &[&str]) -> (Decision, String) {

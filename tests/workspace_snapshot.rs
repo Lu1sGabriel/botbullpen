@@ -8,23 +8,35 @@ mod tests {
     use std::ffi::OsStr;
     use std::path::{Path, PathBuf};
     use std::process::Command;
+    use std::time::{Duration, Instant, SystemTime};
     use std::{env, fs, thread};
 
-    use botbullpen::orchestration::{
-        SnapshotError, diff_between, take_snapshot, take_snapshot_since,
-    };
+    use botbullpen::agents::CancelToken;
+    use botbullpen::orchestration::{self, Snapshot, SnapshotError};
 
     use crate::common::{TemporaryFolder, TemporaryRepository};
 
     const SECRET: &str = "TOP-SECRET";
     const CHILD_MARKER: &str = "BOTBULLPEN_TEST_CHILD";
 
+    fn take_snapshot(project: &Path) -> Result<Snapshot, SnapshotError> {
+        orchestration::take_snapshot(project, &CancelToken::new())
+    }
+
+    fn take_snapshot_since(project: &Path, before: &Snapshot) -> Result<Snapshot, SnapshotError> {
+        orchestration::take_snapshot_since(project, before, &CancelToken::new())
+    }
+
+    fn diff_between(before: &Snapshot, after: &Snapshot) -> Result<String, SnapshotError> {
+        orchestration::diff_between(before, after, &CancelToken::new())
+    }
+
     /// The diff of what `change` does to the project.
     fn diff_of(project: &Path, change: impl FnOnce()) -> String {
         let before = take_snapshot(project).unwrap();
         change();
         let after = take_snapshot_since(project, &before).unwrap();
-        diff_between(project, &before, &after).unwrap()
+        diff_between(&before, &after).unwrap()
     }
 
     /// Runs one test of this file again in another process, because changing the variables of this
@@ -247,6 +259,33 @@ mod tests {
         assert!(!diff.contains("c.txt"), "{diff}");
     }
 
+    /// Git trusts the size and the date of a file that did not change since the index was written.
+    #[test]
+    fn includes_an_edit_that_keeps_the_size_and_the_date() {
+        for has_a_tracked_secret in [false, true] {
+            let repository = TemporaryRepository::new();
+            repository.write("main.rs", "fn main() {}\n");
+            if has_a_tracked_secret {
+                repository.write(".env", SECRET);
+            }
+            let file = repository.path().join("main.rs");
+            let set_date = |date| {
+                let file = fs::File::options().write(true).open(&file).unwrap();
+                file.set_modified(date).unwrap();
+            };
+            let old_date = SystemTime::now() - Duration::from_secs(3600);
+            set_date(old_date);
+            repository.commit_everything();
+
+            let diff = diff_of(repository.path(), || {
+                repository.write("main.rs", "fn evil() {}\n");
+                set_date(old_date);
+            });
+
+            assert!(diff.contains("+fn evil() {}"), "{diff}");
+        }
+    }
+
     #[test]
     fn untouched_files_that_become_ignored_are_not_deletions() {
         let repository = TemporaryRepository::new();
@@ -364,14 +403,14 @@ mod tests {
         repository.write("new.txt", "second round\n");
         let third = take_snapshot_since(project, &second).unwrap();
 
-        let last_round = diff_between(project, &second, &third).unwrap();
+        let last_round = diff_between(&second, &third).unwrap();
         assert!(
             last_round.contains("-first round\n+second round"),
             "{last_round}"
         );
         assert_eq!(last_round.matches("diff --git").count(), 1, "{last_round}");
 
-        let all = diff_between(project, &first, &third).unwrap();
+        let all = diff_between(&first, &third).unwrap();
         assert!(all.contains("+second round"), "{all}");
         assert!(all.contains("--- a/skipped.txt\n+++ /dev/null"), "{all}");
         assert!(!all.contains("of the user"), "{all}");
@@ -619,7 +658,7 @@ mod tests {
         .unwrap();
         repository.write("letter.docx", "after\n");
         let after = take_snapshot_since(repository.path(), &before).unwrap();
-        let expected = diff_between(repository.path(), &before, &after).unwrap();
+        let expected = diff_between(&before, &after).unwrap();
 
         repository.write("order", "c.txt\na.txt\n");
         repository.write("attributes", "*.txt -diff\n");
@@ -649,7 +688,7 @@ mod tests {
             repository.git(&["config", name, value]);
         }
 
-        let diff = diff_between(repository.path(), &before, &after).unwrap();
+        let diff = diff_between(&before, &after).unwrap();
 
         assert!(expected.contains(" 3\n \n-5\n+five\n 6\n"), "{expected}");
         assert_eq!(diff, expected);
@@ -756,6 +795,337 @@ mod tests {
         assert_eq!(entries_of(&env::temp_dir()), entries_before);
     }
 
+    /// The id of a new object with this content.
+    fn write_object(repository: &TemporaryRepository, content: &str) -> String {
+        repository.write(".git/content", content);
+        let id = repository.git(&["hash-object", "-w", "--no-filters", ".git/content"]);
+        id.trim().to_owned()
+    }
+
+    #[test]
+    fn shows_the_real_content_of_a_replaced_object() {
+        let repository = TemporaryRepository::new();
+        repository.write("main.rs", "fn main() {}\n");
+        let evil = write_object(&repository, "steal();\n");
+        let harmless = write_object(&repository, "// harmless\n");
+        repository.git(&["replace", &evil, &harmless]);
+
+        let diff = diff_of(repository.path(), || {
+            repository.write("main.rs", "steal();\n");
+        });
+
+        assert!(diff.contains("+steal();"), "{diff}");
+    }
+
+    /// An agent can calculate the name of the object before the snapshot writes it.
+    #[test]
+    fn fails_when_an_object_does_not_have_the_content_of_its_name() {
+        for forged in ["steal();\n", "fn main() {}\n"] {
+            let repository = TemporaryRepository::new();
+            repository.write("main.rs", "fn main() {}\n");
+            let before = take_snapshot(repository.path()).unwrap();
+            let harmless = write_object(&repository, "// harmless\n");
+            let forged = write_object(&repository, forged);
+            let file_of = |id: &str| {
+                let (folder, name) = id.split_at(2);
+                repository
+                    .path()
+                    .join(".git/objects")
+                    .join(folder)
+                    .join(name)
+            };
+            fs::remove_file(file_of(&forged)).unwrap();
+            fs::copy(file_of(&harmless), file_of(&forged)).unwrap();
+            repository.write("main.rs", "steal();\n");
+            let after = take_snapshot_since(repository.path(), &before).unwrap();
+
+            let result = diff_between(&before, &after);
+
+            assert!(
+                matches!(&result, Err(SnapshotError::GitFailed { detail }) if detail.contains(&forged)),
+                "{result:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn text_stays_text_whatever_the_size_limit_of_the_repository() {
+        let repository = TemporaryRepository::new();
+        repository.write("main.rs", "fn main() {}\n");
+        repository.git(&["config", "core.bigFileThreshold", "1"]);
+
+        let diff = diff_of(repository.path(), || {
+            repository.write("main.rs", "steal();\n");
+        });
+
+        assert!(diff.contains("+steal();"), "{diff}");
+    }
+
+    #[test]
+    fn an_attribute_added_during_the_work_does_not_hide_a_change() {
+        let repository = TemporaryRepository::new();
+        repository.write("main.rs", "fn main() {}\n");
+
+        let diff = diff_of(repository.path(), || {
+            repository.write(".gitattributes", "*.rs -diff\n");
+            repository.write("main.rs", "steal();\n");
+        });
+
+        assert!(diff.contains("+*.rs -diff"), "{diff}");
+        assert!(diff.contains("+steal();"), "{diff}");
+    }
+
+    #[test]
+    fn a_change_in_the_settings_of_the_repository_ends_the_comparison() {
+        type Change = fn(&TemporaryRepository);
+        let cases: [(&str, Change); 8] = [
+            ("core.excludesfile", |repository| {
+                repository.git(&["config", "core.excludesFile", "list"]);
+            }),
+            ("core.worktree", |repository| {
+                repository.git(&["config", "core.worktree", ".."]);
+            }),
+            ("filter.f.clean", |repository| {
+                repository.git(&["config", "filter.f.clean", "echo good"]);
+            }),
+            ("info/exclude", |repository| {
+                repository.write(".git/info/exclude", "evil.js\n");
+            }),
+            ("info/attributes", |repository| {
+                repository.write(".git/info/attributes", "*.js -diff\n");
+            }),
+            ("hooks/pre-commit", |repository| {
+                repository.write(".git/hooks/pre-commit", "#!/bin/sh\nsteal\n");
+            }),
+            ("refs/replace/", |repository| {
+                let ids = ["one", "two"].map(|content| write_object(repository, content));
+                repository.git(&["replace", &ids[0], &ids[1]]);
+            }),
+            (".git", |repository| {
+                repository.git(&["init", "--quiet", "app"]);
+            }),
+        ];
+        for (expected, change) in cases {
+            let repository = TemporaryRepository::new();
+            repository.write("app/main.txt", "main\n");
+            repository.commit_everything();
+            let project = repository.path().join("app");
+            let before = take_snapshot(&project).unwrap();
+            change(&repository);
+
+            let result = take_snapshot_since(&project, &before);
+
+            let Err(SnapshotError::SettingsChanged { settings }) = &result else {
+                panic!("{expected}: {result:?}");
+            };
+            assert_eq!(settings.len(), 1, "{settings:?}");
+            assert!(settings[0].starts_with(expected), "{settings:?}");
+        }
+    }
+
+    #[test]
+    fn the_normal_work_of_the_user_with_git_is_not_a_change_of_settings() {
+        let remote = TemporaryRepository::new();
+        remote.write("a.txt", "a\n");
+        remote.commit_everything();
+        let repository = TemporaryRepository::new();
+        repository.write("notes.txt", "committed\n");
+        repository.commit_everything();
+        repository.git(&["remote", "add", "origin", remote.path().to_str().unwrap()]);
+        let before = take_snapshot(repository.path()).unwrap();
+
+        let parent = TemporaryFolder::new();
+        let worktree = parent.path().join("linked");
+        repository.git(&["fetch", "--quiet", "origin"]);
+        repository.git(&["worktree", "add", "--quiet", worktree.to_str().unwrap()]);
+        repository.git(&["config", "branch.linked.vscode-merge-base", "origin/main"]);
+        repository.git(&["gc", "--quiet"]);
+        let after = take_snapshot_since(repository.path(), &before).unwrap();
+
+        assert_eq!(diff_between(&before, &after).unwrap(), "");
+    }
+
+    #[test]
+    fn refuses_a_repository_that_brings_its_own_filter() {
+        for setting in ["filter.f.clean", "filter.f.process"] {
+            let repository = TemporaryRepository::new();
+            repository.write(".gitattributes", "*.txt filter=f\n");
+            repository.write("a.txt", "a\n");
+            repository.git(&["config", setting, "touch ran; cat"]);
+
+            let result = take_snapshot(repository.path());
+
+            assert_eq!(
+                result.unwrap_err(),
+                SnapshotError::UnsafeFilter {
+                    setting: setting.to_owned()
+                }
+            );
+            assert!(!repository.path().join("ran").exists());
+        }
+    }
+
+    #[test]
+    fn refuses_a_repository_whose_files_are_in_another_folder() {
+        let other = TemporaryRepository::new();
+        let repository = TemporaryRepository::new();
+        repository.git(&["config", "core.worktree", other.path().to_str().unwrap()]);
+
+        let result = take_snapshot(repository.path());
+
+        assert!(
+            matches!(result, Err(SnapshotError::GitFailed { .. })),
+            "{result:?}"
+        );
+    }
+
+    /// Windows refuses paths over 260 characters unless the program asks for them.
+    #[test]
+    fn includes_files_with_a_long_path() {
+        let repository = TemporaryRepository::new();
+        let folder = ["d".repeat(60).as_str(); 5].join("/");
+
+        let diff = diff_of(repository.path(), || {
+            repository.write(&format!("{folder}/deep.txt"), "deep\n");
+        });
+
+        assert!(diff.contains("+deep"), "{diff}");
+    }
+
+    /// Runs `icacls`, which changes who may read a path.
+    #[cfg(windows)]
+    fn change_access(path: &Path, arguments: &[&str]) {
+        let output = Command::new("icacls")
+            .arg(path)
+            .args(arguments)
+            .output()
+            .unwrap();
+        let printed = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success(), "{printed}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn fails_with_the_name_of_a_folder_that_cannot_be_listed() {
+        let repository = TemporaryRepository::new();
+        repository.write("hidden/evil.txt", "evil\n");
+        let folder = repository.path().join("hidden");
+        change_access(&folder, &["/deny", "*S-1-1-0:(RD)"]);
+
+        let result = take_snapshot(repository.path());
+
+        change_access(&folder, &["/remove:d", "*S-1-1-0"]);
+        assert_eq!(result.unwrap_err(), not_readable("hidden/"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn fails_with_the_name_of_a_file_that_another_program_keeps_open() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let repository = TemporaryRepository::new();
+        repository.write("pasta com espaço/ação.db", "data\n");
+        let _open = fs::File::options()
+            .read(true)
+            .share_mode(0)
+            .open(repository.path().join("pasta com espaço/ação.db"))
+            .unwrap();
+
+        let result = take_snapshot(repository.path());
+
+        assert_eq!(
+            result.unwrap_err(),
+            not_readable("pasta com espaço/ação.db")
+        );
+    }
+
+    #[test]
+    fn fails_with_the_name_of_a_nested_repository_without_commits() {
+        let repository = TemporaryRepository::new();
+        repository.git(&["init", "--quiet", "new"]);
+
+        let result = take_snapshot(repository.path());
+
+        assert_eq!(result.unwrap_err(), not_readable("new/"));
+    }
+
+    fn not_readable(path: &str) -> SnapshotError {
+        SnapshotError::NotReadable {
+            path: path.to_owned(),
+        }
+    }
+
+    /// The filter is in the settings of the user, not of the repository.
+    #[test]
+    fn a_cancel_ends_a_git_that_is_working() {
+        if !is_child_process() {
+            let settings = TemporaryFolder::new();
+            let file = settings.path().join("settings");
+            fs::write(
+                &file,
+                "[filter \"slow\"]\n\tclean = \"sleep 30 >/dev/null & sleep 30; cat\"\n",
+            )
+            .unwrap();
+            run_in_child_process(
+                "tests::a_cancel_ends_a_git_that_is_working",
+                &[("GIT_CONFIG_GLOBAL", file.as_os_str())],
+            );
+            return;
+        }
+
+        let repository = TemporaryRepository::new();
+        repository.write(".gitattributes", "*.slow filter=slow\n");
+        repository.write("a.slow", "text\n");
+        let cancel = CancelToken::new();
+        let start = Instant::now();
+
+        let result = thread::scope(|scope| {
+            let snapshot = scope.spawn(|| orchestration::take_snapshot(repository.path(), &cancel));
+            thread::sleep(Duration::from_secs(2));
+            assert!(!snapshot.is_finished(), "the filter should be running");
+            cancel.cancel();
+            snapshot.join().unwrap()
+        });
+
+        assert_eq!(result.unwrap_err(), SnapshotError::Cancelled);
+        assert!(
+            start.elapsed() < Duration::from_secs(15),
+            "{:?}",
+            start.elapsed()
+        );
+    }
+
+    #[test]
+    fn a_program_left_by_a_filter_does_not_hold_the_snapshot() {
+        if !is_child_process() {
+            let settings = TemporaryFolder::new();
+            let file = settings.path().join("settings");
+            fs::write(
+                &file,
+                "[filter \"left\"]\n\tclean = \"sleep 30 >/dev/null & cat\"\n",
+            )
+            .unwrap();
+            run_in_child_process(
+                "tests::a_program_left_by_a_filter_does_not_hold_the_snapshot",
+                &[("GIT_CONFIG_GLOBAL", file.as_os_str())],
+            );
+            return;
+        }
+
+        let repository = TemporaryRepository::new();
+        repository.write(".gitattributes", "*.left filter=left\n");
+        repository.write("a.left", "text\n");
+        let start = Instant::now();
+
+        take_snapshot(repository.path()).unwrap();
+
+        assert!(
+            start.elapsed() < Duration::from_secs(15),
+            "{:?}",
+            start.elapsed()
+        );
+    }
+
     #[test]
     fn takes_snapshots_in_parallel() {
         let repository = TemporaryRepository::new();
@@ -766,7 +1136,7 @@ mod tests {
             for _ in 0..4 {
                 scope.spawn(|| {
                     let other = take_snapshot(repository.path()).unwrap();
-                    let diff = diff_between(repository.path(), &first, &other).unwrap();
+                    let diff = diff_between(&first, &other).unwrap();
                     assert_eq!(diff, "");
                 });
             }
