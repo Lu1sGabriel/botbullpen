@@ -101,7 +101,8 @@ Separado do núcleo para os testes dele não compilarem o Bevy (ADR 0003).
 - `Answered::Allowed` diz que a resposta foi entregue, não que a ação foi permitida: um `PermissionEnded` com o
   mesmo `id` ainda pode vir, e então nada foi permitido.
 - `when_to_allow` diz o que falta para "Permitir": a tela usa para a dica do botão e para acordar na hora certa.
-- O que a janela precisa cumprir, porque a fila não tem como conferir (cumprido em `screen/permission_card.rs`):
+- O que a janela precisa cumprir, porque a fila não tem como conferir (cumprido em `screen/permission_card.rs` e
+  `screen/mouse_clicks_on_allow.rs`):
   - `hidden` quando a janela perde o foco ou é minimizada, quando há um diálogo aberto e quando o pedido deixa de
     ser desenhado (outro painel ou aba). `visible_again` só quando nada disso vale mais; pode ser a cada quadro.
     Entre os dois, nenhum pedido pode ser permitido, nem um que chegue depois, mas "Negar" funciona. A fila nova

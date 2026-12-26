@@ -30,6 +30,8 @@ textos.
 - `person_messages.rs`: as mensagens de uma pessoa. Só as que aparecem são montadas.
 - `person_adjustments.rs`: agente, modelo e instruções de um papel. Durante a execução, só leitura.
 - `permission_card.rs`: o pedido de permissão. `request_rows.rs` diz onde cada linha dele quebra, uma vez por largura.
+- `mouse_clicks_on_allow.rs`: o que o mouse fez com "Permitir", e contra qual cartão isso é julgado. É a única entrada que
+  pode permitir algo.
 - `scroll_keys.rs`: a rolagem pelo teclado, que o egui não tem.
 - `dialogs.rs`: o aviso da primeira execução e o fechamento durante uma execução.
 - `agent_text.rs`: o único desenho de um texto de fora.

@@ -14,6 +14,7 @@ mod dialogs;
 mod drawn_screen;
 mod frame_alarm;
 mod living_office;
+mod mouse_clicks_on_allow;
 mod notice_strip;
 mod office_map;
 mod office_people;

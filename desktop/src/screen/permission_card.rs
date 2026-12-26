@@ -2,12 +2,8 @@
 //!
 //! It is the most sober part of the window: nothing in it moves, and the words of the agent are always in their own
 //! boxes. The rules of a click are in [`PermissionQueue`](crate::permission_queue::PermissionQueue). What only the
-//! screen can know is here:
-//!
-//! - whether the last row of the text is really on the screen;
-//! - that a click came from the mouse. For egui, "Permitir" is only a place and not a button, because its clicks can
-//!   also come from the keyboard or from an accessibility tool. Only the events of the mouse count;
-//! - what the user was looking at when the button of the mouse went down: the card of the frame before.
+//! screen can know is whether the last row of the text is really on it, which is here, and what the mouse did with
+//! "Permitir", which is in [`mouse_clicks_on_allow`](super::mouse_clicks_on_allow).
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -22,6 +18,7 @@ use botbullpen::orchestration::Role;
 use botbullpen::presentation::CUT_MARK;
 
 use super::UserAction;
+use super::mouse_clicks_on_allow::LastCard;
 use super::person_messages::messages;
 use super::pixel_frame::{FRAME_WIDTH, FrameColors, PixelButton, pixel_frame};
 use super::request_rows::{RequestRows, RowText};
@@ -107,98 +104,7 @@ pub(super) fn card_below_messages(
         actions.push(UserAction::Deny(id));
     }
     let allow = allow_place(&mut ui, allow, when, tokens);
-    LastCard {
-        request: id,
-        frame: ui.ctx().cumulative_frame_nr(),
-        allow: allow.rect.intersect(ui.clip_rect()),
-        is_enabled: when == WhenToAllow::Now,
-    }
-    .keep(&ui);
-}
-
-/// What the mouse did with "Permitir".
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum AllowInput {
-    Press,
-    Release,
-    /// The button went up in another place, or the press does not count anymore.
-    Cancel,
-}
-
-/// Every press and release of the primary button in one frame, in the order in which they happened: a slow frame
-/// brings both together. Without an event of the mouse there is nothing, whatever the keyboard did.
-///
-/// A touch also comes as events of a mouse. It is not one, so its frame only cancels.
-fn allow_inputs(events: &[Event], is_on_button: impl Fn(Pos2) -> bool) -> Vec<AllowInput> {
-    if events
-        .iter()
-        .any(|event| matches!(event, Event::Touch { .. }))
-    {
-        return vec![AllowInput::Cancel];
-    }
-    events
-        .iter()
-        .filter_map(|event| match *event {
-            Event::PointerButton {
-                pos,
-                button: PointerButton::Primary,
-                pressed,
-                ..
-            } => Some(match (is_on_button(pos), pressed) {
-                (true, true) => AllowInput::Press,
-                (true, false) => AllowInput::Release,
-                (false, _) => AllowInput::Cancel,
-            }),
-            Event::PointerGone => Some(AllowInput::Cancel),
-            _ => None,
-        })
-        .collect()
-}
-
-/// The card of the frame before, which is what the user was looking at when the events of this frame happened.
-#[derive(Clone, Copy)]
-struct LastCard {
-    request: PermissionId,
-    frame: u64,
-    /// Where "Permitir" was, only the part that could be seen.
-    allow: Rect,
-    is_enabled: bool,
-}
-
-impl LastCard {
-    fn place() -> Id {
-        Id::new("last permission card")
-    }
-
-    /// `None` when the frame before had no card.
-    fn take(ui: &Ui) -> Option<Self> {
-        let last = ui.data_mut(|data| data.remove_temp::<Option<Self>>(Self::place()))??;
-        (last.frame + 1 == ui.ctx().cumulative_frame_nr()).then_some(last)
-    }
-
-    fn keep(self, ui: &Ui) {
-        ui.data_mut(|data| data.insert_temp(Self::place(), Some(self)));
-    }
-
-    /// Always about the request that was drawn, also if another one is the current now. Then they decide nothing.
-    fn inputs(&self, ui: &Ui) -> Vec<UserAction> {
-        let is_on_button = |position: Pos2| {
-            let layer = ui.ctx().layer_id_at(position);
-            self.is_enabled
-                && self.allow.contains(position)
-                && layer.is_none_or(|layer| layer == ui.layer_id())
-        };
-        // A copy, because the closure asks egui, which waits forever for itself inside of `input`.
-        let events = ui.input(|input| input.events.clone());
-        allow_inputs(&events, is_on_button)
-            .into_iter()
-            .map(|input| match input {
-                AllowInput::Press => UserAction::PressAllow(self.request),
-                AllowInput::Release => UserAction::ReleaseAllow(self.request),
-                AllowInput::Cancel => UserAction::CancelAllow,
-            })
-            .collect()
-    }
+    LastCard::keep(&ui, id, allow.rect, when == WhenToAllow::Now);
 }
 
 /// Everything in the card, laid out before anything is drawn: the text of the agent takes what is left, so the buttons
@@ -618,95 +524,9 @@ fn allow_place(ui: &mut Ui, place: Rect, when: WhenToAllow, tokens: &Tokens) -> 
 
 #[cfg(test)]
 mod tests {
-    use bevy_egui::egui::{Modifiers, TouchDeviceId, TouchId, TouchPhase};
-
     use super::*;
     use crate::clean_text::CleanText;
     use crate::screen::drawn_screen::DrawnScreen;
-
-    const BUTTON: Rect = Rect::from_min_max(pos2(100.0, 100.0), pos2(200.0, 130.0));
-    const ON: Pos2 = pos2(150.0, 110.0);
-    const OFF: Pos2 = pos2(50.0, 110.0);
-
-    fn mouse(button: PointerButton, pos: Pos2, pressed: bool) -> Event {
-        Event::PointerButton {
-            pos,
-            button,
-            pressed,
-            modifiers: Modifiers::NONE,
-        }
-    }
-
-    fn inputs(events: &[Event]) -> Vec<AllowInput> {
-        allow_inputs(events, |position| BUTTON.contains(position))
-    }
-
-    #[test]
-    fn each_event_of_the_primary_button_counts_in_its_order() {
-        use AllowInput::{Cancel, Press, Release};
-        let primary = |pos, pressed| mouse(PointerButton::Primary, pos, pressed);
-        assert_eq!(inputs(&[primary(ON, true)]), [Press]);
-        assert_eq!(inputs(&[primary(ON, false)]), [Release]);
-        assert_eq!(inputs(&[primary(OFF, true)]), [Cancel]);
-        assert_eq!(inputs(&[primary(OFF, false)]), [Cancel]);
-        // A slow frame.
-        assert_eq!(
-            inputs(&[primary(ON, true), primary(ON, false)]),
-            [Press, Release]
-        );
-        assert_eq!(
-            inputs(&[primary(OFF, true), primary(ON, false)]),
-            [Cancel, Release]
-        );
-        assert_eq!(
-            inputs(&[primary(ON, true), primary(OFF, false)]),
-            [Press, Cancel]
-        );
-        assert_eq!(
-            inputs(&[primary(ON, true), Event::PointerGone, primary(ON, false)]),
-            [Press, Cancel, Release]
-        );
-    }
-
-    #[test]
-    fn nothing_else_is_an_event_of_the_primary_button() {
-        assert_eq!(inputs(&[]), []);
-        let key = |key| Event::Key {
-            key,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: Modifiers::NONE,
-        };
-        let events = [
-            Event::PointerMoved(ON),
-            key(Key::Enter),
-            key(Key::Space),
-            Event::Text(" ".to_owned()),
-            mouse(PointerButton::Secondary, ON, true),
-            mouse(PointerButton::Secondary, ON, false),
-            mouse(PointerButton::Middle, ON, true),
-        ];
-        assert_eq!(inputs(&events), []);
-    }
-
-    #[test]
-    fn a_touch_is_not_a_click_of_the_mouse() {
-        let touch = Event::Touch {
-            device_id: TouchDeviceId(1),
-            id: TouchId(1),
-            phase: TouchPhase::Start,
-            pos: ON,
-            force: None,
-        };
-        let press = mouse(PointerButton::Primary, ON, true);
-        let release = mouse(PointerButton::Primary, ON, false);
-        assert_eq!(
-            inputs(&[touch.clone(), press.clone(), release.clone()]),
-            [AllowInput::Cancel]
-        );
-        assert_eq!(inputs(&[press, release, touch]), [AllowInput::Cancel]);
-    }
 
     /// The rows are counted by characters. One that is wider, or that the font does not have, would push the end of a
     /// row out of the box.
