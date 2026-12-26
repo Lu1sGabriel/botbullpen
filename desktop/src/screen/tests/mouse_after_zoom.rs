@@ -366,7 +366,12 @@ fn a_mouse_that_was_covered_during_the_change_still_clicks_where_it_is() {
         (texts::ALLOW, Decision::Allow),
     ] {
         // The place has to be inside of the window before and after.
-        for (zoom, before) in [(1.2, 1.0), (1.0, 1.5)] {
+        for (zoom, before, is_covered_at_once) in [
+            (1.2, 1.0, false),
+            (1.2, 1.0, true),
+            (1.0, 1.5, false),
+            (1.0, 1.5, true),
+        ] {
             let mut probe = WindowWithAMouse::new();
             let _asked = probe.ask();
             probe.zoom_to(zoom);
@@ -377,7 +382,9 @@ fn a_mouse_that_was_covered_during_the_change_still_clicks_where_it_is() {
             window.frames(5);
             let asked = window.ask();
             window.move_to(place);
-            window.frames(1);
+            if !is_covered_at_once {
+                window.frames(1);
+            }
             window.cover_the_mouse();
             window.zoom_to(zoom);
             window.resize(LEAST_WINDOW.x, LEAST_WINDOW.y, 1.0);
@@ -385,7 +392,8 @@ fn a_mouse_that_was_covered_during_the_change_still_clicks_where_it_is() {
             window.uncover_the_mouse();
             window.wait();
             window.click();
-            assert_eq!(asked.answer(), Some(answer), "{name}, {zoom}, {before}");
+            let case = format!("{name}, {zoom}, {before}, {is_covered_at_once}");
+            assert_eq!(asked.answer(), Some(answer), "{case}");
         }
     }
 }
