@@ -14,6 +14,7 @@ use super::panel_parts::{
     add_button, explanation, first_row, one_of, scrolling, text_field, title, warning,
 };
 use super::pixel_frame::PixelButton;
+use super::style_cards::one_of_the_styles;
 use super::theme::Tokens;
 use crate::office_state::{OfficeState, SettingsKeeping};
 use crate::texts;
@@ -88,6 +89,10 @@ fn appearance(ui: &mut Ui, office: &OfficeState, tokens: &Tokens, actions: &mut 
     title(ui, texts::MOVEMENT);
     if let Some(is_reduced) = one_of(ui, &MOVEMENTS, settings.reduce_motion, tokens) {
         actions.push(UserAction::ReduceMotion(is_reduced));
+    }
+    title(ui, texts::OFFICE_STYLE);
+    if let Some(style) = one_of_the_styles(ui, settings.office_style, tokens) {
+        actions.push(UserAction::ChangeOfficeStyle(style));
     }
 }
 

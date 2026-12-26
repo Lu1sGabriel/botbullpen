@@ -7,6 +7,7 @@ use botbullpen::agents::AgentKind;
 
 use super::*;
 use crate::office_state::{NoticeAction, SettingsTrouble};
+use crate::office_style::OfficeStyle;
 use crate::user_settings::ThemeChoice;
 
 fn panel() -> DrawnWindow {
@@ -64,6 +65,18 @@ fn the_appearance_changes_with_one_click() {
     let settings = window.window.office().settings();
     assert_eq!(settings.theme, ThemeChoice::System);
     assert!(!settings.reduce_motion);
+}
+
+/// Also during a run: it changes only the drawing.
+#[test]
+fn the_style_of_the_office_changes_with_one_click() {
+    let mut window = panel();
+    let style = |window: &mut DrawnWindow| window.window.office().settings().office_style;
+    assert_eq!(style(&mut window), OfficeStyle::Startup);
+    click_button(&mut window, texts::GAMER_STYLE);
+    assert_eq!(style(&mut window), OfficeStyle::GamerStudio);
+    click_button(&mut window, texts::CORPORATE_STYLE);
+    assert_eq!(style(&mut window), OfficeStyle::Corporate);
 }
 
 #[test]
@@ -126,6 +139,7 @@ fn during_a_run_the_paths_and_the_connectors_are_only_to_read() {
     let mut window = panel();
     window.window.start();
     window.window.act(UserAction::OpenSettings);
+    window.screen.window = vec2(1280.0, 1200.0);
     window.frame(Vec::new());
     window.frame(Vec::new());
     window.click(texts::SEARCH_FOR_THE_PROGRAM);

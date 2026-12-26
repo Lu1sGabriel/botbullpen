@@ -48,6 +48,10 @@ pub const DARK_THEME: &str = "Escuro";
 pub const MOVEMENT: &str = "Movimento";
 pub const WHOLE_MOVEMENT: &str = "Normal";
 pub const LESS_MOVEMENT: &str = "Menos movimento";
+pub const OFFICE_STYLE: &str = "Escritório";
+pub const STARTUP_STYLE: &str = "Startup";
+pub const CORPORATE_STYLE: &str = "Corporativo";
+pub const GAMER_STYLE: &str = "Estúdio gamer";
 pub const SEARCH_FOR_THE_PROGRAM: &str = "Procurar sozinho";
 pub const PROGRAMS_EXPLAINED: &str = "Vazio procura sozinho. Para usar outro, escreva o caminho completo do arquivo do programa, fora da pasta do \
      projeto.";

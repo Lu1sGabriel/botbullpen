@@ -41,6 +41,7 @@ mod scroll_keys;
 mod settings_panel;
 mod settings_saving;
 mod side_panel;
+mod style_cards;
 #[cfg(test)]
 mod tests;
 mod theme;
