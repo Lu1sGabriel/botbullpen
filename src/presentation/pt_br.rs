@@ -212,9 +212,10 @@ pub fn run_failure(failure: &RunFailure) -> Message {
         RunFailure::RelativeProjectPath => {
             Message::new("o caminho da pasta do projeto precisa ser completo.")
         }
-        RunFailure::BaselineOfAnotherProject => {
-            Message::new("o trabalho a corrigir é de outro projeto.")
-        }
+        RunFailure::BaselineOfAnotherProject => Message::new(
+            "o trabalho a corrigir é de outro projeto. Faça um pedido novo: nele, o que já está no \
+             projeto conta como seu e não é revisado.",
+        ),
         RunFailure::StagedBeforeCorrection(files) => Message::quoting(
             "os arquivos listados abaixo, em \"Os arquivos\", têm, no próximo commit, um conteúdo que ninguém aprovou.\n\
              Antes de mandar corrigir:\n\
@@ -573,7 +574,11 @@ mod tests {
             ),
             (RecordError::AnotherRun.into(), "outra execução", None),
             (RunFailure::EmptyPlan, "sem um plano", None),
-            (RunFailure::BaselineOfAnotherProject, "outro projeto", None),
+            (
+                RunFailure::BaselineOfAnotherProject,
+                "outro projeto. Faça um pedido novo",
+                None,
+            ),
             (
                 RunFailure::StagedBeforeCorrection(vec![item(), "b.rs".to_owned()]),
                 "ninguém aprovou",
