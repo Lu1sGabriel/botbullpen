@@ -111,6 +111,8 @@ const ORCHESTRATOR_WIDTH: i32 = 6;
 const IMPLEMENTER_WIDTH: i32 = 5;
 /// The part of each reviewer.
 const REVIEWER_DEPTH: i32 = 4;
+/// The first `x` and `y` after its corner. The office is never smaller than this.
+pub(super) const END_OF_THE_CORNER: i32 = ROOM_DEPTH + CORRIDOR_WIDTH;
 /// Where people walk in the corridor.
 const CORRIDOR_CORNER: Tile = Tile {
     x: ROOM_DEPTH,
@@ -234,7 +236,8 @@ fn review_desk(y: i32) -> Place {
         },
         desk: Tile { x: 0, y: y + 1 },
         chair: Tile { x: 1, y: y + 1 },
-        by_the_window: Tile { x: 0, y: y + 3 },
+        // Not right at the wall, where the decoration of the next reviewer would be in front.
+        by_the_window: Tile { x: 1, y: y + 3 },
         visitor: Tile { x: 2, y: y + 1 },
         decorations: [Some(Tile { x: 0, y }), None],
         window: Window {
@@ -252,7 +255,7 @@ fn review_desk(y: i32) -> Place {
 }
 
 /// The two arms of the corridor, as long as the rooms beside them. `right` is the end of the last room at the
-/// back, and `front` the one of the review room.
+/// back, and `front` the one of the review room, and none is before [`END_OF_THE_CORNER`].
 pub(super) fn corridor(right: i32, front: i32) -> [GridRect; 2] {
     let Tile { x, y } = CORRIDOR_CORNER;
     [

@@ -8,7 +8,8 @@ use botbullpen::orchestration::Role;
 use super::activity::{Activity, Errand};
 use super::facts::Situation;
 use super::floor_plan::{
-    Direction, GridPoint, GridRect, Place, RoomKind, Tile, Window, corridor, place_of,
+    Direction, END_OF_THE_CORNER, GridPoint, GridRect, Place, RoomKind, Tile, Window, corridor,
+    place_of,
 };
 use super::look::{Habit, Look, Pose, balloon_of, screen_of};
 use super::sky::Sky;
@@ -23,7 +24,8 @@ pub struct Scene {
     /// One for each role of the team, in the order in which they work, and also for who is leaving.
     pub stations: Vec<Station>,
     pub windows: Vec<Window>,
-    /// Of two things on the same tile, the last one is on top.
+    /// Of two things on the same tile, the last one is on top. For a chair and the person on it, see
+    /// [`ObjectKind::is_in_front_of_the_person`].
     pub objects: Vec<Object>,
     /// One for each role of the team, except while its room is built, and also who is leaving.
     pub characters: Vec<Character>,
@@ -34,6 +36,11 @@ pub struct Scene {
 }
 
 /// The walls are on the edges of the floor, not on tiles, and only the door opens them.
+///
+/// Only a wall with a [`Window`] may be tall: it is at the back, and nothing is behind it. Every other one, between
+/// two rooms or between a room and the corridor, has to be low, because it is in front of something: above about
+/// 24 pixels, with tiles of 32 x 16, it hides the desk behind it.
+/// The left side of the orchestrator is the only one at the back without a window, and it hides nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Room {
     pub kind: RoomKind,
@@ -93,6 +100,20 @@ pub enum ObjectKind {
     Bookshelf,
     Board,
     CoffeeMachine,
+}
+
+impl ObjectKind {
+    /// Which one is drawn last when a person is on the same tile, which only happens on a chair. The back of a chair
+    /// that faces away from the screen is in front of who sits on it, and of any other one it is behind.
+    #[must_use]
+    pub fn is_in_front_of_the_person(self) -> bool {
+        matches!(
+            self,
+            Self::Chair {
+                facing: Direction::NorthWest | Direction::NorthEast
+            }
+        )
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -166,7 +187,7 @@ pub(super) struct Occupant<'a> {
 }
 
 impl Occupant<'_> {
-    /// Who left did not do anything before that: a role only leaves between two runs.
+    /// The facts do not tell anymore how somebody who left ended the last run, so they look like who waits.
     fn shown_situation(&self) -> Situation {
         self.situation.unwrap_or(Situation::Waiting)
     }
@@ -304,8 +325,8 @@ pub(super) fn draw(occupants: &[Occupant], clock: Duration, sky: Sky) -> Scene {
         stations
             .iter()
             .map(|station: &Station| edge(station.area))
-            .max()
-            .unwrap_or_default()
+            // Without reviewers, the rooms end before the corridor does.
+            .fold(END_OF_THE_CORNER, i32::max)
     };
     let (width, depth) = (end_of(GridRect::right), end_of(GridRect::front));
     Scene {
@@ -326,12 +347,13 @@ pub(super) fn draw(occupants: &[Occupant], clock: Duration, sky: Sky) -> Scene {
     }
 }
 
-/// The reviewers share a room, which has the parts of all of them.
+/// The reviewers share a room, which has the parts of all of them. Any other room is always a new one, so nothing
+/// is searched for it.
 fn add_to_room(rooms: &mut Vec<Room>, place: &Place, walls: Option<GridRect>, is_locked: bool) {
-    if let Some(room) = rooms
-        .iter_mut()
+    let is_shared = place.room == RoomKind::Review;
+    if is_shared
         // It is one of the last ones.
-        .rfind(|room| room.kind == place.room)
+        && let Some(room) = rooms.iter_mut().rfind(|room| room.kind == RoomKind::Review)
     {
         room.floor = both(room.floor, place.area);
         room.walls = match (room.walls, walls) {

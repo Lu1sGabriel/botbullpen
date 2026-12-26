@@ -27,7 +27,7 @@ fn the_plan_of_the_smallest_team() {
         "oRRR.......",
         "dhvD.......",
         "dRRR..",
-        "wRRR..",
+        "RwRR..",
     ];
 
     assert_eq!(plan_in_text(&scene_of(1, 1)), plan.join("\n"));
@@ -122,6 +122,61 @@ fn every_path_goes_through_doors_and_over_free_floor() {
                 );
                 assert_free(&scene, &route, &format!("{} to {}", from.role, to.role));
             }
+        }
+    }
+}
+
+/// What is on one of these tiles is drawn over who stands behind it.
+#[test]
+fn nothing_is_right_in_front_of_who_stands_or_sits() {
+    for (implementers, reviewers) in teams() {
+        let scene = scene_of(implementers, reviewers);
+        for station in &scene.stations {
+            let own = place_of(station.role);
+            for Tile { x, y } in [own.chair, own.by_the_window, own.visitor] {
+                let in_front = [(x + 1, y), (x, y + 1), (x + 1, y + 1)];
+                for (x, y) in in_front {
+                    let tile = Tile { x, y };
+                    let hides = has_furniture(&scene, tile);
+                    assert!(!hides, "{} is behind {tile:?}", station.role);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn no_messenger_walks_over_who_waits() {
+    let scene = scene_of(4, 4);
+    let waiting: Vec<GridPoint> = scene
+        .stations
+        .iter()
+        .map(|station| place_of(station.role).by_the_window.into())
+        .collect();
+    for from in &scene.stations {
+        for to in &scene.stations {
+            let (own, other) = (place_of(from.role), place_of(to.role));
+            let route = Route::between((&own, own.chair), (&other, other.visitor));
+            for steps in 0..=route.length() {
+                let (point, _) = route.after(f64::from(steps));
+                let is_over =
+                    |place: &GridPoint| (place.x - point.x).abs() + (place.y - point.y).abs() < 0.5;
+                assert!(!waiting.iter().any(is_over), "{} to {}", from.role, to.role);
+            }
+        }
+    }
+}
+
+/// A settings file edited by hand can have it, although no run starts with such a team.
+#[test]
+fn a_team_without_anybody_has_no_negative_size() {
+    for (implementers, reviewers) in [(0, 0), (0, 2), (2, 0)] {
+        let scene = scene_of(implementers, reviewers);
+        let floors = scene.rooms.iter().map(|room| room.floor);
+        for part in floors.chain(scene.corridor) {
+            assert!(part.width >= 0 && part.depth >= 0, "{part:?}");
+            assert!(part.right() <= scene.bounds.right(), "{part:?}");
+            assert!(part.front() <= scene.bounds.front(), "{part:?}");
         }
     }
 }

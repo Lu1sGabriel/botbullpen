@@ -6,7 +6,7 @@
 //! The one who draws keeps an [`OfficeLife`] and calls [`update`](OfficeLife::update) in every frame:
 //!
 //! ```text
-//! let scene = life.update(OfficeFacts::of(&office), &Moment { now, time_of_day, is_minimized });
+//! let scene = life.update(OfficeFacts::of(&office, Timestamp::now()), &Moment { now, time_of_day, is_minimized });
 //! // draw the scene, and draw again after scene.next_frame
 //! ```
 

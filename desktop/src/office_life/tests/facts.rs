@@ -15,6 +15,7 @@ use crate::user_settings::UserSettings;
 
 const IMPLEMENTER: Role = Role::Implementer(1);
 const REVIEWER: Role = Role::Reviewer(1);
+const NOW: &str = "2026-12-26T12:00:00Z";
 const FIVE_HOUR_RENEWAL: &str = "2026-12-26T15:00:00Z";
 const WEEKLY_RENEWAL: &str = "2026-12-30T15:00:00Z";
 
@@ -63,15 +64,19 @@ fn end(office: &mut OfficeState, outcome: RunOutcome, verdicts: &[Verdict]) {
     })));
 }
 
+fn facts_of(office: &OfficeState) -> OfficeFacts {
+    OfficeFacts::of(office, NOW.parse().unwrap())
+}
+
 fn situation(office: &OfficeState, role: Role) -> Situation {
-    OfficeFacts::of(office).situation_of(role).unwrap()
+    facts_of(office).situation_of(role).unwrap()
 }
 
 #[test]
 fn follows_a_run_from_the_start_to_the_approval() {
     let mut office = running_office();
     assert_eq!(
-        OfficeFacts::of(&office),
+        facts_of(&office),
         OfficeFacts {
             is_running: true,
             ..waiting_team(1, 1)
@@ -90,7 +95,7 @@ fn follows_a_run_from_the_start_to_the_approval() {
         &[Verdict::Approved],
     );
 
-    let facts = OfficeFacts::of(&office);
+    let facts = facts_of(&office);
     assert!(!facts.is_running);
     assert_eq!(facts.outcome, Some(OutcomeKind::Approved));
     assert_eq!(facts.rejected_by, None);
@@ -131,7 +136,7 @@ fn the_first_reviewer_who_rejected_is_known() {
         &[Verdict::Approved, Verdict::Rejected, Verdict::Rejected],
     );
 
-    assert_eq!(OfficeFacts::of(&office).rejected_by, Some(2));
+    assert_eq!(facts_of(&office).rejected_by, Some(2));
 }
 
 #[test]
@@ -139,7 +144,7 @@ fn a_rejection_that_did_not_decide_the_outcome_does_not_count() {
     let mut office = running_office();
     end(&mut office, RunOutcome::Stopped, &[Verdict::Rejected]);
 
-    assert_eq!(OfficeFacts::of(&office).rejected_by, None);
+    assert_eq!(facts_of(&office).rejected_by, None);
 }
 
 #[test]
@@ -175,17 +180,15 @@ fn window(kind: WindowKind, used_percent: u8, renewal: Option<&str>) -> QuotaWin
     }
 }
 
-fn situation_after_limits(windows: Vec<QuotaWindow>) -> Situation {
+/// The implementer reached a limit, after telling these windows.
+fn office_out_of_usage(windows: Vec<QuotaWindow>) -> OfficeState {
     let mut office = running_office();
-    send(
-        &mut office,
-        IMPLEMENTER,
-        AgentEvent::Started { model: None },
-    );
+    let started = AgentEvent::Started { model: None };
+    send(&mut office, IMPLEMENTER, started);
     send(&mut office, IMPLEMENTER, AgentEvent::Quota(windows));
     let error = AgentError::LimitReached("no usage left".to_owned());
     send(&mut office, IMPLEMENTER, AgentEvent::Failed(error));
-    situation(&office, IMPLEMENTER)
+    office
 }
 
 #[test]
@@ -199,11 +202,38 @@ fn a_room_is_only_locked_by_a_weekly_limit_that_is_certain() {
         (vec![five_hour(100)], OutOfUsage),
         (vec![five_hour(100), weekly(99)], OutOfUsage),
         (vec![weekly(100)], OutOfWeeklyUsage),
-        (vec![five_hour(100), weekly(100)], OutOfWeeklyUsage),
+        (vec![five_hour(20), weekly(100)], OutOfWeeklyUsage),
+        // The core rounds 99.6% to 100, so the other one may be what stopped the agent.
+        (vec![five_hour(100), weekly(100)], OutOfUsage),
+        (vec![weekly(100), five_hour(100)], OutOfUsage),
+        // Both renew at the same moment, and only the one of five hours is used up.
+        (
+            vec![window(FiveHour, 100, Some(WEEKLY_RENEWAL)), weekly(99)],
+            OutOfUsage,
+        ),
         (vec![window(Weekly, 100, None)], OutOfUsage),
     ] {
         let name = format!("{windows:?}");
-        assert_eq!(situation_after_limits(windows), expected, "{name}");
+        let office = office_out_of_usage(windows);
+        assert_eq!(situation(&office, IMPLEMENTER), expected, "{name}");
+    }
+}
+
+#[test]
+fn the_room_opens_when_the_weekly_limit_renews() {
+    use Situation::{OutOfUsage, OutOfWeeklyUsage};
+    // The program stays open the whole time, and nothing else tells that the limit renewed.
+    let weekly = window(WindowKind::Weekly, 100, Some(WEEKLY_RENEWAL));
+    let office = office_out_of_usage(vec![weekly]);
+    for (now, expected) in [
+        (NOW, OutOfWeeklyUsage),
+        ("2026-12-30T14:59:59Z", OutOfWeeklyUsage),
+        (WEEKLY_RENEWAL, OutOfUsage),
+        ("2026-12-30T15:00:01Z", OutOfUsage),
+        ("2027-01-09T15:00:00Z", OutOfUsage),
+    ] {
+        let facts = OfficeFacts::of(&office, now.parse().unwrap());
+        assert_eq!(facts.situation_of(IMPLEMENTER), Some(expected), "{now}");
     }
 }
 
@@ -227,6 +257,19 @@ fn an_older_weekly_limit_locks_nothing() {
     assert_eq!(situation(&office, IMPLEMENTER), Situation::OutOfUsage);
 }
 
+/// The limit did not renew, and there is usage again: the window says so before its time.
+#[test]
+fn a_weekly_limit_with_usage_again_locks_nothing() {
+    let mut office =
+        office_out_of_usage(vec![window(WindowKind::Weekly, 100, Some(WEEKLY_RENEWAL))]);
+    assert_eq!(situation(&office, IMPLEMENTER), Situation::OutOfWeeklyUsage);
+
+    let newer = window(WindowKind::Weekly, 40, Some(WEEKLY_RENEWAL));
+    send(&mut office, ORCHESTRATOR, AgentEvent::Quota(vec![newer]));
+
+    assert_eq!(situation(&office, IMPLEMENTER), Situation::OutOfUsage);
+}
+
 #[test]
 fn the_team_and_less_movement_come_from_the_settings() {
     let mut office = OfficeState::new(UserSettings::default());
@@ -239,7 +282,7 @@ fn the_team_and_less_movement_come_from_the_settings() {
         has_less_movement: true,
         ..waiting_team(2, 3)
     };
-    assert_eq!(OfficeFacts::of(&office), expected);
+    assert_eq!(facts_of(&office), expected);
     let roles: Vec<Role> = expected.roles().collect();
     assert_eq!(roles, office.roles());
 }

@@ -2,9 +2,10 @@
 
 use botbullpen::agents::{AgentKind, ResetTime, WindowKind};
 use botbullpen::orchestration::{Role, Verdict};
+use jiff::Timestamp;
 
 use crate::messages::Entry;
-use crate::office_state::{DeskStatus, OfficeState, OutcomeKind};
+use crate::office_state::{DeskStatus, OfficeState, OutcomeKind, moment};
 
 /// The tools that only read or search, by the names that the adapters of the core know. For Gemini they are the
 /// kinds of its protocol, which the core uses when a tool call has no name. Any other name does not tell for
@@ -25,7 +26,7 @@ pub enum Situation {
     Stopped,
     /// The account has no usage left, for some hours or for a time that is not certain.
     OutOfUsage,
-    /// The weekly limit is certainly the one that was reached.
+    /// The weekly limit is certainly the one that was reached, and it did not renew yet.
     OutOfWeeklyUsage,
 }
 
@@ -46,17 +47,18 @@ pub struct OfficeFacts {
 }
 
 impl OfficeFacts {
+    /// `now` only tells whether a weekly limit already renewed.
     #[must_use]
-    pub fn of(office: &OfficeState) -> Self {
+    pub fn of(office: &OfficeState, now: Timestamp) -> Self {
         let team = &office.settings().team;
         let situations = |count: usize, role: fn(usize) -> Role| {
             (1..=count)
-                .map(|number| situation_in(office, role(number)))
+                .map(|number| situation_in(office, role(number), now))
                 .collect()
         };
         let outcome = office.outcome_view().map(|view| view.kind);
         Self {
-            orchestrator: situation_in(office, Role::Orchestrator),
+            orchestrator: situation_in(office, Role::Orchestrator, now),
             implementers: situations(team.implementers.len(), Role::Implementer),
             reviewers: situations(team.reviewers.len(), Role::Reviewer),
             is_running: office.is_running(),
@@ -113,7 +115,7 @@ fn first_rejection(office: &OfficeState) -> Option<usize> {
         .map(|review| review.reviewer)
 }
 
-fn situation_in(office: &OfficeState, role: Role) -> Situation {
+fn situation_in(office: &OfficeState, role: Role, now: Timestamp) -> Situation {
     let agent = office
         .assignment_of(role)
         .map(|assignment| assignment.agent);
@@ -129,7 +131,7 @@ fn situation_in(office: &OfficeState, role: Role) -> Situation {
         DeskStatus::Stopped => Situation::Stopped,
         DeskStatus::LimitReached {
             resets_at: Some(renewal),
-        } if agent.is_some_and(|agent| is_weekly(office, agent, &renewal)) => {
+        } if agent.is_some_and(|agent| is_weekly(office, agent, &renewal, now)) => {
             Situation::OutOfWeeklyUsage
         }
         DeskStatus::LimitReached { .. } => Situation::OutOfUsage,
@@ -148,11 +150,17 @@ fn is_reading(office: &OfficeState, role: Role, agent: AgentKind) -> bool {
 }
 
 /// The status of a desk does not tell which limit was reached, only when it renews. It is the weekly one for sure
-/// only when that window is used up and renews at that same time.
-fn is_weekly(office: &OfficeState, agent: AgentKind, renewal: &ResetTime) -> bool {
-    office.limits_of(agent).iter().any(|window| {
-        window.kind == WindowKind::Weekly
-            && window.used_percent >= 100
-            && window.resets_at.as_ref() == Some(renewal)
-    })
+/// only when that window is the only one used up, and renews at that same time. The core rounds 99.6% to 100, so
+/// with both at 100 the other one may be what stopped the agent. After the renewal, nothing holds the agent.
+fn is_weekly(office: &OfficeState, agent: AgentKind, renewal: &ResetTime, now: Timestamp) -> bool {
+    let mut used_up = office
+        .limits_of(agent)
+        .iter()
+        .filter(|window| window.used_percent >= 100);
+    let is_the_weekly_one = used_up.next().is_some_and(|window| {
+        window.kind == WindowKind::Weekly && window.resets_at.as_ref() == Some(renewal)
+    });
+    is_the_weekly_one
+        && used_up.next().is_none()
+        && moment(renewal).is_some_and(|renewal| renewal > now)
 }

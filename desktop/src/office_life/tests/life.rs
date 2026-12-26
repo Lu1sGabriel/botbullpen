@@ -75,6 +75,32 @@ fn who_waits_stands_drinks_coffee_and_looks_outside() {
 }
 
 #[test]
+fn the_back_of_the_chair_is_in_front_of_who_faces_the_desk() {
+    for (situation, is_in_front) in [
+        (Situation::Working, true),
+        (Situation::OutOfUsage, true),
+        (Situation::Reading, false),
+        (Situation::Finished, false),
+    ] {
+        let scene = scene_with(situation);
+        let person = character(&scene, IMPLEMENTER);
+        let chair = scene
+            .objects
+            .iter()
+            .find(|object| GridPoint::from(object.tile) == person.at)
+            .expect("the person is on a chair");
+
+        assert_eq!(
+            chair.kind,
+            ObjectKind::Chair {
+                facing: person.facing
+            }
+        );
+        assert_eq!(chair.kind.is_in_front_of_the_person(), is_in_front);
+    }
+}
+
+#[test]
 fn who_types_moves_the_hands_and_the_lines() {
     let mut office = TestOffice::running(1, 1);
     office.set(IMPLEMENTER, Situation::Working);

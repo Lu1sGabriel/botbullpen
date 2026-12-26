@@ -1,7 +1,7 @@
 //! Who walks, when, and what happens to them when the facts change on the way.
 
-use super::super::floor_plan::place_of;
-use super::super::rhythm::{CELEBRATION_TIME, LONGEST_WALK};
+use super::super::floor_plan::{Route, place_of};
+use super::super::rhythm::{CELEBRATION_TIME, LONGEST_WALK, STEP_TIME};
 use super::*;
 
 /// Where the messenger stops with the sheet, and how long everything took.
@@ -68,6 +68,27 @@ fn a_rejection_goes_back_to_the_last_implementer() {
     let (delivered_at, _) = delivery(&mut office, Role::Reviewer(2));
 
     assert_eq!(delivered_at, place_of(Role::Implementer(2)).visitor.into());
+}
+
+/// Nobody waits for it, so it does not hurry as the sheet of a run that ended does.
+#[test]
+fn a_rejection_walks_at_the_usual_pace() {
+    let mut office = finished_run(1, 1);
+    office.change(|facts| {
+        facts.is_running = false;
+        facts.outcome = Some(OutcomeKind::Rejected);
+        facts.rejected_by = Some(1);
+    });
+
+    let three_steps = u64::try_from(STEP_TIME.as_millis()).unwrap() * 3;
+    let scene = office.after(three_steps);
+
+    let (reviewer, implementer) = (place_of(Role::Reviewer(1)), place_of(Role::Implementer(1)));
+    let route = Route::between(
+        (&reviewer, reviewer.chair),
+        (&implementer, implementer.visitor),
+    );
+    assert_eq!(character(&scene, Role::Reviewer(1)).at, route.after(3.0).0);
 }
 
 /// A run where everybody finished, and nobody walks anymore.
