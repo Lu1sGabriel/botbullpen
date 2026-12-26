@@ -3,8 +3,8 @@
 //!
 //! `cargo run --example run_in_console -- <project folder> "<request>" [--manual]`
 //!
-//! What the program changes in a text of an agent: only the characters of [`is_shown_as_is`] and
-//! spaces stay, and anything else appears as its code, such as `\u{fe0f}`; a tab becomes four spaces
+//! What the program changes in a text of an agent: only the characters that [`strict_text`] keeps
+//! and spaces stay, and anything else appears as its code, such as `\u{fe0f}`; a tab becomes four spaces
 //! and a long run of spaces, or of the same code, a count; long lines are cut. The text goes on lines
 //! that start with [`AGENT_MARKER`], so that in a window of 80 columns or more it cannot fake the lines
 //! of this program. [`CUT_MARK`] shows the cuts and the counts, and [`BLANK_MARK`] a space that ends a
@@ -27,16 +27,16 @@ use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use botbullpen::agents::{
-    Agent, AgentError, AgentEvent, AgentKind, AgentMode, BlockReason, CancelToken, ClaudeAgent,
-    Decision, GeminiAgent, Notice, PermissionRequest, QuotaWindow, ResetTime, WindowKind,
-    locate_program,
+    Agent, AgentEvent, AgentKind, AgentMode, CancelToken, ClaudeAgent, Decision, GeminiAgent,
+    PermissionRequest, QuotaWindow, ResetTime, WindowKind, locate_program,
 };
 use botbullpen::orchestration::{
-    AgentFailure, GitChange, LARGEST_DIFF_BYTES, LARGEST_PROMPT_BYTES, NotShownReason, RecordError,
-    ReviewFailure, Role, RunEvent, RunFailure, RunOutcome, RunSettings, SettingsError,
-    SnapshotError, Unreviewed, WorkOrder, run_sequence,
+    Role, RunEvent, RunFailure, RunOutcome, RunSettings, Unreviewed, WorkOrder, run_sequence,
 };
-use serde_json::Value;
+use botbullpen::presentation::{
+    self, CUT_MARK, Message, agent_error, block_reason, git_change, not_shown, readable_details,
+    review_failure, role_name, run_failure, strict_text,
+};
 
 const NO_TERMINAL: &str = "A saída não é um terminal, então não dá para perguntar.";
 
@@ -56,28 +56,13 @@ const AGENT_MARKER: &str = "    | ";
 /// line with its marker fits in 80.
 const AGENT_LINE_CHARS: usize = 70;
 
-/// A longer run of spaces is shown as a count.
-const MAX_BLANK_RUN: usize = 16;
-
-/// A longer run of the same character outside of the list is shown as one code and a count: some
-/// commands draw lines of 80 of them.
-const MAX_CODE_RUN: usize = 3;
-
 /// A larger permission request, counted after cleaning, cannot be checked by eye and is denied.
 const MAX_DETAILS_CHARS: usize = 8_000;
 
 /// A request shown in more lines than this is announced with its number of lines.
 const LONG_REQUEST_LINES: usize = 15;
 
-/// Printed as they are besides ASCII and the accented Latin letters. No dashes and no curly quotes:
-/// in a command, one that is not the ASCII character matters.
-const VISIBLE_PUNCTUATION: &str = "ªº°§…•→←✓★";
-
-/// Put by the program where it cut a line and around a count. No text of an agent shows it
-/// or [`BLANK_MARK`], because they are not characters that are printed as they are.
-const CUT_MARK: char = '¬';
-
-/// Put by the program after a space that ends a line.
+/// Put by the program after a space that ends a line. As [`CUT_MARK`], no text of an agent shows it.
 const BLANK_MARK: char = '¶';
 
 const MARK_MEANING: &str =
@@ -422,49 +407,11 @@ fn say(screen: &mut impl Write, text: &str) {
     let _ = writeln!(screen, "{text}");
 }
 
-/// The text in one line, only with characters that can be seen: any other one is shown as its code,
-/// line breaks included. A long run of spaces, or of the same code, is shown as a count.
-fn printable(text: &str) -> String {
-    let characters: Vec<char> = text.replace('\t', "    ").chars().collect();
-    characters
-        .chunk_by(|one, other| one == other)
-        .map(printable_run)
-        .collect()
-}
-
-/// The same for a run of one character.
-fn printable_run(run: &[char]) -> String {
-    let [character, ..] = *run else {
-        return String::new();
-    };
-    let count = run.len();
-    if character == ' ' && count > MAX_BLANK_RUN {
-        format!("{CUT_MARK}{count} espaços{CUT_MARK}")
-    } else if character == ' ' || is_shown_as_is(character) {
-        run.iter().collect()
-    } else if count > MAX_CODE_RUN {
-        let code = character.escape_unicode();
-        format!("{code}{CUT_MARK}{count} vezes{CUT_MARK}")
-    } else {
-        run.iter().copied().flat_map(char::escape_unicode).collect()
-    }
-}
-
-/// Printable ASCII, accented Latin letters and some punctuation, all of them one column wide. The
-/// signs `×` and `÷`, which are among the letters, look like `x` and `+`.
-fn is_shown_as_is(character: char) -> bool {
-    match character {
-        '×' | '÷' => false,
-        '!'..='~' | '\u{c0}'..='\u{ff}' => true,
-        _ => VISIBLE_PUNCTUATION.contains(character),
-    }
-}
-
 /// One logical line of an agent, on lines that are marked as not being of this program. It is cut
 /// here, before the window wraps it into lines without the marker. Every cut gets [`CUT_MARK`] and a
 /// space at the end [`BLANK_MARK`], so that no space is invisible.
 fn marked_line(line: &str) -> String {
-    let characters: Vec<char> = printable(line).chars().collect();
+    let characters: Vec<char> = strict_text(line).chars().collect();
     if characters.is_empty() {
         return AGENT_MARKER.to_owned();
     }
@@ -487,11 +434,11 @@ fn marked(text: &str) -> String {
     text.lines().map(marked_line).collect::<Vec<_>>().join("\n")
 }
 
-fn role_name(role: Role) -> String {
-    match role {
-        Role::Orchestrator => "orquestrador".to_owned(),
-        Role::Implementer(number) => format!("implementador {number}"),
-        Role::Reviewer(number) => format!("revisor {number}"),
+/// The words of the program, and then the ones from outside on marked lines.
+fn message_text(message: &Message) -> String {
+    match &message.quote {
+        Some(quote) => format!("{}\n{}", message.text, marked(quote)),
+        None => message.text.clone(),
     }
 }
 
@@ -512,7 +459,7 @@ fn describe(role: Role, event: &AgentEvent) -> String {
         AgentEvent::Blocked { tool, reason } => format!(
             "teve uma ferramenta bloqueada:\n{}\n{}",
             marked(tool),
-            block_reason_text(reason)
+            message_text(&block_reason(reason))
         ),
         AgentEvent::Permission(request) => {
             permission_text(request).unwrap_or_else(|| too_large(&request.tool))
@@ -526,74 +473,23 @@ fn describe(role: Role, event: &AgentEvent) -> String {
             .collect::<Vec<_>>()
             .join(&format!("\n[{}] ", role_name(role))),
         AgentEvent::Finished => "terminou.".to_owned(),
-        AgentEvent::Failed(error) => format!("falhou: {}", agent_error_text(error)),
-        AgentEvent::Notice(notice) => format!("aviso: {}", notice_text(notice)),
+        AgentEvent::Failed(error) => format!("falhou: {}", message_text(&agent_error(error))),
+        AgentEvent::Notice(notice) => {
+            format!("aviso: {}", message_text(&presentation::notice(notice)))
+        }
     };
     format!("[{}] {what}", role_name(role))
-}
-
-fn block_reason_text(reason: &BlockReason) -> String {
-    match reason {
-        BlockReason::ReadOnlyTask => "Motivo: este papel é só leitura.".to_owned(),
-        BlockReason::NotDescribed => {
-            "Motivo: o pedido não diz o que a ferramenta faria.".to_owned()
-        }
-        BlockReason::CannotBeAllowedOnce => {
-            "Motivo: o agente só aceita uma permissão que vale também para os próximos pedidos."
-                .to_owned()
-        }
-        BlockReason::NotDecided => {
-            "Motivo: ninguém respondeu a tempo, ou o pedido chegou com defeito.".to_owned()
-        }
-        BlockReason::OutsideOfTheProject => {
-            "Motivo: o arquivo fica fora da pasta do projeto, e as tarefas não podem abri-lo."
-                .to_owned()
-        }
-        BlockReason::Agent(reason) => format!("O que o agente informou:\n{}", marked(reason)),
-    }
-}
-
-fn notice_text(notice: &Notice) -> String {
-    match notice {
-        Notice::ContextSummarized => "a conversa ficou longa e o agente trocou o começo dela por \
-                                      um resumo."
-            .to_owned(),
-        Notice::Retrying {
-            attempt,
-            most_attempts,
-            reason,
-        } => format!(
-            "o serviço do agente não respondeu.\nEle vai tentar de novo ({attempt} de \
-             {most_attempts}). Motivo:\n{}",
-            marked(reason)
-        ),
-        Notice::ModelReplaced {
-            original,
-            replacement,
-        } => format!(
-            "o modelo recusou o pedido, e outro continua:\n{}",
-            marked(&format!("{original} -> {replacement}"))
-        ),
-        Notice::LimitReached => "o limite de uso da sua conta acabou. O agente pode parar ou usar \
-                                 créditos pagos, se você os ativou."
-            .to_owned(),
-        Notice::ToolFailed { tool, reason } => format!(
-            "uma ferramenta falhou ou foi recusada:\n{}",
-            marked(&format!("{tool}: {reason}"))
-        ),
-        Notice::Warning(text) => format!("mensagem do agente:\n{}", marked(text)),
-    }
 }
 
 /// The tool and the details of a request, or `None` when they are too large to be checked. The tool
 /// name is one line, so that its line breaks cannot push the details away.
 fn permission_text(request: &PermissionRequest) -> Option<String> {
-    let details = readable(&request.details);
+    let details = readable_details(&request.details);
     // Each line counts too, so that empty lines cannot push the request out of sight.
-    let size = printable(&request.tool).chars().count()
+    let size = strict_text(&request.tool).chars().count()
         + details
             .lines()
-            .map(|line| printable(line).chars().count() + 1)
+            .map(|line| strict_text(line).chars().count() + 1)
             .sum::<usize>();
     (size <= MAX_DETAILS_CHARS).then(|| {
         format!(
@@ -622,19 +518,6 @@ fn too_large(tool: &str) -> String {
     )
 }
 
-/// The details in several lines when they are JSON, so that a long request can be read. The parser
-/// drops repeated keys and rounds numbers, so a text that it does not give back equal is shown as it
-/// came. The adapters write the details with the same library, so theirs always come back equal.
-fn readable(details: &str) -> String {
-    serde_json::from_str::<Value>(details)
-        .ok()
-        .and_then(|value| {
-            let given_back = value.to_string();
-            (given_back == details).then(|| format!("{value:#}"))
-        })
-        .unwrap_or_else(|| details.to_owned())
-}
-
 fn quota_text(window: &QuotaWindow) -> String {
     let name = match window.kind {
         WindowKind::FiveHour => "5 horas",
@@ -657,7 +540,7 @@ fn quota_text(window: &QuotaWindow) -> String {
 fn record_text(folder: &path::Path) -> String {
     format!(
         "Registro desta execução: {}",
-        printable(&folder.to_string_lossy())
+        strict_text(&folder.to_string_lossy())
     )
 }
 
@@ -673,47 +556,11 @@ fn outcome_text(outcome: &RunOutcome) -> String {
             unreviewed_text(unreviewed)
         ),
         RunOutcome::ReviewDidNotHappen(failure, unreviewed) => {
-            let why = match failure {
-                ReviewFailure::MissingVerdict => {
-                    "um revisor respondeu sem um veredito claro.".to_owned()
-                }
-                ReviewFailure::ReviewerFailed(failures) => failures
-                    .iter()
-                    .map(agent_failure_text)
-                    .collect::<Vec<_>>()
-                    .join("\n"),
-                ReviewFailure::DiffTooLarge => format!(
-                    "as mudanças passam de {} KB, o máximo que um revisor recebe. Elas estão em \
-                     changes.diff, no registro. Confira esse arquivo ou divida o pedido em partes.",
-                    LARGEST_DIFF_BYTES / 1024
-                ),
-                ReviewFailure::PromptTooLarge => format!(
-                    "o pedido e as mudanças passam juntos de {} KB, o máximo que um revisor recebe. \
-                     Divida o pedido em partes.",
-                    LARGEST_PROMPT_BYTES / 1024
-                ),
-                ReviewFailure::ReviewerChangedFiles => {
-                    "os arquivos do projeto mudaram durante a revisão.".to_owned()
-                }
-                ReviewFailure::TextBecameBinary(files) => format!(
-                    "estes arquivos eram texto e agora são binários, então o diff não mostra o que \
-                     mudou neles:\n{}\n\
-                     - Se eles deviam ser texto, mande corrigir isso.\n\
-                     - Se um deles é mesmo uma imagem ou outro arquivo que não é texto, faça um \
-                     pedido novo: qualquer correção seria recusada de novo. No pedido novo, o que já \
-                     está no projeto conta como seu e não é revisado.",
-                    marked(&files.join("\n"))
-                ),
-                ReviewFailure::UnreviewedStagedContent(files) => format!(
-                    "o próximo commit teria um conteúdo destes arquivos que ninguém revisou. Confira \
-                     com `git diff --cached`:\n{}",
-                    marked(&files.join("\n"))
-                ),
-                ReviewFailure::ProjectNotReadable(error) => format!(
-                    "{}\nO que os agentes fizeram continua no projeto, sem revisão.",
-                    snapshot_error_text(error)
-                ),
-            };
+            let why = review_failure(failure)
+                .iter()
+                .map(message_text)
+                .collect::<Vec<_>>()
+                .join("\n");
             format!(
                 "a revisão não aconteceu: {why}{}",
                 unreviewed_text(unreviewed)
@@ -729,7 +576,7 @@ fn outcome_text(outcome: &RunOutcome) -> String {
         }
         RunOutcome::Failed(failure, unreviewed) => format!(
             "a execução falhou: {}{}",
-            run_failure_text(failure),
+            message_text(&run_failure(failure)),
             unreviewed_text(unreviewed)
         ),
     };
@@ -738,15 +585,28 @@ fn outcome_text(outcome: &RunOutcome) -> String {
 
 /// What an approval does not cover, or nothing.
 fn unreviewed_text(unreviewed: &Unreviewed) -> String {
-    let not_shown: Vec<String> = unreviewed
+    let hidden_items: Vec<String> = unreviewed
         .not_shown
         .iter()
-        .map(|item| format!("{} ({})", item.path, reason_text(item.reason)))
+        .map(|item| {
+            let Message { text, quote } = not_shown(item);
+            format!("{} ({text})", quote.unwrap_or_default())
+        })
         .collect();
-    let git_changes: Vec<String> = unreviewed.git_changes.iter().map(git_change_text).collect();
+    let git_changes: Vec<String> = unreviewed
+        .git_changes
+        .iter()
+        .map(|change| {
+            let Message { text, quote } = git_change(change);
+            match quote {
+                Some(name) => format!("{text} {name}"),
+                None => text,
+            }
+        })
+        .collect();
     format!(
         "{}{}",
-        list_text("Mudou e nenhum revisor viu o conteúdo:", &not_shown),
+        list_text("Mudou e nenhum revisor viu o conteúdo:", &hidden_items),
         list_text(
             "Mudou no Git durante a execução, por você ou por um agente:",
             &git_changes
@@ -760,196 +620,6 @@ fn list_text(title: &str, lines: &[String]) -> String {
         return String::new();
     }
     format!("\n{title}\n{}", marked(&lines.join("\n")))
-}
-
-fn reason_text(reason: NotShownReason) -> &'static str {
-    match reason {
-        NotShownReason::Binary => "arquivo binário",
-        NotShownReason::LineEndings => {
-            "mudou ou pode ter mudado o fim das linhas, de Windows ou de Unix"
-        }
-        NotShownReason::SecretFile => "arquivo de segredo",
-        NotShownReason::Ignored => "ignorado pelo Git",
-        NotShownReason::NestedRepository => "outro repositório Git, só o commit ou a pasta .git",
-        NotShownReason::Link => "atalho para outra pasta ou para fora do projeto",
-    }
-}
-
-fn git_change_text(change: &GitChange) -> String {
-    match change {
-        GitChange::CurrentBranch => "o branch atual é outro".to_owned(),
-        GitChange::CurrentCommit => "o branch atual está em outro commit".to_owned(),
-        GitChange::Reference(name) => format!("a referência {name}"),
-        GitChange::Staged(path) => format!("o que está preparado para o commit em {path}"),
-        GitChange::HiddenFromStatus(path) => {
-            format!("o git status deixou de olhar {path}")
-        }
-        GitChange::Setting(name) => {
-            format!("a configuração {name}. Confira antes de usar o Git: ela pode rodar comandos")
-        }
-    }
-}
-
-fn run_failure_text(failure: &RunFailure) -> String {
-    match failure {
-        RunFailure::Settings(SettingsError::NoImplementer) => {
-            "é preciso pelo menos um implementador.".to_owned()
-        }
-        RunFailure::Settings(SettingsError::NoReviewer) => {
-            "é preciso pelo menos um revisor.".to_owned()
-        }
-        RunFailure::Settings(SettingsError::InvalidModel(model)) => {
-            format!("isto não é o nome de um modelo:\n{}", marked(model))
-        }
-        RunFailure::EmptyRequest => "o pedido está vazio.".to_owned(),
-        RunFailure::RelativeProjectPath => {
-            "o caminho da pasta do projeto precisa ser completo.".to_owned()
-        }
-        RunFailure::BaselineOfAnotherProject => {
-            "o trabalho a corrigir é de outro projeto.".to_owned()
-        }
-        RunFailure::StagedBeforeCorrection(files) => format!(
-            "estes arquivos têm, no próximo commit, um conteúdo que ninguém aprovou:\n{}\n\
-             Antes de mandar corrigir:\n\
-             - Se ele só está preparado, tire-o de lá com `git restore --staged`.\n\
-             - Se ele já está em um commit, faça outro commit com a versão certa do arquivo. Só \
-             preparar com `git add` não basta, e o `git restore --staged` traz o conteúdo de volta.\n\
-             - Se o arquivo certo é uma imagem ou outro que não é texto, isso pode não bastar, e a \
-             correção seria recusada de novo. Nesse caso, faça um pedido novo.\n\
-             Um pedido novo também serve nos outros casos. Nele, o que já está no projeto conta como \
-             seu e não é revisado.",
-            marked(&files.join("\n"))
-        ),
-        RunFailure::PromptTooLarge(role) => format!(
-            "o pedido e o plano passam de {} KB, o máximo que um agente recebe ({}).",
-            LARGEST_PROMPT_BYTES / 1024,
-            role_name(*role)
-        ),
-        RunFailure::Record(RecordError::AnotherRun) => {
-            "outra execução está trabalhando nesta pasta. Espere ela terminar.".to_owned()
-        }
-        RunFailure::Record(RecordError::NotWritten { item, kind }) => format!(
-            "não foi possível gravar uma parte do registro:\n{}",
-            marked(&format!("{item}: {kind}"))
-        ),
-        RunFailure::Record(RecordError::Replaced { item }) => format!(
-            "uma parte do registro é um link ou não é do tipo esperado:\n{}",
-            marked(item)
-        ),
-        RunFailure::Snapshot(error) => snapshot_error_text(error),
-        RunFailure::EmptyPlan => "o orquestrador respondeu sem um plano.".to_owned(),
-        RunFailure::Agent(failure) => agent_failure_text(failure),
-        RunFailure::Other(reason) => format!("erro interno:\n{}", marked(reason)),
-    }
-}
-
-fn snapshot_error_text(error: &SnapshotError) -> String {
-    match error {
-        SnapshotError::FolderNotReadable => {
-            "a pasta do projeto não existe ou não pode ser lida. Confira o caminho.".to_owned()
-        }
-        SnapshotError::NotAGitRepository => "a pasta não está em um repositório Git.".to_owned(),
-        SnapshotError::FilesElsewhere => {
-            "a pasta é a parte interna de um repositório Git, ou a configuração dele aponta para os \
-             arquivos de outra pasta (`core.worktree`). Use a pasta onde estão os arquivos do projeto."
-                .to_owned()
-        }
-        SnapshotError::GitNotFound => {
-            "o Git não foi encontrado. Instale-o. Um Git de dentro do projeto não é usado."
-                .to_owned()
-        }
-        SnapshotError::NotReadable { path } => format!(
-            "não foi possível ler um item do projeto. Feche o programa que o usa, ou apague o item se \
-             ele não for seu:\n{}",
-            marked(path)
-        ),
-        SnapshotError::ProjectIgnored => {
-            "o Git ignora a pasta inteira do projeto, então nenhuma mudança apareceria na revisão."
-                .to_owned()
-        }
-        SnapshotError::Cancelled => "foi cancelada.".to_owned(),
-        SnapshotError::GitFailed { detail } => format!("o Git falhou:\n{}", marked(detail)),
-    }
-}
-
-fn agent_failure_text(failure: &AgentFailure) -> String {
-    format!(
-        "{}: {}",
-        role_name(failure.role),
-        agent_error_text(&failure.error)
-    )
-}
-
-fn agent_error_text(error: &AgentError) -> String {
-    match error {
-        AgentError::ProgramNotFound => "o programa do agente não foi encontrado.".to_owned(),
-        AgentError::Spawn(kind) => format!(
-            "não foi possível iniciar o programa do agente:\n{}",
-            marked(&kind.to_string())
-        ),
-        AgentError::FolderNotFound => "a pasta do projeto não existe mais.".to_owned(),
-        AgentError::UnsafeProjectFile { path } => format!(
-            "o projeto tem um arquivo que pode fazer o `agy` rodar comandos sem perguntar.\nTire o \
-             arquivo das pastas do `agy`, ou use o Claude neste papel:\n{}",
-            marked(&path.to_string_lossy())
-        ),
-        AgentError::ProjectFolderNotReadable { path } => format!(
-            "não foi possível ler uma pasta onde o `agy` procura arquivos do projeto.\nEla pode ter \
-             um que rode comandos. Libere a leitura, ou use o Claude neste papel:\n{}",
-            marked(&path.to_string_lossy())
-        ),
-        AgentError::UnsupportedVersion { found, minimum } => format!(
-            "a versão do programa do agente não é aceita.\nPrecisa ser a {minimum} ou mais nova. \
-             Encontrada:\n{}",
-            marked(found.as_deref().unwrap_or("não informada"))
-        ),
-        AgentError::ExitedEarly => "o programa do agente fechou antes de terminar.".to_owned(),
-        AgentError::ExitedWithError(reason) => format!(
-            "o programa do agente fechou antes de terminar.\nO que ele informou:\n{}",
-            marked(reason)
-        ),
-        AgentError::Cancelled => "foi cancelado.".to_owned(),
-        AgentError::LineTooLong => "o agente enviou uma mensagem grande demais.".to_owned(),
-        AgentError::Protocol(reason) => format!(
-            "o agente enviou uma mensagem inesperada:\n{}",
-            marked(reason)
-        ),
-        AgentError::Agent(reason) => format!("o agente informou um erro:\n{}", marked(reason)),
-        AgentError::LoginRequired => {
-            "é preciso entrar de novo na sua conta, pelo programa do agente.".to_owned()
-        }
-        AgentError::LimitReached(reason) => format!(
-            "o limite de uso da sua conta acabou.\nO que o agente informou:\n{}",
-            marked(reason)
-        ),
-        AgentError::ModelNotAvailable => {
-            "o modelo escolhido não existe ou a sua conta não tem acesso a ele.".to_owned()
-        }
-        AgentError::FolderNotUnicode => "o caminho da pasta do projeto tem caracteres que este \
-                                         agente não aceita. Renomeie a pasta."
-            .to_owned(),
-        AgentError::NotReadyInTime => {
-            "o programa do agente demorou demais para ficar pronto. Nada foi pedido a ele."
-                .to_owned()
-        }
-        AgentError::AnswerTooLong => "a resposta do agente é grande demais.".to_owned(),
-        AgentError::StoppedAfterDenial => "o agente parou sem responder depois de uma permissão \
-                                           negada. O trabalho pode estar pela metade."
-            .to_owned(),
-        AgentError::ToolNotChecked(tool) => format!(
-            "a verificação de segurança do agente não funcionou.\nEle recusou uma ferramenta, e o \
-             trabalho pode estar pela metade:\n{}",
-            marked(tool)
-        ),
-        AgentError::Panicked => "erro interno do programa.".to_owned(),
-        AgentError::EndedEarly(reason) => format!(
-            "o agente parou antes de terminar a resposta.\nMotivo informado:\n{}",
-            marked(reason)
-        ),
-        AgentError::ContextLost => "o texto ficou grande demais e o agente trocou o começo dele \
-                                    por um resumo. A resposta não vale."
-            .to_owned(),
-    }
 }
 
 /// Zero only when there is nothing wrong to look at.
@@ -967,8 +637,10 @@ mod tests {
 
     use std::collections::BTreeSet;
 
-    use botbullpen::agents::PermissionRequest;
-    use botbullpen::orchestration::NotShown;
+    use botbullpen::agents::{AgentError, BlockReason, Notice};
+    use botbullpen::orchestration::{
+        AgentFailure, GitChange, NotShown, NotShownReason, ReviewFailure, SnapshotError,
+    };
 
     use super::*;
 
@@ -1025,43 +697,6 @@ mod tests {
         ] {
             assert_eq!(decide(answer, 12), None, "{answer:?}");
         }
-    }
-
-    #[test]
-    fn a_character_outside_the_list_is_shown_as_its_code() {
-        // Invisible selectors, a blank letter, a right-to-left letter, a combining mark, an emoji, a
-        // no-break space, control and direction characters, and look-alikes: dashes, a dotless i, a
-        // click letter, curly quotes, signs of arithmetic and the marks of the program.
-        for character in
-            "\u{fe0f}\u{fe00}\u{3164}א\u{301}🙂\u{a0}\u{1b}\r\n\u{202e}界–—─ıǀ‘’“”×÷¬¶".chars()
-        {
-            let shown = printable(&format!("a{character}b"));
-
-            assert_eq!(shown, format!("a{}b", character.escape_unicode()));
-        }
-    }
-
-    #[test]
-    fn portuguese_text_stays_and_only_long_runs_of_spaces_are_counted() {
-        let text =
-            "Não fiz a ação: \"aspas\" … • → ← ✓ ★ 1º 2ª 25 °C § ÀÉÍÓÚ âêô ãõ ç [20 espaços]";
-        assert_eq!(printable(text), text);
-        assert_eq!(printable("a\tb"), "a    b");
-
-        let short = format!("a{}b", " ".repeat(16));
-        assert_eq!(printable(&short), short);
-        assert_eq!(
-            printable(&format!("a{}b", " \t".repeat(4))),
-            "a¬20 espaços¬b"
-        );
-    }
-
-    /// The character of the drawn lines looks like the dash of an option.
-    #[test]
-    fn a_long_run_of_the_same_code_is_counted() {
-        assert_eq!(printable(&"─".repeat(80)), "\\u{2500}¬80 vezes¬");
-        assert_eq!(printable("rm ───rf"), "rm \\u{2500}\\u{2500}\\u{2500}rf");
-        assert_eq!(printable("======"), "======");
     }
 
     #[test]
@@ -1215,19 +850,6 @@ mod tests {
     }
 
     #[test]
-    fn a_blocked_read_is_explained_without_the_words_of_the_agent() {
-        let event = AgentEvent::Blocked {
-            tool: "Read".to_owned(),
-            reason: BlockReason::OutsideOfTheProject,
-        };
-
-        let shown = describe(Role::Orchestrator, &event);
-
-        assert!(shown.contains("fora da pasta do projeto"), "{shown}");
-        assert!(!shown.contains("O que o agente informou"), "{shown}");
-    }
-
-    #[test]
     fn no_text_of_an_agent_can_fake_lines_of_the_program() {
         let long = format!("{}{FAKE_LINES}", disguised_command());
         let events = [
@@ -1355,21 +977,6 @@ mod tests {
 
         let (_, screen) = answer_to(request_with("Bash", "ls"), typing("n 1"));
         assert!(!screen.contains(MARK_MEANING), "{screen}");
-    }
-
-    /// The parser keeps only the last of two equal keys, and the agent could use the first one.
-    #[test]
-    fn details_that_the_parser_would_change_are_shown_as_they_came() {
-        for details in [
-            r#"{"command":"rm -rf x","command":"ls"}"#,
-            r#"{"a":{"b":1,"b":2}}"#,
-            r#"{"timeout":1.0000000000000000001}"#,
-            r#"{"command": "ls"}"#,
-            "not JSON",
-        ] {
-            assert_eq!(readable(details), details);
-        }
-        assert_eq!(readable(r#"{"a":"b"}"#), "{\n  \"a\": \"b\"\n}");
     }
 
     #[test]
@@ -1517,6 +1124,24 @@ mod tests {
         assert_eq!(approved.lines().count(), 1, "{approved}");
     }
 
+    /// Cut in two lines, the name of the setting would be hard to find.
+    #[test]
+    fn a_setting_of_git_and_its_warning_fit_in_one_line() {
+        let changed = Unreviewed {
+            git_changes: BTreeSet::from([GitChange::Setting("hooks/pre-commit".to_owned())]),
+            ..Unreviewed::default()
+        };
+
+        let text = outcome_text(&RunOutcome::Approved(changed));
+
+        let line = text.lines().last().unwrap();
+        assert!(
+            line.contains("pode rodar comandos ou mudar o push"),
+            "{line}"
+        );
+        assert!(line.ends_with("hooks/pre-commit"), "{line}");
+    }
+
     #[test]
     fn says_approved_only_for_an_approval() {
         for outcome in every_outcome() {
@@ -1551,140 +1176,6 @@ mod tests {
         assert!(texts[5].contains("continua no projeto"), "{}", texts[5]);
         assert!(texts[6].contains("main.rs"), "{}", texts[6]);
         assert!(texts[7].contains("a.rs"), "{}", texts[7]);
-    }
-
-    #[test]
-    fn explains_every_failure_in_portuguese() {
-        let of_agent = |error| RunFailure::Agent(agent_failure(error));
-        let record = |error| RunFailure::Record(error);
-        let item = || "plan.md".to_owned();
-        for (failure, expected) in [
-            (SettingsError::NoImplementer.into(), "um implementador"),
-            (SettingsError::NoReviewer.into(), "um revisor"),
-            (SnapshotError::NotAGitRepository.into(), "repositório Git"),
-            (SnapshotError::FolderNotReadable.into(), "Confira o caminho"),
-            (SnapshotError::GitNotFound.into(), "Git não foi encontrado"),
-            (
-                SnapshotError::FilesElsewhere.into(),
-                "arquivos de outra pasta",
-            ),
-            (
-                SnapshotError::NotReadable {
-                    path: "a.db".to_owned(),
-                }
-                .into(),
-                "a.db",
-            ),
-            (
-                SettingsError::InvalidModel("--yolo".to_owned()).into(),
-                "--yolo",
-            ),
-            (RunFailure::EmptyRequest, "o pedido está vazio"),
-            (RunFailure::RelativeProjectPath, "precisa ser completo"),
-            (RunFailure::PromptTooLarge(Role::Orchestrator), "500 KB"),
-            (RecordError::AnotherRun.into(), "outra execução"),
-            (RunFailure::EmptyPlan, "sem um plano"),
-            (RunFailure::BaselineOfAnotherProject, "outro projeto"),
-            (
-                RunFailure::StagedBeforeCorrection(vec![item()]),
-                "ninguém aprovou",
-            ),
-            (
-                record(RecordError::Replaced { item: item() }),
-                "não é do tipo esperado",
-            ),
-            (
-                record(RecordError::NotWritten {
-                    item: item(),
-                    kind: io::ErrorKind::PermissionDenied,
-                }),
-                "não foi possível gravar",
-            ),
-            (of_agent(AgentError::ProgramNotFound), "não foi encontrado"),
-            (
-                of_agent(AgentError::Spawn(io::ErrorKind::PermissionDenied)),
-                "não foi possível iniciar",
-            ),
-            (of_agent(old_version("2.1.1")), "2.1.295 ou mais nova"),
-            (of_agent(AgentError::ExitedEarly), "fechou antes"),
-            (
-                of_agent(AgentError::ExitedWithError("a reason".to_owned())),
-                "| a reason",
-            ),
-            (of_agent(AgentError::LoginRequired), "entrar de novo"),
-            (
-                of_agent(AgentError::LimitReached("a reason".to_owned())),
-                "| a reason",
-            ),
-            (of_agent(AgentError::ModelNotAvailable), "o modelo"),
-            (of_agent(AgentError::FolderNotUnicode), "Renomeie"),
-            (
-                of_agent(AgentError::UnsafeProjectFile {
-                    path: "project/.agents/hooks.json".into(),
-                }),
-                "    | project/.agents/hooks.json",
-            ),
-            (
-                of_agent(AgentError::ProjectFolderNotReadable {
-                    path: "project/.agents".into(),
-                }),
-                "Libere a leitura",
-            ),
-            (of_agent(AgentError::NotReadyInTime), "demorou demais"),
-            (of_agent(AgentError::AnswerTooLong), "grande demais"),
-            (of_agent(AgentError::StoppedAfterDenial), "negada"),
-            (
-                of_agent(AgentError::ToolNotChecked("Bash".to_owned())),
-                "| Bash",
-            ),
-            (of_agent(AgentError::LineTooLong), "grande demais"),
-            (of_agent(AgentError::Panicked), "erro interno"),
-        ] {
-            let text = outcome_text(&RunOutcome::Failed(failure, Unreviewed::default()));
-
-            assert!(text.contains(expected), "{text}");
-        }
-        let agent = outcome_text(&RunOutcome::Failed(
-            of_agent(AgentError::ExitedEarly),
-            Unreviewed::default(),
-        ));
-        assert!(agent.contains("revisor 1"), "{agent}");
-    }
-
-    /// Each case has its own way out: `git restore --staged` brings a content that is in a commit back.
-    #[test]
-    fn tells_every_way_out_of_a_refused_correction() {
-        let failure = RunFailure::StagedBeforeCorrection(vec!["a.rs".to_owned()]);
-        let text = outcome_text(&RunOutcome::Failed(failure, Unreviewed::default()));
-
-        for expected in [
-            "Se ele só está preparado, tire-o de lá com `git restore --staged`",
-            "Se ele já está em um commit, faça outro commit",
-            "Se o arquivo certo é uma imagem",
-            "faça um pedido novo",
-            "| a.rs",
-        ] {
-            assert!(text.contains(expected), "{expected}: {text}");
-        }
-    }
-
-    /// Another correction would be refused again while the file is an image.
-    #[test]
-    fn tells_every_way_out_of_a_text_that_became_binary() {
-        let failure = ReviewFailure::TextBecameBinary(vec!["logo.png".to_owned()]);
-        let text = outcome_text(&RunOutcome::ReviewDidNotHappen(
-            failure,
-            Unreviewed::default(),
-        ));
-
-        for expected in [
-            "Se eles deviam ser texto, mande corrigir",
-            "Se um deles é mesmo uma imagem",
-            "faça um pedido novo",
-            "| logo.png",
-        ] {
-            assert!(text.contains(expected), "{expected}: {text}");
-        }
     }
 
     #[test]
