@@ -4,6 +4,7 @@ use std::collections::VecDeque;
 
 use super::OfficeState;
 use crate::clean_text::CleanMessage;
+use crate::texts;
 
 /// Nobody reads more than this one by one. What does not fit is still in the messages of its role.
 pub(super) const MOST_NOTICES: usize = 10;
@@ -39,6 +40,14 @@ impl OfficeState {
     #[must_use]
     pub fn waiting_notices(&self) -> usize {
         self.notices.waiting.len()
+    }
+
+    /// The button of the result did nothing. The path is in the notice, for the user to look for it.
+    pub fn record_folder_did_not_open(&mut self) {
+        if let Some(folder) = self.record_folder_text() {
+            let notice = CleanMessage::quoting(texts::RECORD_FOLDER_DID_NOT_OPEN, folder.clone());
+            self.notices.add(notice);
+        }
     }
 
     /// Takes the notice on the screen away, and the next one appears.

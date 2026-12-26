@@ -510,3 +510,45 @@ fn an_implementer_that_failed_before_the_start_still_had_a_turn() {
         ListsState::MayBeIncomplete
     );
 }
+
+/// A setting may run a command, and the names in the list do not say which change is one.
+#[test]
+fn only_a_setting_makes_git_unsafe() {
+    for (change, is_unsafe) in [
+        (GitChange::Setting("core.hooksPath".to_owned()), true),
+        (GitChange::CurrentBranch, false),
+        (GitChange::Staged("core.hooksPath".to_owned()), false),
+    ] {
+        let mut office = running_office();
+        let unreviewed = Unreviewed {
+            git_changes: BTreeSet::from([change]),
+            ..Unreviewed::default()
+        };
+        end(&mut office, RunOutcome::Rejected(unreviewed));
+        assert_eq!(office.outcome_view().unwrap().is_git_unsafe, is_unsafe);
+    }
+}
+
+/// To tell who did not answer, also after the user changes the team.
+#[test]
+fn the_result_knows_the_size_of_its_team() {
+    let mut office = ready_office_with(team_with(2, 3));
+    begin(&mut office);
+    end(&mut office, approved());
+    assert!(office.add_reviewer());
+
+    let evidence = office.evidence().unwrap();
+    assert_eq!((evidence.implementers, evidence.reviewers), (2, 3));
+}
+
+#[test]
+fn each_result_has_its_own_number() {
+    let mut office = running_office();
+    assert_eq!(office.result_number(), None);
+    end(&mut office, RunOutcome::Stopped);
+    let first = office.result_number();
+    begin(&mut office);
+    end(&mut office, RunOutcome::Stopped);
+    assert!(first.is_some() && office.result_number().is_some());
+    assert_ne!(office.result_number(), first);
+}

@@ -2,13 +2,13 @@
 //! `botbullpen::presentation`.
 
 use botbullpen::agents::{AgentKind, AgentMode, QuotaWindow, ResetTime, WindowKind};
-use botbullpen::orchestration::Role;
+use botbullpen::orchestration::{Role, Verdict};
 use botbullpen::presentation::{agent_name, role_name};
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
 
 use crate::clean_text::CleanMessage;
-use crate::office_state::{DeskStatus, ListsState, OutcomeKind, StartRefusal, moment};
+use crate::office_state::{DeskStatus, ListsState, OutcomeKind, ResultTab, StartRefusal, moment};
 use crate::permission_queue::WhenToAllow;
 
 pub const NOT_INFORMED: &str = "não informado";
@@ -78,6 +78,39 @@ pub const FORCE_CLOSE: &str = "Fechar mesmo assim";
 pub const NOT_SHOWN_TITLE: &str = "Mudou e nenhum revisor viu o conteúdo:";
 /// The title of the list of what changed in Git.
 pub const GIT_CHANGES_TITLE: &str = "Mudou no Git durante a execução, por você ou por um agente:";
+
+/// Beside the changes in Git, when one of them is a setting that may run a command.
+pub const CHECK_BEFORE_USING_GIT: &str = "Confira antes de usar o Git.";
+/// An empty list, only when it is known that nothing is missing.
+pub const NOTHING: &str = "Nada.";
+/// An empty list, in any other case.
+pub const LIST_IS_NOT_KNOWN: &str = "Não dá para saber.";
+
+pub const DIFF: &str = "Diff";
+pub const PLAN: &str = "Plano";
+pub const REVIEWS: &str = "Revisões";
+pub const ANSWERS_OF_THE_IMPLEMENTERS: &str = "Resumo do implementador";
+pub const COPY: &str = "Copiar";
+pub const COPIED: &str = "Copiado";
+pub const OPEN_RECORD_FOLDER: &str = "Abrir a pasta do registro";
+pub const SEE_RESULT: &str = "Ver resultado";
+pub const WHAT_HAPPENED: &str = "O que aconteceu";
+/// Told about a text of the result where the program put a code. The same letters may also be of the text itself.
+pub const TEXT_HAS_CODES: &str =
+    "Neste texto, o programa pôs \\u{...} no lugar do que não se vê ou engana.";
+pub const ANSWER_WITHOUT_TEXT: &str = "A resposta veio sem texto.";
+pub(crate) const RECORD_FOLDER_DID_NOT_OPEN: &str =
+    "Não deu para abrir a pasta do registro. Ela pode ter sido apagada ou movida:";
+
+pub const CORRECT: &str = "Mandar corrigir";
+pub const GIVE_UP_CORRECTION: &str = "Desistir da correção";
+pub const CORRECTION_IS_IN_THE_BAR: &str =
+    "Confira o que corrigir na barra de baixo e clique em Começar.";
+pub const FIRST_REQUEST: &str = "Pedido original";
+pub const WHAT_TO_CORRECT: &str = "O que corrigir";
+/// The correction is reviewed with everything that changed since the first request.
+pub const EDITS_ARE_ALSO_IN_THE_DIFF: &str =
+    "O que você editou entre as execuções também entra no diff.";
 
 /// Told when the approval was delivered and the agent did not wait for it anymore.
 pub const ANSWER_CAME_TOO_LATE: &str = "A resposta chegou tarde: nada foi permitido.";
@@ -157,6 +190,53 @@ pub fn outcome_title(kind: OutcomeKind) -> &'static str {
         OutcomeKind::NothingChanged => "Nada mudou",
         OutcomeKind::Failed => "Falhou",
         OutcomeKind::Stopped => "Parado",
+    }
+}
+
+/// The name of a reviewer and what it decided, above its answer.
+#[must_use]
+pub fn verdict_title(reviewer: usize, verdict: Verdict) -> String {
+    let name = role_title(Role::Reviewer(reviewer));
+    match verdict {
+        Verdict::Approved => format!("✔ {name}: APROVADO"),
+        Verdict::Rejected => format!("✖ {name}: REPROVADO"),
+        Verdict::Missing => format!("⚠ {name}: sem veredito"),
+    }
+}
+
+#[must_use]
+pub fn did_not_answer(role: Role) -> String {
+    format!("⚠ O {} não respondeu.", role_name(role))
+}
+
+/// Why a tab of the result has nothing.
+#[must_use]
+pub fn why_tab_is_empty(tab: ResultTab, kind: OutcomeKind) -> String {
+    const SEE_REASON: &str = "O motivo está no alto deste painel.";
+    let missing = match tab {
+        ResultTab::Diff => "Não há diff",
+        ResultTab::Plan => "Não há plano",
+        ResultTab::Reviews => "Não há revisões",
+        ResultTab::Summary => "Não há resposta de um implementador",
+    };
+    match (kind, tab) {
+        (OutcomeKind::Stopped, _) => format!("{missing}: a execução foi parada."),
+        (OutcomeKind::Failed, _) => format!("{missing}: a execução falhou. {SEE_REASON}"),
+        (OutcomeKind::NotReviewed, ResultTab::Reviews) => {
+            format!("Nenhum revisor respondeu. {SEE_REASON}")
+        }
+        (OutcomeKind::NotReviewed, _) => format!("{missing}. {SEE_REASON}"),
+        (OutcomeKind::NothingChanged, ResultTab::Diff) => {
+            format!("{missing}: não houve mudança que ele mostre. Veja também as listas acima.")
+        }
+        (OutcomeKind::NothingChanged, ResultTab::Reviews) => {
+            format!("{missing}: sem diff, não há o que revisar.")
+        }
+        // A run that got so far always has them.
+        (
+            OutcomeKind::Approved | OutcomeKind::Rejected | OutcomeKind::NothingChanged,
+            ResultTab::Diff | ResultTab::Plan | ResultTab::Reviews | ResultTab::Summary,
+        ) => format!("{missing}."),
     }
 }
 

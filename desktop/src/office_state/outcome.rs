@@ -3,7 +3,8 @@
 use std::path::{Path, PathBuf};
 
 use botbullpen::orchestration::{
-    AgentFailure, Evidence, ReviewFailure, Role, RunFailure, RunOutcome, Unreviewed, Verdict,
+    AgentFailure, Evidence, GitChange, ReviewFailure, Role, RunFailure, RunOutcome, RunSettings,
+    Unreviewed, Verdict,
 };
 
 use super::ResultTab;
@@ -40,6 +41,8 @@ pub struct OutcomeView {
     /// What changed and no reviewer saw. The text of each one is the reason, and the quote is the path.
     pub not_shown: Vec<CleanMessage>,
     pub git_changes: Vec<CleanMessage>,
+    /// One of the changes in Git is a setting that may run a command, so the next use of Git may run it.
+    pub is_git_unsafe: bool,
     /// An empty list is only drawn as "nothing" when this is [`ListsState::Complete`].
     pub lists: ListsState,
 }
@@ -66,12 +69,16 @@ pub struct ShownReview {
 pub struct ShownEvidence {
     pub plan: Option<CleanText>,
     pub diff: Option<CleanText>,
+    /// In the order of the team: the implementers work one after the other, and the first one that fails is the last.
     pub implementer_answers: Vec<CleanText>,
     pub reviews: Vec<ShownReview>,
+    /// How many people the team of that run had, to know who did not answer.
+    pub implementers: usize,
+    pub reviewers: usize,
 }
 
 impl ShownEvidence {
-    pub(super) fn new(evidence: &Evidence) -> Self {
+    pub(super) fn new(evidence: &Evidence, team: &RunSettings) -> Self {
         let clean = |text: &String| CleanText::readable(text, LONGEST_EVIDENCE_BYTES);
         Self {
             plan: evidence.plan.as_ref().map(clean),
@@ -86,6 +93,8 @@ impl ShownEvidence {
                     text: clean(&review.text),
                 })
                 .collect(),
+            implementers: team.implementers.len(),
+            reviewers: team.reviewers.len(),
         }
     }
 
@@ -105,6 +114,8 @@ pub(super) struct RunContext<'a> {
     pub(super) project: PathBuf,
     /// After the end of the run.
     pub(super) desks: &'a Desks,
+    /// It cannot change during a run.
+    pub(super) team: &'a RunSettings,
     pub(super) is_correction: bool,
     /// Work that the reviewers rejected before is not covered by the review of this run.
     pub(super) is_over_rejected_work: bool,
@@ -112,6 +123,8 @@ pub(super) struct RunContext<'a> {
 
 /// The result of the last run.
 pub(super) struct EndedRun {
+    /// See [`OfficeState::result_number`](super::OfficeState::result_number).
+    pub(super) number: u64,
     pub(super) view: OutcomeView,
     pub(super) evidence: ShownEvidence,
     project: PathBuf,
@@ -119,8 +132,13 @@ pub(super) struct EndedRun {
 }
 
 impl EndedRun {
-    pub(super) fn new(outcome: &RunOutcome, evidence: &Evidence, context: RunContext) -> Self {
-        let evidence = ShownEvidence::new(evidence);
+    pub(super) fn new(
+        number: u64,
+        outcome: &RunOutcome,
+        evidence: &Evidence,
+        context: RunContext,
+    ) -> Self {
+        let evidence = ShownEvidence::new(evidence, context.team);
         let lists = lists_state(outcome, evidence.diff.is_some(), &context);
         let mut view = view_of(outcome, lists, &context);
         let was_answer_cut = evidence.implementer_answers.iter().any(CleanText::was_cut);
@@ -134,6 +152,7 @@ impl EndedRun {
             }
         }
         Self {
+            number,
             view,
             evidence,
             project: context.project,
@@ -302,6 +321,10 @@ fn view_of(outcome: &RunOutcome, lists: ListsState, context: &RunContext) -> Out
             .iter()
             .map(CleanMessage::of_git_change)
             .collect(),
+        is_git_unsafe: unreviewed
+            .git_changes
+            .iter()
+            .any(|change| matches!(change, GitChange::Setting(_))),
         lists,
     }
 }

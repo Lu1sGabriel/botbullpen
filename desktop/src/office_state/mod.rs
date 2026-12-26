@@ -191,6 +191,8 @@ pub struct OfficeState {
     approvals: HashMap<PermissionId, CleanText>,
     desks: Desks,
     ended: Option<EndedRun>,
+    /// How many runs ended since the program opened.
+    ended_runs: u64,
     record_folder: Option<Folder>,
     rejected: Option<RejectedWork>,
     /// Work that the reviewers rejected and that no correction can cover anymore, because an agent worked on
@@ -229,6 +231,7 @@ impl OfficeState {
             approvals: HashMap::new(),
             desks: Desks::default(),
             ended: None,
+            ended_runs: 0,
             record_folder: None,
             rejected: None,
             has_uncovered_rejected_work: false,
@@ -370,12 +373,15 @@ impl OfficeState {
         // The end of the run already tells that nobody waits for them.
         self.requests.deny_all();
         self.desks.end_run();
+        self.ended_runs += 1;
         let ended = EndedRun::new(
+            self.ended_runs,
             &outcome,
             &evidence,
             RunContext {
                 project: self.project().map_or_default(Path::to_owned),
                 desks: &self.desks,
+                team: &self.settings.team,
                 is_correction: self.is_correcting(),
                 is_over_rejected_work: self.is_over_rejected_work,
             },
@@ -491,6 +497,12 @@ impl OfficeState {
     #[must_use]
     pub fn outcome_view(&self) -> Option<&OutcomeView> {
         self.ended.as_ref().map(|ended| &ended.view)
+    }
+
+    /// Another one for each result, so that the screen never takes what it kept of one for the next.
+    #[must_use]
+    pub fn result_number(&self) -> Option<u64> {
+        self.ended.as_ref().map(|ended| ended.number)
     }
 
     /// What the tabs of the result show.

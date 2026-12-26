@@ -423,3 +423,17 @@ fn an_agent_works_from_its_start_to_its_end() {
     send(&mut office, REVIEWER, AgentEvent::Finished);
     assert!(!office.is_working(AgentKind::Gemini));
 }
+
+#[test]
+fn a_record_folder_that_did_not_open_is_told_with_its_path() {
+    let mut office = running_office();
+    let folder = PathBuf::from("C:/projects/site/.botbullpen/runs/1");
+    office.receive(BridgeEvent::Run(RunEvent::RecordCreated(folder)));
+    end(&mut office, RunOutcome::Stopped);
+    office.record_folder_did_not_open();
+
+    let notice = office.notice().unwrap();
+    assert!(notice.text().contains("Não deu para abrir"));
+    let path = notice.quote().unwrap().as_str();
+    assert_eq!(path, "C:/projects/site/.botbullpen/runs/1");
+}

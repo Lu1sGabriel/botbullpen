@@ -120,3 +120,23 @@ fn a_used_up_limit_offers_another_agent_for_the_role() {
     assert_eq!(office.settings().team, team);
     assert!(office.offers_another_agent(IMPLEMENTER));
 }
+
+/// The result of before is not of this run, and what the agent asks comes first.
+#[test]
+fn a_request_opens_its_person_and_the_result_of_before_does_not_come_back() {
+    let mut office = running_office();
+    end(&mut office, approved());
+    write_request(&mut office, REQUEST);
+    begin(&mut office);
+    office.show_panel(Panel::Result(ResultTab::Diff));
+    assert_eq!(office.panel(), Panel::Closed);
+
+    let _asking = ask(&mut office, IMPLEMENTER);
+    assert_eq!(
+        office.panel(),
+        Panel::Person {
+            role: IMPLEMENTER,
+            tab: PersonTab::Messages
+        }
+    );
+}

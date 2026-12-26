@@ -27,6 +27,7 @@ pub(crate) const LONGEST_EVIDENCE_BYTES: usize = 2 * 1024 * 1024;
 pub struct CleanText {
     text: String,
     was_cut: bool,
+    has_codes: bool,
 }
 
 impl CleanText {
@@ -76,9 +77,13 @@ impl CleanText {
     /// The cut comes first, so that a huge text does not cost the time to clean it.
     fn cleaned(text: &str, most_bytes: usize, clean: impl Fn(&str) -> String) -> Self {
         let start = &text[..text.floor_char_boundary(most_bytes)];
+        let codes_in = |text: &str| text.matches("\\u{").count();
+        let clean = clean(start);
         Self {
-            text: clean(start),
+            // The cleaning only adds them, so what is more than before is from the program.
+            has_codes: codes_in(&clean) > codes_in(start),
             was_cut: start.len() < text.len(),
+            text: clean,
         }
     }
 
@@ -91,6 +96,13 @@ impl CleanText {
     #[must_use]
     pub fn was_cut(&self) -> bool {
         self.was_cut
+    }
+
+    /// Whether the program put the code of some character in its place. An agent can write the same letters, and then
+    /// they are its own: the screen tells about the codes only when this says so.
+    #[must_use]
+    pub fn has_codes(&self) -> bool {
+        self.has_codes
     }
 }
 
@@ -313,6 +325,17 @@ mod tests {
         let whole = CleanText::readable("aéé", 5);
         assert_eq!(whole.as_str(), "aéé");
         assert!(!whole.was_cut());
+    }
+
+    /// The code that the program puts and the same letters typed by an agent look equal, so only this tells them apart.
+    #[test]
+    fn a_text_knows_whether_the_program_put_codes_in_it() {
+        let has_codes = |text| CleanText::readable(text, 100).has_codes();
+        assert!(has_codes("a\u{202e}b"));
+        assert!(has_codes("typed \\u{202e} and real \u{202e}"));
+        assert!(!has_codes("typed \\u{202e}"));
+        assert!(!has_codes("a\r\n\tação — 界"));
+        assert!(CleanText::name("a—b").has_codes());
     }
 
     #[test]
