@@ -15,7 +15,7 @@ use crate::office_life::{GridPoint, GridRect, Scene, Station};
 use crate::pixel_art::{TILE_HEIGHT, TILE_WIDTH, place_on_the_screen};
 
 /// Around the whole office.
-const MARGIN: f32 = 6.0;
+const MARGIN: f32 = 5.0;
 /// Of a button that adds a person. It is where the next room will be.
 pub(super) const ADD_BUTTON: Vec2 = vec2(120.0, 48.0);
 
@@ -144,6 +144,12 @@ impl OfficeMap {
         }
     }
 
+    /// With the smallest pixels, when the texts have the least space.
+    pub(super) fn least_width_of_a_plate(role: Role) -> f32 {
+        let (_, half) = middle_and_half_of_a_column(role);
+        scaled_length(2 * half, PixelSize::LEAST_POINTS)
+    }
+
     /// The same, somewhere else.
     pub(super) fn translate(self, by: Vec2) -> Self {
         Self {
@@ -186,11 +192,8 @@ fn person_place(station: &Station, points: f32, height_of_plate: f32) -> PersonP
         x: f64::from(x),
         y: f64::from(y),
     });
-    let (middle, half) = if matches!(station.role, Role::Reviewer(_)) {
-        (corner_x + MIDDLE_OF_A_REVIEWER, HALF_COLUMN_OF_A_REVIEWER)
-    } else {
-        (corner_x + MIDDLE_OF_A_ROOM, HALF_COLUMN_OF_A_ROOM)
-    };
+    let (from_the_corner_tile, half) = middle_and_half_of_a_column(station.role);
+    let middle = corner_x + from_the_corner_tile;
     let (left, right) = (middle - half, middle + half);
     // Where the wall is the highest between the two.
     let from_the_corner = if left <= 0 && right >= 0 {
@@ -208,6 +211,14 @@ fn person_place(station: &Station, points: f32, height_of_plate: f32) -> PersonP
         role: station.role,
         plate,
         column: plate.union(below_the_plate),
+    }
+}
+
+fn middle_and_half_of_a_column(role: Role) -> (i32, i32) {
+    if matches!(role, Role::Reviewer(_)) {
+        (MIDDLE_OF_A_REVIEWER, HALF_COLUMN_OF_A_REVIEWER)
+    } else {
+        (MIDDLE_OF_A_ROOM, HALF_COLUMN_OF_A_ROOM)
     }
 }
 

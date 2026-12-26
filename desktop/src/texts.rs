@@ -29,6 +29,8 @@ pub const START: &str = "Começar";
 pub const REQUEST_IS_LOCKED: &str = "O pedido fica travado durante a execução.";
 
 pub const DEFAULT_MODEL: &str = "Modelo padrão";
+/// After the name of the agent, on a name plate.
+pub const WITH_DEFAULT_MODEL: &str = "(padrão)";
 pub const ADD_IMPLEMENTER: &str = "Mais um implementador";
 pub const ADD_REVIEWER: &str = "Mais um revisor";
 pub const CHANGE: &str = "Trocar";
@@ -257,20 +259,54 @@ pub fn more_notices(count: usize) -> String {
 /// appears only when it is not the current one, so that an absurd date does not pass for a near one.
 #[must_use]
 pub fn renewal_text(time: Option<&ResetTime>, zone: &TimeZone, now: Timestamp) -> String {
-    let Some(moment) = time.and_then(moment) else {
+    let Some(renewal) = Renewal::of(time, zone, now) else {
         return NOT_INFORMED.to_owned();
     };
-    let time = moment.to_zoned_datetime(zone.clone());
-    let format = if time.year() == now.to_zoned_datetime(zone.clone()).year() {
-        "%d/%m às %H:%M"
+    let Renewal { date, hour, .. } = &renewal;
+    if renewal.is_over {
+        format!("{date} às {hour}, já passou")
     } else {
-        "%d/%m/%Y às %H:%M"
+        format!("{date} às {hour}")
+    }
+}
+
+/// The same in short lines, for a name plate, below `Limite esgotado`: `até 28/12` and `às 11:25`.
+#[must_use]
+pub fn renewal_lines(time: Option<&ResetTime>, zone: &TimeZone, now: Timestamp) -> [String; 2] {
+    let Some(renewal) = Renewal::of(time, zone, now) else {
+        return ["renovação".to_owned(), "não informada".to_owned()];
     };
-    let date = time.strftime(format);
-    if moment <= now {
-        format!("{date}, já passou")
-    } else {
-        date.to_string()
+    let Renewal { date, hour, .. } = &renewal;
+    match (renewal.is_over, renewal.is_in_another_year) {
+        (false, _) => [format!("até {date}"), format!("às {hour}")],
+        (true, false) => [format!("até {date} às {hour}"), "já passou".to_owned()],
+        (true, true) => [format!("até {date}"), format!("às {hour}, já passou")],
+    }
+}
+
+struct Renewal {
+    date: String,
+    hour: String,
+    is_in_another_year: bool,
+    is_over: bool,
+}
+
+impl Renewal {
+    fn of(time: Option<&ResetTime>, zone: &TimeZone, now: Timestamp) -> Option<Self> {
+        let moment = time.and_then(moment)?;
+        let time = moment.to_zoned_datetime(zone.clone());
+        let is_in_another_year = time.year() != now.to_zoned_datetime(zone.clone()).year();
+        let date = if is_in_another_year {
+            time.strftime("%d/%m/%Y")
+        } else {
+            time.strftime("%d/%m")
+        };
+        Some(Self {
+            date: date.to_string(),
+            hour: time.strftime("%H:%M").to_string(),
+            is_in_another_year,
+            is_over: moment <= now,
+        })
     }
 }
 
@@ -302,6 +338,24 @@ mod tests {
 
     fn iso(time: &str) -> ResetTime {
         ResetTime::Iso8601(time.to_owned())
+    }
+
+    #[test]
+    fn a_renewal_on_a_plate_has_the_date_and_the_hour() {
+        let zone = TimeZone::get("America/Sao_Paulo").unwrap();
+        let lines = |time: Option<&ResetTime>| renewal_lines(time, &zone, NOW.parse().unwrap());
+        for (time, expected) in [
+            ("2026-12-28T14:25:38Z", ["até 28/12", "às 11:25"]),
+            ("2027-01-02T14:25:38Z", ["até 02/01/2027", "às 11:25"]),
+            ("2026-01-02T14:25:38Z", ["até 02/01 às 11:25", "já passou"]),
+            (
+                "2025-12-31T14:25:38Z",
+                ["até 31/12/2025", "às 11:25, já passou"],
+            ),
+        ] {
+            assert_eq!(lines(Some(&iso(time))), expected, "{time}");
+        }
+        assert_eq!(lines(None), ["renovação", "não informada"]);
     }
 
     #[test]

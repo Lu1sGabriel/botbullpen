@@ -27,9 +27,12 @@ use crate::office_state::{DeskStatus, OfficeState};
 use crate::pixel_art::place_on_the_screen;
 use crate::texts;
 
-const PADDING_OF_A_PLATE: Vec2 = vec2(8.0, 6.0);
-const HEIGHT_OF_THE_STATUS: f32 = 22.0;
-const HEIGHT_OF_CHANGE: f32 = 28.0;
+const PADDING_OF_A_PLATE: Vec2 = vec2(6.0, 5.0);
+const HEIGHT_OF_THE_STATUS: f32 = 20.0;
+const HEIGHT_OF_CHANGE: f32 = 24.0;
+const PADDING_OF_CHANGE: Vec2 = vec2(5.0, 2.0);
+/// Between the button and the text beside it.
+const SPACE_BESIDE_CHANGE: f32 = 5.0;
 /// How far one touch on an arrow moves the office.
 const STEP_OF_AN_ARROW: f32 = 48.0;
 
@@ -48,16 +51,17 @@ pub(super) fn office(
             .into_iter()
             .map(|person| Plate::of(ui, person, tokens))
             .collect();
-        let map_with = |pixel| {
+        let map_with = |pixel, height_of: fn(&Plate) -> f32| {
             OfficeMap::of(scene, pixel, |role| {
                 let plate = plates.iter().find(|plate| plate.person.role == role);
-                plate.map_or(0.0, |plate| plate.height)
+                plate.map_or(0.0, height_of)
             })
         };
         let pixel = PixelSize::that_fits(space.size(), ui.pixels_per_point(), |pixel| {
-            map_with(pixel).size
+            // Not as the plates are now, or the office would get smaller in the middle of a run.
+            map_with(pixel, |plate| plate.height_at_rest).size
         });
-        let map = map_with(pixel);
+        let map = map_with(pixel, |plate| plate.height);
         ui.spacing_mut().scroll = scroll_bars_over_the_sky();
         ScrollArea::both()
             .id_salt("office")
@@ -202,7 +206,18 @@ fn show_who_needs_the_user(ui: &Ui, plates: &[Plate], map: &OfficeMap) {
 struct Plate {
     person: Person,
     lines: Vec<Line>,
+    limit: Option<Limit>,
     height: f32,
+    /// Without a limit. It only changes with the team.
+    height_at_rest: f32,
+}
+
+/// What a plate has below the status while the agent has no usage left: when that ends, and the button to change the
+/// agent. The name of the agent leaves to give them its place.
+struct Limit {
+    lines: [Line; 2],
+    /// The second line and the button are on the same row, as they almost always fit.
+    is_beside_the_button: bool,
 }
 
 struct Line {
@@ -211,40 +226,75 @@ struct Line {
     color: Color32,
 }
 
+fn small_line(text: &str, color: Color32) -> Line {
+    Line {
+        text: text.to_owned(),
+        font: FontId::proportional(SMALL_TEXT_SIZE),
+        color,
+    }
+}
+
 impl Plate {
     fn of(ui: &Ui, person: Person, tokens: &Tokens) -> Self {
         let colors = &tokens.plate;
-        let small = |text: &str| Line {
-            text: text.to_owned(),
-            font: FontId::proportional(SMALL_TEXT_SIZE),
-            color: colors.ink_muted,
+        let small = |text: &str| small_line(text, colors.ink_muted);
+        let name = Line {
+            text: person.name.clone(),
+            font: FontId::proportional(TEXT_SIZE),
+            color: colors.ink,
         };
-        let mut lines = vec![
-            Line {
-                text: person.name.clone(),
-                font: FontId::proportional(TEXT_SIZE),
-                color: colors.ink,
-            },
-            small(person.agent),
-            small(person.model()),
-        ];
-        if let Some(renewal) = &person.renewal {
-            lines.push(small(texts::RENEWAL));
-            lines.push(small(renewal));
-        }
-        let mut height = 2.0 * PADDING_OF_A_PLATE.y + HEIGHT_OF_THE_STATUS;
-        for line in &lines {
-            height += ui.fonts_mut(|fonts| fonts.row_height(&line.font));
-        }
-        if person.offers_another_agent {
-            height += HEIGHT_OF_CHANGE;
+        let agent = if let Some(model) = person.chosen_model() {
+            vec![small(person.agent), small(model)]
+        } else {
+            vec![small(&format!(
+                "{} {}",
+                person.agent,
+                texts::WITH_DEFAULT_MODEL
+            ))]
+        };
+        let limit = person.renewal_lines.as_ref().map(|lines| {
+            let lines = lines.each_ref().map(|line| small(line));
+            Limit {
+                is_beside_the_button: fits_beside_the_button(ui, &lines[1], person.role),
+                lines,
+            }
+        });
+
+        let height_of = |line: &Line| ui.fonts_mut(|fonts| fonts.row_height(&line.font));
+        let always = 2.0 * PADDING_OF_A_PLATE.y + height_of(&name) + HEIGHT_OF_THE_STATUS;
+        let height_at_rest = always + agent.iter().map(height_of).sum::<f32>();
+        let height = limit.as_ref().map_or(height_at_rest, |limit| {
+            let [first, second] = limit.lines.each_ref().map(height_of);
+            let second = if limit.is_beside_the_button {
+                0.0
+            } else {
+                second
+            };
+            always + first + second + HEIGHT_OF_CHANGE
+        });
+        let mut lines = vec![name];
+        if limit.is_none() {
+            lines.extend(agent);
         }
         Self {
             person,
             lines,
+            limit,
             height: height.ceil(),
+            height_at_rest: height_at_rest.ceil(),
         }
     }
+}
+
+fn fits_beside_the_button(ui: &Ui, line: &Line, role: Role) -> bool {
+    let space = OfficeMap::least_width_of_a_plate(role) - 2.0 * PADDING_OF_A_PLATE.x;
+    let text = one_line(ui, line, f32::INFINITY).size().x;
+    text + SPACE_BESIDE_CHANGE + change_button_width(ui) <= space
+}
+
+fn change_button_width(ui: &Ui) -> f32 {
+    let text = small_line(texts::CHANGE, Color32::PLACEHOLDER);
+    (one_line(ui, &text, f32::INFINITY).size().x + 2.0 * PADDING_OF_CHANGE.x).ceil() + 1.0
 }
 
 fn plate_and_desk(
@@ -280,21 +330,50 @@ fn plate_and_desk(
     let area = place.plate.shrink2(PADDING_OF_A_PLATE);
     let mut top = area.top();
     for line in &what.lines {
-        let galley = one_line(ui, line, area.width());
-        let height = galley.size().y;
-        let position = Align2::CENTER_TOP.anchor_size(pos2(area.center().x, top), galley.size());
-        ui.painter().galley(position.min, galley, line.color);
-        top += height;
+        top = write_line(ui, line, area.with_min_y(top));
     }
     let mut status = inside.with_min_y(top);
-    if person.offers_another_agent {
+    if what.limit.is_some() {
         status.max.y = top + HEIGHT_OF_THE_STATUS;
     }
     write_status(ui, status, &person.status, tokens);
-    if person.offers_another_agent {
-        let button = Rect::from_min_max(pos2(area.left(), status.bottom()), area.right_bottom());
-        another_agent_button(ui, button, person.role, tokens, actions);
+    if let Some(limit) = &what.limit {
+        let below = area.with_min_y(status.bottom());
+        write_limit(ui, limit, below, person.role, tokens, actions);
     }
+}
+
+/// In the middle of the first row of that place. Tells where the next one starts.
+fn write_line(ui: &Ui, line: &Line, area: Rect) -> f32 {
+    let galley = one_line(ui, line, area.width());
+    let size = galley.size();
+    let position = Align2::CENTER_TOP.anchor_size(area.center_top(), size);
+    ui.painter().galley(position.min, galley, line.color);
+    area.top() + size.y
+}
+
+fn write_limit(
+    ui: &mut Ui,
+    limit: &Limit,
+    area: Rect,
+    role: Role,
+    tokens: &Tokens,
+    actions: &mut Vec<UserAction>,
+) {
+    let [first, second] = &limit.lines;
+    let mut row = area.with_min_y(write_line(ui, first, area));
+    if limit.is_beside_the_button {
+        let button = change_button_width(ui);
+        let galley = one_line(ui, second, row.width() - button - SPACE_BESIDE_CHANGE);
+        let width = galley.size().x + SPACE_BESIDE_CHANGE + button;
+        let both = Align2::CENTER_CENTER.anchor_size(row.center(), vec2(width, row.height()));
+        let text = Align2::LEFT_CENTER.anchor_size(both.left_center(), galley.size());
+        ui.painter().galley(text.min, galley, second.color);
+        row = both.with_min_x(both.right() - button);
+    } else {
+        row.min.y = write_line(ui, second, row);
+    }
+    another_agent_button(ui, row, role, tokens, actions);
 }
 
 /// What the frame of a plate tells. The keyboard comes first: without it nobody knows where Enter goes.
@@ -337,14 +416,13 @@ fn write_status(ui: &Ui, area: Rect, status: &DeskStatus, tokens: &Tokens) {
     } else {
         status_color(status, tokens)
     };
-    let line = Line {
-        text: format!("{} {}", status_icon(status), texts::desk_status(status)),
-        font: FontId::proportional(SMALL_TEXT_SIZE),
-        color,
-    };
-    let galley = one_line(ui, &line, area.width());
+    let galley = one_line(ui, &small_line(&status_text(status), color), area.width());
     let position = Align2::CENTER_CENTER.anchor_size(area.center(), galley.size());
     ui.painter().galley(position.min, galley, color);
+}
+
+fn status_text(status: &DeskStatus) -> String {
+    format!("{} {}", status_icon(status), texts::desk_status(status))
 }
 
 fn status_color(status: &DeskStatus, tokens: &Tokens) -> Color32 {
@@ -380,7 +458,7 @@ fn one_line(ui: &Ui, line: &Line, width: f32) -> Arc<Galley> {
     ui.painter().layout_job(job)
 }
 
-/// It is short to fit there, and its tooltip and its accessible name say the rest.
+/// Its text is short to fit there, and its tooltip and its accessible name say the rest.
 fn another_agent_button(
     ui: &mut Ui,
     place: Rect,
@@ -392,6 +470,7 @@ fn another_agent_button(
     let button = PixelButton::new(texts::CHANGE, tokens)
         .name(&explanation)
         .text_size(SMALL_TEXT_SIZE)
+        .padding(PADDING_OF_CHANGE)
         .fills(place.size());
     if ui.put(place, button).on_hover_text(&explanation).clicked() {
         actions.push(UserAction::ChooseAnotherAgent(role));
@@ -456,18 +535,25 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use bevy_egui::egui::{Context, Event, Modifiers, MouseWheelUnit, PointerButton, RawInput};
-    use botbullpen::agents::{AgentEvent, Decision, PermissionRequest};
+    use botbullpen::agents::{
+        AgentError, AgentEvent, Decision, PermissionRequest, QuotaWindow, ResetTime, WindowKind,
+    };
     use botbullpen::orchestration::RunEvent;
     use jiff::civil::time;
+    use jiff::tz::TimeZone;
 
     use super::*;
     use crate::office_life::{Moment, OfficeFacts, OfficeLife, Pose};
     use crate::office_state::BridgeEvent;
+    use crate::screen::drawn_screen::DrawnScreen;
+    use crate::screen::request_bar::request_bar;
     use crate::screen::theme::{ActualTheme, fonts, tokens};
+    use crate::screen::top_bar::top_bar;
     use crate::user_settings::UserSettings;
 
     /// What the bars leave in the smallest window, and half of it, beside an open panel.
     const SPACES: [Vec2; 2] = [vec2(1024.0, 480.0), vec2(512.0, 480.0)];
+    const IN_THE_SMALLEST_WINDOW: Vec2 = vec2(1024.0, 492.0);
 
     /// The office alone, without Bevy: each call is a frame with these events.
     struct TestOffice {
@@ -685,7 +771,7 @@ mod tests {
             office.now += Duration::from_millis(100);
             let scene = office.scene();
             let character = scene.characters.iter().find(|one| one.role == role);
-            let character = character.unwrap().clone();
+            let character = character.unwrap();
             if !character.pose.is_walking() {
                 continue;
             }
@@ -735,6 +821,149 @@ mod tests {
         office.start();
         assert_eq!(office.click(map.add_implementer.center()), []);
         assert_eq!(office.click(map.add_reviewer.center()), []);
+    }
+
+    /// A person at work whose usage ends, with the time of the renewal.
+    fn reach_the_limit(office: &mut TestOffice, role: Role, resets_at: Option<&str>) {
+        let weekly = QuotaWindow {
+            kind: WindowKind::Weekly,
+            used_percent: 100,
+            resets_at: resets_at.map(|time| ResetTime::Iso8601(time.to_owned())),
+        };
+        office.receive(role, AgentEvent::Quota(vec![weekly]));
+        let error = AgentError::LimitReached("words".to_owned());
+        office.receive(role, AgentEvent::Failed(error));
+        office.frame(Vec::new());
+        assert!(office.state.offers_another_agent(role));
+    }
+
+    /// The pixels of the art would jump in front of the user in the middle of a run.
+    #[test]
+    fn a_reached_limit_does_not_change_the_enlargement() {
+        for (implementers, reviewers, size) in [
+            (1, 1, vec2(1440.0, 720.0)),
+            (2, 2, vec2(1920.0, 853.0)),
+            (1, 2, IN_THE_SMALLEST_WINDOW),
+        ] {
+            // Also one pixel less than what an enlargement needs, where any growth counts.
+            for less in 0..60 {
+                let size = size - vec2(0.0, less as f32 * 4.0);
+                let mut office = TestOffice::new(implementers, reviewers, size);
+                office.start();
+                let before = office.view.pixel;
+                for role in office.state.roles() {
+                    reach_the_limit(&mut office, role, Some("2027-01-02T14:25:38Z"));
+                    assert_eq!(office.view.pixel, before, "{role:?} in {size}");
+                }
+            }
+        }
+    }
+
+    /// The plates of the sides start lower than the one of the orchestrator, and have that space to grow.
+    #[test]
+    fn the_limit_of_a_reviewer_or_of_an_implementer_takes_no_space_of_the_office() {
+        for (implementers, reviewers) in [(1, 1), (1, 2), (3, 3)] {
+            let mut office = TestOffice::new(implementers, reviewers, IN_THE_SMALLEST_WINDOW);
+            office.start();
+            let before = office.map().size;
+            for role in office.state.roles().into_iter().skip(1) {
+                reach_the_limit(&mut office, role, Some("2027-01-02T14:25:38Z"));
+                assert_eq!(office.map().size, before, "{role:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_team_of_a_new_user_fits_in_the_smallest_window() {
+        let mut office = TestOffice::new(1, 2, IN_THE_SMALLEST_WINDOW);
+        let (size, space) = (office.map().size, office.size);
+        assert!(size.x <= space.x && size.y <= space.y, "{size} in {space}");
+
+        let screen = DrawnScreen::new();
+        screen.drawn(|ui: &mut Ui, tokens: &Tokens| {
+            let window = ui.max_rect().height();
+            top_bar(ui, &office.state, tokens, &mut Vec::new());
+            request_bar(ui, &mut office.state, tokens, &mut Vec::new());
+            let left = ui.available_rect_before_wrap().height();
+            assert!(left >= space.y, "{left} of {window}");
+        });
+    }
+
+    /// Every text of a plate about a limit is whole, with the widths of the real letters, in the narrowest plate.
+    #[test]
+    fn the_renewal_is_never_cut() {
+        let screen = DrawnScreen::new();
+        screen.drawn(|ui: &mut Ui, tokens: &Tokens| {
+            let zone = TimeZone::UTC;
+            let now = "2026-12-31T20:00:00Z".parse().unwrap();
+            for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+                let scene = OfficeLife::default().update(
+                    OfficeFacts::of(&OfficeState::new(UserSettings::default()), now),
+                    &Moment {
+                        now: Instant::now(),
+                        time_of_day: time(12, 0, 0, 0),
+                        is_minimized: false,
+                    },
+                );
+                let pixel = PixelSize::that_fits(Vec2::ZERO, scale, |_| Vec2::splat(1.0));
+                let map = OfficeMap::of(&scene, pixel, |_| 0.0);
+                for person in &map.people {
+                    let width = person.plate.width() - 2.0 * PADDING_OF_A_PLATE.x;
+                    for time in [
+                        None,
+                        Some("2026-12-28T08:58:00Z"),
+                        Some("2026-12-31T08:58:00Z"),
+                        Some("2027-01-02T00:00:00Z"),
+                        Some("2028-08-28T08:58:00Z"),
+                        Some("2025-08-28T08:58:00Z"),
+                    ] {
+                        let time = time.map(|time| ResetTime::Iso8601(time.to_owned()));
+                        for text in texts::renewal_lines(time.as_ref(), &zone, now) {
+                            let line = small_line(&text, tokens.plate.ink);
+                            let galley = one_line(ui, &line, width);
+                            assert!(!galley.elided, "{text} at {scale} for {:?}", person.role);
+                        }
+                    }
+                    let status = DeskStatus::LimitReached { resets_at: None };
+                    let status = small_line(&status_text(&status), tokens.plate.ink);
+                    let inside = person.plate.width() - 2.0 * FRAME_WIDTH;
+                    assert!(!one_line(ui, &status, inside).elided, "at {scale}");
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn the_button_to_change_the_agent_has_one_line() {
+        let screen = DrawnScreen::new();
+        let drawn = screen.drawn(|ui: &mut Ui, tokens: &Tokens| {
+            let place = vec2(change_button_width(ui), HEIGHT_OF_CHANGE);
+            let place = Rect::from_min_size(pos2(50.0, 50.0), place);
+            another_agent_button(ui, place, Role::Reviewer(1), tokens, &mut Vec::new());
+        });
+        let text = drawn.place_of(texts::CHANGE).unwrap();
+        assert!(text.height() < 1.5 * SMALL_TEXT_SIZE, "{text}");
+    }
+
+    #[test]
+    fn a_model_that_the_user_chose_has_its_own_line() {
+        let mut settings = UserSettings::default();
+        settings.team.implementers[0].model = Some("claude-opus".to_owned());
+        let office = OfficeState::new(settings);
+        let screen = DrawnScreen::new();
+        screen.drawn(|ui: &mut Ui, tokens: &Tokens| {
+            for person in people(&office) {
+                let role = person.role;
+                let plate = Plate::of(ui, person, tokens);
+                let texts: Vec<&str> = plate.lines.iter().map(|line| line.text.as_str()).collect();
+                if role == Role::Implementer(1) {
+                    assert_eq!(texts[1..], ["Claude", "claude-opus"]);
+                } else {
+                    assert_eq!(texts.len(), 2, "{texts:?}");
+                    assert!(texts[1].ends_with(" (padrão)"), "{texts:?}");
+                }
+            }
+        });
     }
 
     #[test]

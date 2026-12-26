@@ -134,7 +134,7 @@ fn full(kind: WindowKind) -> QuotaWindow {
     QuotaWindow {
         kind,
         used_percent: 100,
-        resets_at: Some(ResetTime::Iso8601("2030-01-02T15:00:00Z".to_owned())),
+        resets_at: Some(ResetTime::Iso8601("2027-01-02T15:00:00Z".to_owned())),
     }
 }
 

@@ -24,12 +24,12 @@ pub(super) struct Person {
     model: Option<CleanText>,
     pub(super) status: DeskStatus,
     /// When the agent can work again. Only with no usage left.
-    pub(super) renewal: Option<String>,
+    renewal: Option<String>,
+    /// The same, for the plate. With it the office also offers to choose another agent:
+    /// [`UserAction::ChooseAnotherAgent`].
+    pub(super) renewal_lines: Option<[String; 2]>,
     /// The panel shows this person.
     pub(super) is_open: bool,
-    /// The agent has no usage left, so the office offers to choose another one:
-    /// [`UserAction::ChooseAnotherAgent`].
-    pub(super) offers_another_agent: bool,
 }
 
 /// Everybody, in the order in which they work.
@@ -45,13 +45,15 @@ impl Person {
     fn of(role: Role, office: &OfficeState) -> Self {
         let assignment = office.assignment_of(role);
         let status = office.status_of(role);
-        let renewal = match &status {
-            DeskStatus::LimitReached { resets_at } => Some(texts::renewal_text(
-                resets_at.as_ref(),
-                &TimeZone::system(),
-                Timestamp::now(),
-            )),
-            _ => None,
+        let (renewal, renewal_lines) = match &status {
+            DeskStatus::LimitReached { resets_at } => {
+                let (time, zone, now) = (resets_at.as_ref(), TimeZone::system(), Timestamp::now());
+                (
+                    Some(texts::renewal_text(time, &zone, now)),
+                    Some(texts::renewal_lines(time, &zone, now)),
+                )
+            }
+            _ => (None, None),
         };
         Self {
             role,
@@ -62,15 +64,18 @@ impl Person {
                 .map(CleanText::model),
             status,
             renewal,
+            renewal_lines,
             is_open: matches!(office.panel(), Panel::Person { role: open, .. } if open == role),
-            offers_another_agent: office.offers_another_agent(role),
         }
     }
 
-    pub(super) fn model(&self) -> &str {
-        self.model
-            .as_ref()
-            .map_or(texts::DEFAULT_MODEL, CleanText::as_str)
+    /// The one that the user chose.
+    pub(super) fn chosen_model(&self) -> Option<&str> {
+        self.model.as_ref().map(CleanText::as_str)
+    }
+
+    fn model(&self) -> &str {
+        self.chosen_model().unwrap_or(texts::DEFAULT_MODEL)
     }
 
     /// The same one in every frame.

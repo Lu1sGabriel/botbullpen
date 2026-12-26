@@ -25,8 +25,8 @@ pub(super) fn request_bar(
     let frame = Frame::new().fill(tokens.panel).inner_margin(Margin {
         left: 16,
         right: 16,
-        top: 14,
-        bottom: 8,
+        top: 12,
+        bottom: 6,
     });
     let bar = Panel::bottom("request bar")
         .frame(frame)
