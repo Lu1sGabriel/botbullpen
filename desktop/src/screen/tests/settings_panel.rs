@@ -183,6 +183,13 @@ fn the_panel_says_when_nothing_is_kept() {
     window.frame(Vec::new());
     window.frame(Vec::new());
     assert!(sees(&window, texts::SETTINGS_WAIT_FOR_THE_FILE) && sees(&window, texts::TRY_AGAIN));
+    for told in [
+        "não é guardado",
+        "no lugar do que você mudar agora",
+        "modo manual",
+    ] {
+        assert!(sees(&window, told), "{told}");
+    }
 }
 
 /// Everything of the panel is reached by the Tab key, in both the smallest window and the largest zoom.

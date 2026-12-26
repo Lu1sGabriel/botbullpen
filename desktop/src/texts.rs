@@ -420,7 +420,7 @@ pub fn start_refusal(refusal: &StartRefusal) -> CleanMessage {
     match refusal {
         StartRefusal::NoProject => CleanMessage::program("Escolha a pasta do projeto."),
         StartRefusal::ChoosingProject => {
-            CleanMessage::program("Espere a conferência da pasta que você escolheu.")
+            CleanMessage::program("A escolha da pasta do projeto ainda não terminou.")
         }
         StartRefusal::EmptyRequest => CleanMessage::program("Escreva o pedido."),
         StartRefusal::AlreadyRunning => {

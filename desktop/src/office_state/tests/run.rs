@@ -360,6 +360,8 @@ fn an_end_without_a_run_is_ignored() {
 fn every_refusal_has_a_text() {
     for (refusal, expected) in [
         (StartRefusal::NoProject, "projeto"),
+        // The dialog is open, the folder is being checked, or a question about it waits.
+        (StartRefusal::ChoosingProject, "ainda não terminou"),
         (StartRefusal::EmptyRequest, "pedido"),
         (StartRefusal::AlreadyRunning, "execução"),
         (StartRefusal::Closing, "Guardando as suas configurações"),
