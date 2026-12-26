@@ -264,3 +264,158 @@ fn shown(
 fn is_the_same(one: &Sprite, other: &Sprite) -> bool {
     one.image == other.image && one.color == other.color && one.custom_size == other.custom_size
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use bevy_egui::egui::{pos2, vec2};
+    use jiff::civil::{Time, time};
+
+    use super::*;
+    use crate::office_life::{Moment, OfficeFacts, OfficeLife};
+    use crate::office_state::OfficeState;
+    use crate::user_settings::UserSettings;
+
+    const NOON: Time = time(12, 0, 0, 0);
+    const DUSK: Time = time(18, 0, 0, 0);
+
+    /// Only what draws the scene, without a graphics card.
+    struct TestScene {
+        app: App,
+    }
+
+    impl TestScene {
+        fn new() -> Self {
+            let mut app = App::new();
+            app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+                .init_asset::<Image>()
+                .init_resource::<LivingOffice>()
+                .init_resource::<PaintedPictures>()
+                .init_resource::<PoolOfSprites>()
+                .insert_resource(OfficeView {
+                    space: Rect::from_min_size(Pos2::ZERO, vec2(1024.0, 492.0)),
+                    pixel: PixelSize {
+                        physical: 2,
+                        points: 2.0,
+                    },
+                    origin: pos2(500.0, 200.0),
+                })
+                .add_systems(Update, show_pictures);
+            app.world_mut().spawn((Window::default(), PrimaryWindow));
+            Self { app }
+        }
+
+        fn show(&mut self, implementers: usize, time_of_day: Time) {
+            let mut settings = UserSettings::default();
+            let one = settings.team.implementers[0].clone();
+            settings.team.implementers = vec![one; implementers];
+            settings.reduce_motion = true;
+            let now = "2026-12-26T12:00:00Z".parse().unwrap();
+            let scene = OfficeLife::default().update(
+                OfficeFacts::of(&OfficeState::new(settings), now),
+                &Moment {
+                    now: Instant::now(),
+                    time_of_day,
+                    is_minimized: false,
+                },
+            );
+            self.app.world_mut().resource_mut::<LivingOffice>().scene = Some(scene);
+            self.app.update();
+            // Bevy lets an image go at the start of the next frame.
+            self.app.update();
+        }
+
+        fn make_the_window_higher(&mut self) {
+            let mut view = self.app.world_mut().resource_mut::<OfficeView>();
+            view.space.max.y += 100.0;
+        }
+
+        fn skies(&self) -> HashSet<(SkyColors, Option<u32>)> {
+            let painted = self.app.world().resource::<PaintedPictures>();
+            painted
+                .images
+                .keys()
+                .filter_map(|picture| Some((picture.sky_colors()?, height_of_sky(*picture))))
+                .collect()
+        }
+
+        /// Of the pictures of the office, which are kept.
+        fn others(&self) -> HashSet<Picture> {
+            let painted = self.app.world().resource::<PaintedPictures>();
+            let pictures = painted.images.keys().copied();
+            pictures
+                .filter(|picture| picture.sky_colors().is_none())
+                .collect()
+        }
+
+        /// In the memory, and not in the list of what was painted.
+        fn lost_images(&self) -> usize {
+            let painted = self.app.world().resource::<PaintedPictures>();
+            let listed = painted.images.values().flatten().count();
+            self.app.world().resource::<Assets<Image>>().len() - listed
+        }
+
+        fn pool(&self) -> Vec<Entity> {
+            self.app.world().resource::<PoolOfSprites>().0.clone()
+        }
+
+        fn count_of_seen(&mut self) -> usize {
+            let mut sprites = self.app.world_mut().query::<(&Sprite, &Visibility)>();
+            let sprites = sprites.iter(self.app.world());
+            sprites
+                .filter(|(_, visibility)| **visibility != Visibility::Hidden)
+                .count()
+        }
+    }
+
+    /// A day has more than a hundred skies, and each one would stay in the memory of the graphics card.
+    #[test]
+    fn the_skies_of_another_hour_are_released() {
+        let mut scene = TestScene::new();
+        scene.show(1, NOON);
+        let (at_noon, others, lost) = (scene.skies(), scene.others(), scene.lost_images());
+        assert!(!at_noon.is_empty() && !others.is_empty());
+
+        scene.show(1, DUSK);
+        assert!(scene.skies().is_disjoint(&at_noon));
+        assert!(scene.others().is_superset(&others));
+
+        scene.show(1, NOON);
+        assert_eq!(scene.skies(), at_noon);
+        assert_eq!(scene.lost_images(), lost);
+    }
+
+    #[test]
+    fn the_sky_of_another_height_of_the_window_is_released() {
+        let mut scene = TestScene::new();
+        scene.show(1, NOON);
+        let (before, lost) = (scene.skies(), scene.lost_images());
+        scene.make_the_window_higher();
+        scene.show(1, NOON);
+        assert_ne!(scene.skies(), before);
+        assert_eq!(scene.skies().len(), before.len());
+        assert_eq!(scene.lost_images(), lost);
+    }
+
+    #[test]
+    fn each_frame_uses_the_same_sprites_and_hides_the_ones_that_are_left() {
+        let mut scene = TestScene::new();
+        scene.show(1, NOON);
+        let (small, seen) = (scene.pool(), scene.count_of_seen());
+        assert_eq!(small.len(), seen);
+
+        scene.show(1, NOON);
+        assert_eq!(scene.pool(), small);
+
+        scene.show(3, NOON);
+        let large = scene.pool();
+        assert!(large.len() > small.len());
+        assert_eq!(large[..small.len()], small);
+        assert_eq!(scene.count_of_seen(), large.len());
+
+        scene.show(1, NOON);
+        assert_eq!(scene.pool(), large);
+        assert_eq!(scene.count_of_seen(), seen);
+    }
+}
