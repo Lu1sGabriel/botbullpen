@@ -145,12 +145,16 @@ pub struct CancelRun(());
 struct Folder {
     path: PathBuf,
     shown: CleanText,
+    /// The last part of the path, or all of it when there is none, as in `C:\`.
+    name: CleanText,
 }
 
 impl Folder {
     fn new(path: PathBuf) -> Self {
         Self {
             shown: CleanText::of_path(&path),
+            // Before the cleaning, because the code of a character has a `\`.
+            name: CleanText::of_path(path.file_name().map_or(path.as_path(), Path::new)),
             path,
         }
     }

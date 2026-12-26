@@ -8,13 +8,15 @@ A janela: o Bevy desenha o escritório, e o egui desenha as barras, os diálogos
 - `window_rules.rs`: o que não desenha: lê a execução, acompanha o foco, aplica o que o usuário fez (`UserAction`) e
   fecha o programa. Os testes (`tests.rs`) rodam estes sistemas sem janela.
 - `theme.rs`: cores, espaços, raios, durações e fontes dos dois temas.
-- `top_bar.rs`, `request_bar.rs`, `notice_strip.rs`: as barras e a faixa de avisos.
+- `top_bar.rs`, `request_bar.rs`, `notice_strip.rs`: as barras e a faixa de avisos. A faixa também conta por que uma
+  execução acabou antes de qualquer trabalho, só até existir o painel do resultado (`reason_of_an_early_end`).
 - `office_people.rs`: quem está no escritório e o que se mostra de cada um (`people`), e a área que recebe o clique, o
   teclado, a dica e o leitor de tela (`person_area`). Não sabe como uma mesa é desenhada.
 - `office_scene.rs`: o desenho de hoje. `office_layout.rs` diz onde fica cada mesa, e `office_shapes.rs` tem as
   formas, em uma malha só do Bevy. Os três serão trocados pelo escritório em pixel art.
 - `dialogs.rs`: o aviso da primeira execução e o fechamento durante uma execução.
 - `agent_text.rs`: o único desenho de um texto de fora.
+- `drawn_screen.rs`: só dos testes. Desenha uma parte da tela sem janela e diz onde ficou cada texto e cada botão.
 
 ## Por que existe
 Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módulos que se testam sem janela.
@@ -29,6 +31,12 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   âmbar (`attention`) é só do que espera pelo usuário.
 - Estado nunca só pela cor: tem ícone e texto. Área clicável é um widget do egui, com `widget_info`, para o teclado e
   o leitor de tela.
+- Em uma barra, o que não pode sumir é posto primeiro, e o texto que pode ser cortado fica com o resto. Na de cima, a
+  ordem é da direita para a esquerda, e o projeto é o último.
+- Um diálogo só sai com Esc ou com um botão. Um clique fora pode ser o segundo de um clique duplo.
+- O que aparece em uma faixa ou barra tem altura máxima e rola: o escritório e o pedido sempre têm o espaço deles.
+- Quem fecha a janela durante uma execução tem de ver a pergunta: `bring_to_front` traz a janela para a frente, também
+  se estiver minimizada ou coberta.
 - Um evento nunca é impresso nem registrado. O `LogPlugin` só mostra erros, e só na compilação de desenvolvimento: os
   avisos do Bevy trazem as teclas digitadas. No programa final ele fica desligado.
 

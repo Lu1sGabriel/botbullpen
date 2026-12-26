@@ -149,6 +149,12 @@ impl OfficeState {
         self.project.as_ref().map(|folder| &folder.shown)
     }
 
+    /// Only the name of the same folder, to draw.
+    #[must_use]
+    pub fn project_name(&self) -> Option<&CleanText> {
+        self.project.as_ref().map(|folder| &folder.name)
+    }
+
     /// The caller already checked the folder. During a run it does nothing.
     ///
     /// The check of the folder is dropped also when it is the same one, because the user may have repaired

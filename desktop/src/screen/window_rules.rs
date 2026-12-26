@@ -49,6 +49,7 @@ pub enum UserAction {
     /// The agent of this role has no usage left.
     ChooseAnotherAgent(Role),
     OpenSettings,
+    ClosePanel,
     AddImplementer,
     AddReviewer,
     ChangeMode(AgentMode),
@@ -151,7 +152,7 @@ fn receive_events(
 
 fn answer_close_request(
     mut requests: MessageReader<WindowCloseRequested>,
-    window: Single<(Entity, &mut Window), With<PrimaryWindow>>,
+    window: Single<Entity, With<PrimaryWindow>>,
     office: Res<Office>,
     mut dialog: ResMut<OpenDialog>,
     mut exit: MessageWriter<AppExit>,
@@ -166,12 +167,7 @@ fn answer_close_request(
         }
         CloseAnswer::AskFirst => {
             dialog.0 = Some(Dialog::CloseDuringRun);
-            // It can be closed from the bar of the system, and nobody would see the question.
-            let (entity, mut window) = window.into_inner();
-            if is_minimized(entity) {
-                window.set_minimized(false);
-                window.focused = true;
-            }
+            bring_to_front(*window);
         }
     }
 }
@@ -208,14 +204,22 @@ fn is_in_front(window: Entity) -> bool {
     })
 }
 
-/// Bevy does not tell it. Without a window of the system, as in the tests, nothing is minimized.
-fn is_minimized(window: Entity) -> bool {
+/// A window that is minimized or behind another one can be closed from the bar of the system, and then nobody
+/// would see the question.
+///
+/// It talks to the system and not to the `Window` of Bevy, which asks for the focus only when it believes that the
+/// window does not have it.
+fn bring_to_front(window: Entity) {
     WINIT_WINDOWS.with_borrow(|windows| {
-        windows
-            .get_window(window)
-            .and_then(|window| window.is_minimized())
-            .unwrap_or(false)
-    })
+        let Some(window) = windows.get_window(window) else {
+            return;
+        };
+        if window.is_minimized() == Some(true) {
+            window.set_minimized(false);
+        }
+        // It does nothing when the window is already in front.
+        window.focus_window();
+    });
 }
 
 fn apply_actions(
@@ -256,6 +260,7 @@ fn apply_actions(
             UserAction::OpenPerson(role) => office.open_person(role),
             UserAction::ChooseAnotherAgent(role) => office.choose_another_agent(role),
             UserAction::OpenSettings => office.show_panel(Panel::Settings),
+            UserAction::ClosePanel => office.close_panel(),
             // During a run these three change nothing, and the screen does not offer them.
             UserAction::AddImplementer => {
                 office.add_implementer();

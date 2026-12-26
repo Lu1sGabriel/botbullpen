@@ -66,7 +66,8 @@ pub fn play(app: &mut App, folder: PathBuf) {
         Step {
             name: "03-nao-deu-para-comecar",
             begin: |world| {
-                let failure = RunFailure::Other("could not start a thread: out of memory".into());
+                // A long one, which has to leave the office and the request on the screen.
+                let failure = RunFailure::Other("a line of a very long error\n".repeat(200));
                 let office = &mut world.resource_mut::<Office>().0;
                 office.start_failed(run_failure(&failure));
             },
@@ -129,6 +130,14 @@ fn act(world: &mut World, action: UserAction) {
     world.write_message(action);
 }
 
+fn full(kind: WindowKind) -> QuotaWindow {
+    QuotaWindow {
+        kind,
+        used_percent: 100,
+        resets_at: Some(ResetTime::Iso8601("2030-01-02T15:00:00Z".to_owned())),
+    }
+}
+
 /// What the agents would do after the user answers the first request. Nothing is allowed here: the messages come
 /// from this example.
 fn show_every_status(world: &mut World) {
@@ -142,11 +151,12 @@ fn show_every_status(world: &mut World) {
     tell(Role::Reviewer(2), start());
     tell(
         Role::Reviewer(2),
-        AgentEvent::Quota(vec![QuotaWindow {
-            kind: WindowKind::FiveHour,
-            used_percent: 100,
-            resets_at: Some(ResetTime::Iso8601("2030-01-02T15:00:00Z".to_owned())),
-        }]),
+        AgentEvent::Quota(vec![full(WindowKind::FiveHour)]),
+    );
+    // The longest texts that the bar at the top can have.
+    tell(
+        Role::Reviewer(1),
+        AgentEvent::Quota(vec![full(WindowKind::FiveHour), full(WindowKind::Weekly)]),
     );
     tell(
         Role::Reviewer(2),

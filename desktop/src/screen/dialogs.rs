@@ -3,7 +3,7 @@
 use std::time::Instant;
 
 use bevy_egui::egui::{
-    Align, Button, Context, Frame, Id, Label, Layout, Margin, Modal, RichText, Ui,
+    Align, Button, Context, Frame, Id, Key, Label, Layout, Margin, Modal, Modifiers, RichText, Ui,
 };
 use botbullpen::agents::AgentKind;
 
@@ -42,8 +42,11 @@ pub(super) fn dialog(
             Dialog::CloseDuringRun => close_question(ui, tokens, is_new, actions),
         }
     });
-    // Esc or a click outside. It never means yes.
-    if response.should_close() {
+    // Esc never means yes. A click outside does nothing: it may be the second one of a double click on the
+    // button that opened the dialog.
+    let is_esc = response.is_top_modal
+        && context.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
+    if is_esc {
         actions.push(UserAction::DismissDialog);
     }
 }
@@ -124,5 +127,51 @@ fn harmless_button(ui: &mut Ui, text: &str, is_new: bool, actions: &mut Vec<User
     }
     if response.clicked() {
         actions.push(UserAction::DismissDialog);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy_egui::egui::Pos2;
+
+    use super::*;
+    use crate::screen::drawn_screen::DrawnScreen;
+    use crate::user_settings::UserSettings;
+
+    const DIALOGS: [Dialog; 2] = [Dialog::FirstRunNotice, Dialog::CloseDuringRun];
+
+    fn draw(open: Dialog, actions: &mut Vec<UserAction>) -> impl FnMut(&mut Ui, &Tokens) {
+        let office = OfficeState::new(UserSettings::default());
+        move |ui, tokens| dialog(ui.ctx(), Some(open), &office, tokens, actions)
+    }
+
+    /// The second click of a double click on "Começar" falls outside.
+    #[test]
+    fn a_click_outside_dismisses_nothing() {
+        for open in DIALOGS {
+            let screen = DrawnScreen::new();
+            let mut actions = Vec::new();
+            screen.drawn(draw(open, &mut actions));
+            screen.click(Pos2::new(960.0, 560.0), draw(open, &mut actions));
+            assert_eq!(actions, [], "{open:?}");
+        }
+    }
+
+    #[test]
+    fn esc_and_the_harmless_button_dismiss_it() {
+        for (open, button) in DIALOGS
+            .into_iter()
+            .zip([texts::CANCEL, texts::KEEP_RUNNING])
+        {
+            let screen = DrawnScreen::new();
+            let mut actions = Vec::new();
+            let drawn = screen.drawn(draw(open, &mut actions));
+            screen.press(Key::Escape, draw(open, &mut actions));
+            assert_eq!(actions, [UserAction::DismissDialog], "{open:?}");
+
+            let button = drawn.place_of(button).unwrap().center();
+            screen.click(button, draw(open, &mut actions));
+            assert_eq!(actions, [UserAction::DismissDialog; 2], "{open:?}");
+        }
     }
 }

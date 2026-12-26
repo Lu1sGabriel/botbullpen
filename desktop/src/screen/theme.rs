@@ -49,6 +49,8 @@ pub struct Tokens {
     pub attention: Color32,
     pub on_attention: Color32,
     pub focus: Color32,
+    /// Behind what is selected, whose text has the color of the focus.
+    pub selected: Color32,
 
     /// Behind words from outside of the program, so that they never look like its own.
     pub outside: Color32,
@@ -151,6 +153,7 @@ fn light(transition: Duration) -> Tokens {
             ink: color(0xFF_FF_FF),
         },
         focus: color(0x1D_5F_D0),
+        selected: color(0xDC_E7_FA),
         outside: color(0xE9_ED_F4),
         outside_edge: color(0x5B_6F_92),
         desk: desk(color(0x2F_51_45), color(0xB9_84_4A)),
@@ -183,6 +186,7 @@ fn dark(transition: Duration) -> Tokens {
         attention: color(0xFF_C1_45),
         on_attention: color(0x2B_1D_00),
         focus: color(0x8A_B8_FF),
+        selected: color(0x2A_3D_5A),
         outside: color(0x2A_33_42),
         outside_edge: color(0x8F_A6_CC),
         desk: desk(color(0x35_59_4C), color(0xB8_8A_54)),
@@ -303,7 +307,8 @@ impl Tokens {
                 open: widget(self.button_hovered, edge),
             },
             selection: Selection {
-                bg_fill: self.focus.gamma_multiply(0.35),
+                bg_fill: self.selected,
+                // The text of what is selected, and also the ring of a field with the focus.
                 stroke: Stroke::new(self.focus_width, self.focus),
             },
             hyperlink_color: self.focus,
@@ -374,7 +379,13 @@ mod tests {
         for theme in THEMES {
             let tokens = tokens(theme, false);
             let desk = tokens.desk;
+            let selection = tokens.style().visuals.selection;
+            assert!(
+                selection.bg_fill.is_opaque(),
+                "the contrast would depend on what is behind it"
+            );
             let mut pairs = vec![
+                ("selected", selection.stroke.color, selection.bg_fill),
                 ("primary", tokens.primary.ink, tokens.primary.fill),
                 (
                     "primary hovered",
@@ -413,10 +424,13 @@ mod tests {
     fn every_edge_that_matters_can_be_seen() {
         for theme in THEMES {
             let tokens = tokens(theme, false);
+            let field_ring = tokens.style().visuals.selection.stroke.color;
             assert_contrast(
                 3.0,
                 theme,
                 &[
+                    ("ring of the field on a bar", field_ring, tokens.panel),
+                    ("ring of the field", field_ring, tokens.field),
                     ("focus on a bar", tokens.focus, tokens.panel),
                     ("focus around a desk", tokens.focus, tokens.rug),
                     ("focus around a field", tokens.focus, tokens.field),

@@ -10,6 +10,8 @@
 
 mod agent_text;
 mod dialogs;
+#[cfg(test)]
+mod drawn_screen;
 mod notice_strip;
 mod office_layout;
 mod office_people;

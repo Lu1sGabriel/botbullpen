@@ -21,7 +21,7 @@ use super::window_rules::{
 };
 use super::*;
 use crate::messages::Entry;
-use crate::office_state::{BridgeEvent, DeskStatus, Panel, Phase};
+use crate::office_state::{BridgeEvent, DeskStatus, ListsState, OutcomeKind, Panel, Phase};
 use crate::test_folder::TestFolder;
 use crate::user_settings::UserSettings;
 
@@ -61,6 +61,24 @@ impl Agent for TalkativeAgent {
             let _ = end.recv_timeout(DEADLINE);
         }
         Err(AgentError::Cancelled)
+    }
+}
+
+/// As one whose program is not in the computer.
+struct MissingAgent;
+
+impl Agent for MissingAgent {
+    fn check_project(&self, _folder: &Path) -> Result<(), AgentError> {
+        Err(AgentError::ProgramNotFound)
+    }
+
+    fn run(
+        &self,
+        _task: &AgentTask,
+        _events: &SyncSender<AgentEvent>,
+        _cancel: &CancelToken,
+    ) -> Result<String, AgentError> {
+        Err(AgentError::ProgramNotFound)
     }
 }
 
@@ -302,6 +320,23 @@ fn stop_all_ends_the_run() {
         DeskStatus::Stopped
     );
     assert!(window.app.world().non_send::<Runner>().current.is_none());
+}
+
+/// The strip of notices tells why, until the panel of the result exists.
+#[test]
+fn a_run_without_its_agent_ends_with_a_reason_and_without_lists() {
+    let mut window = TestWindow::with_agent(MissingAgent);
+    window.start();
+    window.run_until(|window| *window.office().phase() == Phase::Ended);
+
+    let result = window.office().outcome_view().unwrap();
+    assert_eq!(result.kind, OutcomeKind::Failed);
+    assert_eq!(result.lists, ListsState::NotMade);
+    assert!(result.messages[0].text().contains("orquestrador"));
+    assert!(matches!(window.office().panel(), Panel::Result(_)));
+
+    window.act(UserAction::ClosePanel);
+    assert_eq!(window.office().panel(), Panel::Closed);
 }
 
 #[test]
