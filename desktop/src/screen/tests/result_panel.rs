@@ -673,7 +673,7 @@ mod record_folder {
     use std::{fs, io};
 
     use super::*;
-    use crate::test_folder::TestFolder;
+    use crate::test_folder::{TestFolder, link_folder};
 
     /// The folders of a record from the inside to the outside, as a run makes them in its project.
     fn record_in(project: &TestFolder) -> [PathBuf; 3] {
@@ -729,6 +729,33 @@ mod record_folder {
         window.settle();
         assert!(window.sees_text(texts::RECORD_FOLDER_DID_NOT_OPEN));
         assert!(window.sees_text("1700000000"));
+    }
+
+    /// An agent can write in the project: a link in the place of any of the three would show another folder as the record.
+    #[test]
+    fn a_link_in_the_place_of_the_record_is_not_opened() {
+        for level in 0..3 {
+            let project = TestFolder::new();
+            let folders = record_in(&project);
+            let moved = project.path().join("moved");
+            fs::rename(&folders[level], &moved).unwrap();
+            link_folder(&folders[level], &moved);
+            assert!(folders[0].is_dir());
+
+            let (sender, opened) = channel();
+            let mut window = with_folder(&folders[0], move |folder| {
+                sender.send(folder.to_owned()).unwrap();
+                Ok(())
+            });
+            window.click(texts::OPEN_RECORD_FOLDER);
+            window.window.run_until(|window| !is_busy(window));
+            window.settle();
+            assert!(opened.try_recv().is_err(), "{level}");
+            assert!(
+                window.sees_text(texts::RECORD_FOLDER_DID_NOT_OPEN),
+                "{level}"
+            );
+        }
     }
 
     /// The system may take its time, and the window goes on.

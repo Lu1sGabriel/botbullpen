@@ -20,8 +20,8 @@ configurações ainda não existem.
   cada uma na tela (tem o próprio `CLAUDE.md`).
 - `run_bridge.rs`: a ponte entre a janela e as outras threads: uma execução (`RunHandle`) e trabalhos curtos, como
   uma verificação (`Background`).
-- `open_folder.rs`: abre uma pasta no programa de arquivos do sistema, pelo caminho completo do programa e sem shell. Espera
-  o programa responder, então nunca é chamado na thread da janela.
+- `open_folder.rs`: abre uma pasta no programa de arquivos do sistema, pelo caminho completo do programa e sem shell. Recusa
+  um link no lugar da pasta. Olhar o disco pode demorar, então nunca é chamado na thread da janela.
 - `agent_factory.rs`: quais agentes uma execução usa: os de verdade (`real_agents`) ou os de um teste.
 - `clean_text.rs`: o único caminho de um texto de fora até a tela.
 - `messages.rs`: as mensagens de cada papel, no máximo 2.000.

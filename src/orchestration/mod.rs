@@ -20,7 +20,7 @@ mod workspace_snapshot;
 pub use crate::secret_files::SECRET_FILE_PATTERNS;
 pub use git_state::GitChange;
 pub use hidden_items::{NotShown, NotShownReason};
-pub use run_record::RecordError;
+pub use run_record::{RecordError, check_record_folder};
 pub use sequence::{
     AgentFailure, Baseline, Evidence, LARGEST_DIFF_BYTES, LARGEST_PROMPT_BYTES, Review,
     ReviewFailure, Role, RunEvent, RunFailure, RunOutcome, RunReport, Unreviewed, WorkOrder,

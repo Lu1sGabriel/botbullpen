@@ -172,6 +172,8 @@ Quem garante a ordem dos papéis é o programa, não a memória de um agente.
   execução têm de ser pastas de verdade, conferidas na criação e antes de cada gravação. Um repositório
   clonado pode trazer um link, e um agente pode criar um. No começo, isso impede a execução sem rodar
   nenhum agente. Limite: a troca feita exatamente entre a conferência e a gravação não é percebida.
+- Quem mostra a pasta do registro ao usuário chama `check_record_folder` antes: são as mesmas três pastas. Um link
+  acima delas é o caminho do projeto, que o usuário escolheu, e é aceito.
 - `verdict.txt`: só a primeira linha é fixa, um identificador em inglês (`approved`, `failed`,
   `review_did_not_happen: missing_verdict`...). O motivo de uma falha, ou o que não foi revisado, vem a
   partir da segunda linha e é para log. A tela traduz a variante.

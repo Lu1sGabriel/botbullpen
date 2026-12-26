@@ -14,10 +14,14 @@ use std::process::{Command, Stdio};
 ///
 /// # Errors
 ///
-/// When it is not a whole path to a folder that exists, or when the file manager does not start. A file manager that
-/// starts and then fails is not noticed: the one of Windows ends with an error code also when everything worked.
+/// When it is not a whole path to a folder that exists, when it is only a link to one, or when the file manager does
+/// not start. A file manager that starts and then fails is not noticed: the one of Windows ends with an error code also
+/// when everything worked.
 pub fn open_folder(folder: &Path) -> io::Result<()> {
-    let mut command = command_to_open(folder)?;
+    start(command_to_open(folder)?)
+}
+
+fn start(mut command: Command) -> io::Result<()> {
     command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -30,7 +34,8 @@ fn command_to_open(folder: &Path) -> io::Result<Command> {
     if !folder.is_absolute() {
         return Err(ErrorKind::InvalidInput.into());
     }
-    if !folder.metadata()?.is_dir() {
+    // Not what a link leads to: an agent could show another folder in the place of this one.
+    if !folder.symlink_metadata()?.is_dir() {
         return Err(ErrorKind::NotADirectory.into());
     }
     // With the separators of the system, which are the only ones that Explorer knows.
@@ -78,7 +83,7 @@ mod tests {
     use std::fs;
 
     use super::*;
-    use crate::test_folder::TestFolder;
+    use crate::test_folder::{TestFolder, link_folder};
 
     fn refusal(folder: &Path) -> Option<ErrorKind> {
         command_to_open(folder).err().map(|error| error.kind())
@@ -101,6 +106,20 @@ mod tests {
         // It exists, and it depends on the current folder.
         assert_eq!(refusal(Path::new(".")), Some(ErrorKind::InvalidInput));
         assert_eq!(refusal(Path::new("")), Some(ErrorKind::InvalidInput));
+    }
+
+    /// An agent can put one in the place of a folder of the program, and the user would see another folder as if it were
+    /// that one.
+    #[test]
+    fn a_link_to_a_folder_is_refused() {
+        let folder = TestFolder::new();
+        let target = folder.path().join("target");
+        fs::create_dir(&target).unwrap();
+        let link = folder.path().join("link");
+        link_folder(&link, &target);
+
+        assert_eq!(refusal(&target), None);
+        assert_eq!(refusal(&link), Some(ErrorKind::NotADirectory));
     }
 
     #[test]

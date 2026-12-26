@@ -1,6 +1,7 @@
 //! A folder for one test, so that no test touches the data of the user.
 
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::{env, fs, process};
 
@@ -23,6 +24,23 @@ impl TestFolder {
     pub(crate) fn path(&self) -> &Path {
         &self.path
     }
+}
+
+/// Makes `link` another name of the folder `target`, as an agent could. On Windows it is a junction, which needs no
+/// special permission.
+pub(crate) fn link_folder(link: &Path, target: &Path) {
+    let mut command = if cfg!(windows) {
+        let mut command = Command::new("cmd");
+        command.args(["/c", "mklink", "/J"]).args([link, target]);
+        command
+    } else {
+        let mut command = Command::new("ln");
+        command.arg("-s").args([target, link]);
+        command
+    };
+    let output = command.output().expect("a command of the system");
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{errors}");
 }
 
 impl Drop for TestFolder {

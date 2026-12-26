@@ -102,7 +102,7 @@ pub const TEXT_HAS_CODES: &str =
     "Neste texto, o programa pôs \\u{...} no lugar do que não se vê ou engana.";
 pub const ANSWER_WITHOUT_TEXT: &str = "A resposta veio sem texto.";
 pub(crate) const RECORD_FOLDER_DID_NOT_OPEN: &str =
-    "Não deu para abrir a pasta do registro. Ela pode ter sido apagada ou movida:";
+    "Não deu para abrir a pasta do registro. Ela pode ter sido apagada, movida ou trocada:";
 
 pub const CORRECT: &str = "Mandar corrigir";
 pub const GIVE_UP_CORRECTION: &str = "Desistir da correção";

@@ -139,6 +139,18 @@ impl RunRecord {
     }
 }
 
+/// Checks that a folder that came in [`RunEvent::RecordCreated`](super::RunEvent::RecordCreated) is still the one of
+/// the record, before showing it to the user: nothing in its place, or in the place of `runs` or `.botbullpen`, is a
+/// link. What is above them is the project, which the user chose, also when there is a link in its path.
+///
+/// # Errors
+///
+/// When one of the three is a link, is not a folder or does not exist.
+pub fn check_record_folder(folder: &Path) -> Result<(), RecordError> {
+    let mut from_the_run_to_the_records = folder.ancestors().take(3);
+    from_the_run_to_the_records.try_for_each(|folder| check_type(folder, FileType::is_dir))
+}
+
 /// Takes the lock of the project, or fails when another run has it.
 fn lock_project(records: &Path) -> Result<File, RecordError> {
     let path = records.join("lock");

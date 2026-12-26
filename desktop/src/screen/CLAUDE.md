@@ -151,8 +151,9 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   a execução a barra é a de qualquer execução, para o cartão de permissão caber.
 - Uma `ScrollArea` tem no mínimo 64 pontos de altura, mesmo com `max_height` menor: em um lugar baixo ela passa por cima do
   que vem depois. Use `min_scrolled_height`.
-- A pasta do registro é só a do estado (`record_folder`), nunca um caminho de um texto. Um teste troca quem abre
-  (`opens_with`): nenhum teste abre uma janela no computador.
+- A pasta do registro é só a do estado (`record_folder`), nunca um caminho de um texto. Logo antes de abrir, o núcleo
+  confere que ela, `runs` e `.botbullpen` não viraram links (`check_record_folder`): um agente pode escrever ali. Um teste
+  troca quem abre (`opens_with`): nenhum teste abre uma janela no computador.
 
 ### Pedidos de permissão
 - `follow_visibility` é o único lugar que chama `requests_hidden` e `requests_visible_again`, pelo foco, pela janela

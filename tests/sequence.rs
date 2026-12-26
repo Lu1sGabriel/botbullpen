@@ -16,7 +16,7 @@ use botbullpen::orchestration::{
     AgentFailure, Baseline, Evidence, GitChange, LARGEST_DIFF_BYTES, LARGEST_PROMPT_BYTES,
     NotShown, NotShownReason, RecordError, Review, ReviewFailure, Role, RoleAssignment, RunEvent,
     RunFailure, RunOutcome, RunReport, RunSettings, SettingsError, SnapshotError, Unreviewed,
-    Verdict, WorkOrder, run_sequence,
+    Verdict, WorkOrder, check_record_folder, run_sequence,
 };
 
 #[expect(
@@ -425,6 +425,36 @@ fn assert_stopped_by_a_link(report: &Report) {
         "{:?}",
         report.outcome
     );
+}
+
+/// What is above the record is the project of the user, who may reach it through a link.
+#[test]
+fn only_a_record_without_links_can_be_shown() {
+    let project = TemporaryFolder::new();
+    let outside = TemporaryFolder::new();
+    let records = project.path().join(".botbullpen");
+    let runs = records.join("runs");
+    let folder = runs.join("1700000000");
+    fs::create_dir_all(&folder).unwrap();
+    let linked_project = outside.path().join("project");
+    link_folder(&linked_project, project.path());
+
+    assert_eq!(check_record_folder(&folder), Ok(()));
+    let through_the_link = linked_project.join(".botbullpen/runs/1700000000");
+    assert_eq!(check_record_folder(&through_the_link), Ok(()));
+
+    for place in [folder.as_path(), &runs, &records] {
+        let moved = outside.path().join("moved");
+        fs::rename(place, &moved).unwrap();
+        link_folder(place, &moved);
+        assert!(folder.is_dir());
+        assert!(matches!(
+            check_record_folder(&folder),
+            Err(RecordError::Replaced { .. })
+        ));
+        fs::remove_dir(place).unwrap();
+        fs::rename(&moved, place).unwrap();
+    }
 }
 
 /// An approval of everything that changed.

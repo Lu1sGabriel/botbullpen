@@ -1,11 +1,15 @@
 //! "Abrir a pasta do registro": the order goes to another thread, because the disk and the system may take their time, and
 //! only a failure comes back to the user. When it works, the window of the folder already tells it.
+//!
+//! The agents can write in the project, so the folder may have been replaced by a link to another one. It is checked right
+//! before it opens.
 
 use std::io;
 use std::path::Path;
 use std::sync::Arc;
 
 use bevy::prelude::*;
+use botbullpen::orchestration::check_record_folder;
 
 use super::Office;
 use super::window_rules::Wake;
@@ -54,7 +58,11 @@ impl RecordFolderOpening {
         };
         let (folder, open) = (folder.to_owned(), Arc::clone(&self.open));
         let wake = Arc::clone(&self.wake);
-        match Background::start(move || open(&folder), move || wake()) {
+        let open_the_record = move || {
+            check_record_folder(&folder).map_err(io::Error::other)?;
+            open(&folder)
+        };
+        match Background::start(open_the_record, move || wake()) {
             Ok(job) => self.current = Some(job),
             Err(_) => self.has_failed = true,
         }
