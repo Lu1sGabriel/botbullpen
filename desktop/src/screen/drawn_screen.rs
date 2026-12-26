@@ -1,8 +1,8 @@
 //! For the tests: draws a part of the screen without Bevy or a window, and tells where each thing is.
 
 use bevy_egui::egui::{
-    Context, Event, FullOutput, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, Shape, Ui,
-    Vec2,
+    Context, Event, FullOutput, Key, Memory, Modifiers, PointerButton, Pos2, RawInput, Rect, Shape,
+    Ui, Vec2,
 };
 
 use super::theme::{ActualTheme, Tokens, fonts, tokens};
@@ -55,6 +55,12 @@ impl DrawnScreen {
         self.frame(Vec::new(), draw)
     }
 
+    /// What the keyboard would use now.
+    pub(super) fn place_of_the_focus(&self) -> Option<Rect> {
+        let focused = self.context.memory(Memory::focused)?;
+        Some(self.context.read_response(focused)?.rect)
+    }
+
     pub(super) fn click(&self, position: Pos2, mut draw: impl FnMut(&mut Ui, &Tokens)) {
         let button = |pressed| Event::PointerButton {
             pos: position,
@@ -90,6 +96,18 @@ impl Drawn {
 
     fn add(&mut self, shape: &Shape, visible: Rect) {
         match shape {
+            // A frame or a button of ours, which is made of several.
+            Shape::Vec(shapes) if shapes.iter().all(|shape| matches!(shape, Shape::Rect(_))) => {
+                let area = shapes
+                    .iter()
+                    .map(Shape::visual_bounding_rect)
+                    .fold(Rect::NOTHING, Rect::union);
+                let area = area.intersect(visible);
+                // The cut corners of something of egui are over the same place.
+                if !self.boxes.contains(&area) {
+                    self.boxes.push(area);
+                }
+            }
             Shape::Vec(shapes) => {
                 for shape in shapes {
                     self.add(shape, visible);

@@ -1,5 +1,5 @@
-//! Plays a whole run by itself, with its correction, and saves many images of it, to see how the office moves. Only the
-//! window is in them.
+//! Plays a whole run by itself, with its correction, then two new people and a run that is stopped, and saves many images
+//! of it, to see how the office moves. Only the window is in them.
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -37,6 +37,12 @@ enum Part {
     /// The result says that the work was rejected.
     BeforeTheCorrection,
     Correction,
+    /// Everybody celebrates.
+    AfterTheRun,
+    /// The place of each new person is put together.
+    NewImplementer,
+    NewReviewer,
+    StoppedRun,
     End,
 }
 
@@ -100,7 +106,26 @@ fn play_part(world: &mut World, film: &mut Film, now: Instant) {
             world.write_message(UserAction::Start);
             Part::Correction
         }
-        Part::Correction if has_paused && has_ended => Part::End,
+        Part::Correction if has_paused && has_ended => Part::AfterTheRun,
+        Part::AfterTheRun if has_paused => {
+            world.write_message(UserAction::AddImplementer);
+            Part::NewImplementer
+        }
+        Part::NewImplementer if has_paused => {
+            world.write_message(UserAction::AddReviewer);
+            Part::NewReviewer
+        }
+        Part::NewReviewer if has_paused => {
+            if let Some(request) = office.request_mut() {
+                request.push_str(REQUEST);
+            }
+            world.write_message(UserAction::Start);
+            Part::StoppedRun
+        }
+        Part::StoppedRun if has_paused => {
+            world.write_message(UserAction::StopAll);
+            Part::End
+        }
         Part::End if has_paused => {
             world.write_message(AppExit::Success);
             Part::End

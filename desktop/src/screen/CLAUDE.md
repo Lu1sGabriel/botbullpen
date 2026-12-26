@@ -8,7 +8,7 @@ textos.
 - `mod.rs`: `ScreenPlugin`, com os plugins do Bevy, o tema e a ordem de cada quadro.
 - `window_rules.rs`: o que não desenha: lê a execução, acompanha o foco, aplica o que o usuário fez (`UserAction`) e
   fecha o programa. Os testes (`tests.rs`) rodam estes sistemas sem janela.
-- `theme.rs`: cores, espaços, raios, durações e fontes dos dois temas.
+- `theme.rs`: cores, espaços, durações e fontes dos dois temas.
 - `top_bar.rs`, `request_bar.rs`, `notice_strip.rs`: as barras e a faixa de avisos. A faixa também conta por que uma
   execução acabou antes de qualquer trabalho, só até existir o painel do resultado (`reason_of_an_early_end`).
 - `living_office.rs`: guarda o `OfficeLife`, dá a ele os fatos, a hora e se a janela está minimizada, e marca o despertador
@@ -21,7 +21,8 @@ textos.
 - `office_view.rs`: a parte do egui: a rolagem, as placas, os cliques, e trazer para a vista quem precisa do usuário.
 - `pixel_scene.rs`: a parte do Bevy: põe a lista de `pixel_art` nos sprites, no lugar que `office_view` disse
   (`OfficeView`). Pinta cada imagem na primeira vez e guarda.
-- `pixel_frame.rs`: a moldura com degrau no canto.
+- `pixel_frame.rs`: a cara de jogo do que é do egui: a moldura (`pixel_frame`), a borda das barras, o canto cortado de um
+  campo e o botão que afunda (`PixelButton`).
 - `dialogs.rs`: o aviso da primeira execução e o fechamento durante uma execução.
 - `agent_text.rs`: o único desenho de um texto de fora.
 - `drawn_screen.rs`: só dos testes. Desenha uma parte da tela sem janela e diz onde ficou cada texto e cada botão.
@@ -39,8 +40,7 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   âmbar (`attention`) é só do que espera pelo usuário.
 - Estado nunca só pela cor: tem ícone e texto. Área clicável é um widget do egui, com `widget_info`, para o teclado e
   o leitor de tela.
-- Em uma barra, o que não pode sumir é posto primeiro, e o texto que pode ser cortado fica com o resto. Na de cima, a
-  ordem é da direita para a esquerda, e o projeto é o último.
+- Em uma barra, a largura do que não pode sumir é medida antes, e o texto que pode ser cortado fica com o resto.
 - Um diálogo só sai com Esc ou com um botão. Um clique fora pode ser o segundo de um clique duplo.
 - O que aparece em uma faixa ou barra tem altura máxima e rola: o escritório e o pedido sempre têm o espaço deles.
 - Quem fecha a janela durante uma execução tem de ver a pergunta: `bring_to_front` traz a janela para a frente, também
@@ -57,11 +57,22 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   por isso nenhuma placa cobre outra, um rosto ou um balão, seja qual for a altura dela. Um texto novo na placa aumenta a
   altura, e é cortado na largura.
 - A coluna inteira (placa e mesa) é o clique e o foco de uma pessoa. Quem anda também recebe clique onde é visto, sem foco.
-- Quem passa a precisar do usuário é trazido para a vista uma vez, e de novo se o espaço mudar. Depois disso a vista é do
-  usuário.
+- Quem passa a precisar do usuário é trazido para a vista uma vez, e de novo se o espaço mudar. Quem acabou de entrar na
+  equipe também, para o usuário ver a sala ser montada. Depois disso a vista é do usuário.
 - O céu enche o espaço e não rola. As barras são opacas: o que sobra do escritório passa por trás delas.
 - Uma imagem nova tem de entrar antes de `AssetEventSystems`, ou só aparece no quadro seguinte, que pode demorar segundos.
 - A cena só mostra. O cartão de um pedido de permissão nunca depende dela, e nada se mexe em volta dele.
+
+### Cara de jogo
+- As cores vêm só do `theme.rs`, nos dois temas, e o teste de contraste confere cada par. Um par novo na tela entra nele.
+- Canto reto, linha grossa, sombra sem desfoque. Uma moldura é uma forma só (`Shape::Vec`), para o teste que procura uma
+  coisa em cima de outra ver uma caixa.
+- Botão é sempre `PixelButton`: ele também dá o nome ao leitor de tela, o anel de foco e o modo desligado, que é opaco
+  porque atrás dele pode haver a cidade.
+- O que pede uma decisão (diálogos e, depois, o cartão de permissão) usa a versão mais sóbria: `pixel_frame` com `outline`,
+  `edge` e `panel`, texto comum, e nada que se mexa.
+- A barra de cima é montada da esquerda para a direita, que é a ordem do Tab. O projeto é o primeiro e fica com o que
+  sobra: `width_of_the_rest` tem de acompanhar o que `top_bar` desenha.
 
 ### Quadros
 - A janela só desenha quando algo acontece. Quem muda o estado depois do desenho pede outro quadro

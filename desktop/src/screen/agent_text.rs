@@ -20,7 +20,6 @@ pub fn agent_text(ui: &mut Ui, text: &str, tokens: &Tokens) {
     Frame::new()
         .fill(tokens.outside)
         .stroke(Stroke::new(1.0, tokens.outside_edge))
-        .corner_radius(tokens.radius_small)
         .inner_margin(Margin::same(8))
         .show(ui, |ui| {
             ui.visuals_mut().override_text_color = Some(tokens.ink);

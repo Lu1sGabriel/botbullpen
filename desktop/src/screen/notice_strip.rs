@@ -3,10 +3,11 @@
 //!
 //! For now it also tells why a run ended before any work, because the panel of the result does not exist yet.
 
-use bevy_egui::egui::{Align, Button, Frame, Layout, Margin, Panel, RichText, ScrollArea, Ui};
+use bevy_egui::egui::{Align, Frame, Layout, Margin, Panel, RichText, ScrollArea, Ui};
 
 use super::UserAction;
 use super::agent_text::clean_message;
+use super::pixel_frame::{PixelButton, border_of_a_bar};
 use super::theme::Tokens;
 use crate::clean_text::{CleanMessage, CleanText};
 use crate::office_state::{ListsState, OfficeState, OutcomeKind, Panel as OpenPanel};
@@ -29,12 +30,16 @@ pub(super) fn notice_strip(
     } else {
         return;
     };
-    let frame = Frame::new()
-        .fill(tokens.attention)
-        .inner_margin(Margin::symmetric(16, 8));
-    Panel::top("notice").frame(frame).show(ui, |ui| {
+    let frame = Frame::new().fill(tokens.attention).inner_margin(Margin {
+        left: 16,
+        right: 16,
+        top: 8,
+        bottom: 12,
+    });
+    let strip = Panel::top("notice").frame(frame).show_separator_line(false);
+    let strip = strip.show(ui, |ui| {
         ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-            if ui.add(Button::new(texts::DISMISS)).clicked() {
+            if ui.add(PixelButton::new(texts::DISMISS, tokens)).clicked() {
                 actions.push(dismiss);
             }
             let others = office.waiting_notices().saturating_sub(1);
@@ -55,6 +60,7 @@ pub(super) fn notice_strip(
             });
         });
     });
+    border_of_a_bar(ui.painter(), strip.response.rect, Align::Max, tokens);
 }
 
 /// Why the run failed, while the state says that its result is on the screen. The panel of the result takes the

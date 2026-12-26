@@ -3,11 +3,12 @@
 use std::time::Instant;
 
 use bevy_egui::egui::{
-    Align, Button, Context, Frame, Id, Key, Label, Layout, Margin, Modal, Modifiers, RichText, Ui,
+    Align, Context, Frame, Id, Key, Label, Layout, Modal, Modifiers, RichText, Shape, Ui,
 };
 use botbullpen::agents::AgentKind;
 
 use super::UserAction;
+use super::pixel_frame::{FrameColors, PixelButton, pixel_frame};
 use super::theme::{TITLE_SIZE, Tokens};
 use super::top_bar::agents_of_the_team;
 use super::window_rules::Dialog;
@@ -15,6 +16,7 @@ use crate::office_state::OfficeState;
 use crate::texts;
 
 const WIDTH: f32 = 440.0;
+const MARGIN: f32 = 24.0;
 
 /// Draws the open dialog, over everything else.
 pub(super) fn dialog(
@@ -28,12 +30,11 @@ pub(super) fn dialog(
     let Some(open) = open else {
         return;
     };
-    let frame = Frame::new()
-        .fill(tokens.panel)
-        .corner_radius(12)
-        .inner_margin(Margin::same(24));
+    let frame = Frame::new().inner_margin(MARGIN);
     let modal = Modal::new(Id::new("dialog")).frame(frame);
     let response = modal.show(context, |ui| {
+        // It is known only after everything is in it, and has to be behind.
+        let background = ui.painter().add(Shape::Noop);
         ui.set_width(WIDTH);
         ui.spacing_mut().item_spacing.y = 12.0;
         match open {
@@ -41,6 +42,14 @@ pub(super) fn dialog(
             Dialog::CloseDuringRun if office.is_closing() => closing(ui, office, tokens, actions),
             Dialog::CloseDuringRun => close_question(ui, tokens, is_new, actions),
         }
+        let colors = FrameColors {
+            outline: tokens.outline,
+            edge: tokens.edge,
+            fill: tokens.panel,
+        };
+        let painter = ui.painter();
+        let area = ui.min_rect().expand(MARGIN);
+        painter.set(background, pixel_frame(painter, area, colors));
     });
     // Esc never means yes. A click outside does nothing: it may be the second one of a double click on the
     // button that opened the dialog.
@@ -71,10 +80,11 @@ fn first_run(
     title(ui, texts::FIRST_RUN_TITLE);
     paragraph(ui, &texts::first_run_notice(&agents_of_the_team(office)));
     buttons(ui, |ui| {
-        if tokens.primary.button(ui, texts::ACCEPT_AND_START).clicked() {
+        let accept = PixelButton::new(texts::ACCEPT_AND_START, tokens).colors(tokens.primary);
+        if ui.add(accept).clicked() {
             actions.push(UserAction::AcceptNotice);
         }
-        harmless_button(ui, texts::CANCEL, is_new, actions);
+        harmless_button(ui, texts::CANCEL, tokens, is_new, actions);
     });
 }
 
@@ -82,10 +92,11 @@ fn close_question(ui: &mut Ui, tokens: &Tokens, is_new: bool, actions: &mut Vec<
     title(ui, texts::CLOSE_TITLE);
     paragraph(ui, texts::CLOSE_EXPLAINED);
     buttons(ui, |ui| {
-        if tokens.danger.button(ui, texts::STOP_AND_CLOSE).clicked() {
+        let stop = PixelButton::new(texts::STOP_AND_CLOSE, tokens).colors(tokens.danger);
+        if ui.add(stop).clicked() {
             actions.push(UserAction::ConfirmClose);
         }
-        harmless_button(ui, texts::KEEP_RUNNING, is_new, actions);
+        harmless_button(ui, texts::KEEP_RUNNING, tokens, is_new, actions);
     });
 }
 
@@ -101,7 +112,8 @@ fn closing(ui: &mut Ui, office: &OfficeState, tokens: &Tokens, actions: &mut Vec
         paragraph(ui, texts::GEMINI_MAY_GO_ON);
     }
     buttons(ui, |ui| {
-        if tokens.danger.button(ui, texts::FORCE_CLOSE).clicked() {
+        let force = PixelButton::new(texts::FORCE_CLOSE, tokens).colors(tokens.danger);
+        if ui.add(force).clicked() {
             actions.push(UserAction::ForceClose);
         }
     });
@@ -120,8 +132,14 @@ fn buttons(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
     ui.with_layout(Layout::right_to_left(Align::Center), content);
 }
 
-fn harmless_button(ui: &mut Ui, text: &str, is_new: bool, actions: &mut Vec<UserAction>) {
-    let response = ui.add(Button::new(text));
+fn harmless_button(
+    ui: &mut Ui,
+    text: &str,
+    tokens: &Tokens,
+    is_new: bool,
+    actions: &mut Vec<UserAction>,
+) {
+    let response = ui.add(PixelButton::new(text, tokens));
     if is_new {
         response.request_focus();
     }

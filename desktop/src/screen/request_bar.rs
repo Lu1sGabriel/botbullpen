@@ -1,17 +1,18 @@
 //! The bar at the bottom: the request and the button that starts the run.
 
 use bevy_egui::egui::{
-    Align, Button, Frame, Id, Layout, Margin, Panel, RichText, ScrollArea, TextBuffer, TextEdit,
-    Ui, WidgetInfo, WidgetType, vec2,
+    Align, Frame, Id, Layout, Margin, Panel, RichText, ScrollArea, TextBuffer, TextEdit, Ui,
+    WidgetInfo, WidgetType, vec2,
 };
 
 use super::UserAction;
 use super::agent_text::clean_message;
+use super::pixel_frame::{PixelButton, border_of_a_bar, cut_corners};
 use super::theme::Tokens;
 use crate::office_state::{OfficeState, StartRefusal};
 use crate::texts;
 
-const LINES: usize = 3;
+const LINES: usize = 2;
 /// A longer request scrolls, so that the office always has its space.
 const MOST_HEIGHT: f32 = 132.0;
 
@@ -21,22 +22,36 @@ pub(super) fn request_bar(
     tokens: &Tokens,
     actions: &mut Vec<UserAction>,
 ) {
-    let frame = Frame::new()
-        .fill(tokens.panel)
-        .inner_margin(Margin::symmetric(16, 12));
-    Panel::bottom("request bar").frame(frame).show(ui, |ui| {
-        ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-            start_button(ui, office, tokens, actions);
-            ui.with_layout(Layout::top_down(Align::Min), |ui| {
-                request_field(ui, office);
-                what_to_know(ui, office, tokens);
+    let frame = Frame::new().fill(tokens.panel).inner_margin(Margin {
+        left: 16,
+        right: 16,
+        top: 14,
+        bottom: 8,
+    });
+    let bar = Panel::bottom("request bar")
+        .frame(frame)
+        .show_separator_line(false)
+        .show(ui, |ui| {
+            ui.with_layout(Layout::left_to_right(Align::Min), |ui| {
+                // The button has its place before the field, and comes after it, also for the Tab key.
+                let space = ui.spacing().item_spacing.x;
+                let width = ui.available_width() - start(tokens).width(ui).ceil() - 2.0 * space;
+                let size = vec2(width, 0.0);
+                ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
+                    ui.set_width(width);
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    request_field(ui, office, tokens);
+                    what_to_know(ui, office, tokens);
+                });
+                ui.add_space(space);
+                start_button(ui, office, tokens, actions);
             });
         });
-    });
+    border_of_a_bar(ui.painter(), bar.response.rect, Align::Min, tokens);
 }
 
-fn request_field(ui: &mut Ui, office: &mut OfficeState) {
-    ScrollArea::vertical()
+fn request_field(ui: &mut Ui, office: &mut OfficeState, tokens: &Tokens) {
+    let field = ScrollArea::vertical()
         .id_salt("request")
         .max_height(MOST_HEIGHT)
         .show(ui, |ui| {
@@ -47,6 +62,7 @@ fn request_field(ui: &mut Ui, office: &mut OfficeState) {
                 show_request(ui, &mut office.request(), true);
             }
         });
+    cut_corners(ui.painter(), field.inner_rect, tokens.panel);
 }
 
 fn show_request(ui: &mut Ui, request: &mut dyn TextBuffer, is_locked: bool) {
@@ -98,14 +114,19 @@ fn blocking_refusal(office: &OfficeState) -> Option<StartRefusal> {
         .filter(|refusal| *refusal != StartRefusal::NeedsNotice)
 }
 
+fn start(tokens: &Tokens) -> PixelButton<'_> {
+    PixelButton::new(texts::START, tokens).padding(vec2(22.0, 12.0))
+}
+
 fn start_button(ui: &mut Ui, office: &OfficeState, tokens: &Tokens, actions: &mut Vec<UserAction>) {
-    ui.spacing_mut().button_padding = vec2(24.0, 11.0);
-    let clicked = if blocking_refusal(office).is_none() {
-        tokens.primary.button(ui, texts::START).clicked()
+    let is_ready = blocking_refusal(office).is_none();
+    let colors = if is_ready {
+        tokens.primary
     } else {
-        ui.add_enabled(false, Button::new(texts::START)).clicked()
+        tokens.common
     };
-    if clicked {
+    let button = start(tokens).colors(colors);
+    if ui.add_enabled(is_ready, button).clicked() {
         actions.push(UserAction::Start);
     }
 }

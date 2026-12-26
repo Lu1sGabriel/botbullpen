@@ -3,14 +3,15 @@
 //! The pictures are drawn by [`pixel_scene`](super::pixel_scene), behind what is here, in the place that this module
 //! tells. Who is there and how to reach each person are in [`office_people`](super::office_people).
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use bevy_egui::egui::scroll_area::{DragScroll, ScrollSource};
 use bevy_egui::egui::style::{ScrollAnimation, ScrollStyle};
 use bevy_egui::egui::text::{LayoutJob, TextWrapping};
 use bevy_egui::egui::{
-    Align, Align2, Button, CentralPanel, Color32, CursorIcon, FontId, Frame, Galley, Id, Key, Pos2,
-    Rect, Response, RichText, ScrollArea, Sense, Ui, Vec2, WidgetInfo, WidgetType, pos2, vec2,
+    Align, Align2, CentralPanel, Color32, CursorIcon, FontId, Frame, Galley, Id, Key, Pos2, Rect,
+    Response, ScrollArea, Sense, Ui, Vec2, pos2, vec2,
 };
 use botbullpen::orchestration::Role;
 
@@ -18,7 +19,7 @@ use super::UserAction;
 use super::agent_text::drawable;
 use super::office_map::{OfficeMap, PixelSize};
 use super::office_people::{Person, people, person_area};
-use super::pixel_frame::pixel_frame;
+use super::pixel_frame::{FRAME_WIDTH, FrameColors, PixelButton, pixel_frame};
 use super::pixel_scene::OfficeView;
 use super::theme::{SMALL_TEXT_SIZE, TEXT_SIZE, Tokens};
 use crate::office_life::{Character, GridPoint, Pose, Scene};
@@ -26,8 +27,8 @@ use crate::office_state::{DeskStatus, OfficeState};
 use crate::pixel_art::place_on_the_screen;
 use crate::texts;
 
-const PADDING_OF_A_PLATE: Vec2 = vec2(8.0, 7.0);
-const HEIGHT_OF_THE_STATUS: f32 = 24.0;
+const PADDING_OF_A_PLATE: Vec2 = vec2(8.0, 6.0);
+const HEIGHT_OF_THE_STATUS: f32 = 22.0;
 const HEIGHT_OF_CHANGE: f32 = 28.0;
 /// How far one touch on an arrow moves the office.
 const STEP_OF_AN_ARROW: f32 = 48.0;
@@ -67,6 +68,8 @@ pub(super) fn office(
                 ..ScrollSource::default()
             })
             .show(ui, |ui| {
+                // Everything has its own place. A space after each thing would only make the office scroll.
+                ui.spacing_mut().item_spacing = Vec2::ZERO;
                 let map = put_in_the_middle(ui, map);
                 *view = OfficeView {
                     space,
@@ -75,6 +78,7 @@ pub(super) fn office(
                 };
                 move_with_the_arrows(ui);
                 start_at_the_orchestrator(ui, &map);
+                show_who_is_new(ui, &plates, &map);
                 show_who_needs_the_user(ui, &plates, &map);
                 for plate in &plates {
                     plate_and_desk(ui, plate, &map, pixel, tokens, actions);
@@ -95,7 +99,7 @@ pub(super) fn office(
                     ),
                 ] {
                     // The team cannot change during a run.
-                    if add_button(ui, place, text, !office.is_running()) {
+                    if add_button(ui, place, text, tokens, !office.is_running()) {
                         actions.push(action);
                     }
                 }
@@ -153,6 +157,24 @@ fn start_at_the_orchestrator(ui: &Ui, map: &OfficeMap) {
     });
     if !was_drawn && let Some(place) = map.place_of(Role::Orchestrator) {
         ui.scroll_to_rect_animation(place.column, Some(Align::Center), ScrollAnimation::none());
+    }
+}
+
+/// Their room is put together at the end of the corridor, which the user may not be looking at.
+fn show_who_is_new(ui: &Ui, plates: &[Plate], map: &OfficeMap) {
+    let everybody: HashSet<Role> = plates.iter().map(|plate| plate.person.role).collect();
+    let before = ui.data_mut(|data| {
+        let before = data.get_temp_mut_or_default::<HashSet<Role>>(Id::new("everybody"));
+        std::mem::replace(before, everybody)
+    });
+    // Nobody is new in the first frame.
+    if before.is_empty() {
+        return;
+    }
+    let is_new = |role: &Role| !before.contains(role);
+    let who = plates.iter().map(|plate| plate.person.role).rfind(is_new);
+    if let Some(place) = who.and_then(|role| map.place_of(role)) {
+        ui.scroll_to_rect(place.column, Some(Align::Center));
     }
 }
 
@@ -246,9 +268,14 @@ fn plate_and_desk(
         return;
     }
     legs(ui, place.plate, map, pixel, tokens);
-    let edge = edge_of(person, &response, tokens);
-    let colors = &tokens.plate;
-    let inside = pixel_frame(ui.painter(), place.plate, colors.outline, edge, colors.fill);
+    let colors = FrameColors {
+        outline: tokens.plate.outline,
+        edge: edge_of(person, &response, tokens),
+        fill: tokens.plate.fill,
+    };
+    ui.painter()
+        .add(pixel_frame(ui.painter(), place.plate, colors));
+    let inside = place.plate.shrink(FRAME_WIDTH);
 
     let area = place.plate.shrink2(PADDING_OF_A_PLATE);
     let mut top = area.top();
@@ -259,14 +286,14 @@ fn plate_and_desk(
         ui.painter().galley(position.min, galley, line.color);
         top += height;
     }
-    let status = Rect::from_min_max(
-        pos2(inside.left(), top),
-        pos2(inside.right(), top + HEIGHT_OF_THE_STATUS),
-    );
+    let mut status = inside.with_min_y(top);
+    if person.offers_another_agent {
+        status.max.y = top + HEIGHT_OF_THE_STATUS;
+    }
     write_status(ui, status, &person.status, tokens);
     if person.offers_another_agent {
         let button = Rect::from_min_max(pos2(area.left(), status.bottom()), area.right_bottom());
-        another_agent_button(ui, button, person.role, actions);
+        another_agent_button(ui, button, person.role, tokens, actions);
     }
 }
 
@@ -354,16 +381,19 @@ fn one_line(ui: &Ui, line: &Line, width: f32) -> Arc<Galley> {
 }
 
 /// It is short to fit there, and its tooltip and its accessible name say the rest.
-fn another_agent_button(ui: &mut Ui, place: Rect, role: Role, actions: &mut Vec<UserAction>) {
+fn another_agent_button(
+    ui: &mut Ui,
+    place: Rect,
+    role: Role,
+    tokens: &Tokens,
+    actions: &mut Vec<UserAction>,
+) {
     let explanation = texts::choose_another_agent(role);
-    let response = ui
-        .put(
-            place,
-            Button::new(RichText::new(texts::CHANGE).size(SMALL_TEXT_SIZE)),
-        )
-        .on_hover_text(&explanation);
-    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, &explanation));
-    if response.clicked() {
+    let button = PixelButton::new(texts::CHANGE, tokens)
+        .name(&explanation)
+        .text_size(SMALL_TEXT_SIZE)
+        .fills(place.size());
+    if ui.put(place, button).on_hover_text(&explanation).clicked() {
         actions.push(UserAction::ChooseAnotherAgent(role));
     }
 }
@@ -408,14 +438,14 @@ fn area_of(at: GridPoint, origin: Pos2, pixel: PixelSize) -> Rect {
     Align2::CENTER_BOTTOM.anchor_size(feet, SIZE * pixel.points)
 }
 
-fn add_button(ui: &mut Ui, place: Rect, text: &str, is_enabled: bool) -> bool {
-    let button = Button::new(format!("+ {text}")).wrap();
-    ui.add_enabled_ui(is_enabled, |ui| {
-        ui.spacing_mut().button_padding.x = 6.0;
-        ui.put(place, button)
-    })
-    .inner
-    .clicked()
+fn add_button(ui: &mut Ui, place: Rect, text: &str, tokens: &Tokens, is_enabled: bool) -> bool {
+    let text = format!("+ {text}");
+    let button = PixelButton::new(&text, tokens)
+        .padding(vec2(6.0, 4.0))
+        .fills(place.size());
+    ui.add_enabled_ui(is_enabled, |ui| ui.put(place, button))
+        .inner
+        .clicked()
 }
 
 #[cfg(test)]
@@ -697,6 +727,31 @@ mod tests {
                 assert!(office.state.deny(request, answered).is_some());
             }
         }
+    }
+
+    #[test]
+    fn an_office_that_fits_does_not_scroll() {
+        let mut office = TestOffice::new(3, 3, vec2(1600.0, 752.0));
+        let before = office.view.origin;
+        for key in [Key::ArrowDown, Key::ArrowRight] {
+            office.press(key);
+            office.frame(Vec::new());
+            assert_eq!(office.view.origin, before);
+        }
+    }
+
+    /// Their room is put together where the user can watch it.
+    #[test]
+    fn who_was_just_added_is_brought_into_view() {
+        let mut office = TestOffice::new(5, 5, SPACES[0]);
+        assert!(office.state.add_implementer());
+        office.frame(Vec::new());
+        office.frame(Vec::new());
+        assert!(office.sees(Role::Implementer(6)));
+        assert!(office.state.add_reviewer());
+        office.frame(Vec::new());
+        office.frame(Vec::new());
+        assert!(office.sees(Role::Reviewer(6)));
     }
 
     #[test]

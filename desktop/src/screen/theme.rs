@@ -9,8 +9,8 @@ use bevy_egui::egui::style::{
     ScrollAnimation, ScrollStyle, Selection, TextCursorStyle, WidgetVisuals, Widgets,
 };
 use bevy_egui::egui::{
-    Button, Color32, CornerRadius, FontDefinitions, FontFamily, FontId, Margin, Response, RichText,
-    Shadow, Stroke, Style, TextStyle, Ui, Visuals, vec2,
+    Color32, CornerRadius, FontDefinitions, FontFamily, FontId, Margin, Shadow, Stroke, Style,
+    TextStyle, Visuals, vec2,
 };
 
 /// The theme on the screen, after what the user chose and what the system says.
@@ -27,8 +27,11 @@ pub struct Tokens {
 
     /// The bars and the dialogs.
     pub panel: Color32,
-    pub button: Color32,
-    pub button_hovered: Color32,
+    /// The two lines around them: a dark one, and one of the material.
+    pub outline: Color32,
+    pub edge: Color32,
+    /// Any button that is not one of the two below.
+    pub common: ButtonColors,
     /// Where the user writes.
     pub field: Color32,
     pub field_edge: Color32,
@@ -56,8 +59,6 @@ pub struct Tokens {
     pub space_small: f32,
     pub space: f32,
     pub space_large: f32,
-    pub radius_small: u8,
-    pub radius: u8,
     pub focus_width: f32,
 
     /// Zero when the user asked for less movement.
@@ -69,21 +70,6 @@ pub struct ButtonColors {
     pub fill: Color32,
     pub hovered: Color32,
     pub ink: Color32,
-}
-
-impl ButtonColors {
-    pub fn button(self, ui: &mut Ui, text: &str) -> Response {
-        ui.scope(|ui| {
-            let widgets = &mut ui.visuals_mut().widgets;
-            widgets.inactive.weak_bg_fill = self.fill;
-            widgets.inactive.bg_stroke = Stroke::NONE;
-            widgets.hovered.weak_bg_fill = self.hovered;
-            widgets.hovered.bg_stroke = Stroke::NONE;
-            widgets.active.weak_bg_fill = self.hovered;
-            ui.add(Button::new(RichText::new(text).color(self.ink)))
-        })
-        .inner
-    }
 }
 
 /// The signs with the name of each person. They are of dark wood in both themes, because what is behind them is the sky,
@@ -125,66 +111,78 @@ pub fn tokens(theme: ActualTheme, reduce_motion: bool) -> Tokens {
     }
 }
 
+/// Cream paper and wood, bright without being white: it is in front of somebody for the whole day.
 fn light(transition: Duration) -> Tokens {
+    let ink = color(0x2E_1F_1A);
     Tokens {
         theme: ActualTheme::Light,
-        panel: color(0xF5_F7_F4),
-        button: color(0xE3_E9_E4),
-        button_hovered: color(0xD3_DC_D5),
-        field: color(0xFF_FF_FF),
-        field_edge: color(0x65_75_6D),
-        ink: color(0x17_23_1E),
-        ink_muted: color(0x47_56_50),
+        panel: color(0xF3_E7_CF),
+        outline: color(0x4A_31_28),
+        edge: color(0xC6_97_5C),
+        common: ButtonColors {
+            fill: color(0xE6_D2_AC),
+            hovered: color(0xDB_C2_94),
+            ink,
+        },
+        field: color(0xFF_FB_F1),
+        field_edge: color(0x7A_5A_46),
+        ink,
+        ink_muted: color(0x5E_48_3C),
         primary: ButtonColors {
-            fill: color(0x1F_6B_52),
-            hovered: color(0x18_56_3F),
+            fill: color(0x2B_6E_4C),
+            hovered: color(0x22_5A_3D),
             ink: color(0xFF_FF_FF),
         },
         danger: ButtonColors {
-            fill: color(0xA8_32_2D),
-            hovered: color(0x8C_26_22),
+            fill: color(0xAE_36_2C),
+            hovered: color(0x92_2A_22),
             ink: color(0xFF_FF_FF),
         },
         focus: color(0x1D_5F_D0),
         selected: color(0xDC_E7_FA),
-        outside: color(0xE9_ED_F4),
+        outside: color(0xE8_EC_F2),
         outside_edge: color(0x5B_6F_92),
         ..dark(transition)
     }
 }
 
+/// The same room with the lights off.
 fn dark(transition: Duration) -> Tokens {
+    let ink = color(0xF4_E9_D8);
     Tokens {
         theme: ActualTheme::Dark,
-        panel: color(0x28_33_2D),
-        button: color(0x36_44_3C),
-        button_hovered: color(0x3F_4E_46),
-        field: color(0x1A_23_1F),
-        field_edge: color(0x83_96_8C),
-        ink: color(0xE9_EF_EA),
-        ink_muted: color(0xB3_C1_B8),
+        panel: color(0x2F_24_24),
+        outline: color(0x14_0E_10),
+        edge: color(0x7D_5B_41),
+        common: ButtonColors {
+            fill: color(0x4B_39_33),
+            hovered: color(0x5B_46_3D),
+            ink,
+        },
+        field: color(0x20_18_19),
+        field_edge: color(0xA6_8A_74),
+        ink,
+        ink_muted: color(0xCD_BB_A7),
         primary: ButtonColors {
-            fill: color(0x7C_CB_A8),
-            hovered: color(0x97_DB_BC),
-            ink: color(0x0E_24_1A),
+            fill: color(0x86_CB_97),
+            hovered: color(0xA0_DB_AE),
+            ink: color(0x0F_25_18),
         },
         danger: ButtonColors {
-            fill: color(0xF0_92_8A),
-            hovered: color(0xF7_AD_A6),
+            fill: color(0xF0_92_82),
+            hovered: color(0xF7_AD_A0),
             ink: color(0x3A_0B_08),
         },
         attention: color(0xFF_C1_45),
         on_attention: color(0x2B_1D_00),
-        focus: color(0x8A_B8_FF),
+        focus: color(0x8A_C4_FF),
         selected: color(0x2A_3D_5A),
-        outside: color(0x2A_33_42),
+        outside: color(0x2A_31_40),
         outside_edge: color(0x8F_A6_CC),
         plate: PLATE,
         space_small: 4.0,
         space: 8.0,
         space_large: 16.0,
-        radius_small: 4,
-        radius: 8,
         focus_width: 3.0,
         transition,
     }
@@ -263,34 +261,35 @@ impl Tokens {
             ActualTheme::Light => Visuals::light(),
             ActualTheme::Dark => Visuals::dark(),
         };
-        let edge = Stroke::new(1.0, self.field_edge);
+        let edge = Stroke::new(2.0, self.field_edge);
         let widget = |fill, edge| WidgetVisuals {
             bg_fill: fill,
             weak_bg_fill: fill,
             bg_stroke: edge,
-            corner_radius: CornerRadius::same(self.radius),
+            corner_radius: CornerRadius::ZERO,
             fg_stroke: Stroke::new(1.0, self.ink),
             expansion: 0.0,
         };
+        // Without a blur, as everything else.
         let shadow = Shadow {
-            offset: [0, 6],
-            blur: 24,
+            offset: [4, 4],
+            blur: 0,
             spread: 0,
-            color: Color32::from_black_alpha(70),
+            color: Color32::from_black_alpha(90),
         };
         Visuals {
             override_text_color: None,
             weak_text_color: Some(self.ink_muted),
             widgets: Widgets {
-                noninteractive: widget(self.panel, Stroke::new(1.0, self.button_hovered)),
-                inactive: widget(self.button, edge),
-                hovered: widget(self.button_hovered, edge),
+                noninteractive: widget(self.panel, Stroke::new(1.0, self.common.hovered)),
+                inactive: widget(self.common.fill, edge),
+                hovered: widget(self.common.hovered, edge),
                 // Also what has the focus of the keyboard.
                 active: widget(
-                    self.button_hovered,
+                    self.common.hovered,
                     Stroke::new(self.focus_width, self.focus),
                 ),
-                open: widget(self.button_hovered, edge),
+                open: widget(self.common.hovered, edge),
             },
             selection: Selection {
                 bg_fill: self.selected,
@@ -298,17 +297,17 @@ impl Tokens {
                 stroke: Stroke::new(self.focus_width, self.focus),
             },
             hyperlink_color: self.focus,
-            faint_bg_color: self.button,
+            faint_bg_color: self.common.fill,
             extreme_bg_color: self.field,
             text_edit_bg_color: Some(self.field),
             code_bg_color: self.outside,
             warn_fg_color: self.ink,
             error_fg_color: self.ink,
-            window_corner_radius: CornerRadius::same(self.radius),
+            window_corner_radius: CornerRadius::ZERO,
             window_shadow: shadow,
             window_fill: self.panel,
-            window_stroke: edge,
-            menu_corner_radius: CornerRadius::same(self.radius),
+            window_stroke: Stroke::new(2.0, self.outline),
+            menu_corner_radius: CornerRadius::ZERO,
             panel_fill: self.panel,
             popup_shadow: shadow,
             text_cursor: TextCursorStyle {
@@ -391,8 +390,8 @@ mod tests {
             ];
             for (name, back) in [
                 ("panel", tokens.panel),
-                ("button", tokens.button),
-                ("button hovered", tokens.button_hovered),
+                ("button", tokens.common.fill),
+                ("button hovered", tokens.common.hovered),
                 ("field", tokens.field),
                 ("outside", tokens.outside),
             ] {
@@ -420,6 +419,7 @@ mod tests {
                     ("focus around a field", tokens.focus, tokens.field),
                     ("field on a bar", tokens.field_edge, tokens.panel),
                     ("field", tokens.field_edge, tokens.field),
+                    ("button on a bar", tokens.field_edge, tokens.panel),
                     ("edge of a plate", tokens.plate.edge, tokens.plate.fill),
                     ("who needs the user", tokens.attention, tokens.plate.fill),
                 ],

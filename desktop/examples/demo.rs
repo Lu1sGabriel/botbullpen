@@ -11,7 +11,8 @@
 //! - `--run`: starts a run by itself, with agents that work for minutes;
 //! - `--minimized`: minimizes the window after it opens;
 //! - `--screenshots <folder>`: goes through the screens by itself, saves an image of each one and closes;
-//! - `--film <folder>`: plays a whole run and its correction by itself, saves 8 images for each second and closes;
+//! - `--film <folder>`: plays a whole run by itself, then a larger team and "Parar tudo", saves 8 images for
+//!   each second and closes;
 //! - `--measure`: tells how many frames were drawn in 60 seconds, and closes.
 //!
 //! It never reads or writes the settings of the user.

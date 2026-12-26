@@ -15,7 +15,7 @@ use crate::office_life::{GridPoint, GridRect, Scene, Station};
 use crate::pixel_art::{TILE_HEIGHT, TILE_WIDTH, place_on_the_screen};
 
 /// Around the whole office.
-const MARGIN: f32 = 8.0;
+const MARGIN: f32 = 6.0;
 /// Of a button that adds a person. It is where the next room will be.
 pub(super) const ADD_BUTTON: Vec2 = vec2(120.0, 48.0);
 

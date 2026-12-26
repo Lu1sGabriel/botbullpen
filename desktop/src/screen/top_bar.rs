@@ -2,8 +2,8 @@
 
 use bevy_egui::egui::text::{LayoutJob, TextFormat};
 use bevy_egui::egui::{
-    Align, Button, ComboBox, FontId, Frame, Label, Layout, Margin, Panel, RichText, Stroke, Ui,
-    WidgetInfo, WidgetType,
+    Align, Align2, ComboBox, FontId, Frame, Label, Layout, Margin, Panel, RichText, Sense, Ui,
+    WidgetInfo, WidgetType, vec2,
 };
 use botbullpen::agents::{AgentKind, AgentMode};
 use botbullpen::presentation::agent_name;
@@ -12,9 +12,15 @@ use jiff::tz::TimeZone;
 
 use super::UserAction;
 use super::agent_text::drawable;
+use super::pixel_frame::{FrameColors, PixelButton, border_of_a_bar, cut_corners, pixel_frame};
 use super::theme::{SMALL_TEXT_SIZE, Tokens};
 use crate::office_state::{OfficeState, Panel as OpenPanel, Phase};
 use crate::texts;
+
+/// The project has two lines, and everything else is in the middle of them.
+const HEIGHT: f32 = 38.0;
+const WIDTH_OF_THE_MODE: f32 = 156.0;
+const PADDING_OF_THE_SIGN: f32 = 8.0;
 
 pub(super) fn top_bar(
     ui: &mut Ui,
@@ -22,33 +28,64 @@ pub(super) fn top_bar(
     tokens: &Tokens,
     actions: &mut Vec<UserAction>,
 ) {
-    let frame = Frame::new()
-        .fill(tokens.panel)
-        .inner_margin(Margin::symmetric(16, 10));
-    Panel::top("top bar").frame(frame).show(ui, |ui| {
-        // From the right, and the project is the last one: it gets what is left, and it can be cut. So nothing
-        // covers "Parar tudo", whatever the agents tell about their limits.
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            settings_button(ui, office, actions);
-            stop_button(ui, office, tokens, actions);
-            ui.add_space(tokens.space);
-            if office.settings().team.implementers_use_mcp_servers {
-                connectors_sign(ui, tokens);
-                ui.add_space(tokens.space);
-            }
-            for kind in agents_of_the_team(office).into_iter().rev() {
-                limits(ui, office, kind, tokens);
-                ui.add_space(tokens.space);
-            }
-            mode(ui, office, actions);
-            ui.add_space(tokens.space);
-            project(ui, office);
-        });
+    let frame = Frame::new().fill(tokens.panel).inner_margin(Margin {
+        left: 16,
+        right: 16,
+        top: 7,
+        bottom: 11,
     });
+    let bar = Panel::top("top bar")
+        .frame(frame)
+        .show_separator_line(false)
+        .show(ui, |ui| {
+            // From left to right, which is also the way of the Tab key. The project is the first one, and it can be cut:
+            // it gets what is left after everything else has its place. So nothing covers "Parar tudo", whatever the
+            // agents tell about their limits.
+            ui.spacing_mut().item_spacing.x = 2.0 * tokens.space;
+            let size = vec2(ui.available_width(), HEIGHT);
+            let width_of_the_project = size.x - width_of_the_rest(ui, office, tokens);
+            ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
+                project(ui, office, width_of_the_project);
+                mode(ui, office, tokens, actions);
+                for kind in agents_of_the_team(office) {
+                    limits(ui, office, kind, tokens);
+                }
+                if office.settings().team.implementers_use_mcp_servers {
+                    connectors_sign(ui, tokens);
+                }
+                stop_button(ui, office, tokens, actions);
+                settings_button(ui, office, tokens, actions);
+            });
+        });
+    border_of_a_bar(ui.painter(), bar.response.rect, Align::Max, tokens);
 }
 
-fn project(ui: &mut Ui, office: &OfficeState) {
-    ui.with_layout(Layout::top_down(Align::Min), |ui| {
+/// Everything after the project, with the space before each one. It has to follow what [`top_bar`] draws.
+fn width_of_the_rest(ui: &Ui, office: &OfficeState, tokens: &Tokens) -> f32 {
+    let width_of = |job| ui.painter().layout_job(job).size().x;
+    let mut widths = vec![
+        WIDTH_OF_THE_MODE,
+        width_of_stop(ui, tokens),
+        settings(tokens, false).width(ui),
+    ];
+    for kind in agents_of_the_team(office) {
+        widths.push(width_of(text_of_limits(office, kind, tokens)));
+    }
+    if office.settings().team.implementers_use_mcp_servers {
+        widths.push(width_of(text_of_the_sign(tokens)) + 2.0 * PADDING_OF_THE_SIGN);
+    }
+    let space = ui.spacing().item_spacing.x;
+    // The places of egui are rounded.
+    widths
+        .into_iter()
+        .map(|width| width.ceil() + 1.0 + space)
+        .sum()
+}
+
+fn project(ui: &mut Ui, office: &OfficeState, width: f32) {
+    let size = vec2(width, HEIGHT);
+    ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
+        ui.set_min_size(size);
         ui.spacing_mut().item_spacing.y = 1.0;
         let (Some(name), Some(path)) = (office.project_name(), office.project_text()) else {
             ui.label(texts::NO_PROJECT);
@@ -61,13 +98,13 @@ fn project(ui: &mut Ui, office: &OfficeState) {
     });
 }
 
-fn mode(ui: &mut Ui, office: &OfficeState, actions: &mut Vec<UserAction>) {
+fn mode(ui: &mut Ui, office: &OfficeState, tokens: &Tokens, actions: &mut Vec<UserAction>) {
     let current = office.settings().team.mode;
     let mut chosen = current;
     let modes = [AgentMode::Automatic, AgentMode::Manual];
     ui.add_enabled_ui(!office.is_running(), |ui| {
-        ComboBox::from_id_salt("mode")
-            .width(120.0)
+        let response = ComboBox::from_id_salt("mode")
+            .width(WIDTH_OF_THE_MODE)
             .selected_text(format!("Modo {}", texts::mode_name(current).to_lowercase()))
             .show_ui(ui, |ui| {
                 for mode in modes {
@@ -76,6 +113,7 @@ fn mode(ui: &mut Ui, office: &OfficeState, actions: &mut Vec<UserAction>) {
             })
             .response
             .on_hover_text(texts::MODE_EXPLAINED);
+        cut_corners(ui.painter(), response.rect, tokens.panel);
     });
     if chosen != current {
         actions.push(UserAction::ChangeMode(chosen));
@@ -93,43 +131,66 @@ pub(super) fn agents_of_the_team(office: &OfficeState) -> Vec<AgentKind> {
 }
 
 fn limits(ui: &mut Ui, office: &OfficeState, kind: AgentKind, tokens: &Tokens) {
-    let limits = office.limits_of(kind);
-    let line = |color| TextFormat::simple(FontId::proportional(SMALL_TEXT_SIZE), color);
-    let mut both_lines = LayoutJob::default();
-    both_lines.append(agent_name(kind), 0.0, line(tokens.ink_muted));
-    both_lines.append("\n", 0.0, line(tokens.ink_muted));
-    both_lines.append(&texts::limits_text(limits), 0.0, line(tokens.ink));
-    ui.add(Label::new(both_lines).halign(Align::Min).extend())
+    let text = text_of_limits(office, kind, tokens);
+    ui.add(Label::new(text).halign(Align::Min).extend())
         .on_hover_ui(|ui| {
             ui.label(texts::renewals_text(
-                limits,
+                office.limits_of(kind),
                 &TimeZone::system(),
                 Timestamp::now(),
             ));
         });
 }
 
-/// Without the color of what waits for the user: it is only something to keep in mind.
-fn connectors_sign(ui: &mut Ui, tokens: &Tokens) {
-    Frame::new()
-        .stroke(Stroke::new(1.0, tokens.field_edge))
-        .corner_radius(tokens.radius_small)
-        .inner_margin(Margin::symmetric(8, 4))
-        .show(ui, |ui| {
-            let text = format!("⚠ {}", texts::CONNECTORS_ON);
-            ui.label(RichText::new(text).small());
-        })
-        .response
-        .on_hover_text(texts::CONNECTORS_EXPLAINED);
+fn text_of_limits(office: &OfficeState, kind: AgentKind, tokens: &Tokens) -> LayoutJob {
+    let line = |color| TextFormat::simple(FontId::proportional(SMALL_TEXT_SIZE), color);
+    let mut both_lines = LayoutJob::default();
+    both_lines.append(agent_name(kind), 0.0, line(tokens.ink_muted));
+    both_lines.append("\n", 0.0, line(tokens.ink_muted));
+    let limits = texts::limits_text(office.limits_of(kind));
+    both_lines.append(&limits, 0.0, line(tokens.ink));
+    both_lines
 }
 
-fn settings_button(ui: &mut Ui, office: &OfficeState, actions: &mut Vec<UserAction>) {
-    let is_open = office.panel() == OpenPanel::Settings;
-    let button = Button::new(RichText::new("⚙").size(18.0)).selected(is_open);
-    let response = ui.add(button).on_hover_text(texts::SETTINGS);
-    response
-        .widget_info(|| WidgetInfo::selected(WidgetType::Button, true, is_open, texts::SETTINGS));
-    if response.clicked() {
+/// Without the color of what waits for the user: it is only something to keep in mind.
+fn connectors_sign(ui: &mut Ui, tokens: &Tokens) {
+    let text = ui.painter().layout_job(text_of_the_sign(tokens));
+    let size = text.size() + 2.0 * vec2(PADDING_OF_THE_SIGN, 5.0);
+    let (area, response) = ui.allocate_exact_size(size, Sense::hover());
+    let colors = FrameColors {
+        outline: tokens.field_edge,
+        edge: tokens.panel,
+        fill: tokens.panel,
+    };
+    let painter = ui.painter();
+    painter.add(pixel_frame(painter, area, colors));
+    let place = Align2::CENTER_CENTER.anchor_size(area.center(), text.size());
+    painter.galley(place.min, text, tokens.ink);
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, texts::CONNECTORS_ON));
+    response.on_hover_text(texts::CONNECTORS_EXPLAINED);
+}
+
+fn text_of_the_sign(tokens: &Tokens) -> LayoutJob {
+    let text = format!("⚠ {}", texts::CONNECTORS_ON);
+    LayoutJob::simple_singleline(text, FontId::proportional(SMALL_TEXT_SIZE), tokens.ink)
+}
+
+fn settings(tokens: &Tokens, is_open: bool) -> PixelButton<'_> {
+    PixelButton::new("⚙", tokens)
+        .name(texts::SETTINGS)
+        .text_size(18.0)
+        .padding(vec2(9.0, 5.0))
+        .selected(is_open)
+}
+
+fn settings_button(
+    ui: &mut Ui,
+    office: &OfficeState,
+    tokens: &Tokens,
+    actions: &mut Vec<UserAction>,
+) {
+    let button = settings(tokens, office.panel() == OpenPanel::Settings);
+    if ui.add(button).on_hover_text(texts::SETTINGS).clicked() {
         actions.push(UserAction::OpenSettings);
     }
 }
@@ -140,23 +201,38 @@ fn stop_button(ui: &mut Ui, office: &OfficeState, tokens: &Tokens, actions: &mut
     let text = if is_stopping {
         texts::STOPPING.to_owned()
     } else {
-        format!("⏹  {}", texts::STOP_ALL)
+        text_of_stop()
     };
-    let clicked = if can_stop {
-        tokens.danger.button(ui, &text).clicked()
+    let colors = if can_stop {
+        tokens.danger
     } else {
-        ui.add_enabled(false, Button::new(text)).clicked()
+        tokens.common
     };
-    if clicked {
+    let place = vec2(width_of_stop(ui, tokens), 32.0);
+    let button = PixelButton::new(&text, tokens).colors(colors).fills(place);
+    if ui.add_enabled(can_stop, button).clicked() {
         actions.push(UserAction::StopAll);
     }
+}
+
+fn text_of_stop() -> String {
+    format!("⏹  {}", texts::STOP_ALL)
+}
+
+/// The same for its two texts, so that nothing moves when the user stops a run.
+fn width_of_stop(ui: &Ui, tokens: &Tokens) -> f32 {
+    [text_of_stop().as_str(), texts::STOPPING]
+        .map(|text| PixelButton::new(text, tokens).width(ui).ceil() + 1.0)
+        .into_iter()
+        .fold(0.0, f32::max)
 }
 
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
+    use std::time::Instant;
 
-    use bevy_egui::egui::Rect;
+    use bevy_egui::egui::{Key, Rect};
     use botbullpen::agents::{AgentEvent, QuotaWindow, ResetTime, WindowKind};
     use botbullpen::orchestration::{Role, RunEvent};
 
@@ -274,6 +350,39 @@ mod tests {
                     assert!(width >= 100.0, "{case}: the project has {width}");
                 }
             }
+        }
+    }
+
+    /// Tab goes the way that the eyes do: the mode, "Parar tudo" while there is something to stop, and the settings.
+    #[test]
+    fn tab_goes_from_left_to_right() {
+        let mut office = office_in("C:/projects/site");
+        assert_eq!(stops_of_tab(&office), 2);
+        start(&mut office);
+        assert_eq!(stops_of_tab(&office), 2);
+        // There is no agent here to cancel.
+        let _ = office.stop(Instant::now());
+        assert_eq!(stops_of_tab(&office), 1);
+    }
+
+    /// How many places have the focus until it comes back to the first one.
+    fn stops_of_tab(office: &OfficeState) -> usize {
+        let screen = DrawnScreen::new();
+        let draw = |ui: &mut Ui, tokens: &Tokens| top_bar(ui, office, tokens, &mut Vec::new());
+        screen.drawn(draw);
+        let mut lefts: Vec<f32> = Vec::new();
+        loop {
+            screen.press(Key::Tab, draw);
+            screen.frame(Vec::new(), draw);
+            let left = screen.place_of_the_focus().unwrap().left();
+            if lefts.first().is_some_and(|first| left <= *first) {
+                return lefts.len();
+            }
+            assert!(
+                lefts.last().is_none_or(|last| left > *last),
+                "{lefts:?}, {left}"
+            );
+            lefts.push(left);
         }
     }
 
