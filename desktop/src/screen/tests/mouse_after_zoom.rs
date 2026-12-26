@@ -358,6 +358,28 @@ fn after_another_scale_of_the_monitor_a_click_counts_where_the_mouse_is() {
     }
 }
 
+/// `bevy_egui` keeps a movement of that frame already in the new measure, and egui only has it in the next one.
+#[test]
+fn a_mouse_that_moves_together_with_the_new_scale_clicks_where_it_is() {
+    for (before, after) in [(1.0, 1.5), (1.5, 1.0)] {
+        let mut probe = WindowWithAMouse::new();
+        probe.resize(LEAST_WINDOW.x, LEAST_WINDOW.y, after);
+        let _asked = probe.ask();
+        let place = probe.place_of(texts::DENY).center();
+
+        let mut window = WindowWithAMouse::new();
+        window.resize(LEAST_WINDOW.x, LEAST_WINDOW.y, before);
+        window.frames(5);
+        let asked = window.ask();
+        window.resize(LEAST_WINDOW.x, LEAST_WINDOW.y, after);
+        window.move_to(place);
+        window.frames(5);
+        window.click();
+        let case = format!("{before} to {after}");
+        assert_eq!(asked.answer(), Some(Decision::Deny), "{case}");
+    }
+}
+
 /// The window does not know where the mouse is during the change, and nothing tells it later.
 #[test]
 fn a_mouse_that_was_covered_during_the_change_still_clicks_where_it_is() {
