@@ -52,6 +52,8 @@ Cada protocolo tem um adaptador que traduz as próprias mensagens para os evento
 - As perguntas de versão e de login rodam na pasta do próprio programa, porque um `.claude/settings.json` plantado
   na pasta onde o `claude` inicia pode rodar comandos. A de limites roda na pasta temporária, como no fim de
   uma tarefa.
+- `find_agent_program` acha o programa ou diz por que não achou. A janela usa a mesma função antes de uma execução,
+  para a conferência e a execução darem o mesmo motivo.
 - Se a pasta do projeto sumiu, nenhum programa é procurado, e o resultado é `Unknown(FolderNotFound)`, não
   "programa que falta".
 

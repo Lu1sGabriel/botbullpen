@@ -7,7 +7,7 @@
 //! of a CLI goes into an error.
 
 use std::env;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
@@ -70,8 +70,7 @@ pub fn check_agent(
     project: Option<&Path>,
     cancel: &CancelToken,
 ) -> AgentCheck {
-    let found = locate_program(kind, configured, project)
-        .ok_or_else(|| not_found(project.filter(|_| configured.is_none())));
+    let found = find_agent_program(kind, configured, project);
     let (program, version) = match found.and_then(|program| {
         let version = read_version(&program, cancel)?;
         Ok((program, version))
@@ -93,6 +92,23 @@ pub fn check_agent(
         },
         Err(error) => AgentCheck::without_quota(Some(version), status_of(error)),
     }
+}
+
+/// The same as [`locate_program`], with the reason when there is no program. The check and a run that begins
+/// tell the user the same one.
+///
+/// # Errors
+///
+/// - [`AgentError::FolderNotFound`] when nothing was searched, because the path of the project cannot be
+///   resolved. A configured path does not depend on the project.
+/// - [`AgentError::ProgramNotFound`] in every other case.
+pub fn find_agent_program(
+    kind: AgentKind,
+    configured: Option<&Path>,
+    project: Option<&Path>,
+) -> Result<PathBuf, AgentError> {
+    locate_program(kind, configured, project)
+        .ok_or_else(|| not_found(project.filter(|_| configured.is_none())))
 }
 
 /// Looks for Git and its version. `project` is the one of [`locate_program`]. The result of a cancelled

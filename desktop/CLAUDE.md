@@ -12,11 +12,16 @@ O programa que o usuário abre: a futura janela, com Bevy e egui. Ainda não há
   nem relógio (quem chama passa a hora).
 - `office_state/`: o estado que a janela desenha: execução, mesas, painel, resultado, correção e verificações (tem
   o próprio `CLAUDE.md`).
+- `run_bridge.rs`: a ponte entre a janela e as outras threads: uma execução (`RunHandle`) e trabalhos curtos, como
+  uma verificação (`Background`).
+- `agent_factory.rs`: quais agentes uma execução usa: os de verdade (`real_agents`) ou os de um teste.
 - `clean_text.rs`: o único caminho de um texto de fora até a tela.
 - `messages.rs`: as mensagens de cada papel, no máximo 2.000.
 - `texts.rs`: os textos em português que são só da janela. Os do que o núcleo conta ficam em
   `src/presentation`.
 - `main.rs`: só liga as peças.
+- `examples/demo_agents/`: projeto e agentes de demonstração, para experimentar a janela sem gastar a cota (tem o
+  próprio `CLAUDE.md`).
 - `test_folder.rs`: pasta temporária dos testes. Nenhum teste toca a pasta do usuário.
 
 ## Por que existe
@@ -58,6 +63,21 @@ Separado do núcleo para os testes dele não compilarem o Bevy (ADR 0003).
   de permissão nunca é cortado.
 - `CleanText`, `CleanMessage`, `Entry`, `BridgeEvent`, `StartOrder` e `CheckState` não têm `Debug`, para o texto não
   ir parar em um registro. Não acrescente.
+
+### Ponte com as threads
+- A thread da janela só chama `next_event`, `cancel` e `take`, que nunca esperam. O `wake` roda em outra thread,
+  depois de cada evento e do fim, e também não pode esperar pela janela.
+- `Ended` vem sempre, uma vez, e é o último: também com agente que falta, panic, parada ou janela que ficou sem ler.
+  Sem ele a janela ficaria em "Parando..." para sempre.
+- Cada canal guarda 256 eventos. Com os dois cheios, os agentes esperam a janela ler. Só `cancel`, ou soltar o
+  `RunHandle`, interrompe essa espera.
+- Soltar o `RunHandle` cancela sem esperar pelos agentes. Se havia um `Ended` sem ler, as pastas das fotos são
+  apagadas ali mesmo, na thread da janela. Ao fechar o programa, a janela cancela, continua lendo até
+  `Ended` e só então termina. Sem essa espera, no Windows os agentes terminam junto com o programa (Job Object), mas
+  as revisões prontas se perdem; nos outros sistemas um agente pode continuar sozinho.
+- `Background::take` devolve `Some(Err(JobPanicked))` quando o trabalho falhou com um panic. Trabalho que pode ser
+  cancelado começa por `start_cancellable`, e soltar o `Background` o cancela.
+- Um evento, um relatório e o texto de um panic nunca são impressos nem registrados.
 
 ### Pedidos de permissão
 - Na dúvida, nada é permitido. Pedido que sai da fila sem resposta é negado, porque a resposta dele é solta ali
