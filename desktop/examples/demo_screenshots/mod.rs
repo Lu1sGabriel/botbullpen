@@ -1,0 +1,264 @@
+//! Goes through the screens of the window by itself and saves an image of each one, taken by Bevy: only the
+//! window is in it, and never the rest of the screen of the user.
+
+use std::collections::VecDeque;
+use std::fs::{self, File};
+use std::io::{self, BufWriter, Write};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::mpsc::SyncSender;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use bevy::prelude::*;
+use bevy::render::render_resource::TextureFormat;
+use bevy::render::view::window::screenshot::{Screenshot, ScreenshotCaptured};
+use bevy::window::{PrimaryWindow, RequestRedraw, WindowCloseRequested};
+use botbullpen::agents::{
+    Agent, AgentError, AgentEvent, AgentTask, CancelToken, QuotaWindow, ResetTime, WindowKind,
+};
+use botbullpen::orchestration::{Role, RunEvent, RunFailure};
+use botbullpen::presentation::run_failure;
+use botbullpen_desktop::agent_factory::AgentFactory;
+use botbullpen_desktop::office_state::{BridgeEvent, DeskStatus, OfficeState};
+use botbullpen_desktop::screen::{Office, UserAction};
+
+const REQUEST: &str = "Crie uma página de contato com nome, e-mail e mensagem.\nUse o mesmo visual das outras \
+     páginas e avise quando o envio falhar.";
+
+/// Long enough for the program to offer to close without waiting.
+const SLOW_STOP: Duration = Duration::from_secs(14);
+
+/// Every transition ended, and the image of the step before was taken.
+const SETTLE: Duration = Duration::from_millis(1200);
+
+struct Step {
+    name: &'static str,
+    /// What happens before the image.
+    begin: fn(&mut World),
+    is_ready: fn(&OfficeState) -> bool,
+}
+
+#[derive(Resource)]
+struct Show {
+    folder: PathBuf,
+    waiting: VecDeque<Step>,
+    current: Option<Step>,
+    ready_since: Option<Instant>,
+}
+
+pub fn play(app: &mut App, folder: PathBuf) {
+    let steps = [
+        Step {
+            name: "01-repouso",
+            begin: |_| {},
+            is_ready: |_| true,
+        },
+        Step {
+            name: "02-pedido-escrito",
+            begin: |world| {
+                if let Some(request) = world.resource_mut::<Office>().0.request_mut() {
+                    request.push_str(REQUEST);
+                }
+            },
+            is_ready: |_| true,
+        },
+        Step {
+            name: "03-nao-deu-para-comecar",
+            begin: |world| {
+                let failure = RunFailure::Other("could not start a thread: out of memory".into());
+                let office = &mut world.resource_mut::<Office>().0;
+                office.start_failed(run_failure(&failure));
+            },
+            is_ready: |_| true,
+        },
+        Step {
+            name: "04-aviso-da-primeira-execucao",
+            begin: |world| {
+                act(world, UserAction::DismissNotice);
+                act(world, UserAction::Start);
+            },
+            is_ready: |_| true,
+        },
+        Step {
+            name: "05-execucao",
+            begin: |world| act(world, UserAction::AcceptNotice),
+            is_ready: |office| office.status_of(Role::Orchestrator) == DeskStatus::Working,
+        },
+        Step {
+            name: "06-precisa-de-voce",
+            begin: |_| {},
+            is_ready: |office| office.waiting_requests() > 0,
+        },
+        Step {
+            name: "07-todos-os-estados",
+            begin: show_every_status,
+            is_ready: |_| true,
+        },
+        Step {
+            name: "08-fechar",
+            begin: |world| {
+                let mut windows = world.query_filtered::<Entity, With<PrimaryWindow>>();
+                if let Ok(window) = windows.single(world) {
+                    world.write_message(WindowCloseRequested { window });
+                }
+            },
+            is_ready: |_| true,
+        },
+        Step {
+            name: "09-fechando",
+            begin: |world| act(world, UserAction::ConfirmClose),
+            is_ready: |_| true,
+        },
+        Step {
+            name: "10-fechar-mesmo-assim",
+            begin: |_| {},
+            is_ready: |office| office.can_force_close(Instant::now()),
+        },
+    ];
+    app.insert_resource(Show {
+        folder,
+        waiting: steps.into(),
+        current: None,
+        ready_since: None,
+    })
+    .add_systems(Update, go_on);
+}
+
+fn act(world: &mut World, action: UserAction) {
+    world.write_message(action);
+}
+
+/// What the agents would do after the user answers the first request. Nothing is allowed here: the messages come
+/// from this example.
+fn show_every_status(world: &mut World) {
+    let office = &mut world.resource_mut::<Office>().0;
+    let mut tell = |role, event| office.receive(BridgeEvent::Run(RunEvent::Agent { role, event }));
+    let start = || AgentEvent::Started { model: None };
+    tell(Role::Implementer(2), start());
+    tell(Role::Implementer(3), start());
+    tell(Role::Implementer(3), AgentEvent::Finished);
+    tell(Role::Reviewer(1), start());
+    tell(Role::Reviewer(2), start());
+    tell(
+        Role::Reviewer(2),
+        AgentEvent::Quota(vec![QuotaWindow {
+            kind: WindowKind::FiveHour,
+            used_percent: 100,
+            resets_at: Some(ResetTime::Iso8601("2030-01-02T15:00:00Z".to_owned())),
+        }]),
+    );
+    tell(
+        Role::Reviewer(2),
+        AgentEvent::Failed(AgentError::LimitReached("sem uso".to_owned())),
+    );
+    tell(Role::Reviewer(3), start());
+    tell(
+        Role::Reviewer(3),
+        AgentEvent::Failed(AgentError::ExitedEarly),
+    );
+    office.open_person(Role::Reviewer(1));
+}
+
+fn go_on(world: &mut World) {
+    // Only this example draws without a pause.
+    world.write_message(RequestRedraw);
+    world.resource_scope(|world, mut show: Mut<Show>| {
+        let Some(step) = &show.current else {
+            if let Some(step) = show.waiting.pop_front() {
+                (step.begin)(world);
+                show.current = Some(step);
+                show.ready_since = None;
+            }
+            return;
+        };
+        if !(step.is_ready)(&world.resource::<Office>().0) {
+            return;
+        }
+        let ready_since = *show.ready_since.get_or_insert_with(Instant::now);
+        if ready_since.elapsed() < SETTLE {
+            return;
+        }
+        if let Some(step) = show.current.take() {
+            take_picture(world, show.folder.join(step.name).with_extension("bmp"));
+        }
+    });
+}
+
+fn take_picture(world: &mut World, file: PathBuf) {
+    world
+        .spawn(Screenshot::primary_window())
+        .observe(move |captured: On<ScreenshotCaptured>| {
+            match save_bitmap(&captured.image, &file) {
+                Ok(()) => println!("{}", file.display()),
+                Err(error) => eprintln!("Não deu para salvar {}: {error}", file.display()),
+            }
+        });
+}
+
+/// Bevy was built without the formats of image files, and a bitmap is only a header before the points.
+fn save_bitmap(image: &Image, file: &Path) -> io::Result<()> {
+    const HEADER_BYTES: u32 = 54;
+    let has_blue_first = match image.texture_descriptor.format {
+        TextureFormat::Bgra8UnormSrgb | TextureFormat::Bgra8Unorm => true,
+        TextureFormat::Rgba8UnormSrgb | TextureFormat::Rgba8Unorm => false,
+        _ => return Err(io::Error::other("formato de imagem desconhecido")),
+    };
+    let points = image
+        .data
+        .as_deref()
+        .ok_or_else(|| io::Error::other("imagem sem dados"))?;
+    let size = u32::try_from(points.len()).map_err(io::Error::other)?;
+
+    if let Some(folder) = file.parent() {
+        fs::create_dir_all(folder)?;
+    }
+    let mut output = BufWriter::new(File::create(file)?);
+    output.write_all(b"BM")?;
+    for number in [HEADER_BYTES + size, 0, HEADER_BYTES, 40, image.width()] {
+        output.write_all(&number.to_le_bytes())?;
+    }
+    // A negative height is a picture that starts at the top.
+    output.write_all(&(-i64::from(image.height())).to_le_bytes()[..4])?;
+    output.write_all(&1_u16.to_le_bytes())?;
+    output.write_all(&32_u16.to_le_bytes())?;
+    for number in [0, size, 0, 0, 0, 0_u32] {
+        output.write_all(&number.to_le_bytes())?;
+    }
+    for point in points.as_chunks::<4>().0 {
+        let [first, green, third, _] = *point;
+        let (blue, red) = if has_blue_first {
+            (first, third)
+        } else {
+            (third, first)
+        };
+        output.write_all(&[blue, green, red, u8::MAX])?;
+    }
+    output.flush()
+}
+
+/// The same agents, but each one takes long to leave after a stop, as a real one can.
+pub fn slow_to_stop(agents: AgentFactory) -> AgentFactory {
+    Arc::new(move |kind| Arc::new(SlowToStop(agents(kind))))
+}
+
+struct SlowToStop(Arc<dyn Agent>);
+
+impl Agent for SlowToStop {
+    fn check_project(&self, folder: &Path) -> Result<(), AgentError> {
+        self.0.check_project(folder)
+    }
+
+    fn run(
+        &self,
+        task: &AgentTask,
+        events: &SyncSender<AgentEvent>,
+        cancel: &CancelToken,
+    ) -> Result<String, AgentError> {
+        let answer = self.0.run(task, events, cancel);
+        if cancel.is_cancelled() {
+            thread::sleep(SLOW_STOP);
+        }
+        answer
+    }
+}

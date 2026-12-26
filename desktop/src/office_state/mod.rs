@@ -26,6 +26,7 @@ use botbullpen::presentation::Message;
 
 pub use checks::{CheckOrder, CheckState, ShownProgram, ShownStatus};
 pub use desks::DeskStatus;
+pub(crate) use desks::moment;
 pub use outcome::{ListsState, OutcomeKind, OutcomeView, ShownEvidence, ShownReview};
 
 use self::checks::{Checks, PerAgent};
@@ -329,6 +330,13 @@ impl OfficeState {
         Ok(project)
     }
 
+    /// Why [`start`](Self::start) would do nothing now, for the screen to tell it before the click. `None` when
+    /// it would start. [`StartRefusal::NeedsNotice`] is not a problem: the click asks the question.
+    #[must_use]
+    pub fn start_refusal(&self) -> Option<StartRefusal> {
+        self.check_start().err()
+    }
+
     /// The run could not begin. Goes back to where it was, with the message on the screen.
     pub fn start_failed(&mut self, reason: Message) {
         if let Some(before) = self.before_start.take() {
@@ -412,6 +420,12 @@ impl OfficeState {
             })
     }
 
+    /// The user confirmed to close, and the window is waiting for the agents.
+    #[must_use]
+    pub fn is_closing(&self) -> bool {
+        self.closing_since.is_some()
+    }
+
     /// The user confirmed to close, and no agent works anymore.
     #[must_use]
     pub fn should_close(&self) -> bool {
@@ -446,6 +460,18 @@ impl OfficeState {
         } else {
             self.desks.status_of(role)
         }
+    }
+
+    /// Whether an agent of this kind is in the middle of its work.
+    #[must_use]
+    pub fn is_working(&self, kind: AgentKind) -> bool {
+        self.roles().into_iter().any(|role| {
+            let has_this_agent = self
+                .assignment_of(role)
+                .is_some_and(|assignment| assignment.agent == kind);
+            // The desk itself, because one that needs the user is also working.
+            has_this_agent && self.desks.status_of(role) == DeskStatus::Working
+        })
     }
 
     /// The messages of the current run, or of the last one. `None` when there is none.

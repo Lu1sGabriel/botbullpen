@@ -230,7 +230,8 @@ fn last_renewal(limits: &[QuotaWindow]) -> Option<ResetTime> {
         .map(|(_, time)| time.clone())
 }
 
-fn moment(time: &ResetTime) -> Option<Timestamp> {
+/// The time that an agent told, or `None` when it is not a valid one.
+pub(crate) fn moment(time: &ResetTime) -> Option<Timestamp> {
     match time {
         ResetTime::Iso8601(text) => text.parse().ok(),
         ResetTime::UnixSeconds(seconds) => {

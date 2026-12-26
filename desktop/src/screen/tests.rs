@@ -1,0 +1,433 @@
+//! The systems without a window: each update is one frame, and only what winit would do to draw another one
+//! leads to it.
+
+use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use bevy::ecs::message::Messages;
+use bevy::window::{PrimaryWindow, RequestRedraw, WindowCloseRequested, WindowFocused};
+use botbullpen::agents::{
+    Agent, AgentError, AgentEvent, AgentMode, AgentTask, CancelToken, Decision, PermissionId,
+    PermissionRequest,
+};
+use botbullpen::orchestration::{Role, RunEvent};
+
+use super::window_rules::{
+    Dialog, MOST_EVENTS_IN_A_FRAME, OpenDialog, Runner, UserAction, add_office,
+};
+use super::*;
+use crate::messages::Entry;
+use crate::office_state::{BridgeEvent, DeskStatus, Panel, Phase};
+use crate::test_folder::TestFolder;
+use crate::user_settings::UserSettings;
+
+/// Only stops a test that would hang.
+const DEADLINE: Duration = Duration::from_secs(30);
+/// How many events wait for a window that does not read.
+const WAITING_EVENTS: usize = 256;
+const LONG_ENOUGH: Duration = Duration::from_secs(1);
+
+/// Says many things without a pause, and then works until the cancel.
+struct TalkativeAgent {
+    texts: usize,
+    ends_after_cancel: Mutex<Option<Receiver<()>>>,
+}
+
+impl Agent for TalkativeAgent {
+    fn check_project(&self, _folder: &Path) -> Result<(), AgentError> {
+        Ok(())
+    }
+
+    fn run(
+        &self,
+        _task: &AgentTask,
+        events: &SyncSender<AgentEvent>,
+        cancel: &CancelToken,
+    ) -> Result<String, AgentError> {
+        // Nobody may be listening after the end of the test.
+        let _ = events.send(AgentEvent::Started { model: None });
+        for number in 0..self.texts {
+            let _ = events.send(AgentEvent::Text(number.to_string()));
+        }
+        while !cancel.is_cancelled() {
+            thread::sleep(Duration::from_millis(1));
+        }
+        if let Some(end) = self.ends_after_cancel.lock().unwrap().take() {
+            // The test ended when it fails.
+            let _ = end.recv_timeout(DEADLINE);
+        }
+        Err(AgentError::Cancelled)
+    }
+}
+
+/// An application with everything but the window and what draws in it.
+struct TestWindow {
+    app: App,
+    wakes: Arc<AtomicUsize>,
+    window: Entity,
+    _project: TestFolder,
+}
+
+impl TestWindow {
+    fn new(texts: usize) -> Self {
+        Self::with_agent(TalkativeAgent {
+            texts,
+            ends_after_cancel: Mutex::new(None),
+        })
+    }
+
+    fn with_agent(agent: impl Agent + 'static) -> Self {
+        let project = TestFolder::new();
+        make_repository(project.path());
+        let settings = UserSettings {
+            recent_projects: vec![project.path().to_owned()],
+            ..UserSettings::default()
+        };
+        let agent: Arc<dyn Agent> = Arc::new(agent);
+        let agents = AgentSource::Fixed(Arc::new(move |_| Arc::clone(&agent)));
+        let wakes = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&wakes);
+
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_message::<WindowCloseRequested>()
+            .add_message::<WindowFocused>()
+            .add_message::<RequestRedraw>();
+        add_office(
+            &mut app,
+            OfficeState::new(settings),
+            agents,
+            Arc::new(move || {
+                counter.fetch_add(1, Ordering::SeqCst);
+            }),
+        );
+        let window = Window {
+            focused: true,
+            ..Window::default()
+        };
+        let window = app.world_mut().spawn((window, PrimaryWindow)).id();
+        Self {
+            app,
+            wakes,
+            window,
+            _project: project,
+        }
+    }
+
+    fn office(&mut self) -> &mut OfficeState {
+        &mut self.app.world_mut().resource_mut::<Office>().into_inner().0
+    }
+
+    fn dialog(&self) -> Option<Dialog> {
+        self.app.world().resource::<OpenDialog>().0
+    }
+
+    fn frame(&mut self) {
+        self.app.update();
+    }
+
+    /// The user does something, which is an input: it draws a frame.
+    fn act(&mut self, action: UserAction) {
+        self.app.world_mut().write_message(action);
+        self.frame();
+    }
+
+    fn start(&mut self) {
+        self.office()
+            .request_mut()
+            .unwrap()
+            .push_str("add a greeting");
+        self.act(UserAction::Start);
+        self.act(UserAction::AcceptNotice);
+        assert_eq!(*self.office().phase(), Phase::Running);
+    }
+
+    /// Whether this frame asked for another one.
+    fn asked_for_a_frame(&self) -> bool {
+        let messages = self.app.world().resource::<Messages<RequestRedraw>>();
+        messages.iter_current_update_messages().next().is_some()
+    }
+
+    fn exits(&self) -> bool {
+        self.app.should_exit().is_some()
+    }
+
+    fn focus(&mut self, focused: bool) {
+        let mut window = self.app.world_mut().get_mut::<Window>(self.window).unwrap();
+        window.focused = focused;
+        let window = self.window;
+        self.app
+            .world_mut()
+            .write_message(WindowFocused { window, focused });
+    }
+
+    fn click_on_the_x(&mut self) {
+        let window = self.window;
+        self.app
+            .world_mut()
+            .write_message(WindowCloseRequested { window });
+        self.frame();
+    }
+
+    /// How many texts of the agent are in the messages of the orchestrator.
+    fn received_texts(&mut self) -> usize {
+        let Some(messages) = self.office().messages_of(Role::Orchestrator) else {
+            return 0;
+        };
+        messages
+            .entries()
+            .iter()
+            .filter(|entry| matches!(entry, Entry::Agent(_)))
+            .count()
+    }
+
+    /// Draws a frame only when something asks for it, as winit does, until `is_done`.
+    fn run_until(&mut self, is_done: impl Fn(&mut Self) -> bool) {
+        let start = Instant::now();
+        while !is_done(self) {
+            assert!(start.elapsed() < DEADLINE, "nothing asked for a frame");
+            if self.wakes.swap(0, Ordering::SeqCst) > 0 || self.asked_for_a_frame() {
+                self.frame();
+            } else {
+                thread::sleep(Duration::from_millis(1));
+            }
+        }
+    }
+
+    fn wait_for_wakes(&self, count: usize) {
+        let start = Instant::now();
+        while self.wakes.load(Ordering::SeqCst) < count {
+            assert!(start.elapsed() < DEADLINE, "the window was not woken");
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    /// A request on the open panel, as if it had been drawn for long enough to be allowed.
+    fn receive_readable_request(&mut self) -> (PermissionId, Receiver<Decision>) {
+        let (reply, decision) = sync_channel(1);
+        let request = PermissionRequest::new("Bash".to_owned(), "rm".to_owned(), reply);
+        let id = request.id;
+        self.office().receive(BridgeEvent::Run(RunEvent::Agent {
+            role: Role::Orchestrator,
+            event: AgentEvent::Permission(request),
+        }));
+        self.frame();
+        self.show_request(id);
+        (id, decision)
+    }
+
+    fn show_request(&mut self, id: PermissionId) {
+        let shown = Instant::now().checked_sub(LONG_ENOUGH).unwrap();
+        self.office().request_shown(id, true, shown);
+    }
+
+    fn can_allow(&mut self) -> bool {
+        self.office().can_allow(Instant::now())
+    }
+}
+
+fn make_repository(folder: &Path) {
+    let output = std::process::Command::new("git")
+        .args(["init", "--quiet"])
+        .current_dir(folder)
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+}
+
+#[test]
+fn a_burst_of_events_arrives_without_any_input() {
+    let mut window = TestWindow::new(300);
+    window.start();
+    window.run_until(|window| window.received_texts() == 300);
+}
+
+/// Several wake-ups can give a single frame, so a frame that leaves something behind has to ask for the next.
+#[test]
+fn a_frame_reads_at_most_128_events_and_asks_for_another_frame() {
+    let mut window = TestWindow::new(1_000);
+    window.start();
+    window.wait_for_wakes(WAITING_EVENTS);
+    let before = window.received_texts();
+
+    window.frame();
+    assert!(window.received_texts() - before <= MOST_EVENTS_IN_A_FRAME);
+    // The first two events of a run have no text of the agent.
+    assert!(window.received_texts() - before >= MOST_EVENTS_IN_A_FRAME - 2);
+    assert!(window.asked_for_a_frame());
+}
+
+#[test]
+fn a_window_at_rest_asks_for_no_frame() {
+    let mut window = TestWindow::new(0);
+    window.frame();
+    window.frame();
+    assert!(!window.asked_for_a_frame());
+}
+
+#[test]
+fn the_first_run_in_a_project_asks_before() {
+    let mut window = TestWindow::new(0);
+    window.office().request_mut().unwrap().push_str("add");
+
+    window.act(UserAction::Start);
+    assert_eq!(window.dialog(), Some(Dialog::FirstRunNotice));
+    assert_eq!(*window.office().phase(), Phase::Idle);
+
+    window.act(UserAction::DismissDialog);
+    assert_eq!(window.dialog(), None);
+    assert_eq!(*window.office().phase(), Phase::Idle);
+
+    window.act(UserAction::Start);
+    window.act(UserAction::AcceptNotice);
+    assert_eq!(window.dialog(), None);
+    assert_eq!(*window.office().phase(), Phase::Running);
+}
+
+#[test]
+fn stop_all_ends_the_run() {
+    let mut window = TestWindow::new(3);
+    window.start();
+    window.run_until(|window| window.received_texts() == 3);
+
+    window.act(UserAction::StopAll);
+    assert!(matches!(window.office().phase(), Phase::Stopping { .. }));
+    window.run_until(|window| *window.office().phase() == Phase::Ended);
+    assert_eq!(
+        window.office().status_of(Role::Orchestrator),
+        DeskStatus::Stopped
+    );
+    assert!(window.app.world().non_send::<Runner>().current.is_none());
+}
+
+#[test]
+fn without_a_run_the_window_closes_at_once() {
+    let mut window = TestWindow::new(0);
+    window.click_on_the_x();
+    assert!(window.exits());
+}
+
+#[test]
+fn closing_during_a_run_asks_and_then_waits_for_the_end() {
+    let (end, ends_after_cancel) = sync_channel(1);
+    let mut window = TestWindow::with_agent(TalkativeAgent {
+        texts: 1,
+        ends_after_cancel: Mutex::new(Some(ends_after_cancel)),
+    });
+    window.start();
+    window.run_until(|window| window.received_texts() == 1);
+
+    window.click_on_the_x();
+    assert_eq!(window.dialog(), Some(Dialog::CloseDuringRun));
+    assert_eq!(*window.office().phase(), Phase::Running);
+
+    window.act(UserAction::ConfirmClose);
+    window.act(UserAction::ForceClose);
+    assert!(!window.exits(), "it is too soon to force");
+    window.act(UserAction::DismissDialog);
+    assert_eq!(window.dialog(), Some(Dialog::CloseDuringRun));
+
+    end.send(()).unwrap();
+    window.run_until(|window| window.exits());
+    assert!(!window.office().is_running());
+}
+
+#[test]
+fn a_close_that_is_not_confirmed_changes_nothing() {
+    let mut window = TestWindow::new(1);
+    window.start();
+    window.click_on_the_x();
+    window.act(UserAction::DismissDialog);
+
+    assert_eq!(window.dialog(), None);
+    assert_eq!(*window.office().phase(), Phase::Running);
+    assert!(!window.exits());
+}
+
+/// The question was about a run that is not there anymore, and the result is what the user wants to see.
+#[test]
+fn the_question_about_closing_leaves_with_the_run() {
+    let mut window = TestWindow::new(1);
+    window.start();
+    window.click_on_the_x();
+    window.act(UserAction::StopAll);
+    window.run_until(|window| *window.office().phase() == Phase::Ended);
+    window.frame();
+
+    assert_eq!(window.dialog(), None);
+    assert!(!window.exits());
+}
+
+#[test]
+fn a_request_can_only_be_allowed_while_the_window_has_the_focus() {
+    let mut window = TestWindow::new(0);
+    window.start();
+    let (id, _decision) = window.receive_readable_request();
+    assert!(window.can_allow());
+
+    window.focus(false);
+    window.frame();
+    assert!(!window.can_allow());
+    window.show_request(id);
+    assert!(!window.can_allow(), "it is still without the focus");
+
+    window.focus(true);
+    window.frame();
+    assert!(!window.can_allow(), "it has to be shown again");
+    window.show_request(id);
+    assert!(window.can_allow());
+}
+
+/// A minimized window may draw no frame, and then both messages arrive in the first one after it.
+#[test]
+fn a_focus_that_was_lost_and_came_back_in_one_frame_also_counts() {
+    let mut window = TestWindow::new(0);
+    window.start();
+    window.receive_readable_request();
+
+    window.focus(false);
+    window.focus(true);
+    window.frame();
+    assert!(!window.can_allow());
+}
+
+#[test]
+fn a_request_cannot_be_allowed_under_a_dialog() {
+    let mut window = TestWindow::new(0);
+    window.start();
+    let (id, _decision) = window.receive_readable_request();
+
+    window.click_on_the_x();
+    assert!(!window.can_allow());
+    window.show_request(id);
+    assert!(!window.can_allow());
+
+    window.act(UserAction::DismissDialog);
+    window.frame();
+    window.show_request(id);
+    assert!(window.can_allow());
+}
+
+#[test]
+fn what_the_user_chooses_reaches_the_state() {
+    let mut window = TestWindow::new(0);
+    window.act(UserAction::AddImplementer);
+    window.act(UserAction::AddReviewer);
+    window.act(UserAction::ChangeMode(AgentMode::Manual));
+    window.act(UserAction::OpenPerson(Role::Reviewer(2)));
+
+    let office = window.office();
+    assert_eq!(office.roles().len(), 5);
+    assert_eq!(office.settings().team.mode, AgentMode::Manual);
+    assert!(matches!(
+        office.panel(),
+        Panel::Person {
+            role: Role::Reviewer(2),
+            ..
+        }
+    ));
+}

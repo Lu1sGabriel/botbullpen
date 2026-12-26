@@ -382,3 +382,44 @@ fn every_refusal_has_a_text() {
         assert!(message.text().contains(expected), "{}", message.text());
     }
 }
+
+#[test]
+fn the_reason_not_to_start_is_known_before_the_click() {
+    let mut office = OfficeState::new(UserSettings::default());
+    assert_eq!(office.start_refusal(), Some(StartRefusal::NoProject));
+    office.choose_project(PathBuf::from(PROJECT));
+    assert_eq!(office.start_refusal(), Some(StartRefusal::EmptyRequest));
+    write_request(&mut office, REQUEST);
+    assert_eq!(office.start_refusal(), Some(StartRefusal::NeedsNotice));
+    office.accept_notice();
+    assert_eq!(office.start_refusal(), None);
+    assert!(matches!(office.phase(), Phase::Idle), "it only looks");
+}
+
+#[test]
+fn it_is_closing_only_after_the_user_confirmed() {
+    let mut office = running_office();
+    let _cancel = office.stop(Instant::now());
+    assert!(!office.is_closing());
+    let _cancel = office.confirm_close(Instant::now());
+    assert!(office.is_closing());
+}
+
+/// Closing by force warns about an agent that may go on, also when it is waiting for an answer.
+#[test]
+fn an_agent_works_from_its_start_to_its_end() {
+    let mut office = running_office();
+    assert!(!office.is_working(AgentKind::Gemini));
+
+    send_started(&mut office, IMPLEMENTER);
+    assert!(office.is_working(AgentKind::Claude));
+    assert!(!office.is_working(AgentKind::Gemini));
+
+    send_started(&mut office, REVIEWER);
+    assert!(office.is_working(AgentKind::Gemini));
+    let _asking = ask(&mut office, REVIEWER);
+    assert!(office.is_working(AgentKind::Gemini));
+
+    send(&mut office, REVIEWER, AgentEvent::Finished);
+    assert!(!office.is_working(AgentKind::Gemini));
+}

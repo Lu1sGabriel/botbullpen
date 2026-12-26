@@ -1,7 +1,8 @@
 # Pacote `desktop` (`botbullpen-desktop`)
 
 ## O que é
-O programa que o usuário abre: a futura janela, com Bevy e egui. Ainda não há janela.
+O programa que o usuário abre: a janela, com Bevy e egui. Ela já executa os agentes. O painel da pessoa, o cartão de
+permissão, o resultado, a escolha do projeto e as configurações ainda não existem.
 
 ## O que faz
 - `user_settings.rs`: lê e grava as escolhas do usuário em `settings.json`, e diz onde fica a pasta de dados dele
@@ -19,7 +20,10 @@ O programa que o usuário abre: a futura janela, com Bevy e egui. Ainda não há
 - `messages.rs`: as mensagens de cada papel, no máximo 2.000.
 - `texts.rs`: os textos em português que são só da janela. Os do que o núcleo conta ficam em
   `src/presentation`.
-- `main.rs`: só liga as peças.
+- `screen/`: a janela. O único lugar com Bevy e egui (tem o próprio `CLAUDE.md`).
+- `main.rs`: inicia o registro de falhas, lê as configurações e abre a janela. Ainda não grava nada.
+- `examples/demo.rs`: a janela com os agentes de demonstração, sem tocar nas configurações do usuário.
+  `examples/demo_screenshots/` tira as fotos das telas.
 - `examples/demo_agents/`: projeto e agentes de demonstração, para experimentar a janela sem gastar a cota (tem o
   próprio `CLAUDE.md`).
 - `test_folder.rs`: pasta temporária dos testes. Nenhum teste toca a pasta do usuário.
@@ -31,8 +35,8 @@ Separado do núcleo para os testes dele não compilarem o Bevy (ADR 0003).
 - O núcleo nunca depende deste pacote, nem do Bevy, egui, `rfd` ou `jiff`.
 - `cargo test`, `cargo clippy` e `cargo deny check` na raiz deixam este pacote de fora, sem avisar. Para
   incluí-lo: `cargo test --workspace`, `cargo clippy --workspace` e `cargo deny --workspace check`.
-- As quatro bibliotecas e as features são as do ADR 0003. Outra, só com aprovação do usuário. Enquanto não
-  forem usadas, o Cargo avisa `unused dependency`: o aviso some quando a janela existir.
+- As quatro bibliotecas e as features são as do ADR 0003. Outra, só com aprovação do usuário. Enquanto a
+  `rfd` não for usada, o Cargo avisa `unused dependency`: o aviso some com a escolha do projeto.
 
 ### Configurações
 - O arquivo é entrada de fora. O que não serve nunca dá a um agente mais do que o modo padrão, com os conectores
@@ -109,10 +113,9 @@ Separado do núcleo para os testes dele não compilarem o Bevy (ADR 0003).
   final essa saída pode acabar em um arquivo do sistema. Vale também sem pasta de dados (`hide_text_of_panics`) ou
   quando o registro não pôde começar.
 - `start_failure_log`, ou `hide_text_of_panics` se não há pasta, vem antes do Bevy, uma vez só.
-- Com o Bevy (Tarefa 12), lido no código do 0.20.1:
-  - O `LogPlugin` fica à parte. Ele não troca o hook de panic (só trocaria com a feature `trace`, desligada) e
-    manda as mensagens das bibliotecas para a saída de erro. Elas podem ter dados do usuário: não o ligue ao
-    nosso arquivo (`custom_layer`, `fmt_layer`), e decida o nível dele no programa final.
-  - O `PanicHandlerPlugin`, que vem no `DefaultPlugins`, tem de ser desligado
-    (`DefaultPlugins.build().disable::<PanicHandlerPlugin>()`). Ele põe outro hook na frente do nosso: um erro do
-    Bevy que já mostrou o rastro (`BevyError`) não chegaria ao registro, e o texto dele iria para a saída.
+- Com o Bevy 0.20.1 (`screen/mod.rs`):
+  - O `LogPlugin` fica à parte: não troca o hook de panic (só trocaria com a feature `trace`, desligada). As
+    mensagens das bibliotecas podem ter dados do usuário, por isso nunca vão para o nosso arquivo. Na compilação de
+    desenvolvimento só os erros vão para a saída de erro; no programa final ele fica desligado.
+  - O `PanicHandlerPlugin`, que vem no `DefaultPlugins`, fica desligado. Ele põe outro hook na frente do nosso: um
+    erro do Bevy que já mostrou o rastro (`BevyError`) não chegaria ao registro, e o texto dele iria para a saída.

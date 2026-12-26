@@ -1,11 +1,54 @@
 //! The pt-BR texts that belong only to the window. The ones about what the core tells are in
 //! `botbullpen::presentation`.
 
+use botbullpen::agents::{AgentKind, AgentMode, QuotaWindow, ResetTime, WindowKind};
 use botbullpen::orchestration::Role;
 use botbullpen::presentation::{agent_name, role_name};
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
 
 use crate::clean_text::CleanMessage;
-use crate::office_state::{DeskStatus, ListsState, OutcomeKind, StartRefusal};
+use crate::office_state::{DeskStatus, ListsState, OutcomeKind, StartRefusal, moment};
+
+pub const NOT_INFORMED: &str = "não informado";
+
+pub const NO_PROJECT: &str = "Nenhum projeto escolhido";
+pub const CONNECTORS_ON: &str = "Conectores ligados";
+pub const CONNECTORS_EXPLAINED: &str = "Os implementadores que usam o Claude podem usar os conectores da sua conta, que chegam a serviços \
+     externos.";
+pub const SETTINGS: &str = "Configurações";
+pub const STOP_ALL: &str = "Parar tudo";
+pub const STOPPING: &str = "Parando...";
+pub const MODE_EXPLAINED: &str = "Vale para os implementadores. No automático, o agente age sozinho e pergunta o que é arriscado. No \
+     manual, ele pergunta antes de agir.";
+pub const DISMISS: &str = "Fechar aviso";
+
+pub const REQUEST: &str = "Pedido";
+pub const REQUEST_HINT: &str = "O que os agentes devem fazer?";
+pub const START: &str = "Começar";
+pub const REQUEST_IS_LOCKED: &str = "O pedido fica travado durante a execução.";
+
+pub const DEFAULT_MODEL: &str = "Modelo padrão";
+pub const ADD_IMPLEMENTER: &str = "Mais um implementador";
+pub const ADD_REVIEWER: &str = "Mais um revisor";
+pub const CHANGE: &str = "Trocar";
+
+pub const FIRST_RUN_TITLE: &str = "Enviar este projeto aos agentes?";
+pub const ACCEPT_AND_START: &str = "Enviar e começar";
+pub const CANCEL: &str = "Cancelar";
+pub const CLOSE_TITLE: &str = "Fechar durante a execução?";
+pub const CLOSE_EXPLAINED: &str =
+    "Os agentes param antes de o programa fechar. Pode ficar trabalho pela metade no projeto.";
+pub const STOP_AND_CLOSE: &str = "Parar e fechar";
+pub const KEEP_RUNNING: &str = "Continuar a execução";
+pub const CLOSING_TITLE: &str = "Fechando";
+pub const CLOSING_EXPLAINED: &str =
+    "Esperando os agentes pararem. Depois disso, o programa fecha sozinho.";
+pub const FORCE_CLOSE_EXPLAINED: &str =
+    "Está demorando. Se você fechar agora, as revisões que já terminaram se perdem.";
+pub const GEMINI_MAY_GO_ON: &str =
+    "O Gemini está trabalhando: o agy pode continuar essa conversa sozinho depois.";
+pub const FORCE_CLOSE: &str = "Fechar mesmo assim";
 
 /// The title of the list of what changed without its content in the diff.
 pub const NOT_SHOWN_TITLE: &str = "Mudou e nenhum revisor viu o conteúdo:";
@@ -140,6 +183,96 @@ pub fn start_refusal(refusal: &StartRefusal) -> CleanMessage {
     }
 }
 
+#[must_use]
+pub fn mode_name(mode: AgentMode) -> &'static str {
+    match mode {
+        AgentMode::Automatic => "Automático",
+        AgentMode::Manual => "Manual",
+    }
+}
+
+fn window_name(kind: WindowKind) -> &'static str {
+    match kind {
+        WindowKind::FiveHour => "5 h",
+        WindowKind::Weekly => "semana",
+    }
+}
+
+/// How much of each usage limit is gone: `5 h 40%, semana 22%`.
+#[must_use]
+pub fn limits_text(windows: &[QuotaWindow]) -> String {
+    if windows.is_empty() {
+        return NOT_INFORMED.to_owned();
+    }
+    windows
+        .iter()
+        .map(|window| format!("{} {}%", window_name(window.kind), window.used_percent))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// When each usage limit renews, one in each line.
+#[must_use]
+pub fn renewals_text(windows: &[QuotaWindow], zone: &TimeZone, now: Timestamp) -> String {
+    if windows.is_empty() {
+        return "O agente só conta os limites da conta depois que começa a trabalhar.".to_owned();
+    }
+    windows
+        .iter()
+        .map(|window| {
+            let renewal = renewal_text(window.resets_at.as_ref(), zone, now);
+            format!("Renovação ({}): {renewal}", window_name(window.kind))
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[must_use]
+pub fn choose_another_agent(role: Role) -> String {
+    format!("Escolher outro agente para o {}", role_name(role))
+}
+
+/// The question before the first run in a project. It names the services, which are the ones of the team.
+#[must_use]
+pub fn first_run_notice(agents: &[AgentKind]) -> String {
+    let names: Vec<&str> = agents.iter().map(|kind| agent_name(*kind)).collect();
+    format!(
+        "O pedido, o plano e as mudanças nos arquivos são enviados aos serviços dos agentes da equipe: {}.",
+        names.join(" e ")
+    )
+}
+
+#[must_use]
+pub fn more_notices(count: usize) -> String {
+    match count {
+        1 => "mais 1 aviso".to_owned(),
+        _ => format!("mais {count} avisos"),
+    }
+}
+
+/// When a usage limit renews, in the time zone of the computer: `28/12 às 11:25`.
+///
+/// The time comes from an agent. What is not a valid time is told as unknown, never as another date. The year
+/// appears only when it is not the current one, so that an absurd date does not pass for a near one.
+#[must_use]
+pub fn renewal_text(time: Option<&ResetTime>, zone: &TimeZone, now: Timestamp) -> String {
+    let Some(moment) = time.and_then(moment) else {
+        return NOT_INFORMED.to_owned();
+    };
+    let time = moment.to_zoned_datetime(zone.clone());
+    let format = if time.year() == now.to_zoned_datetime(zone.clone()).year() {
+        "%d/%m às %H:%M"
+    } else {
+        "%d/%m/%Y às %H:%M"
+    };
+    let date = time.strftime(format);
+    if moment <= now {
+        format!("{date}, já passou")
+    } else {
+        date.to_string()
+    }
+}
+
 /// A request that nobody answered and that left the screen.
 pub(crate) fn request_expired(role: Role) -> String {
     format!(
@@ -156,6 +289,93 @@ mod tests {
     fn a_role_starts_a_line_with_a_capital_letter() {
         assert_eq!(role_title(Role::Orchestrator), "Orquestrador");
         assert_eq!(role_title(Role::Reviewer(2)), "Revisor 2");
+    }
+
+    /// 25/12/2026, 09:00 in São Paulo.
+    const NOW: &str = "2026-12-25T12:00:00Z";
+
+    fn renewal(time: Option<&ResetTime>) -> String {
+        let zone = TimeZone::get("America/Sao_Paulo").unwrap();
+        renewal_text(time, &zone, NOW.parse().unwrap())
+    }
+
+    fn iso(time: &str) -> ResetTime {
+        ResetTime::Iso8601(time.to_owned())
+    }
+
+    #[test]
+    fn a_renewal_is_told_in_the_time_of_the_computer() {
+        assert_eq!(
+            renewal(Some(&iso("2026-12-28T14:25:38Z"))),
+            "28/12 às 11:25"
+        );
+        // The same moment.
+        let seconds = ResetTime::UnixSeconds(1_798_467_938);
+        assert_eq!(renewal(Some(&seconds)), "28/12 às 11:25");
+        // It is still the day before in São Paulo.
+        assert_eq!(
+            renewal(Some(&iso("2026-12-28T01:05:00Z"))),
+            "27/12 às 22:05"
+        );
+    }
+
+    #[test]
+    fn a_renewal_in_another_year_tells_the_year() {
+        assert_eq!(
+            renewal(Some(&iso("2027-01-01T12:00:00Z"))),
+            "01/01/2027 às 09:00"
+        );
+    }
+
+    #[test]
+    fn a_renewal_that_passed_is_not_told_as_if_it_would_come() {
+        assert_eq!(
+            renewal(Some(&iso("2026-12-25T11:59:00Z"))),
+            "25/12 às 08:59, já passou"
+        );
+    }
+
+    #[test]
+    fn a_renewal_that_is_missing_or_invalid_is_not_a_date() {
+        assert_eq!(renewal(None), "não informado");
+        for time in [
+            iso(""),
+            iso("amanhã"),
+            iso("2026-13-45T99:00:00Z"),
+            // Without a zone, nobody knows which moment it is.
+            iso("2026-12-28T14:25:38"),
+            ResetTime::UnixSeconds(u64::MAX),
+        ] {
+            assert_eq!(renewal(Some(&time)), "não informado");
+        }
+    }
+
+    fn limit(kind: WindowKind, used_percent: u8, resets_at: Option<ResetTime>) -> QuotaWindow {
+        QuotaWindow {
+            kind,
+            used_percent,
+            resets_at,
+        }
+    }
+
+    #[test]
+    fn the_limits_tell_what_is_gone_and_when_it_renews() {
+        let limits = [
+            limit(WindowKind::FiveHour, 40, Some(iso("2026-12-25T15:30:00Z"))),
+            limit(WindowKind::Weekly, 22, None),
+        ];
+        assert_eq!(limits_text(&limits), "5 h 40%, semana 22%");
+        let zone = TimeZone::get("America/Sao_Paulo").unwrap();
+        assert_eq!(
+            renewals_text(&limits, &zone, NOW.parse().unwrap()),
+            "Renovação (5 h): 25/12 às 12:30\nRenovação (semana): não informado"
+        );
+    }
+
+    /// Zero would say that nothing was used.
+    #[test]
+    fn unknown_limits_are_not_zero() {
+        assert_eq!(limits_text(&[]), "não informado");
     }
 
     #[test]

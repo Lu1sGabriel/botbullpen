@@ -4,7 +4,9 @@ Programa para orquestrar agentes de IA: um **orquestrador** planeja, um **implem
 projeto e um **revisor** julga o diff. Por padrão, o Claude Code orquestra e implementa e o Gemini
 revisa.
 
-Por enquanto existe o núcleo (a biblioteca) e um exemplo de console para testá-lo. Ainda não há tela.
+Por enquanto existe o núcleo (a biblioteca), um exemplo de console para testá-lo e o começo da janela, no
+pacote `desktop/`. A janela ainda não deixa escolher o projeto nem responder a um pedido de permissão. Para vê-la com
+agentes de demonstração, que não gastam cota: `cargo run -p botbullpen-desktop --example demo`.
 
 ## Requisitos
 

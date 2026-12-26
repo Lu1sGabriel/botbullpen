@@ -40,6 +40,13 @@ impl CleanText {
         Self::cleaned(text, LONGEST_ENTRY_BYTES, strict_text)
     }
 
+    /// The name of a model in the settings, with the strict rule. Real ones are far shorter than the cut, which
+    /// makes it cheap enough to clean when it is drawn: the settings keep it as it is.
+    pub(crate) fn model(name: &str) -> Self {
+        const LONGEST_MODEL_BYTES: usize = 200;
+        Self::cleaned(name, LONGEST_MODEL_BYTES, strict_text)
+    }
+
     /// A path, with the strict rule. The raw one is only for opening or comparing it.
     #[must_use]
     pub fn of_path(path: &Path) -> Self {
