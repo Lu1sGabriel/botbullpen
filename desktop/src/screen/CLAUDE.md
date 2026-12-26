@@ -42,7 +42,8 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 
 ## Regras
 - Uma função de desenho lê o estado e devolve `UserAction`. Só `apply_actions` muda o estado por causa do usuário. As
-  exceções são os textos que um campo edita direto (o pedido, o modelo e as instruções) e `request_shown`.
+  exceções são os textos que um campo edita direto (o pedido, o modelo e as instruções), `request_shown` e
+  `request_does_not_fit`.
 - Regra que dá para testar vai para `office_state`, ou para um módulo sem desenho, não para uma função de desenho.
 - Texto de fora só chega aqui como `CleanText`, e passa por `drawable` antes de ser desenhado: o que a fonte não tem
   vira código. Texto comprido vai para `agent_text` em partes, só as que aparecem.
@@ -108,8 +109,8 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 
 ### Pedidos de permissão
 - `follow_visibility` é o único lugar que chama `requests_hidden` e `requests_visible_again`, pelo foco, pela janela
-  minimizada e pelos diálogos. Outro painel ou aba, o próprio estado percebe. O cartão só acrescenta `request_shown` e os
-  eventos do ponteiro.
+  minimizada e pelos diálogos. Outro painel ou aba, o próprio estado percebe. O cartão só acrescenta `request_shown`,
+  `request_does_not_fit` e os eventos do ponteiro.
 - "Permitir" não é um botão para o egui: é um lugar (`Sense::hover`), sem foco e sem ação de clique para um programa de
   acessibilidade. `allow_inputs` lê só os eventos do botão principal do mouse, na ordem, e um toque na tela só cancela.
 - O clique é julgado contra o cartão do quadro anterior (`LastCard`), que é o que o usuário via quando apertou: o lugar,
