@@ -5,11 +5,13 @@ use bevy_egui::egui::{CentralPanel, Frame, Id, Margin, Panel, Rect, Ui};
 
 use super::UserAction;
 use super::check_panel::check_panel;
+use super::introduction::introduction;
 use super::person_panel::person_panel;
 use super::pixel_frame::{PixelButton, border_of_a_panel};
 use super::result_panel::{forget_result, result_panel};
 use super::settings_panel::settings_panel;
 use super::theme::Tokens;
+use crate::office_life::Scene;
 use crate::office_state::{OfficeState, Panel as OpenPanel};
 use crate::texts;
 
@@ -22,6 +24,7 @@ const MOST_WIDTH: f32 = 640.0;
 pub(super) fn side_panel(
     ui: &mut Ui,
     office: &mut OfficeState,
+    scene: Option<&Scene>,
     tokens: &Tokens,
     actions: &mut Vec<UserAction>,
 ) {
@@ -37,8 +40,8 @@ pub(super) fn side_panel(
         top: 10,
         bottom: 10,
     });
-    let place = if office.is_panel_enlarged() {
-        let content = |ui: &mut Ui| open_panel(ui, office, tokens, actions);
+    let place = if is_the_whole_space(office) {
+        let content = |ui: &mut Ui| open_panel(ui, office, scene, tokens, actions);
         CentralPanel::default().frame(frame).show(ui, content)
     } else {
         let width = (ui.max_rect().width() * PART_OF_THE_WINDOW).clamp(LEAST_WIDTH, MOST_WIDTH);
@@ -47,7 +50,7 @@ pub(super) fn side_panel(
             .resizable(false)
             .show_separator_line(false)
             .frame(frame)
-            .show(ui, |ui| open_panel(ui, office, tokens, actions))
+            .show(ui, |ui| open_panel(ui, office, scene, tokens, actions))
     };
     border_of_a_panel(ui.painter(), place.response.rect, tokens);
 }
@@ -57,6 +60,7 @@ fn is_drawn(office: &OfficeState) -> bool {
         OpenPanel::Person { .. }
         | OpenPanel::Result(_)
         | OpenPanel::Check
+        | OpenPanel::Introduction
         | OpenPanel::Settings => true,
         OpenPanel::Closed => false,
     }
@@ -65,6 +69,7 @@ fn is_drawn(office: &OfficeState) -> bool {
 fn open_panel(
     ui: &mut Ui,
     office: &mut OfficeState,
+    scene: Option<&Scene>,
     tokens: &Tokens,
     actions: &mut Vec<UserAction>,
 ) {
@@ -73,13 +78,15 @@ fn open_panel(
         OpenPanel::Result(tab) => result_panel(ui, office, tab, tokens, actions),
         OpenPanel::Check => check_panel(ui, office, tokens, actions),
         OpenPanel::Settings => settings_panel(ui, office, tokens, actions),
+        OpenPanel::Introduction => introduction(ui, office, scene, tokens, actions),
         OpenPanel::Closed => {}
     }
 }
 
-/// The panel is enlarged, and there is no place for the office. The bars stay: "Parar tudo" is always one click away.
+/// The panel is enlarged, or it is the introduction, and there is no place for the office. The bars stay: "Parar tudo" is always one click away.
 pub(super) fn is_the_whole_space(office: &OfficeState) -> bool {
-    office.is_panel_enlarged() && is_drawn(office)
+    let is_large = office.is_panel_enlarged() || office.panel() == OpenPanel::Introduction;
+    is_large && is_drawn(office)
 }
 
 /// Between the other things of the row with [`size_and_close`] and these two buttons, in this frame. `None` when it cannot be
@@ -87,6 +94,13 @@ pub(super) fn is_the_whole_space(office: &OfficeState) -> bool {
 pub(super) fn take_empty_part_of_the_row(ui: &Ui) -> Option<Rect> {
     ui.data_mut(|data| data.remove_temp::<Option<Rect>>(empty_part_of_the_row()))
         .flatten()
+}
+
+/// For [`take_empty_part_of_the_row`], in this same frame.
+pub(super) fn remember_empty_part_of_the_row(ui: &Ui, empty_part: Rect) {
+    // The first row of the result leaves when the user scrolls a small window.
+    let is_seen = ui.clip_rect().contains_rect(empty_part);
+    ui.data_mut(|data| data.insert_temp(empty_part_of_the_row(), is_seen.then_some(empty_part)));
 }
 
 fn empty_part_of_the_row() -> Id {
@@ -113,9 +127,7 @@ pub(super) fn size_and_close(
     ui.add_space((ui.available_width() - both.ceil() - 2.0).max(0.0));
     let size = ui.add(size);
     let empty_part = size.rect.with_min_x(left).with_max_x(size.rect.left());
-    // The first row of the result leaves when the user scrolls a small window.
-    let is_seen = ui.clip_rect().contains_rect(empty_part);
-    ui.data_mut(|data| data.insert_temp(empty_part_of_the_row(), is_seen.then_some(empty_part)));
+    remember_empty_part_of_the_row(ui, empty_part);
     if size.clicked() {
         actions.push(UserAction::EnlargePanel(!is_enlarged));
     }

@@ -16,6 +16,9 @@ mod diff_view;
 mod drawn_screen;
 mod folder_opening;
 mod frame_alarm;
+mod introduction;
+mod introduction_jobs;
+mod introduction_scene;
 mod living_office;
 mod long_text;
 mod mouse_after_zoom;
@@ -67,6 +70,7 @@ use bevy_egui::egui::{self, LayerId, Ui, UiBuilder};
 use bevy_egui::{EguiContexts, EguiPlugin, EguiPrimaryContextPass};
 
 pub use agent_text::agent_text;
+pub use introduction_jobs::SetupSource;
 pub use living_office::TimeOfDay;
 pub use program_checks::{CheckSource, CheckedPlaces};
 pub use theme::{ActualTheme, Tokens, tokens};
@@ -80,7 +84,7 @@ use self::toasts::{ShownToast, ToastPlace, Toasts};
 use self::window_rules::{Dialog, OpenDialog, Wake, add_office};
 use crate::agent_factory::AgentFactory;
 use crate::office_life::Scene;
-use crate::office_state::OfficeState;
+use crate::office_state::{OfficeState, Panel};
 use crate::user_settings::{LoadedSettings, ThemeChoice};
 
 const TITLE: &str = "BotBullpen";
@@ -108,6 +112,7 @@ pub struct ScreenPlugin {
     pub settings: LoadedSettings,
     pub agents: AgentSource,
     pub checks: CheckSource,
+    pub setup: SetupSource,
 }
 
 impl Plugin for ScreenPlugin {
@@ -129,7 +134,16 @@ impl Plugin for ScreenPlugin {
         let checks = self.checks.clone();
         let folders = FolderOpening::new(self.data_folder.clone(), Arc::clone(&wake));
         app.insert_non_send(folders);
-        add_office(app, office, self.agents.clone(), keeper, checks, wake);
+        let setup = self.setup.clone();
+        add_office(
+            app,
+            office,
+            self.agents.clone(),
+            keeper,
+            checks,
+            setup,
+            wake,
+        );
     }
 }
 
@@ -282,7 +296,7 @@ fn draw_screen(
     everything(
         &mut ui,
         office,
-        living.scene.as_ref(),
+        living.shown_scene(),
         OverTheScreen {
             dialog: dialog.0,
             toast: toasts.current(Instant::now()),
@@ -314,9 +328,12 @@ fn everything(
 ) {
     top_bar::top_bar(ui, office, tokens, actions);
     notice_strip::notice_strip(ui, office, tokens, actions);
-    request_bar::request_bar(ui, office, tokens, actions);
+    // Its button would be a second main one, for something that the introduction only prepares.
+    if office.panel() != Panel::Introduction || office.is_running() {
+        request_bar::request_bar(ui, office, tokens, actions);
+    }
     let whole_space = ui.available_rect_before_wrap();
-    side_panel::side_panel(ui, office, tokens, actions);
+    side_panel::side_panel(ui, office, scene, tokens, actions);
     let space_of_the_office = ui.available_rect_before_wrap();
     if let Some(scene) = scene
         && !side_panel::is_the_whole_space(office)

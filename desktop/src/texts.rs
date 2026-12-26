@@ -1,6 +1,8 @@
 //! The pt-BR texts that belong only to the window. The ones about what the core tells are in
 //! `botbullpen::presentation`.
 
+pub mod introduction;
+
 use botbullpen::agents::{AgentKind, AgentMode, QuotaWindow, ResetTime, WindowKind};
 use botbullpen::orchestration::{Role, Verdict};
 use botbullpen::presentation::{agent_name, role_name};
@@ -22,6 +24,7 @@ pub const NO_PROJECT: &str = "Nenhum projeto escolhido";
 pub const CLICK_TO_CHOOSE: &str = "Clique para escolher a pasta";
 pub const PROJECT_IS_LOCKED: &str = "O projeto não muda durante a execução.";
 pub const CHOOSE_FOLDER: &str = "Escolher pasta";
+pub const CHOOSE_THE_PROJECT: &str = "Escolher a pasta do projeto";
 /// Of the dialog of the system.
 pub const CHOOSE_FOLDER_TITLE: &str = "Escolha a pasta do projeto";
 pub const RECENT_PROJECTS: &str = "Recentes";
@@ -104,8 +107,8 @@ pub const GEMINI_ALWAYS_HAS_CONNECTORS: &str = "O Gemini sempre carrega os conec
      desligar isso aqui.";
 
 pub const CHECK: &str = "Conferência";
-pub const CHECK_EXPLAINED: &str =
-    "O BotBullpen só confere o que ele usa. Ele não instala programas nem entra nas suas contas.";
+pub const CHECK_EXPLAINED: &str = "Aqui o BotBullpen só confere o que ele usa. Para instalar ou entrar nas contas, use “Preparar os programas”, nas \
+     configurações.";
 pub const CHECK_AGAIN: &str = "Conferir de novo";
 pub const SEE_THE_REASON: &str = "Ver o motivo";
 pub const GIT: &str = "Git";
@@ -434,6 +437,9 @@ pub fn start_refusal(refusal: &StartRefusal) -> CleanMessage {
         StartRefusal::EmptyRequest => CleanMessage::program("Escreva o pedido."),
         StartRefusal::AlreadyRunning => {
             CleanMessage::program("Já há uma execução. Espere ela terminar.")
+        }
+        StartRefusal::Installing => {
+            CleanMessage::program("Há uma instalação em andamento. Espere ela terminar.")
         }
         StartRefusal::Closing => CleanMessage::program(SAVING_BEFORE_CLOSING),
         StartRefusal::InvalidTeam(error) => {

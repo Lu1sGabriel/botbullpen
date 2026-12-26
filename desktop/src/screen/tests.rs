@@ -3,6 +3,7 @@
 
 mod check_panel;
 mod correction;
+mod introduction;
 mod mouse_after_zoom;
 mod permission_card;
 mod program_checks;
@@ -23,6 +24,7 @@ use std::time::{Duration, Instant};
 use bevy::ecs::message::Messages;
 use bevy::window::{PrimaryWindow, RequestRedraw, WindowCloseRequested, WindowFocused};
 use bevy_egui::egui::{Area, Event, Id, Key, Modifiers, Order, PointerButton, Pos2, Rect};
+use botbullpen::agent_installation::{Account, SetupCheck};
 use botbullpen::agents::{
     Agent, AgentError, AgentEvent, AgentMode, AgentTask, CancelToken, Decision, PermissionId,
     PermissionRequest,
@@ -32,6 +34,7 @@ use botbullpen::program_check::{AgentCheck, CheckStatus, ProgramCheck};
 use jiff::civil::time;
 
 use super::drawn_screen::{Drawn, DrawnScreen};
+use super::introduction_jobs::IntroductionJobs;
 use super::living_office::{IsMinimized, LivingOffice};
 use super::program_checks::ProgramChecks;
 use super::toasts::Toasts;
@@ -153,7 +156,8 @@ impl TestWindow {
         let folders = FolderOpening::new(folder.clone(), Arc::clone(&wake));
         app.insert_non_send(folders);
         let (office, keeper) = open_office(folder, loaded, Arc::clone(&wake));
-        add_office(&mut app, office, agents, keeper, everything_ready(), wake);
+        let (checks, setup) = (everything_ready(), nothing_to_prepare());
+        add_office(&mut app, office, agents, keeper, checks, setup, wake);
         let window = Window {
             focused: true,
             ..Window::default()
@@ -260,6 +264,7 @@ impl TestWindow {
             let world = window.app.world();
             world.non_send::<SettingsKeeper>().is_at_rest()
                 && world.non_send::<ProgramChecks>().is_at_rest()
+                && world.non_send::<IntroductionJobs>().is_at_rest()
         });
     }
 
@@ -351,8 +356,8 @@ impl DrawnWindow {
             .app
             .world()
             .resource::<LivingOffice>()
-            .scene
-            .clone();
+            .shown_scene()
+            .cloned();
         let over = OverTheScreen {
             dialog: self.window.dialog(),
             toast: self
@@ -442,6 +447,19 @@ fn everything_ready() -> CheckSource {
         }),
         git: Arc::new(move |_, _| ready()),
         folder: Arc::new(|_, _| Ok(())),
+    }
+}
+
+/// Everything is there. Whoever installs or signs in here fails the test.
+fn nothing_to_prepare() -> SetupSource {
+    SetupSource {
+        check: Arc::new(|_, _| SetupCheck::Installed {
+            version: None,
+            account: Account::SignedIn,
+        }),
+        install: Arc::new(|_, _| panic!("nobody asked for it")),
+        sign_in: Arc::new(|_, _| panic!("nobody asked for it")),
+        open_page: Arc::new(|_| panic!("nobody asked for it")),
     }
 }
 

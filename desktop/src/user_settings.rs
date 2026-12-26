@@ -20,7 +20,9 @@ const FILE_NAME: &str = "settings.json";
 ///
 /// In every future version, `version` stays a whole number at the first level of the JSON, and the file
 /// stays within [`LARGEST_FILE_BYTES`]. Otherwise an older program takes a good file for a damaged one.
-const CURRENT_VERSION: u32 = 1;
+///
+/// 2: `is_introduction_unfinished`.
+const CURRENT_VERSION: u32 = 2;
 
 /// Far more than any real file, whose largest texts are the instructions of the agents.
 const LARGEST_FILE_BYTES: usize = 1024 * 1024;
@@ -55,6 +57,8 @@ pub struct UserSettings {
     pub claude_path: Option<PathBuf>,
     /// `None` searches for the program.
     pub gemini_path: Option<PathBuf>,
+    /// The program was closed in the middle of the introduction of the first use, so it opens with it again.
+    pub is_introduction_unfinished: bool,
 }
 
 impl Default for UserSettings {
@@ -68,6 +72,7 @@ impl Default for UserSettings {
             informed_projects: Vec::new(),
             claude_path: None,
             gemini_path: None,
+            is_introduction_unfinished: false,
         }
     }
 }
@@ -505,7 +510,7 @@ mod tests {
     #[test]
     fn a_file_of_a_newer_version_stays_as_it_is() {
         // The unknown agent would be a damaged file in the current version.
-        let newer = json!({"version": 2, "team": {"orchestrator": {"agent": "Codex"}}}).to_string();
+        let newer = json!({"version": 3, "team": {"orchestrator": {"agent": "Codex"}}}).to_string();
         let folder = folder_with(newer.as_bytes());
 
         assert_eq!(load(folder.path()), LoadedSettings::NewerVersion);

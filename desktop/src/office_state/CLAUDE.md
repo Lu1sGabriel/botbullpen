@@ -12,6 +12,7 @@ Recebe o que o núcleo conta (`receive`) e o que o usuário faz, e decide o que 
 - `outcome.rs`: o resultado e as evidências, já limpos.
 - `correction.rs`: o trabalho reprovado e a correção dele.
 - `checks.rs`: as verificações dos programas, do Git e da pasta.
+- `introduction.rs`: a introdução: os passos, o que se sabe de cada programa, a fila das instalações e os logins.
 - `team.rs`: a equipe, o projeto e as configurações.
 - `project_choice.rs`: os passos da escolha de outro projeto (`ProjectChoice`).
 - `settings_file.rs`: o que o usuário precisa saber do arquivo das configurações, e o que chega tarde dele.
@@ -56,6 +57,13 @@ Para testar, sem abrir uma janela, cada sequência que o usuário ou o núcleo p
   projeto mudou, ele é ignorado. Escolher de novo a mesma pasta, ou achar o Git que faltava, apaga a verificação da
   pasta. O que não está conferido começa sozinho, na janela, e por isso quem quer outra conferência só precisa fazer o
   estado esquecer a anterior (`check_everything_again`). Só um problema certo impede o começo: "não verificado" e `Unknown` não impedem.
+- Uma instalação só começa por `install_marked_programs` ou `install_again`, que são cliques, com a introdução aberta, e uma de
+  cada vez. Um clique até meio segundo depois de o passo mudar não conta: pode ser o segundo de um clique duplo.
+- Uma execução e uma instalação nunca acontecem juntas: cada uma recusa a outra. Fechar no meio de qualquer das duas pergunta.
+- O instalador dizer que terminou não basta: o programa só conta como instalado depois de achado.
+- Quem cancela espera: a linha só deixa de instalar quando o trabalho dela terminou de verdade.
+- `is_introduction_unfinished` fica ligado entre abrir a introdução no primeiro uso e sair dela. Assim, quem fecha o programa no
+  meio a encontra de novo. `set_panel` desliga.
 - Caminho cru (`project`, `record_folder`) é só para abrir ou comparar. Para desenhar: `project_text`,
   `record_folder_text` e `CleanText::of_path`.
 - Aqui nada é gravado: a janela compara `settings()` depois de cada quadro (`settings_keeper.rs`).

@@ -1,0 +1,722 @@
+//! The introduction: it prepares the programs that a run needs, one step at a time, with the orchestrator beside it.
+//!
+//! What it shows and what may happen is decided in [`office_state`](crate::office_state). Every address here comes from the
+//! core as an [`OfficialAddress`], and what an installer wrote is drawn only as text from outside.
+
+use bevy_egui::egui::{
+    Align, CollapsingHeader, Color32, Frame, Label, Layout, Margin, Pos2, Rect, RichText,
+    ScrollArea, Stroke, Ui, UiBuilder, vec2,
+};
+use botbullpen::agent_installation::{
+    Account, CAN_INSTALL, InstallFailure, OfficialAddress, SetupProgram, oldest_version_of_claude,
+    recipe_of, sign_in_command_of,
+};
+
+use super::UserAction;
+use super::agent_text::{agent_text, drawable};
+use super::check_panel::something_to_copy;
+use super::introduction_scene::{PartOfTheOffice, introduction_scene};
+use super::panel_parts::{add_button, explanation, paragraph, scrolling};
+use super::pixel_frame::{FrameColors, PixelButton, pixel_frame};
+use super::side_panel::remember_empty_part_of_the_row;
+use super::theme::Tokens;
+use crate::clean_text::CleanText;
+use crate::office_life::Scene;
+use crate::office_state::{
+    InstallProgress, InstallRefusal, Introduction, IntroductionStep, OfficeState, SetupRow,
+    SetupState, SignInProgress, WhyNotInstalled,
+};
+use crate::texts;
+use crate::texts::introduction as words;
+
+const STEPS: [IntroductionStep; 5] = [
+    IntroductionStep::Welcome,
+    IntroductionStep::Programs,
+    IntroductionStep::Installation,
+    IntroductionStep::SignIn,
+    IntroductionStep::End,
+];
+const WELCOME_TITLE_SIZE: f32 = 26.0;
+/// Of the title and the two paragraphs of the first step, in the smallest window.
+const HEIGHT_OF_THE_WELCOME: f32 = 98.0;
+const WIDTH_FOR_THE_BUTTON: f32 = 150.0;
+const HEIGHT_OF_THE_FOOTER: f32 = 40.0;
+/// Of the column with the scene, between the smallest window and a large monitor.
+const PART_OF_THE_SCENE: f32 = 0.28;
+const WIDTHS_OF_THE_SCENE: (f32, f32) = (280.0, 480.0);
+const HEIGHT_FOR_ITS_WIDTH: f32 = 0.93;
+/// A longer line is hard to read.
+const MOST_WIDTH_OF_THE_LIST: f32 = 960.0;
+const NAME_SIZE: f32 = 17.0;
+/// Of the point of the balloon, which goes up to the character.
+const POINT_OF_THE_BALLOON: f32 = 12.0;
+const MOST_HEIGHT_OF_THE_DETAILS: f32 = 120.0;
+
+pub(super) fn introduction(
+    ui: &mut Ui,
+    office: &OfficeState,
+    scene: Option<&Scene>,
+    tokens: &Tokens,
+    actions: &mut Vec<UserAction>,
+) {
+    let Some(introduction) = office.introduction() else {
+        return;
+    };
+    let mut screen = Screen {
+        office,
+        introduction,
+        tokens,
+        actions,
+    };
+    // With an id of its own, no button of a step begins with the focus that one of the step before had.
+    ui.push_id(introduction.step(), |ui| {
+        ui.spacing_mut().item_spacing.y = tokens.space;
+        screen.header(ui);
+        let space = ui.available_rect_before_wrap();
+        let top_of_the_footer = space.bottom() - HEIGHT_OF_THE_FOOTER;
+        // From the top to the bottom, which is also the way of the Tab key.
+        if introduction.step() == IntroductionStep::Welcome {
+            let whole = UiBuilder::new().max_rect(space);
+            ui.scope_builder(whole, |ui| welcome(ui, scene, tokens));
+        } else {
+            let body = space.with_max_y(top_of_the_footer - tokens.space);
+            ui.scope_builder(UiBuilder::new().max_rect(body), |ui| {
+                screen.beside_the_orchestrator(ui, scene);
+            });
+        }
+        let footer = UiBuilder::new()
+            .max_rect(space.with_min_y(top_of_the_footer))
+            .layout(Layout::right_to_left(Align::Center));
+        ui.scope_builder(footer, |ui| screen.footer(ui));
+    });
+}
+
+/// The words are beside the button, and not over it, so that the office has the height to be large.
+fn welcome(ui: &mut Ui, scene: Option<&Scene>, tokens: &Tokens) {
+    let size = ui.available_size() - vec2(0.0, HEIGHT_OF_THE_WELCOME);
+    let whole = PartOfTheOffice::Whole;
+    introduction_scene(ui, scene, whole, size, words::PICTURE_OF_THE_OFFICE, tokens);
+    ui.set_max_width(ui.available_width() - WIDTH_FOR_THE_BUTTON);
+    ui.label(RichText::new(words::WELCOME_TITLE).size(WELCOME_TITLE_SIZE));
+    paragraph(ui, words::WELCOME);
+    paragraph(ui, words::WELCOME_NEXT);
+}
+
+/// What every part of the introduction needs.
+struct Screen<'a> {
+    office: &'a OfficeState,
+    introduction: &'a Introduction,
+    tokens: &'a Tokens,
+    actions: &'a mut Vec<UserAction>,
+}
+
+impl Screen<'_> {
+    /// How far the user is, and the way out.
+    fn header(&mut self, ui: &mut Ui) {
+        let tokens = self.tokens;
+        let current = self.introduction.step();
+        ui.horizontal(|ui| {
+            for (index, step) in STEPS.into_iter().enumerate() {
+                let text = RichText::new(format!("{} {}", index + 1, words::step_name(step)));
+                let text = if step == current {
+                    text.strong().underline()
+                } else {
+                    text.color(tokens.ink_muted)
+                };
+                ui.label(text);
+                if index + 1 < STEPS.len() {
+                    ui.label(RichText::new("›").color(tokens.ink_muted));
+                }
+            }
+            let text = if self.introduction.is_installing() || current == IntroductionStep::End {
+                words::TO_THE_OFFICE
+            } else {
+                words::LATER
+            };
+            let leave = PixelButton::new(text, tokens).small();
+            let left = ui.cursor().left();
+            let space = ui.available_width() - leave.width(ui).ceil() - 2.0;
+            ui.add_space(space.max(0.0));
+            let leave = ui.add(leave);
+            let empty_part = leave.rect.with_min_x(left).with_max_x(leave.rect.left());
+            remember_empty_part_of_the_row(ui, empty_part);
+            if leave.clicked() {
+                self.actions.push(UserAction::LeaveIntroduction);
+            }
+        });
+    }
+
+    fn beside_the_orchestrator(&mut self, ui: &mut Ui, scene: Option<&Scene>) {
+        let space = ui.available_rect_before_wrap();
+        let (least, most) = WIDTHS_OF_THE_SCENE;
+        let width = (space.width() * PART_OF_THE_SCENE)
+            .clamp(least, most)
+            .round();
+        let column = space.with_max_x(space.left() + width);
+        let start = column.right() + self.tokens.space_large;
+        let end = space.right().min(start + MOST_WIDTH_OF_THE_LIST);
+        let list = space.with_min_x(start).with_max_x(end);
+        ui.scope_builder(UiBuilder::new().max_rect(column), |ui| {
+            let size = vec2(width, (width * HEIGHT_FOR_ITS_WIDTH).round());
+            let part = PartOfTheOffice::Orchestrator;
+            introduction_scene(
+                ui,
+                scene,
+                part,
+                size,
+                words::PICTURE_OF_THE_ORCHESTRATOR,
+                self.tokens,
+            );
+            speech(ui, self.speech(), self.tokens);
+        });
+        ui.scope_builder(UiBuilder::new().max_rect(list), |ui| {
+            let name = words::step_name(self.introduction.step());
+            scrolling(ui, name, self.tokens, |ui| {
+                ui.spacing_mut().item_spacing.y = self.tokens.space;
+                self.page_that_did_not_open(ui);
+                match self.introduction.step() {
+                    IntroductionStep::Welcome => {}
+                    IntroductionStep::Programs => self.programs(ui),
+                    IntroductionStep::Installation => self.installation(ui),
+                    IntroductionStep::SignIn => self.sign_in(ui),
+                    IntroductionStep::End => self.end(ui),
+                }
+            });
+        });
+    }
+
+    fn speech(&self) -> &'static str {
+        use words::speech;
+        let rows = self.introduction.rows();
+        let is_missing = |row: &SetupRow| row.state == SetupState::NotInstalled;
+        match self.introduction.step() {
+            IntroductionStep::Welcome => "",
+            _ if self.introduction.signing_in().is_some() => speech::WAITING_FOR_YOU,
+            IntroductionStep::Installation if self.introduction.is_cancelling() => {
+                speech::CANCELLING
+            }
+            IntroductionStep::Installation if self.introduction.is_installing() => {
+                speech::INSTALLING
+            }
+            IntroductionStep::Installation => {
+                if rows.iter().any(SetupRow::has_failed) {
+                    speech::HAS_FAILED
+                } else if rows.iter().any(SetupRow::was_cancelled) {
+                    speech::CANCELLED
+                } else {
+                    speech::INSTALLED
+                }
+            }
+            IntroductionStep::Programs | IntroductionStep::SignIn
+                if self.introduction.is_checking() =>
+            {
+                speech::CHECKING
+            }
+            IntroductionStep::Programs if rows.iter().any(is_missing) => {
+                speech::SOMETHING_IS_MISSING
+            }
+            IntroductionStep::Programs => {
+                let is_there = |row: &SetupRow| matches!(row.state, SetupState::Installed { .. });
+                if rows.iter().all(is_there) {
+                    speech::NOTHING_IS_MISSING
+                } else {
+                    speech::NEEDS_YOUR_HAND
+                }
+            }
+            IntroductionStep::SignIn => speech::SIGN_IN,
+            IntroductionStep::End if rows.iter().all(SetupRow::is_ready) => speech::ALL_READY,
+            IntroductionStep::End if rows.iter().any(SetupRow::is_ready) => speech::PART_READY,
+            IntroductionStep::End => speech::NOTHING_READY,
+        }
+    }
+
+    fn page_that_did_not_open(&mut self, ui: &mut Ui) {
+        if let Some(address) = self.introduction.page_not_opened() {
+            paragraph(ui, words::PAGE_DID_NOT_OPEN);
+            something_to_copy(ui, address.as_str(), self.tokens, self.actions);
+        }
+    }
+
+    fn programs(&mut self, ui: &mut Ui) {
+        if !CAN_INSTALL {
+            paragraph(ui, words::INSTALL_BY_HAND);
+        }
+        for row in self.introduction.rows() {
+            let mark = Mark::of_state(row, self.tokens);
+            framed(ui, self.tokens, |ui| {
+                if row.state == SetupState::NotInstalled {
+                    self.missing_program(ui, row, mark);
+                } else {
+                    first_line(ui, row, mark, self.tokens);
+                    self.about_the_state(ui, row);
+                }
+            });
+        }
+    }
+
+    /// Everything that the user has to know before the click that installs.
+    fn missing_program(&mut self, ui: &mut Ui, row: &SetupRow, mark: Mark) {
+        let recipe = recipe_of(row.program);
+        ui.horizontal(|ui| {
+            let name = RichText::new(words::program_name(row.program))
+                .strong()
+                .size(NAME_SIZE);
+            if CAN_INSTALL {
+                let mut is_marked = row.is_marked;
+                let response = ui.checkbox(&mut is_marked, name);
+                if response.gained_focus() {
+                    response.scroll_to_me(None);
+                }
+                if response.changed() {
+                    let action = UserAction::MarkProgram(row.program, is_marked);
+                    self.actions.push(action);
+                }
+            } else {
+                ui.label(name);
+            }
+            mark.at_the_right(ui);
+        });
+        purpose(ui, row.program, self.tokens);
+        let administrator = if recipe.needs_no_administrator {
+            words::NEEDS_NO_ADMINISTRATOR
+        } else {
+            words::MAY_ASK_FOR_ADMINISTRATOR
+        };
+        let origin = words::origin(recipe.maker, recipe.source.as_str());
+        let origin = format!("{origin} {administrator}");
+        explanation(ui, &origin, self.tokens);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(10.0, 2.0);
+            // A link is as high as its line, and not as a button.
+            ui.spacing_mut().interact_size.y = 0.0;
+            let accepts = RichText::new(words::ACCEPTS_TERMS).small();
+            ui.label(accepts.color(self.tokens.ink_muted));
+            for terms in recipe.terms {
+                self.link(ui, terms.name, terms.address);
+            }
+            self.link(ui, words::OFFICIAL_PAGE, recipe.page);
+        });
+    }
+
+    fn link(&mut self, ui: &mut Ui, text: &str, address: OfficialAddress) {
+        let link = ui
+            .link(RichText::new(text).small().underline())
+            .on_hover_text(format!(
+                "{} ({})",
+                address.as_str(),
+                words::OPENS_IN_THE_BROWSER
+            ));
+        if link.gained_focus() {
+            link.scroll_to_me(None);
+        }
+        if link.clicked() {
+            self.actions.push(UserAction::OpenOfficialPage(address));
+        }
+    }
+
+    /// What is wrong with one that is not simply missing, and what to do.
+    fn about_the_state(&mut self, ui: &mut Ui, row: &SetupRow) {
+        match &row.state {
+            SetupState::TooOld(_) => {
+                paragraph(ui, &words::oldest_accepted(oldest_version_of_claude()));
+                something_to_copy(ui, words::UPDATE_CLAUDE, self.tokens, self.actions);
+                explanation(ui, texts::THEN_CHECK_AGAIN, self.tokens);
+            }
+            SetupState::WrongPath => {
+                paragraph(ui, texts::CORRECT_THE_PATH);
+                let open = PixelButton::new(texts::OPEN_THE_SETTINGS, self.tokens).small();
+                if add_button(ui, open).clicked() {
+                    self.actions.push(UserAction::OpenSettings);
+                }
+            }
+            SetupState::CouldNotLook => paragraph(ui, words::COULD_NOT_LOOK),
+            SetupState::NotChecked | SetupState::Checking | SetupState::Installed { .. } => {
+                purpose(ui, row.program, self.tokens);
+            }
+            SetupState::NotInstalled => {}
+        }
+    }
+
+    fn installation(&mut self, ui: &mut Ui) {
+        if self.introduction.is_installing() {
+            explanation(ui, words::MEANWHILE, self.tokens);
+        }
+        let was_asked = |row: &&SetupRow| row.install != InstallProgress::NotAsked;
+        for row in self.introduction.rows().iter().filter(was_asked) {
+            let is_cancelling = self.introduction.is_cancelling();
+            let mark = Mark::of_install(row, is_cancelling, self.tokens);
+            framed(ui, self.tokens, |ui| {
+                first_line(ui, row, mark, self.tokens);
+                if let InstallProgress::Failed(why) = row.install {
+                    paragraph(ui, &words::why_not_installed(why));
+                    self.after_a_failure(ui, row);
+                }
+                if let Some(details) = &row.details {
+                    show_details(ui, row.program, details, self.tokens);
+                }
+            });
+        }
+    }
+
+    fn after_a_failure(&mut self, ui: &mut Ui, row: &SetupRow) {
+        ui.horizontal(|ui| {
+            let is_free = !self.introduction.is_installing()
+                && !self.office.is_running()
+                && !self.office.is_closing();
+            let name = format!("{}: {}", texts::TRY_AGAIN, words::program_name(row.program));
+            let again = PixelButton::new(texts::TRY_AGAIN, self.tokens)
+                .small()
+                .name(&name);
+            let response = ui.add_enabled(is_free, again);
+            if response.gained_focus() {
+                response.scroll_to_me(None);
+            }
+            if response.clicked() {
+                self.actions.push(UserAction::InstallAgain(row.program));
+            }
+            if !row.was_cancelled() {
+                self.link(ui, words::OFFICIAL_PAGE, recipe_of(row.program).page);
+            }
+        });
+    }
+
+    fn sign_in(&mut self, ui: &mut Ui) {
+        paragraph(ui, words::NO_PASSWORDS);
+        if self.office.is_running() {
+            paragraph(ui, words::WAIT_TO_SIGN_IN);
+        }
+        for row in self.introduction.rows() {
+            let has_account = sign_in_command_of(row.program).is_some();
+            let is_there = matches!(row.state, SetupState::Installed { .. });
+            if !has_account || !(is_there || row.is_being_checked()) {
+                continue;
+            }
+            let mark = Mark::of_sign_in(row, self.tokens);
+            framed(ui, self.tokens, |ui| {
+                first_line(ui, row, mark, self.tokens);
+                self.about_the_sign_in(ui, row);
+            });
+        }
+    }
+
+    fn about_the_sign_in(&mut self, ui: &mut Ui, row: &SetupRow) {
+        match row.sign_in {
+            SignInProgress::InTheWindow => {
+                paragraph(ui, words::WINDOW_IS_OPEN);
+                return;
+            }
+            SignInProgress::ClosedWithoutSession => paragraph(ui, words::CLOSED_WITHOUT_SESSION),
+            SignInProgress::DidNotOpen => {
+                paragraph(ui, words::WINDOW_DID_NOT_OPEN);
+                if let Some(command) = sign_in_command_of(row.program) {
+                    something_to_copy(ui, command, self.tokens, self.actions);
+                    explanation(ui, texts::THEN_CHECK_AGAIN, self.tokens);
+                }
+            }
+            SignInProgress::NotAsked | SignInProgress::Checking | SignInProgress::Skipped => {}
+        }
+        if !row.needs_sign_in() {
+            return;
+        }
+        ui.horizontal(|ui| {
+            let program = words::program_name(row.program);
+            let name = format!("{}: {program}", words::SIGN_IN);
+            let sign_in = PixelButton::new(words::SIGN_IN, self.tokens)
+                .colors(self.tokens.primary)
+                .name(&name);
+            let response = ui.add_enabled(self.office.can_sign_in(), sign_in);
+            if response.gained_focus() {
+                response.scroll_to_me(None);
+            }
+            if response.clicked() {
+                self.actions.push(UserAction::SignIn(row.program));
+            }
+            let name = format!("{}: {program}", words::SKIP);
+            let skip = PixelButton::new(words::SKIP, self.tokens).name(&name);
+            if row.sign_in != SignInProgress::Skipped && add_button(ui, skip).clicked() {
+                self.actions.push(UserAction::SkipSignIn(row.program));
+            }
+        });
+    }
+
+    fn end(&mut self, ui: &mut Ui) {
+        for row in self.introduction.rows() {
+            let mark = Mark::of_state(row, self.tokens);
+            framed(ui, self.tokens, |ui| {
+                first_line(ui, row, mark, self.tokens);
+                purpose(ui, row.program, self.tokens);
+            });
+        }
+        let has_new_git = |row: &SetupRow| {
+            row.program == SetupProgram::Git && row.install == InstallProgress::Installed
+        };
+        let rows = self.introduction.rows();
+        if rows.iter().any(has_new_git) {
+            paragraph(ui, words::REOPEN_AFTER_GIT);
+        }
+        if !rows.iter().all(SetupRow::is_ready) {
+            paragraph(ui, words::LATER_IN_THE_SETTINGS);
+        }
+    }
+
+    /// From the right to the left, with the main button always in the same place.
+    fn footer(&mut self, ui: &mut Ui) {
+        match self.introduction.step() {
+            IntroductionStep::Welcome => {
+                self.main_button(ui, words::BEGIN, UserAction::ContinueIntroduction);
+            }
+            IntroductionStep::Programs => self.footer_of_the_programs(ui),
+            IntroductionStep::Installation => {
+                if self.introduction.is_installing() {
+                    let cancel = PixelButton::new(texts::CANCEL, self.tokens);
+                    let can_cancel = !self.introduction.is_cancelling();
+                    if ui.add_enabled(can_cancel, cancel).clicked() {
+                        self.actions.push(UserAction::CancelInstallation);
+                    }
+                } else {
+                    self.continue_after_the_checks(ui);
+                }
+            }
+            IntroductionStep::SignIn => {
+                self.another_button(
+                    ui,
+                    words::WITHOUT_SIGNING_IN,
+                    UserAction::ContinueIntroduction,
+                );
+                self.check_again(ui);
+            }
+            IntroductionStep::End => {
+                if self.office.project().is_some() {
+                    self.main_button(ui, words::TO_THE_OFFICE, UserAction::LeaveIntroduction);
+                } else if self.main_button(
+                    ui,
+                    texts::CHOOSE_THE_PROJECT,
+                    UserAction::LeaveIntroduction,
+                ) {
+                    // The office is behind the dialog of the system.
+                    self.actions.push(UserAction::PickProject);
+                }
+            }
+        }
+    }
+
+    fn footer_of_the_programs(&mut self, ui: &mut Ui) {
+        let rows = self.introduction.rows();
+        let is_missing = |row: &&SetupRow| row.state == SetupState::NotInstalled;
+        let is_checking = self.introduction.is_checking();
+        if is_checking || !CAN_INSTALL || !rows.iter().any(|row| is_missing(&row)) {
+            self.continue_after_the_checks(ui);
+            self.check_again(ui);
+            return;
+        }
+        let refusal = self.office.install_refusal();
+        let is_all = rows.iter().filter(is_missing).all(|row| row.is_marked);
+        let text = if is_all {
+            words::INSTALL_ALL
+        } else {
+            words::INSTALL_MARKED
+        };
+        let install = PixelButton::new(text, self.tokens).colors(self.tokens.primary);
+        if ui.add_enabled(refusal.is_none(), install).clicked() {
+            self.actions.push(UserAction::InstallPrograms);
+        }
+        let without = words::WITHOUT_INSTALLING;
+        self.another_button(ui, without, UserAction::ContinueIntroduction);
+        self.check_again(ui);
+        if let Some(refusal) = refusal.filter(|refusal| *refusal != InstallRefusal::Closing) {
+            explanation(ui, words::install_refusal(refusal), self.tokens);
+        }
+    }
+
+    /// Where it leads depends on what they find.
+    fn continue_after_the_checks(&mut self, ui: &mut Ui) {
+        let go_on = PixelButton::new(words::CONTINUE, self.tokens).colors(self.tokens.primary);
+        let is_known = !self.introduction.is_checking();
+        if ui.add_enabled(is_known, go_on).clicked() {
+            self.actions.push(UserAction::ContinueIntroduction);
+        }
+    }
+
+    fn check_again(&mut self, ui: &mut Ui) {
+        let is_free = !self.introduction.is_checking() && self.introduction.signing_in().is_none();
+        let again = PixelButton::new(texts::CHECK_AGAIN, self.tokens);
+        if ui.add_enabled(is_free, again).clicked() {
+            self.actions.push(UserAction::CheckSetupAgain);
+        }
+    }
+
+    fn main_button(&mut self, ui: &mut Ui, text: &str, action: UserAction) -> bool {
+        let button = PixelButton::new(text, self.tokens).colors(self.tokens.primary);
+        self.button(ui, button, action)
+    }
+
+    fn another_button(&mut self, ui: &mut Ui, text: &str, action: UserAction) -> bool {
+        let button = PixelButton::new(text, self.tokens);
+        self.button(ui, button, action)
+    }
+
+    fn button(&mut self, ui: &mut Ui, button: PixelButton, action: UserAction) -> bool {
+        let is_clicked = ui.add(button).clicked();
+        if is_clicked {
+            self.actions.push(action);
+        }
+        is_clicked
+    }
+}
+
+/// How far one program is: never only the color.
+#[derive(Clone, Copy)]
+struct Mark {
+    icon: char,
+    words: &'static str,
+    color: Color32,
+}
+
+impl Mark {
+    fn of_state(row: &SetupRow, tokens: &Tokens) -> Self {
+        let (icon, words, color) = match &row.state {
+            SetupState::NotChecked | SetupState::Checking => {
+                ('⌛', texts::CHECKING, tokens.ink_muted)
+            }
+            SetupState::NotInstalled => ('◻', words::MISSING, tokens.ink),
+            SetupState::WrongPath => ('✖', words::WRONG_PATH, tokens.bad),
+            SetupState::CouldNotLook => ('⚠', texts::COULD_NOT_CHECK, tokens.ink),
+            SetupState::TooOld(_) => ('✖', words::TOO_OLD, tokens.bad),
+            SetupState::Installed { account, .. } => match account {
+                Account::SignedIn | Account::NotNeeded => ('✔', texts::READY, tokens.good),
+                Account::SignedOut => ('⚠', words::WITHOUT_SESSION, tokens.ink),
+                Account::Unknown => ('⚠', words::UNKNOWN_SESSION, tokens.ink),
+            },
+        };
+        Self { icon, words, color }
+    }
+
+    fn of_install(row: &SetupRow, is_cancelling: bool, tokens: &Tokens) -> Self {
+        let (icon, words, color) = match row.install {
+            InstallProgress::NotAsked => ('◻', words::MISSING, tokens.ink_muted),
+            InstallProgress::Waiting => ('◻', words::WAITS_ITS_TURN, tokens.ink_muted),
+            InstallProgress::Installing if is_cancelling => ('⌛', words::CANCELLING, tokens.ink),
+            InstallProgress::Installing => ('⌛', words::INSTALLING, tokens.ink),
+            InstallProgress::Checking => ('⌛', texts::CHECKING, tokens.ink),
+            InstallProgress::Installed => ('✔', words::INSTALLED, tokens.good),
+            InstallProgress::Failed(WhyNotInstalled::Installer(InstallFailure::Cancelled)) => {
+                ('◻', words::CANCELLED, tokens.ink)
+            }
+            InstallProgress::Failed(_) => ('✖', words::NOT_INSTALLED, tokens.bad),
+        };
+        Self { icon, words, color }
+    }
+
+    fn of_sign_in(row: &SetupRow, tokens: &Tokens) -> Self {
+        let (icon, words, color) = match row.sign_in {
+            SignInProgress::InTheWindow => ('⌛', words::IN_THE_WINDOW, tokens.ink),
+            SignInProgress::Skipped if row.needs_sign_in() => {
+                ('◻', words::SKIPPED, tokens.ink_muted)
+            }
+            _ if row.is_ready() => ('✔', words::SIGNED_IN, tokens.good),
+            _ => return Self::of_state(row, tokens),
+        };
+        Self { icon, words, color }
+    }
+
+    fn at_the_right(self, ui: &mut Ui) {
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let text = format!("{} {}", self.icon, self.words);
+            ui.label(RichText::new(text).color(self.color));
+        });
+    }
+}
+
+fn framed(ui: &mut Ui, tokens: &Tokens, content: impl FnOnce(&mut Ui)) {
+    Frame::new()
+        .stroke(Stroke::new(2.0, tokens.edge))
+        .inner_margin(Margin::symmetric(12, 6))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = tokens.space_small;
+            content(ui);
+        });
+}
+
+fn first_line(ui: &mut Ui, row: &SetupRow, mark: Mark, tokens: &Tokens) {
+    let version = match &row.state {
+        SetupState::TooOld(version) => Some(version),
+        SetupState::Installed { version, .. } => version.as_ref(),
+        _ => None,
+    };
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(words::program_name(row.program))
+                .strong()
+                .size(NAME_SIZE),
+        );
+        if let Some(version) = version {
+            let version = drawable(ui.ctx(), version.as_str()).into_owned();
+            ui.label(RichText::new(version).color(tokens.ink_muted));
+        }
+        mark.at_the_right(ui);
+    });
+}
+
+fn purpose(ui: &mut Ui, program: SetupProgram, tokens: &Tokens) {
+    let purpose = words::purpose(program);
+    if program == SetupProgram::Codex {
+        explanation(
+            ui,
+            &format!("{purpose} {}", words::NEW_IN_BOTBULLPEN),
+            tokens,
+        );
+    } else {
+        explanation(ui, purpose, tokens);
+    }
+}
+
+/// Closed until the user wants it. These are words from outside.
+fn show_details(ui: &mut Ui, program: SetupProgram, details: &CleanText, tokens: &Tokens) {
+    CollapsingHeader::new(RichText::new(words::DETAILS).small())
+        .id_salt(program)
+        .show(ui, |ui| {
+            explanation(ui, words::DETAILS_EXPLAINED, tokens);
+            ScrollArea::vertical()
+                .id_salt("details")
+                .max_height(MOST_HEIGHT_OF_THE_DETAILS)
+                .show(ui, |ui| agent_text(ui, details.as_str(), tokens));
+        });
+}
+
+/// What the character says, in a balloon whose point goes up to the picture.
+fn speech(ui: &mut Ui, text: &str, tokens: &Tokens) {
+    let colors = FrameColors {
+        outline: tokens.field_edge,
+        edge: tokens.field,
+        fill: tokens.field,
+    };
+    ui.add_space(POINT_OF_THE_BALLOON - ui.spacing().item_spacing.y / 2.0);
+    let background = ui.painter().add(bevy_egui::egui::Shape::Noop);
+    let place = Frame::new()
+        .inner_margin(Margin::symmetric(14, 12))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.add(Label::new(text).wrap());
+        });
+    let area = place.response.rect;
+    ui.painter()
+        .set(background, pixel_frame(ui.painter(), area, colors));
+    // Three steps of two pixels, over the line at the top of the balloon.
+    let step = POINT_OF_THE_BALLOON / 3.0;
+    let middle = area.center().x;
+    for (index, half) in [3.0, 2.0, 1.0].into_iter().enumerate() {
+        #[expect(clippy::cast_precision_loss, reason = "there are three")]
+        let bottom = area.top() - index as f32 * step;
+        let bar = |half: f32, more: f32| {
+            Rect::from_min_max(
+                Pos2::new(middle - half * step, bottom - step),
+                Pos2::new(middle + half * step, bottom + more),
+            )
+        };
+        ui.painter()
+            .rect_filled(bar(half + 0.5, 0.0), 0.0, tokens.field_edge);
+        ui.painter()
+            .rect_filled(bar(half - 0.5, 2.0), 0.0, tokens.field);
+    }
+}

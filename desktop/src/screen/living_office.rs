@@ -14,11 +14,13 @@ use jiff::{Timestamp, ZonedDateTime};
 
 use super::Office;
 use super::frame_alarm::FrameAlarm;
+use super::introduction_scene::facts_of;
 use super::program_checks::ProgramChecks;
 use super::settings_saving::keep_the_settings;
 use super::toasts::Toasts;
 use super::window_rules::{Wake, follow_visibility};
 use crate::office_life::{Moment, OfficeFacts, OfficeLife, Scene};
+use crate::office_state::Panel;
 use crate::permission_queue::WhenToAllow;
 use crate::settings_keeper::SettingsKeeper;
 
@@ -39,9 +41,19 @@ pub(super) struct LivingOffice {
     life: OfficeLife,
     /// `None` only before the first frame.
     pub(super) scene: Option<Scene>,
+    /// The other office, with invented facts, that only the introduction shows. `None` while it is not open.
+    introduction: Option<(OfficeLife, Scene)>,
     next_frame: Option<Instant>,
     /// When the office of this frame was updated, before anything of it was drawn.
     updated_at: Option<Instant>,
+}
+
+impl LivingOffice {
+    /// The one that the introduction shows, or else the one of the user.
+    pub(super) fn shown_scene(&self) -> Option<&Scene> {
+        let introduction = self.introduction.as_ref().map(|(_, scene)| scene);
+        introduction.or(self.scene.as_ref())
+    }
 }
 
 /// Bevy does not tell it, so it is asked to the system. Without a window of the system, as in the tests, it stays as it
@@ -88,15 +100,29 @@ fn live(
     mut living: ResMut<LivingOffice>,
 ) {
     let now = Instant::now();
-    let scene = living.life.update(
-        OfficeFacts::of(&office.0, Timestamp::now()),
-        &Moment {
-            now,
-            time_of_day: (time_of_day.0)(),
-            is_minimized: is_minimized.0,
-        },
-    );
-    living.next_frame = scene.next_frame.map(|wait| now + wait);
+    let moment = Moment {
+        now,
+        time_of_day: (time_of_day.0)(),
+        is_minimized: is_minimized.0,
+    };
+    let facts = OfficeFacts::of(&office.0, Timestamp::now());
+    let scene = living.life.update(facts, &moment);
+    let introduction = office
+        .0
+        .introduction()
+        .filter(|_| office.0.panel() == Panel::Introduction);
+    living.introduction = introduction.map(|introduction| {
+        let facts = facts_of(introduction, office.0.settings().reduce_motion);
+        let mut life = living.introduction.take().map_or_default(|(life, _)| life);
+        let scene = life.update(facts, &moment);
+        (life, scene)
+    });
+    // The other one is behind the panel, and catches up when it is seen again.
+    let shown = living
+        .introduction
+        .as_ref()
+        .map_or(&scene, |(_, scene)| scene);
+    living.next_frame = shown.next_frame.map(|wait| now + wait);
     living.updated_at = Some(now);
     living.scene = Some(scene);
 }

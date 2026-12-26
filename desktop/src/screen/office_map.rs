@@ -217,7 +217,7 @@ fn middle_and_half_of_a_column(role: Role) -> (i32, i32) {
 }
 
 /// How far the floor and the walls go, from the tile `(0, 0)`, in pixels of the art: left, top, right and bottom.
-fn floor_of(bounds: GridRect) -> [i32; 4] {
+pub(super) fn floor_of(bounds: GridRect) -> [i32; 4] {
     let (right, front) = (bounds.right(), bounds.front());
     // The two arms of the corridor are the lowest part of the office.
     let lowest_tile = right.max(front) - 1 + LAST_ROW_OF_THE_CORRIDOR;

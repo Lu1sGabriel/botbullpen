@@ -26,13 +26,14 @@ conferência dos programas e muda as configurações, e o que ele escolhe é gua
 - `agent_factory.rs`: quais agentes uma execução usa: os de verdade (`real_agents`) ou os de um teste.
 - `clean_text.rs`: o único caminho de um texto de fora até a tela.
 - `messages.rs`: as mensagens de cada papel, no máximo 2.000.
-- `texts.rs`: os textos em português que são só da janela. Os do que o núcleo conta ficam em
+- `texts.rs` e `texts/introduction.rs`: os textos em português que são só da janela. Os do que o núcleo conta ficam em
   `src/presentation`.
 - `screen/`: a janela. O único lugar com Bevy e egui (tem o próprio `CLAUDE.md`).
 - `main.rs`: inicia o registro de falhas, lê as configurações e abre a janela. É o único lugar que liga as conferências de
-  verdade (`CheckSource::real`): testes e demonstração têm as deles.
+  verdade e quem instala e abre logins (`CheckSource::real` e `SetupSource::real`): testes e demonstração têm os deles.
 - `examples/demo.rs`: a janela com os agentes de demonstração, sem tocar nas configurações do usuário.
   `examples/demo_screenshots/` tira as fotos das telas (`--settings` tem o projeto, a conferência e as configurações, com respostas inventadas), e `examples/demo_film/` as de uma execução inteira em movimento.
+  `--introduction` abre como no primeiro uso, com um computador inventado (`demo_setup/`) onde nada é instalado de verdade.
   As opções estão no começo do `demo.rs`: a hora do céu (`--hour`, `--day-in`), a equipe, o tamanho, a medida.
 - `examples/art_sheet/`: grava a arte em PNG, com cenas de verdade do `office_life`, para conferir sem a janela. Nada
   disso entra no programa (tem o próprio `CLAUDE.md`).

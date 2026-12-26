@@ -27,6 +27,9 @@ textos.
 - `side_panel.rs`: o lugar do painel, ao lado do escritório ou no lugar dele (ampliado), com "Ampliar" e "Fechar". Cada
   tipo de painel desenha o próprio conteúdo.
 - `check_panel.rs`: a conferência: cada programa e a pasta, com o que foi achado e o que fazer.
+- `introduction.rs`: a introdução, no lugar do escritório: prepara os programas em cinco passos. `introduction_jobs.rs` roda as
+  conferências, a instalação e o login em outras threads (`SetupSource` diz quem faz), e `introduction_scene.rs` desenha quem
+  coordena a equipe reagindo a cada passo.
 - `settings_panel.rs`: o que o usuário escolhe para o programa inteiro.
 - `panel_parts.rs`: as partes comuns dos painéis: a primeira linha, a rolagem, títulos, avisos, campos e botões.
 - `program_checks.rs`: roda as conferências em outras threads. `CheckSource` diz quem responde.
@@ -149,9 +152,9 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 ### Conferência e configurações
 - `begin_what_is_not_checked` é o único lugar que começa uma conferência: tudo que o estado não sabe começa ali, e o que ele
   esqueceu é cancelado. Depois de um caminho novo há 1 segundo de pausa, para não conferir metade do que se digita.
-- Um comando (`claude update`, `agy login`) é só texto para copiar. A janela nunca executa um, nem abre a página oficial.
-- O painel abre sozinho só no primeiro uso: há pasta de dados, e o arquivo não existe nela. Depois, "Ver o motivo", abaixo do "Começar", leva a
-  ele. O botão tem o lugar reservado na largura da barra.
+- Um comando (`claude update`, `agy login`) é só texto para copiar. A conferência nunca executa um, nem abre a
+  página oficial: isso é da introdução.
+- "Ver o motivo", abaixo do "Começar", leva a ela. O botão tem o lugar reservado na largura da barra.
 - Ligar os conectores só vale pela resposta do diálogo (`TurnConnectorsOn` com ele aberto). Desligar não pergunta.
 - Um caminho dentro da pasta do projeto é recusado pelo núcleo, e a tela mostra como programa que falta. Com um caminho
   configurado, o que fazer é corrigi-lo nas configurações, e não instalar (`WhatToDo::CorrectThePath`).
@@ -159,6 +162,18 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   recebe clique e não aparece enquanto um pedido de permissão espera. Com o painel ampliado ele fica na parte vazia da linha
   de "Reduzir" e "Fechar" (`take_empty_part_of_the_row`), porque um painel pode ter um botão em qualquer canto.
 - A faixa de avisos tem um `Id` por aviso: um clique que começou em um não fecha outro que tomou o lugar dele.
+
+### Introdução
+- Abre sozinha só no primeiro uso (há pasta de dados, e o arquivo não existe nela) ou quando o programa fechou no meio dela.
+  Depois, "Preparar os programas", nas configurações, leva a ela.
+- `UserAction::InstallPrograms` e `InstallAgain` são as únicas ações que levam a uma instalação. `OpenOfficialPage` só aceita um
+  `OfficialAddress`, que só o núcleo cria: nenhum texto de fora vira endereço.
+- O botão que instala nunca começa com o foco: cada passo tem os próprios `Id`.
+- O escritório das figuras é outro `OfficeLife`, com fatos inventados (`facts_of`). O do usuário continua contando só a verdade.
+- O Bevy desenha atrás do egui, e a figura fica dentro de um painel. Por isso ela é montada na memória e vira uma textura do
+  egui, refeita só quando algo nela muda.
+- O que o instalador escreveu só aparece em "Detalhes", com `agent_text`, e nunca vai para o registro.
+- A barra do pedido some enquanto ela está aberta, menos durante uma execução, que precisa dela travada à vista.
 
 ### Resultado e correção
 - O painel só lê `OutcomeView` e `ShownEvidence`. As duas listas ficam logo abaixo do resultado, sempre abertas, antes das

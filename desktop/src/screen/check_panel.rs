@@ -229,7 +229,12 @@ fn how_to_repair(
     }
 }
 
-fn something_to_copy(ui: &mut Ui, to_copy: &str, tokens: &Tokens, actions: &mut Vec<UserAction>) {
+pub(super) fn something_to_copy(
+    ui: &mut Ui,
+    to_copy: &str,
+    tokens: &Tokens,
+    actions: &mut Vec<UserAction>,
+) {
     ui.horizontal(|ui| {
         let copy = PixelButton::new(texts::COPY, tokens).small();
         let name = format!("{}: {}", texts::COPY, to_copy);
