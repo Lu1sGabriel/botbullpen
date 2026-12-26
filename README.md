@@ -50,12 +50,14 @@ O que ela mostra e faz:
 - **Equipe:** o orquestrador, os implementadores e os revisores. Clique em uma pessoa para ver as mensagens dela e mudar
   o agente, o modelo e as instruções. "+ Mais um" acrescenta alguém.
 - **Pedido:** escreva embaixo e clique em "Começar". No primeiro uso de cada projeto, a janela pergunta antes de enviar.
+- **Balões:** mostram o que cada agente está fazendo e o começo do que ele disse. O texto inteiro fica no painel da pessoa.
+  Os balões só com desenho são enfeite. Dá para esconder todos nas configurações.
 - **Pedido de permissão:** a pessoa levanta a mão. Leia o texto até o fim: só então "Permitir" funciona, e só com o mouse.
   "Negar" funciona sempre, também com o teclado.
 - **Parar tudo:** para os agentes e mostra o resultado.
 - **Resultado:** aprovado, reprovado ou sem revisão, com o que nenhum revisor viu, o que mudou no Git, o diff, o plano, as
   revisões e o resumo do implementador.
-- **Configurações** (a engrenagem): tema, menos movimento, o caminho do `claude` e do `agy`, e os conectores.
+- **Configurações** (a engrenagem): tema, menos movimento, balões, o caminho do `claude` e do `agy`, e os conectores.
 
 O teclado faz tudo, menos permitir: Tab, Shift+Tab, Enter e Espaço. Ctrl e `+`, `-` ou `0` mudam o zoom.
 

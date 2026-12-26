@@ -49,6 +49,7 @@ cargo run --release -p botbullpen-desktop --example demo
 - [ ] **3.1** Na engrenagem, clique em "Claro" e em "Escuro". → As cores dos painéis mudam na hora. Perto de um segundo
   depois, aparece "Salvo".
 - [ ] **3.2** Clique em "Menos movimento". → As pessoas e as nuvens param de se mexer sozinhas. Volte para "Normal".
+  Em "Balões", clique em "Esconder" e depois em "Mostrar". → Some e volta o que aparece de vez em quando sobre quem espera.
 - [ ] **3.3** Em "Conectores dos implementadores", clique em "Ligados". → Uma pergunta explica o custo. "Cancelar" ou Esc
   não liga nada. "Ligar os conectores" liga, e a barra de cima mostra "Conectores ligados".
 - [ ] **3.4** Clique em "Desligados". → O aviso some da barra, sem pergunta.
@@ -63,6 +64,8 @@ cargo run --release -p botbullpen-desktop --example demo
   o pedido e as mudanças. Clique em "Enviar e começar".
 - [ ] **4.2** Olhe. → O Orquestrador trabalha primeiro, depois o Implementador 1. O pedido, o modo e o projeto ficam
   travados, e "Parar tudo" acende.
+- [ ] **4.3** Olhe os balões. → O Orquestrador diz o que faz ("Lendo LEIAME.txt") e o que escreveu. Quando ele leva a folha
+  ao Implementador 1, o começo do plano aparece no balão, e o outro responde com um desenho.
 
 ### 5. Permissão
 

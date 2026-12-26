@@ -12,6 +12,9 @@ resposta (`Scene`) diz tudo o que desenhar, em casas da grade, e quando o próxi
 - `floor_plan.rs`: a grade, o lugar de cada papel e os caminhos.
 - `activity.rs`: andar, entregar a folha, montar e desmontar a sala. Cada atividade sabe quando acaba e o que vem depois.
 - `look.rs`: a pose, a tela do computador e o balão de cada situação, e o ritmo de cada animação.
+- `balloons.rs`: quem tem balão agora, qual e por quanto tempo: palavras, conversa na entrega da folha e o assunto
+  de quem espera. `OfficeLife::listen(&office)` lê as mensagens novas, antes de cada `update`.
+- `words.rs`: as palavras de um balão, tiradas de uma mensagem: "Lendo login.rs", ou a primeira frase do agente.
 - `scene.rs`: o que é entregue a quem desenha.
 - `sky.rs`: o céu, só a partir da hora do dia.
 - `rhythm.rs`: todas as velocidades, durações e horas, como constantes.
@@ -34,6 +37,14 @@ Para testar sem janela o que o usuário vê se mexer, e para a cena nunca contar
   única em 100%, e renova na mesma hora que a mesa mostra. Na dúvida, ou depois dessa hora, o boneco só dorme. A sala da
   revisão é de todos: a porta dela só tranca quando todos os revisores estão assim.
 - "Lendo" só com o nome de uma ferramenta que o núcleo conhece, e só se for a última coisa que o agente contou.
+- Palavra em balão só vem do que o agente contou. O que é inventado é só desenho (`Balloon`). O que o modelo pensa não
+  chega ao programa: nenhum texto da tela chama um balão de pensamento.
+- Ordem dos balões: o que é verdade sobre a pessoa (`!`, `x`, sono), a conversa, as palavras e, por último, o assunto de
+  quem espera. Com um pedido de permissão aberto, só ficam os primeiros, e o que foi dito nesse tempo não aparece depois.
+- Ferramenta recusada ou agente que terminou: o "Rodando" some na hora. Quem entrega a folha
+  só fala com a pessoa na mesa: espera quem está voltando, e para quem saiu só deixa a folha.
+- Ferramenta nova no núcleo entra em `known_tool`. A que falta lá aparece com o próprio nome.
+- `Words` nunca imprime o texto no `Debug`: uma `Scene` pode ser impressa, e a fala de um agente não.
 - Os fatos só dizem quantos são: ao remover o implementador 1 de 3, quem sai de cena é o último, e os estados mudam de
   mesa, como no `OfficeState`.
 - Pose, direção ou objeto novo pede imagem nova. `Pose::ALL`, `frames` e `directions` são a lista, e um teste confere que
