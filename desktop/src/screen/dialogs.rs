@@ -3,7 +3,7 @@
 use std::time::Instant;
 
 use bevy_egui::egui::{
-    Align, Context, Frame, Id, Key, Label, Layout, Modal, Modifiers, RichText, Shape, Ui,
+    Align, Context, Frame, Id, Key, Label, Layout, Modal, Modifiers, RichText, Shape, Ui, vec2,
 };
 use botbullpen::agents::AgentKind;
 
@@ -154,9 +154,12 @@ fn paragraph(ui: &mut Ui, text: &str) {
     ui.add(Label::new(text).wrap());
 }
 
-/// At the right, with the first one at the end.
+/// At the right, with the first one at the end. The row asks for its own height only: the place that the dialog still has
+/// may be from a taller one before it.
 fn buttons(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
-    ui.with_layout(Layout::right_to_left(Align::Center), content);
+    let size = vec2(ui.available_width(), ui.spacing().interact_size.y);
+    let layout = Layout::right_to_left(Align::Center);
+    ui.allocate_ui_with_layout(size, layout, content);
 }
 
 fn harmless_button(
@@ -204,6 +207,31 @@ mod tests {
             screen.drawn(draw(open, &mut actions));
             screen.click(Pos2::new(960.0, 560.0), draw(open, &mut actions));
             assert_eq!(actions, [], "{open:?}");
+        }
+    }
+
+    /// The one before may have been taller.
+    #[test]
+    fn the_buttons_stay_close_to_the_words_whatever_dialog_came_before() {
+        let distance = |before: Option<Dialog>| {
+            let screen = DrawnScreen::new();
+            let mut actions = Vec::new();
+            for open in before.into_iter().chain([Dialog::LeaveRejectedWork; 3]) {
+                screen.drawn(draw(open, &mut actions));
+            }
+            let drawn = screen.drawn(draw(Dialog::LeaveRejectedWork, &mut actions));
+            let words = drawn
+                .place_of(texts::LEAVE_REJECTED_WORK_EXPLAINED)
+                .unwrap();
+            drawn.place_of(texts::KEEP_PROJECT).unwrap().top() - words.bottom()
+        };
+        let alone = distance(None);
+        assert!(alone < 40.0, "{alone}");
+        for before in [Dialog::FirstRunNotice, Dialog::Connectors] {
+            assert!(
+                (distance(Some(before)) - alone).abs() < 0.5,
+                "after {before:?}"
+            );
         }
     }
 
