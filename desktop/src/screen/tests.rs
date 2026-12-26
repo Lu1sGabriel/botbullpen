@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use bevy::ecs::message::Messages;
 use bevy::window::{PrimaryWindow, RequestRedraw, WindowCloseRequested, WindowFocused};
-use bevy_egui::egui::{Event, Key, Modifiers, PointerButton, Pos2};
+use bevy_egui::egui::{Area, Event, Id, Key, Modifiers, Order, PointerButton, Pos2, Rect};
 use botbullpen::agents::{
     Agent, AgentError, AgentEvent, AgentMode, AgentTask, CancelToken, Decision, PermissionId,
     PermissionRequest,
@@ -284,6 +284,8 @@ struct DrawnWindow {
     window: TestWindow,
     screen: DrawnScreen,
     view: OfficeView,
+    /// Something that is drawn over the screen here, and that takes the clicks.
+    cover: Option<Rect>,
     /// Of the last frame.
     drawn: Drawn,
 }
@@ -294,6 +296,7 @@ impl DrawnWindow {
             window,
             screen: DrawnScreen::new(),
             view: OfficeView::default(),
+            cover: None,
             drawn: Drawn::default(),
         };
         drawn.window.frame();
@@ -312,6 +315,7 @@ impl DrawnWindow {
             .resource::<LivingOffice>()
             .scene
             .clone();
+        let cover = self.cover;
         let office = self.window.office();
         let mut actions = Vec::new();
         self.drawn = self.screen.frame(events, |ui, tokens| {
@@ -324,6 +328,12 @@ impl DrawnWindow {
                 &mut self.view,
                 &mut actions,
             );
+            if let Some(place) = cover {
+                Area::new(Id::new("cover"))
+                    .order(Order::Foreground)
+                    .fixed_pos(place.min)
+                    .show(ui.ctx(), |ui| ui.allocate_space(place.size()));
+            }
         });
         self.window.app.world_mut().write_message_batch(actions);
         self.window.frame();

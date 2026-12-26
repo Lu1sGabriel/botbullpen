@@ -653,6 +653,23 @@ fn a_broken_row_and_a_code_are_explained_apart() {
     }
 }
 
+/// Such as a window of egui: the user clicks on what is seen.
+#[test]
+fn what_is_over_the_button_gets_the_click() {
+    let mut window = running();
+    let asked = window.ask_and_wait();
+    let allow = window.drawn.place_of(texts::ALLOW).unwrap();
+    window.cover = Some(allow.expand(10.0));
+    window.show();
+    assert!(window.is_enabled());
+    window.click_at(allow.center());
+    asked.assert_waits();
+    window.cover = None;
+    window.show();
+    window.click_at(allow.center());
+    asked.assert_received(Decision::Allow);
+}
+
 /// The question comes to the user, but not to what the user is typing.
 #[test]
 fn a_new_request_takes_no_focus() {
