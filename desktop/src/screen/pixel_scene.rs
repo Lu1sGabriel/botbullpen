@@ -31,6 +31,16 @@ pub(super) struct OfficeView {
     pub(super) origin: Pos2,
 }
 
+impl OfficeView {
+    /// How large a pixel of the art is in the units of Bevy. They are not points of egui: a point also grows with the zoom
+    /// of the user, and a unit only with the scale of the monitor.
+    fn units_of_a_pixel(&self, window: &Window) -> f32 {
+        #[expect(clippy::cast_precision_loss, reason = "it is a small number")]
+        let physical = self.pixel.physical as f32;
+        physical / window.scale_factor()
+    }
+}
+
 impl Default for OfficeView {
     fn default() -> Self {
         Self {
@@ -162,6 +172,8 @@ fn show_pictures(
             .collect::<Vec<_>>(),
     );
 
+    let units_of_a_pixel = view.units_of_a_pixel(&window);
+    let units_of_a_point = units_of_a_pixel / view.pixel.points;
     let corner_of_window = Vec2::new(-window.width() / 2.0, window.height() / 2.0);
     let mut used = 0;
     for (placed, origin) in pictures {
@@ -171,8 +183,8 @@ fn show_pictures(
         let shown = shown(
             &placed,
             &picture,
-            origin,
-            view.pixel.points,
+            origin * units_of_a_point,
+            units_of_a_pixel,
             corner_of_window,
             used,
         );
@@ -228,7 +240,8 @@ fn pictures_of(scene: &Scene, view: &OfficeView) -> Vec<(PlacedPicture, Pos2)> {
     sky.chain(office).collect()
 }
 
-/// egui counts from the upper left corner and down, and Bevy from the center and up.
+/// Everything is in the units of Bevy. `origin` is from the upper left corner and down, and Bevy counts from the center and
+/// up.
 #[expect(
     clippy::cast_precision_loss,
     reason = "sizes and places in a window are small numbers"
@@ -237,18 +250,20 @@ fn shown(
     placed: &PlacedPicture,
     picture: &Painted,
     origin: Pos2,
-    points: f32,
+    units_of_a_pixel: f32,
     corner_of_window: Vec2,
     order: usize,
 ) -> Shown {
-    let left = (placed.at.0 - picture.anchor.0) as f32 * points + origin.x;
-    let top = (placed.at.1 - picture.anchor.1) as f32 * points + origin.y;
+    let left = (placed.at.0 - picture.anchor.0) as f32 * units_of_a_pixel + origin.x;
+    let top = (placed.at.1 - picture.anchor.1) as f32 * units_of_a_pixel + origin.y;
     let [red, green, blue] = placed.light;
     Shown {
         sprite: Sprite {
             image: picture.image.clone(),
             color: Color::srgba(red, green, blue, placed.opacity),
-            custom_size: Some(Vec2::new(picture.size.0 as f32, picture.size.1 as f32) * points),
+            custom_size: Some(
+                Vec2::new(picture.size.0 as f32, picture.size.1 as f32) * units_of_a_pixel,
+            ),
             ..default()
         },
         transform: Transform::from_xyz(
@@ -331,6 +346,36 @@ mod tests {
             view.space.max.y += 100.0;
         }
 
+        /// Where the pictures are in the window, from its upper left corner, in the units of Bevy.
+        fn places(&mut self, is_wanted: impl Fn(Picture) -> bool) -> Vec<Rect> {
+            let painted = self.app.world().resource::<PaintedPictures>();
+            let wanted: HashSet<_> = painted
+                .images
+                .iter()
+                .filter(|(picture, _)| is_wanted(**picture))
+                .filter_map(|(_, painted)| Some(painted.as_ref()?.image.id()))
+                .collect();
+            let mut windows = self.app.world_mut().query::<&Window>();
+            let window = windows.single(self.app.world()).unwrap();
+            let middle = pos2(window.width() / 2.0, window.height() / 2.0);
+            let mut sprites = self
+                .app
+                .world_mut()
+                .query::<(&Sprite, &Transform, &Visibility)>();
+            sprites
+                .iter(self.app.world())
+                .filter(|(sprite, _, visibility)| {
+                    **visibility != Visibility::Hidden && wanted.contains(&sprite.image.id())
+                })
+                .map(|(sprite, transform, _)| {
+                    let at = transform.translation;
+                    let size = sprite.custom_size.unwrap();
+                    let corner = pos2(middle.x + at.x, middle.y - at.y);
+                    Rect::from_min_size(corner, vec2(size.x, size.y))
+                })
+                .collect()
+        }
+
         fn skies(&self) -> HashSet<(SkyColors, Option<u32>)> {
             let painted = self.app.world().resource::<PaintedPictures>();
             painted
@@ -396,6 +441,52 @@ mod tests {
         assert_ne!(scene.skies(), before);
         assert_eq!(scene.skies().len(), before.len());
         assert_eq!(scene.lost_images(), lost);
+    }
+
+    /// A point of egui is larger than a unit of Bevy when the user zooms in. Without this the sky ended before the bar at
+    /// the bottom, and the people were away from their plates.
+    #[test]
+    fn the_scene_fills_its_space_with_any_zoom_and_scale_of_the_monitor() {
+        let mut place_of_the_corner = None;
+        for (zoom, scale) in [(1.0, 1.0), (0.5, 1.0), (1.4, 1.0), (1.4, 1.5), (2.4, 1.25)] {
+            // With and without a panel, and with the office scrolled to each side.
+            for (width, x) in [(1024.0, 500.0), (584.0, -300.0), (584.0, 900.0)] {
+                let mut scene = TestScene::new();
+                let in_the_window = Rect::from_min_size(pos2(0.0, 56.0), vec2(width, 480.0));
+                let mut windows = scene.app.world_mut().query::<&mut Window>();
+                let mut window = windows.single_mut(scene.app.world_mut()).unwrap();
+                window.resolution.set_scale_factor(scale);
+                window.resolution.set(1024.0, 640.0);
+                let origin = pos2(x, 250.0);
+                *scene.app.world_mut().resource_mut::<OfficeView>() = OfficeView {
+                    space: in_the_window / zoom,
+                    pixel: PixelSize {
+                        physical: 3,
+                        points: 3.0 / (zoom * scale),
+                    },
+                    origin: origin / zoom,
+                };
+                scene.show(1, NOON);
+                let case = format!("zoom {zoom}, scale {scale}, {width}, {x}");
+
+                let skies = scene.places(|picture| height_of_sky(picture).is_some());
+                for across in 0_u8..=20 {
+                    for down in 0_u8..=20 {
+                        let part = vec2(f32::from(across), f32::from(down)) / 20.0;
+                        let place = in_the_window.lerp_inside(part);
+                        assert!(
+                            skies.iter().any(|sky| sky.expand(0.01).contains(place)),
+                            "{case}: nothing at {place}"
+                        );
+                    }
+                }
+                // The office starts where the plates and the clicks have it.
+                let corners = scene.places(|picture| picture == Picture::WallCorner);
+                let from_the_origin = (corners[0].min - origin) * scale / 3.0;
+                let expected = *place_of_the_corner.get_or_insert(from_the_origin);
+                assert!((from_the_origin - expected).length() < 0.01, "{case}");
+            }
+        }
     }
 
     #[test]
