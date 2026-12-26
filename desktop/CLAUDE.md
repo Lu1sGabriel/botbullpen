@@ -29,13 +29,19 @@ conferência dos programas e muda as configurações, e o que ele escolhe é gua
 - `texts.rs`: os textos em português que são só da janela. Os do que o núcleo conta ficam em
   `src/presentation`.
 - `screen/`: a janela. O único lugar com Bevy e egui (tem o próprio `CLAUDE.md`).
-- `main.rs`: inicia o registro de falhas, lê as configurações e abre a janela. É o único lugar que liga as conferências de
+- `main.rs`: inicia o registro de falhas, lê as configurações e abre a janela. O programa final não tem terminal
+  (`windows_subsystem`), então uma falha que fecha a janela é contada em uma mensagem do sistema, sem o texto dela. É o único lugar que liga as conferências de
   verdade (`CheckSource::real`): testes e demonstração têm as deles.
 - `examples/demo.rs`: a janela com os agentes de demonstração, sem tocar nas configurações do usuário.
   `examples/demo_screenshots/` tira as fotos das telas (`--settings` tem o projeto, a conferência e as configurações, com respostas inventadas), e `examples/demo_film/` as de uma execução inteira em movimento.
   As opções estão no começo do `demo.rs`: a hora do céu (`--hour`, `--day-in`), a equipe, o tamanho, a medida.
 - `examples/art_sheet/`: grava a arte em PNG, com cenas de verdade do `office_life`, para conferir sem a janela. Nada
   disso entra no programa (tem o próprio `CLAUDE.md`).
+- `build.rs` e `build/windows_resources.rs`: põem o ícone, o nome e a versão no `.exe` do Windows, com um arquivo `.res` escrito por nós.
+  Fora do Windows não fazem nada (ADR 0004).
+- `icon/botbullpen.ico`: o ícone, desenhado por `pixel_art/program_icon.rs`. Não edite: rode
+  `cargo run -p botbullpen-desktop --example package_files -- --icon`. Um teste compara os dois.
+- `examples/package_files/`: faz o ícone, as imagens do instalador e os avisos de licença (tem o próprio `CLAUDE.md`).
 - `examples/demo_agents/`: projeto e agentes de demonstração, para experimentar a janela sem gastar a cota (tem o
   próprio `CLAUDE.md`).
 - `docs/testes/interface-roteiro.md`, na raiz: o roteiro para conferir a janela à mão, com o que já foi testado. Quem muda

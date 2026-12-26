@@ -1,0 +1,77 @@
+# ADR 0004: ícone e instalador
+
+Data: 26/12/2026. Situação: **o Inno Setup foi pedido no plano e instalado com a aprovação do usuário em 26/12/2026.**
+O instalador não põe nada no programa: nenhuma biblioteca nova, nem no núcleo nem na janela.
+
+## O que se queria
+Entregar o programa a um amigo que não tem Rust: um arquivo só, em português, sem pedir senha de administrador, com atalho,
+com o visual do programa, que atualiza por cima e sai limpo.
+
+## Caminhos comparados
+Lido nas páginas oficiais em 26/12/2026.
+
+| | Inno Setup | NSIS | WiX (MSI) | Instalador próprio |
+|---|---|---|---|---|
+| Versão olhada | 6.7.3 (instalada) | 3.13, de 27/09/2026 | 7 | não se aplica |
+| Licença | Própria, livre para qualquer uso, também comercial | zlib/libpng; o módulo LZMA é CPL 1.0 | MS-RL no código; os programas prontos têm a taxa ao lado | nossa |
+| Custo | Nenhum obrigatório. O site **pede** uma licença a quem usa com fins comerciais e fatura mais de US$ 5.000 por ano | Nenhum | Taxa de manutenção para quem gera receita com ele e fatura a partir de US$ 10.000 por ano: de US$ 120 a US$ 720 por ano | tempo nosso, sempre |
+| Por usuário, sem administrador | Uma linha | Uma linha | Não conferido | À mão |
+| Claro, escuro e cores próprias | Vem junto (6.6 e 6.7) | Não achei na documentação | Não conferido | À mão |
+| Imagem para cada escala da tela | Vem junto | Não achei na documentação | Não conferido | À mão |
+| Desinstalar e entrada em "Aplicativos instalados" | Vem junto | À mão, no script | Não conferido | À mão, e é onde se erra |
+
+**Escolhido: Inno Setup.** É o que resolve tudo o que se queria com menos texto nosso para manter. O NSIS serve e é livre, mas o
+que falta nele viraria código. O WiX tem uma taxa quando dá receita, e o MSI resolve problemas de empresas com muitos computadores, que não temos. Um instalador próprio seria um
+segundo programa para manter, com atalhos, registro e desinstalação feitos à mão, e isso exigiria `unsafe` ou mais bibliotecas.
+
+O que ele custa:
+- Uma ferramenta a mais **só para quem gera o instalador**. Quem compila ou usa o programa não precisa dela.
+- O `.iss` pede 6.7 ou mais novo, por causa das cores (`WizardBackColor`). A versão 7 existe e é a recomendada pelo site hoje;
+  aqui só a 6.7.3 foi testada.
+- Se o BotBullpen passar a dar dinheiro acima do limite do site, compre a licença pedida.
+
+## Decisões do instalador
+| Decisão | Por quê |
+|---|---|
+| Por usuário (`PrivilegesRequired=lowest`), em `%LOCALAPPDATA%\Programs\BotBullpen` | Não pede senha de administrador |
+| Com o programa aberto, pede para fechar. Nunca fecha sozinho (`CloseApplications=no`) | Fechar mataria o trabalho dos agentes. Na instalação silenciosa ele desiste |
+| Sabe que está aberto porque o Windows não deixa escrever no arquivo de um programa em uso | O jeito comum (`AppMutex`) pede que o programa crie um mutex: `unsafe` nosso ou biblioteca nova |
+| Desinstalar pergunta pelas configurações, com "Não" já escolhido. A silenciosa nunca apaga | Elas não têm cópia |
+| As imagens são desenhadas na hora pelo exemplo `package_files`, e não ficam no repositório | Mostram sempre a arte de hoje. Só o ícone fica, porque o programa não compila sem ele |
+| Sem assinatura digital | Um certificado custa dinheiro (na Microsoft, a partir de US$ 9,99 por mês). Sem ela o SmartScreen avisa: o README diz o que a pessoa vê |
+
+## Ícone do programa
+O `build.rs` do pacote `desktop/` escreve um arquivo de recursos do Windows (`.res`) com o ícone, o nome e a versão, e o entrega
+ao ligador do Visual Studio, que já o entende. São cerca de 280 linhas nossas, só com a biblioteca padrão.
+
+| Alternativa | Por que não |
+|---|---|
+| Biblioteca (`winresource`, `embed-resource`) | Dependência nova para pouco trabalho |
+| `rc.exe`, do SDK do Windows | Nem todo computador tem, e achá-lo daria mais código do que escrever o arquivo |
+
+Fora do Windows, ou com outro ligador, o `build.rs` não faz nada e o programa compila sem ícone.
+
+Visto na janela da demonstração, com o ícone no `.exe`:
+
+| Lugar | O que aparece |
+|---|---|
+| Barra de tarefas, instalador e o ícone que o Windows lê do arquivo | O nosso ícone |
+| Canto da barra de título | O ícone genérico do Windows |
+
+A barra de título só muda se o programa entregar o ícone à janela, e o tipo que o `winit` pede (`winit::window::Icon`) não é repassado pelo
+Bevy 0.20.1. **Fica para o usuário decidir:** pôr o `winit` 0.30.13 como dependência direta do pacote `desktop/`. Ele já está no `Cargo.lock`, por
+causa do Bevy: nenhum pacote a mais, e uma versão a mais para manter igual à do Bevy.
+
+## Avisos de licença
+O ADR 0003 dizia que faltava este arquivo. O exemplo `package_files` lê `cargo metadata` e junta os textos que cada pacote
+traz, mais os das fontes do `epaint_default_fonts`. O da biblioteca padrão do Rust é o que vem com o compilador.
+
+- São 330 pacotes. **20 não trazem o texto da licença**, e o arquivo diz quais são, com a licença
+  declarada e o endereço. O texto da Apache-2.0, que dezesseis deles aceitam, está em outros pacotes. Os outros são dois MIT-0 e um BSL-1.0, que não
+  pedem aviso no programa compilado, e o `mutants` (MIT), que é uma macro.
+- As macros, que só existem durante a compilação, também estão na lista. Sobrar é melhor que faltar.
+- O programa abre a pasta deles em Configurações, "Abrir a pasta das licenças".
+
+Fontes: <https://jrsoftware.org/files/is/license.txt>, <https://jrsoftware.org/isorder.php>, <https://nsis.sourceforge.io/License>,
+<https://nsis.sourceforge.io/Download>, <https://docs.firegiant.com/wix/osmf/faq/>,
+<https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation>.

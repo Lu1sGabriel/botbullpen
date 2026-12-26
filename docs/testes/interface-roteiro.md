@@ -213,6 +213,22 @@ Se nenhum pedido aparecer em 12.3, as suas configurações do Claude já liberam
 - [ ] **13.4** Durante uma execução, feche a janela e clique em "Parar e fechar". → O programa fecha, e nenhum `claude`
   dele continua no Gerenciador de Tarefas.
 
+## Parte 3: o instalador
+
+Gere o arquivo com `pwsh installer/build.ps1`. Ele fica em `target/installer`.
+
+### 14. Instalar, usar e remover
+
+- [ ] **14.1** Mande o arquivo para o outro computador e abra. → Pode aparecer "O Windows protegeu o computador". Em "Mais
+  informações", "Executar assim mesmo". O instalador abre em português, com o escritório ao lado.
+- [ ] **14.2** Marque o atalho da área de trabalho e avance até o fim, com "Iniciar o BotBullpen" marcado. → Nenhuma senha é pedida. O
+  programa abre sem nenhuma janela preta, nem ao começar um pedido. O ícone aparece nos dois atalhos.
+- [ ] **14.3** Em Configurações, clique em "Abrir a pasta das licenças". → Abre a pasta com os dois arquivos.
+- [ ] **14.4** Com o programa aberto, abra o instalador de novo e avance. → Ele diz que o programa está aberto e não o fecha.
+  Feche o programa e clique em "Tentar Novamente". → Instala, e as suas configurações continuam.
+- [ ] **14.5** Desinstale em "Aplicativos instalados" e responda "Não" à pergunta. → O programa e os atalhos somem, e
+  `%APPDATA%\BotBullpen` continua.
+
 ## Resultados
 
 ### 26/12/2026: Parte 1, feita pelo Claude

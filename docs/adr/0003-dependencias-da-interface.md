@@ -119,7 +119,7 @@ em arquivo vão precisar da feature `png`.
 | OFL-1.1 e Ubuntu-font-1.0 | `epaint_default_fonts` (fontes do egui) | Windows | Entregar o aviso e a licença junto; não vender a fonte sozinha (OFL); não usar o nome em fonte modificada |
 
 Nenhuma obriga a abrir o nosso código. **Antes de entregar o programa compilado a outra pessoa, é preciso um arquivo com
-os avisos de licença, e ele ainda não existe:** as fontes, a MIT e a ISC pedem isso.
+os avisos de licença:** as fontes, a MIT e a ISC pedem isso. O instalador leva esse arquivo (ADR 0004).
 
 Mudança no `deny.toml`: `MIT-0` e `Zlib` na lista geral, por virem de vários pacotes e pedirem pouco; as outras
 só para o pacote que as traz.
