@@ -13,7 +13,9 @@ use std::sync::mpsc::SyncSender;
 use std::time::{SystemTime, UNIX_EPOCH};
 use std::{env, fs, io};
 
-use botbullpen::agents::{Agent, AgentError, AgentEvent, AgentKind, AgentTask, CancelToken};
+use botbullpen::agents::{
+    Agent, AgentError, AgentEvent, AgentKind, AgentTask, CODEX_MINIMUM_VERSION, CancelToken,
+};
 use botbullpen::orchestration::{RoleAssignment, RunSettings, check_project_folder};
 use botbullpen::program_check::{AgentCheck, CheckStatus, ProgramCheck, TESTED_GEMINI_VERSION};
 use botbullpen_desktop::agent_factory::AgentFactory;
@@ -104,6 +106,7 @@ pub fn checks() -> CheckSource {
             program: ready(match kind {
                 AgentKind::Claude => "2.1.295",
                 AgentKind::Gemini => TESTED_GEMINI_VERSION,
+                AgentKind::Codex => CODEX_MINIMUM_VERSION,
             }),
             quota: Vec::new(),
         }),

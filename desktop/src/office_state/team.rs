@@ -168,6 +168,7 @@ impl OfficeState {
         match kind {
             AgentKind::Claude => self.settings.claude_path.as_deref(),
             AgentKind::Gemini => self.settings.gemini_path.as_deref(),
+            AgentKind::Codex => self.settings.codex_path.as_deref(),
         }
     }
 
@@ -177,6 +178,7 @@ impl OfficeState {
         match kind {
             AgentKind::Claude => self.settings.claude_path = path,
             AgentKind::Gemini => self.settings.gemini_path = path,
+            AgentKind::Codex => self.settings.codex_path = path,
         }
         self.checks.forget_agent(kind);
     }

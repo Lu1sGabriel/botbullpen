@@ -960,7 +960,7 @@ mod tests {
                     let status = small_line(&status_text(&status), tokens.plate.ink);
                     assert!(!one_line(ui, &status, width).elided, "at {scale}");
                     let beside_the_button = width - SPACE_BESIDE_CHANGE - change_button_width(ui);
-                    for agent in ["Claude", "Gemini"] {
+                    for agent in ["Claude", "Gemini", "Codex"] {
                         let agent = small_line(agent, tokens.plate.ink);
                         let galley = one_line(ui, &agent, beside_the_button);
                         assert!(!galley.elided, "{} at {scale}", agent.text);

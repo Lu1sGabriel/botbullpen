@@ -111,6 +111,7 @@ struct AgentJob {
 pub(super) struct ProgramChecks {
     claude: AgentJob,
     gemini: AgentJob,
+    codex: AgentJob,
     git: Option<Job<ProgramCheck>>,
     folder: Option<Job<Result<(), SnapshotError>>>,
     source: CheckSource,
@@ -127,6 +128,7 @@ impl ProgramChecks {
         Self {
             claude: agent(AgentKind::Claude),
             gemini: agent(AgentKind::Gemini),
+            codex: agent(AgentKind::Codex),
             git: None,
             folder: None,
             source,
@@ -138,12 +140,13 @@ impl ProgramChecks {
         match kind {
             AgentKind::Claude => &mut self.claude,
             AgentKind::Gemini => &mut self.gemini,
+            AgentKind::Codex => &mut self.codex,
         }
     }
 
     /// Gives the state what ended.
     fn deliver(&mut self, office: &mut OfficeState) {
-        for kind in [AgentKind::Claude, AgentKind::Gemini] {
+        for kind in AgentKind::ALL {
             let job = &mut self.agent_mut(kind).current;
             if let Some((order, result)) = take_ended(job) {
                 let check = result.unwrap_or_else(|_| AgentCheck {
@@ -164,7 +167,7 @@ impl ProgramChecks {
     /// Tells whether something began, because the screen says that it is being checked.
     fn follow(&mut self, office: &mut OfficeState, now: Instant) -> bool {
         let mut has_begun = false;
-        for kind in [AgentKind::Claude, AgentKind::Gemini] {
+        for kind in AgentKind::ALL {
             has_begun |= self.follow_agent(kind, office, now);
         }
         if matches!(office.git_check(), CheckState::NotChecked) {
@@ -216,14 +219,15 @@ impl ProgramChecks {
 
     /// When a check that waits has to begin.
     pub(super) fn next_moment(&self) -> Option<Instant> {
-        let waiting = [self.claude.begins_at, self.gemini.begins_at];
-        waiting.into_iter().flatten().min()
+        let jobs = [&self.claude, &self.gemini, &self.codex];
+        jobs.into_iter().filter_map(|job| job.begins_at).min()
     }
 
     #[cfg(test)]
     pub(super) fn is_at_rest(&self) -> bool {
         self.claude.current.is_none()
             && self.gemini.current.is_none()
+            && self.codex.current.is_none()
             && self.git.is_none()
             && self.folder.is_none()
             && self.next_moment().is_none()

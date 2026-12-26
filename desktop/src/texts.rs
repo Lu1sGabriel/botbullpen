@@ -30,7 +30,7 @@ pub const GIVE_UP_CHOICE: &str = "Desistir da troca";
 pub(crate) const FOLDER_DIALOG_DID_NOT_OPEN: &str =
     "Não deu para abrir a janela de escolher a pasta. Tente de novo.";
 pub const CONNECTORS_ON: &str = "Conectores ligados";
-pub const CONNECTORS_EXPLAINED: &str = "Os implementadores que usam o Claude podem usar os conectores da sua conta, que chegam a serviços \
+pub const CONNECTORS_EXPLAINED: &str = "Os implementadores que usam o Claude ou o Codex podem usar os conectores da sua conta, que chegam a serviços \
      externos.";
 /// The figure depends on the connectors of each account, so none is told.
 pub const CONNECTORS_COST: &str = "Eles gastam mais da sua cota, porque cada conector ocupa um pedaço de toda conversa do agente.";
@@ -39,7 +39,7 @@ pub const TURN_CONNECTORS_ON: &str = "Ligar os conectores";
 pub const CONNECTORS: &str = "Conectores dos implementadores";
 pub const CONNECTORS_ARE_OFF: &str = "Desligados";
 pub const CONNECTORS_ARE_ON: &str = "Ligados";
-pub const CONNECTORS_OF_THE_TEAM: &str = "Vale para quem implementa com o Claude. Ligados, eles gastam mais da cota e chegam a serviços externos.";
+pub const CONNECTORS_OF_THE_TEAM: &str = "Vale para quem implementa com o Claude ou o Codex. Ligados, eles gastam mais da cota e chegam a serviços externos.";
 pub const SETTINGS: &str = "Configurações";
 pub const THEME: &str = "Tema";
 pub const THEME_OF_THE_SYSTEM: &str = "Do sistema";
@@ -160,6 +160,16 @@ pub fn how_to_repair_agent(kind: AgentKind, what: WhatToDo) -> HowToRepair {
             "https://antigravity.google/docs/cli/install",
         ),
         (AgentKind::Gemini, WhatToDo::SignIn) => (OPEN_A_TERMINAL, "agy login"),
+        (AgentKind::Codex, WhatToDo::Install | WhatToDo::Update) => (
+            INSTALL_BY_THE_PAGE,
+            "https://learn.chatgpt.com/docs/codex/cli",
+        ),
+        (AgentKind::Codex, WhatToDo::SignIn) => (OPEN_A_TERMINAL, "codex login"),
+        // Only Codex has this problem.
+        (_, WhatToDo::SetUpTheSandbox) => (
+            "Siga a página oficial da proteção do Codex no Windows. O endereço, para abrir no navegador:",
+            "https://learn.chatgpt.com/docs/windows/windows-sandbox",
+        ),
     };
     HowToRepair::ByCopying { what, to_copy }
 }
@@ -172,6 +182,17 @@ pub fn program_of(agent: &str) -> String {
 #[must_use]
 pub fn tested_version(version: &str) -> String {
     format!("O BotBullpen foi testado com a versão {version}.")
+}
+
+/// Until somebody runs it with a real account: see `docs/testes/codex-roteiro.md`.
+pub const CODEX_IS_NOT_TESTED: &str = "O Codex ainda não foi testado com uma conta de verdade.";
+
+#[must_use]
+pub fn codex_versions(minimum: &str) -> String {
+    format!(
+        "{CODEX_IS_NOT_TESTED}\nVersões aceitas: da {minimum} em diante, menos as de teste (alpha e beta). \
+         Ele só é preciso se alguém da equipe usar o Codex."
+    )
 }
 
 pub const FIRST_RUN_TITLE: &str = "Enviar este projeto aos agentes?";

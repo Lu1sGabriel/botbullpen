@@ -12,6 +12,8 @@ use crate::office_state::{DeskStatus, OfficeState, OutcomeKind, moment};
 /// sure what the tool does.
 const CLAUDE_READING_TOOLS: [&str; 3] = ["Read", "Glob", "Grep"];
 const GEMINI_READING_TOOLS: [&str; 2] = ["read", "search"];
+/// Codex reads the files by commands, and the name of a command does not tell what it does.
+const CODEX_READING_TOOLS: [&str; 2] = ["imageView", "webSearch"];
 
 /// What one person is really doing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -143,6 +145,7 @@ fn is_reading(office: &OfficeState, role: Role, agent: AgentKind) -> bool {
     let reading_tools = match agent {
         AgentKind::Claude => CLAUDE_READING_TOOLS.as_slice(),
         AgentKind::Gemini => GEMINI_READING_TOOLS.as_slice(),
+        AgentKind::Codex => CODEX_READING_TOOLS.as_slice(),
     };
     let last_entry = office
         .messages_of(role)

@@ -130,6 +130,7 @@ impl<Script: Fn(&Call) -> Answer + Send + Sync> Agent for ScriptedAgent<Script> 
             (AgentKind::Gemini, _) => REVIEWER,
             (AgentKind::Claude, AgentAccess::CanEdit) => Role::Implementer(1),
             (AgentKind::Claude, AgentAccess::ReadOnly) => ORCHESTRATOR,
+            (AgentKind::Codex, _) => panic!("Codex is not in the default team"),
         };
         (self.script)(&Call {
             role,

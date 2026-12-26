@@ -92,7 +92,7 @@ fn appearance(ui: &mut Ui, office: &OfficeState, tokens: &Tokens, actions: &mut 
 }
 
 fn programs(ui: &mut Ui, office: &mut OfficeState, tokens: &Tokens, actions: &mut Vec<UserAction>) {
-    for kind in [AgentKind::Claude, AgentKind::Gemini] {
+    for kind in AgentKind::ALL {
         let name = texts::program_of(agent_name(kind));
         title(ui, &name);
         path(ui, office, kind, &name, tokens);
