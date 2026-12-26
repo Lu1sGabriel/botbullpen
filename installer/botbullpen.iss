@@ -11,8 +11,8 @@
 #define Name "BotBullpen"
 #define Program Name + ".exe"
 
-; Whoever tests the installer gives a folder in TestSettingsFolder. Then it never touches the settings nor the Start menu
-; of that person.
+; Whoever tests the installer gives a folder in TestSettingsFolder. Then it never touches the settings nor makes a
+; shortcut for that person.
 #ifdef TestSettingsFolder
   #define SettingsFolder TestSettingsFolder
 #else
@@ -88,8 +88,8 @@ Source: "{#PackageFolder}\licencas\*"; DestDir: "{app}\licencas"; Flags: ignorev
 [Icons]
 #ifndef TestSettingsFolder
 Name: "{autoprograms}\{#Name}"; Filename: "{app}\{#Program}"
-#endif
 Name: "{autodesktop}\{#Name}"; Filename: "{app}\{#Program}"; Tasks: desktopicon
+#endif
 
 [Run]
 Filename: "{app}\{#Program}"; Description: "{cm:LaunchProgram,{#Name}}"; Flags: nowait postinstall skipifsilent
