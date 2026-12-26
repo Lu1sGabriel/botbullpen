@@ -9,11 +9,14 @@ acompanha e confere tudo com o mouse. Há também um exemplo de console, usado p
 
 ## Requisitos
 
+Na primeira vez, a janela oferece instalar o que faltar entre os quatro primeiros itens da lista. Só o login é com você.
+
 - Claude Code (`claude`) 2.1.295 ou mais novo, instalado e com login feito. Uma versão mais antiga
   segue em frente quando o programa não responde a um pedido de permissão. O programa confere a versão
   em cada tarefa: com uma mais antiga, ou que não dê para ler, a tarefa termina com erro. O Claude só
   informa a versão depois de receber o pedido, então o texto do pedido já foi enviado a ele.
 - Antigravity CLI (`agy`), instalado e com login feito (testado na 1.6.4).
+- Codex (`codex`), se você quiser: a janela já prepara o programa.
 - Git. A pasta do projeto precisa estar em um repositório Git.
 - Rust. A versão certa vem do `rust-toolchain.toml`.
 - Windows. Nos outros sistemas nada foi testado.
@@ -41,8 +44,13 @@ Para experimentar sem gastar cota, com agentes de mentira em uma pasta temporár
 cargo run --release -p botbullpen-desktop --example demo
 ```
 
+Para ver a introdução sem instalar nada, acrescente `-- --introduction` no fim.
+
 O que ela mostra e faz:
 
+- **Introdução:** no primeiro uso, mostra o que falta e instala com um clique em "Instalar tudo", com o instalador oficial de
+  cada programa. "Entrar" abre o login do próprio programa: o BotBullpen nunca pede nem vê uma senha. Para voltar a ela, use
+  "Preparar os programas" nas configurações.
 - **Projeto:** você escolhe a pasta na barra de cima, e os últimos 8 ficam no menu. A pasta precisa estar em um
   repositório Git.
 - **Conferência:** se o Claude, o Gemini e o Git estão instalados, com versão que serve e com login. Com problema certo,
@@ -80,6 +88,8 @@ Em `%APPDATA%\BotBullpen`:
 
 - Linux e macOS não foram testados. No macOS, a escolha da pasta não deve funcionar: a biblioteca (`rfd`) só abre essa
   janela na thread principal, e o programa a abre em outra.
+- A introdução só instala no Windows. Nos outros sistemas ela mostra os endereços oficiais.
+- Cancelar uma instalação encerra tudo o que ela abriu, menos o que o Windows abriu como administrador.
 - Com duas janelas do programa abertas, valem as configurações da que gravou por último.
 - Um projeto cujo caminho tem caracteres inválidos em Unicode só vale até fechar o programa.
 - O aviso de que um trabalho reprovado ficou fora da revisão se perde quando o programa fecha.
@@ -244,8 +254,8 @@ de regras, skills, workflows em `.md` e arquivos comuns como `README.md`. Nem qu
 cada início do `agy`. A mensagem diz qual é o arquivo, que pode ser inofensivo: tire-o dessas pastas, ou use
 o Claude no papel do Gemini.
 
-**Onde os programas são procurados:** `claude`, `agy` e `git`, no `PATH` (os dois primeiros, também na pasta
-do instalador), nunca dentro do repositório do projeto nem por um atalho que passe por ele. Vale o
+**Onde os programas são procurados:** `claude`, `agy` e `git`, no `PATH` e na pasta em que o instalador oficial de cada
+um os põe, nunca dentro do repositório do projeto nem por um atalho que passe por ele. Vale o
 repositório mais externo: se a sua pasta pessoal inteira for um repositório Git, os programas instalados nela
 não são achados. Na janela, você pode informar o caminho do `claude` e do `agy` nas configurações, fora da pasta do
 projeto. O do `git`, não. O exemplo de console não tem essa opção.

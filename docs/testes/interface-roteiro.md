@@ -44,6 +44,14 @@ cargo run --release -p botbullpen-desktop --example demo
 - [ ] **2.6** Clique na engrenagem e em "Ver a conferência". → Claude, Gemini, Git e a pasta do projeto, todos com
   "Pronto". Na demonstração, as versões são inventadas.
 
+- [ ] **2.7** Feche a demonstração e abra com `--introduction` (comando abaixo). Passe pelos cinco passos. → O Codex falha na
+  primeira vez, sem internet inventada, e funciona em "Tentar de novo". O primeiro login do Antigravity fecha sem entrar.
+  Nada é instalado de verdade.
+
+  ```powershell
+  cargo run --release -p botbullpen-desktop --example demo -- --introduction
+  ```
+
 ### 3. Configurações e equipe
 
 - [ ] **3.1** Na engrenagem, clique em "Claro" e em "Escuro". → As cores dos painéis mudam na hora. Perto de um segundo
@@ -155,7 +163,7 @@ Solte o mouse. Tab avança, Shift+Tab volta, Enter ou Espaço aperta. O controle
 
 ## Parte 2: com os agentes de verdade
 
-Antes, tenha o Claude Code e o Gemini (`agy`) instalados e com login. Esta parte usa a pasta `botbullpen-teste`, ao lado
+Esta parte usa a pasta `botbullpen-teste`, ao lado
 da pasta do BotBullpen. Não use um projeto importante.
 
 ### 11. Abrir e conferir
@@ -166,8 +174,14 @@ cargo run --release -p botbullpen-desktop
 
 Não feche esse terminal: a janela fecha junto.
 
-- [ ] **11.1** Na primeira vez que o programa abre, olhe o painel ao lado. → A conferência abre sozinha. Claude, Gemini e
-  Git dizem "Pronto", com a versão de cada um. Se algum tiver problema, o painel diz o que fazer.
+- [ ] **11.1** Abra o programa pela primeira vez neste computador. → A introdução abre sozinha. Em "Programas", o que já
+  existe diz "Pronto" ou "Sem sessão", e o que falta diz "Falta instalar". Nada é instalado antes do seu clique.
+- [ ] **11.1.1** Se faltar algum, clique em "Instalar tudo". → Uma linha por programa, um de cada vez. Um que falhar diz o
+  motivo e não para os outros. **Nenhum instalador de verdade foi rodado nos testes: este passo é a primeira vez.**
+- [ ] **11.1.2** Em "Entrar", clique no botão de um programa. → Abre uma janela do próprio programa, e o navegador. Termine por
+  lá e feche a janela. → A linha passa para "Com sessão" sozinha.
+- [ ] **11.1.3** Feche a introdução e volte por Configurações, "Preparar os programas". → Ela abre em "Programas", e não oferece
+  instalar o que já existe.
 - [ ] **11.2** Escolha a pasta `botbullpen-teste`. → O nome aparece na barra de cima, e a pasta do projeto fica "Pronto".
 - [ ] **11.3** Mude o tema, espere "Salvo", feche e abra de novo. → O tema e o projeto continuam os mesmos.
 
