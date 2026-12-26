@@ -50,6 +50,10 @@ impl DrawnScreen {
         self.context.set_zoom_factor(factor);
     }
 
+    pub(super) fn zoom_factor(&self) -> f32 {
+        self.context.zoom_factor()
+    }
+
     pub(super) fn frame(
         &self,
         events: Vec<Event>,

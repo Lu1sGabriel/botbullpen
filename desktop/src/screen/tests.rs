@@ -2,6 +2,7 @@
 //! leads to it.
 
 mod permission_card;
+mod zoom;
 
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};

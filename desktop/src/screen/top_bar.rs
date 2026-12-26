@@ -1,9 +1,11 @@
 //! The bar at the top: where the agents work, how, and what is left of their limits.
 
-use bevy_egui::egui::text::{LayoutJob, TextFormat};
+use std::sync::Arc;
+
+use bevy_egui::egui::text::{LayoutJob, TextFormat, TextWrapping};
 use bevy_egui::egui::{
-    Align, Align2, ComboBox, FontId, Frame, Label, Layout, Margin, Panel, RichText, Sense, Ui,
-    WidgetInfo, WidgetType, vec2,
+    Align, Align2, ComboBox, FontId, Frame, Galley, Label, Layout, Margin, Panel, RichText, Sense,
+    Ui, WidgetInfo, WidgetType, vec2,
 };
 use botbullpen::agents::{AgentKind, AgentMode};
 use botbullpen::presentation::agent_name;
@@ -40,16 +42,24 @@ pub(super) fn top_bar(
         .show_separator_line(false)
         .show(ui, |ui| {
             // From left to right, which is also the way of the Tab key. The project is the first one, and it can be cut:
-            // it gets what is left after everything else has its place. So nothing covers "Parar tudo", whatever the
-            // agents tell about their limits.
+            // it gets what is left after everything else has its place. With a large zoom the limits are cut too. So
+            // nothing covers "Parar tudo", whatever the agents tell about their limits.
             ui.spacing_mut().item_spacing.x = 2.0 * tokens.space;
             let size = vec2(ui.available_width(), HEIGHT);
-            let width_of_the_project = (size.x - width_of_the_rest(ui, office, tokens)).max(0.0);
+            let agents = agents_of_the_team(office);
+            let left = size.x - width_of_the_rest(ui, office, tokens);
+            let limits_of_the_agents = limits_that_fit(ui, office, &agents, left, tokens);
+            let space = ui.spacing().item_spacing.x;
+            let used: f32 = limits_of_the_agents
+                .iter()
+                .map(|text| width_of_a_place(text.size().x, space))
+                .sum();
+            let width_of_the_project = (left - used).max(0.0);
             ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
                 project(ui, office, width_of_the_project);
                 mode(ui, office, tokens, actions);
-                for kind in agents_of_the_team(office) {
-                    limits(ui, office, kind, tokens);
+                for (kind, text) in agents.into_iter().zip(limits_of_the_agents) {
+                    limits(ui, office, kind, text);
                 }
                 if office.settings().team.implementers_use_mcp_servers {
                     connectors_sign(ui, tokens);
@@ -61,7 +71,8 @@ pub(super) fn top_bar(
     border_of_a_bar(ui.painter(), bar.response.rect, Align::Max, tokens);
 }
 
-/// Everything after the project, with the space before each one. It has to follow what [`top_bar`] draws.
+/// Everything after the project that is never cut, with the space before each one. It has to follow what [`top_bar`]
+/// draws.
 fn width_of_the_rest(ui: &Ui, office: &OfficeState, tokens: &Tokens) -> f32 {
     let width_of = |job| ui.painter().layout_job(job).size().x;
     let mut widths = vec![
@@ -69,18 +80,53 @@ fn width_of_the_rest(ui: &Ui, office: &OfficeState, tokens: &Tokens) -> f32 {
         width_of_stop(ui, tokens),
         settings(tokens, false).width(ui),
     ];
-    for kind in agents_of_the_team(office) {
-        widths.push(width_of(text_of_limits(office, kind, tokens)));
-    }
     if office.settings().team.implementers_use_mcp_servers {
         widths.push(width_of(text_of_the_sign(tokens)) + 2.0 * PADDING_OF_THE_SIGN);
     }
     let space = ui.spacing().item_spacing.x;
-    // The places of egui are rounded.
     widths
         .into_iter()
-        .map(|width| width.ceil() + 1.0 + space)
+        .map(|width| width_of_a_place(width, space))
         .sum()
+}
+
+/// The places of egui are rounded.
+fn width_of_a_place(width: f32, space: f32) -> f32 {
+    width.ceil() + 1.0 + space
+}
+
+/// All of them whole, or each one with its part of what is left.
+fn limits_that_fit(
+    ui: &Ui,
+    office: &OfficeState,
+    agents: &[AgentKind],
+    left: f32,
+    tokens: &Tokens,
+) -> Vec<Arc<Galley>> {
+    let space = ui.spacing().item_spacing.x;
+    let laid_out = |most_width: f32| -> Vec<_> {
+        let texts = agents.iter().map(|kind| {
+            let mut text = text_of_limits(office, *kind, tokens);
+            text.wrap = TextWrapping {
+                max_width: most_width,
+                max_rows: 2,
+                break_anywhere: true,
+                ..TextWrapping::default()
+            };
+            ui.painter().layout_job(text)
+        });
+        texts.collect()
+    };
+    let whole = laid_out(f32::INFINITY);
+    let widths = whole
+        .iter()
+        .map(|text| width_of_a_place(text.size().x, space));
+    if widths.sum::<f32>() <= left {
+        return whole;
+    }
+    #[expect(clippy::cast_precision_loss, reason = "there are few kinds of agents")]
+    let part = left / agents.len() as f32;
+    laid_out((part - width_of_a_place(0.0, space)).floor().max(0.0))
 }
 
 fn project(ui: &mut Ui, office: &OfficeState, width: f32) {
@@ -137,10 +183,13 @@ pub(super) fn agents_of_the_team(office: &OfficeState) -> Vec<AgentKind> {
     kinds
 }
 
-fn limits(ui: &mut Ui, office: &OfficeState, kind: AgentKind, tokens: &Tokens) {
-    let text = text_of_limits(office, kind, tokens);
+fn limits(ui: &mut Ui, office: &OfficeState, kind: AgentKind, text: Arc<Galley>) {
+    let is_cut = text.elided;
     ui.add(Label::new(text).halign(Align::Min).extend())
         .on_hover_ui(|ui| {
+            if is_cut {
+                ui.label(texts::limits_text(office.limits_of(kind)));
+            }
             ui.label(texts::renewals_text(
                 office.limits_of(kind),
                 &TimeZone::system(),
@@ -239,13 +288,14 @@ mod tests {
     use std::path::PathBuf;
     use std::time::Instant;
 
-    use bevy_egui::egui::{Key, Rect};
+    use bevy_egui::egui::{Key, Rect, Vec2};
     use botbullpen::agents::{AgentEvent, QuotaWindow, ResetTime, WindowKind};
     use botbullpen::orchestration::{Role, RunEvent};
 
     use super::*;
     use crate::office_state::BridgeEvent;
     use crate::screen::drawn_screen::{Drawn, DrawnScreen, LEAST_WINDOW};
+    use crate::screen::zoom_that_fits_the_window::LEAST_SPACE;
     use crate::user_settings::UserSettings;
 
     fn office_in(project: &str) -> OfficeState {
@@ -297,7 +347,13 @@ mod tests {
     }
 
     fn drawn(office: &OfficeState) -> Drawn {
-        DrawnScreen::new().drawn(|ui, tokens| top_bar(ui, office, tokens, &mut Vec::new()))
+        drawn_in(LEAST_WINDOW, office)
+    }
+
+    fn drawn_in(window: Vec2, office: &OfficeState) -> Drawn {
+        let mut screen = DrawnScreen::new();
+        screen.window = window;
+        screen.drawn(|ui, tokens| top_bar(ui, office, tokens, &mut Vec::new()))
     }
 
     /// The first line at the left.
@@ -313,11 +369,11 @@ mod tests {
     }
 
     /// Nothing covers anything: each text is inside of one box, or outside of all of them.
-    fn assert_nothing_is_covered(drawn: &Drawn, case: &str) {
+    fn assert_nothing_is_covered(drawn: &Drawn, width: f32, case: &str) {
         let boxes: Vec<_> = drawn
             .boxes
             .iter()
-            .filter(|area| area.width() > 1.0 && area.width() < LEAST_WINDOW.x)
+            .filter(|area| area.width() > 1.0 && area.width() < width)
             .collect();
         for (index, one) in boxes.iter().enumerate() {
             for other in &boxes[..index] {
@@ -325,7 +381,7 @@ mod tests {
             }
         }
         for (index, (text, area)) in drawn.texts.iter().enumerate() {
-            assert!(area.right() <= LEAST_WINDOW.x, "{case}: {text}");
+            assert!(area.right() <= width, "{case}: {text}");
             for around in &boxes {
                 assert!(
                     around.contains_rect(*area) || !around.intersects(*area),
@@ -348,8 +404,13 @@ mod tests {
             (None, Some(100)),
             (None, None),
         ] {
-            for project in ["C:/a", &long_path] {
-                let case = format!("{claude:?}, {gemini:?}, {project}");
+            // Also with the largest zoom that the smallest window takes.
+            for (project, window) in [
+                ("C:/a", LEAST_WINDOW),
+                (long_path.as_str(), LEAST_WINDOW),
+                (long_path.as_str(), LEAST_SPACE),
+            ] {
+                let case = format!("{claude:?}, {gemini:?}, {project}, {window}");
                 let mut office = office_in(project);
                 start(&mut office);
                 for (role, used) in [(Role::Orchestrator, claude), (Role::Reviewer(1), gemini)] {
@@ -357,7 +418,7 @@ mod tests {
                         tell_limits(&mut office, role, used);
                     }
                 }
-                let drawn = drawn(&office);
+                let drawn = drawn_in(window, &office);
                 for words in [
                     texts::CONNECTORS_ON,
                     texts::STOP_ALL,
@@ -367,8 +428,13 @@ mod tests {
                 ] {
                     assert!(drawn.place_of(words).is_some(), "{case}: {words}");
                 }
-                assert_nothing_is_covered(&drawn, &case);
-                if project == long_path {
+                assert_nothing_is_covered(&drawn, window.x, &case);
+                let is_cut = drawn
+                    .texts
+                    .iter()
+                    .any(|(text, _)| text.starts_with("Claude\n") && text.ends_with('…'));
+                assert!(!is_cut || window == LEAST_SPACE, "{case}");
+                if project == long_path && window == LEAST_WINDOW {
                     let width = title(&drawn).1.width();
                     assert!(width >= 100.0, "{case}: the project has {width}");
                 }

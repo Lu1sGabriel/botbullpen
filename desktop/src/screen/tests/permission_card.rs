@@ -10,10 +10,10 @@ use super::*;
 use crate::permission_queue::{LEAST_TIME_ON_SCREEN, WhenToAllow};
 use crate::screen::drawn_screen::LEAST_WINDOW;
 
-const WHO: Role = Role::Orchestrator;
+pub(super) const WHO: Role = Role::Orchestrator;
 
 /// What the agent of a request sees.
-struct Asked {
+pub(super) struct Asked {
     id: PermissionId,
     decision: Receiver<Decision>,
 }
@@ -52,13 +52,13 @@ impl DrawnWindow {
         Asked { id, decision }
     }
 
-    fn receive(&mut self, role: Role, event: AgentEvent) {
+    pub(super) fn receive(&mut self, role: Role, event: AgentEvent) {
         let event = BridgeEvent::Run(RunEvent::Agent { role, event });
         self.window.office().receive(event);
     }
 
     /// The request is on the screen, and its time began.
-    fn show(&mut self) {
+    pub(super) fn show(&mut self) {
         for _ in 0..3 {
             self.frame(Vec::new());
         }
@@ -577,6 +577,8 @@ fn running_with(more_people: usize, more_words: &str) -> DrawnWindow {
         assert!(window.office().add_reviewer());
         assert!(window.office().add_implementer());
     }
+    // One more thing in the bar at the top.
+    assert!(window.office().change_connectors(true));
     window.office().request_mut().unwrap().push_str(more_words);
     window.start();
     DrawnWindow::new(window)
@@ -623,7 +625,7 @@ fn the_buttons_and_the_text_are_always_in_the_window() {
 
 /// The smallest window with everything that takes height and that an agent can cause: the longest notice, a name of a
 /// tool with two rows, broken rows, codes and the sentence about Gemini.
-fn crowded() -> (DrawnWindow, Asked) {
+pub(super) fn crowded() -> (DrawnWindow, Asked) {
     let mut window = with_a_large_team();
     let gone = window.ask(WHO, &"tool_of_the_notice_".repeat(60), "x");
     window.show();
@@ -777,7 +779,7 @@ fn a_long_request_of_the_user_can_still_be_read_during_a_run() {
 /// Without the title nobody knows who asks, and without the name of the tool, what for.
 #[test]
 fn a_card_that_does_not_fit_allows_nothing_and_can_be_denied() {
-    for zoom in [1.3, 1.4, 1.6] {
+    for zoom in [1.3, 1.4] {
         let (mut window, asked) = crowded();
         window.zoom(zoom);
         window.wait();
@@ -804,7 +806,7 @@ fn a_card_that_does_not_fit_allows_nothing_and_can_be_denied() {
 fn it_is_only_enabled_when_every_part_is_on_the_screen() {
     let (mut window, _asked) = crowded();
     let mut enabled = 0;
-    for tenths in 5_u8..=18 {
+    for tenths in 5_u8..=14 {
         window.zoom(f32::from(tenths) / 10.0);
         window.wait();
         assert_eq!(
@@ -815,7 +817,7 @@ fn it_is_only_enabled_when_every_part_is_on_the_screen() {
         );
         enabled += u8::from(window.is_enabled());
     }
-    assert!((6..14).contains(&enabled), "{enabled}");
+    assert!((6..10).contains(&enabled), "{enabled}");
 }
 
 /// The queue remembers that the end was seen, and that is not enough. Each change also comes in the middle of a click.
@@ -835,14 +837,17 @@ fn a_card_that_stops_fitting_loses_its_time_and_the_click() {
         (
             "zoom",
             |_| {},
-            |window| window.screen.zoom(1.6),
+            |window| window.screen.zoom(1.4),
             |window| window.screen.zoom(1.0),
         ),
         (
             "window",
-            |_| {},
-            |window| window.screen.window.y = 380.0,
-            |window| window.screen.window.y = LEAST_WINDOW.y,
+            |window| {
+                window.screen.window = LEAST_WINDOW * 1.4;
+                window.zoom(1.4);
+            },
+            |window| window.screen.window = LEAST_WINDOW,
+            |window| window.screen.window = LEAST_WINDOW * 1.4,
         ),
     ];
     for (name, prepare, cut, restore) in changes {
@@ -858,7 +863,7 @@ fn a_card_that_stops_fitting_loses_its_time_and_the_click() {
         window.show();
         asked.assert_waits();
         assert!(!window.is_enabled(), "{name}");
-        assert_eq!(window.sees("diminua o zoom"), name != "window", "{name}");
+        assert!(window.sees("diminua o zoom"), "{name}");
         assert!(window.sees("feche o aviso do alto"), "{name}");
 
         restore(&mut window);

@@ -32,6 +32,7 @@ textos.
 - `permission_card.rs`: o pedido de permissão. `request_rows.rs` diz onde cada linha dele quebra, uma vez por largura.
 - `mouse_clicks_on_allow.rs`: o que o mouse fez com "Permitir", e contra qual cartão isso é julgado. É a única entrada que
   pode permitir algo.
+- `zoom_that_fits_the_window.rs`: o zoom da janela toda com Ctrl e `+`, `-` ou `0`, com o limite do tamanho da janela.
 - `scroll_keys.rs`: a rolagem pelo teclado, que o egui não tem.
 - `dialogs.rs`: o aviso da primeira execução e o fechamento durante uma execução.
 - `agent_text.rs`: o único desenho de um texto de fora.
@@ -93,7 +94,17 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   `panel`, texto comum, e nada que se mexa. No cartão, os botões são `still`: não afundam.
 - Área que rola não tem o degradê do egui nas pontas: ele escureceria uma linha de um pedido.
 - A barra de cima é montada da esquerda para a direita, que é a ordem do Tab. O projeto é o primeiro e fica com o que
-  sobra: `width_of_the_rest` tem de acompanhar o que `top_bar` desenha.
+  sobra: `width_of_the_rest` tem de acompanhar o que `top_bar` desenha. Com zoom grande os limites também são cortados, e o
+  texto inteiro fica na dica. "Parar tudo" nunca é cortado.
+
+### Zoom
+- O zoom do egui fica desligado (`zoom_with_keyboard`): ele lê o teclado no fim do quadro e guarda o valor novo só para
+  ele, então um limite posto por fora chegaria um quadro atrasado. `follow_the_keyboard` lê os mesmos atalhos.
+- O maior zoom deixa a tela com pelo menos `LEAST_SPACE` (720x450 pontos), e acompanha a janela que diminui. Com esse
+  espaço "Parar tudo", "Negar" e a dica do cartão curto cabem inteiros: `tests/zoom.rs` confere em cada quadro. O que
+  aumentar a barra de cima ou o cartão curto tem de continuar passando nele.
+- O egui conta em pontos, e os sprites do Bevy em pixels lógicos: com zoom os dois são diferentes. `pixel_scene.rs` faz a
+  conta (`units_of_a_pixel`).
 
 ### Quadros
 - A janela só desenha quando algo acontece. Quem muda o estado depois do desenho pede outro quadro
@@ -122,7 +133,7 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   escrever `↩` nem `¬`: o `strict_text` troca os dois por código.
 - "Permitir" só com o cartão inteiro na área visível daquele quadro (`CardParts::fits_in`). Se não couber (zoom, janela,
   aviso alto), entra o `ShortCard`: quem pede, o que fazer e os botões, com "Negar" funcionando e nada do pedido, porque
-  uma parte dele engana. O zoom do teclado continua ligado.
+  uma parte dele engana.
 - Em 1024x640 sem zoom o cartão inteiro sempre cabe, com qualquer equipe, aviso, pedido do usuário e ferramenta. O teste
   `every_card_is_whole_in_the_smallest_window_without_zoom` percorre as combinações e exige 14 pontos de folga.
 - Durante a execução a barra do pedido tem duas linhas, o resto rola, e "O pedido fica travado" fica no lugar do

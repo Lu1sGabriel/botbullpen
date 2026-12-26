@@ -34,6 +34,7 @@ mod tests;
 mod theme;
 mod top_bar;
 mod window_rules;
+mod zoom_that_fits_the_window;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -259,6 +260,7 @@ fn everything(
     view: &mut OfficeView,
     actions: &mut Vec<UserAction>,
 ) {
+    zoom_that_fits_the_window::follow_the_keyboard(ui.ctx());
     top_bar::top_bar(ui, office, tokens, actions);
     notice_strip::notice_strip(ui, office, tokens, actions);
     request_bar::request_bar(ui, office, tokens, actions);
