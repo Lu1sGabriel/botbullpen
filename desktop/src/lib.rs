@@ -9,6 +9,7 @@ pub mod messages;
 pub mod office_life;
 pub mod office_state;
 pub mod permission_queue;
+pub mod pixel_art;
 pub mod run_bridge;
 pub mod screen;
 #[cfg(test)]

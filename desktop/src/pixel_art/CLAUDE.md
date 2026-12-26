@@ -1,0 +1,38 @@
+# Módulo `pixel_art`
+
+## O que é
+A arte do escritório: bonecos, móveis, salas, balões, luzes da noite e céu, desenhados no código e entregues como
+imagens em memória (`PixelImage`, RGBA). Sem Bevy, sem arquivo e sem biblioteca de imagem.
+
+## O que faz
+Cada função pública devolve uma imagem para algo que o `office_life` pede (`person`, `object`, `balloon`, `door`...).
+- `palette.rs`: as únicas cores. O desenho diz o material e a luz (`Ink`), nunca a cor.
+- `canvas.rs`: onde se desenha: grades de letras, espelho, luz do alto à esquerda, contorno.
+- `isometric.rs`: caixas em 2:1. `a` vai para baixo à direita, `b` para baixo à esquerda, `h` para cima.
+- `people/`: `stances.rs` são as poses (pontos das juntas), `grids.rs` as cabeças, os cabelos e as roupas, `looks.rs`
+  quem usa o quê, e `mod.rs` monta tudo.
+- `furniture.rs`, `computer.rs`, `rooms.rs`, `balloons.rs`: um arquivo por assunto.
+- `night_light.rs`: a luz do abajur e da tela, só para quando está escuro.
+- `sky_view.rs`: o céu em camadas e a cidade.
+
+## Por que existe
+Para o escritório ter arte própria, que se revisa no diff, e para trocar pele, cabelo e roupa sem desenhar de novo.
+
+## Como usar
+- O pixel `anchor` fica no centro da casa, que na tela é `(16 * (x - y), 8 * (x + y))`. Amplie só por número inteiro.
+- As imagens não mudam: faça cada uma uma vez e guarde. Só as que recebem `SkyColors` mudam, e só quando ele muda.
+- À noite, multiplique as imagens por `light_in_the_office()`, menos o que dá luz (`glow` e `night_light.rs`), o céu, a
+  cidade e os balões.
+- A ordem de desenho está em `examples/art_sheet/scene_painter.rs`, que monta uma `Scene` de verdade.
+
+## Regras
+- Arte original: nada de personagem, móvel, paleta ou proporção de outro jogo. Nenhum texto na arte.
+- A aparência depende só do papel, e a roupa diz qual é: blazer (orquestrador), moletom frio (implementador), cardigã
+  quente (revisor). Pessoas variadas, desenhadas com o mesmo cuidado, sem estereótipo.
+- Nenhuma roupa da cor da cadeira, e nenhum óculos escuro como os olhos: os dois já sumiram na tela.
+- Parede da frente e entre salas tem no máximo 24 px, ou esconde a mesa de trás.
+- Só o céu e a cidade têm cor fora da paleta, porque elas se misturam com a hora.
+- Pose nova: um caso em `Stance::of`. Objeto novo: um caso em `object`, e outro em `every_object`, nos testes.
+- Grade com linha de outra largura ou letra sem cor para o programa na compilação de desenvolvimento, e portanto o teste.
+- Depois de mudar um desenho, olhe: `cargo run -p botbullpen-desktop --example art_sheet -- <pasta>` grava as imagens, e
+  `--release -- --measure` mede o tempo e a memória.
