@@ -1,6 +1,7 @@
 //! What the user has to see even with every panel closed.
 
 use std::collections::VecDeque;
+use std::path::PathBuf;
 
 use super::OfficeState;
 use crate::clean_text::CleanMessage;
@@ -9,31 +10,75 @@ use crate::texts;
 /// Nobody reads more than this one by one. What does not fit is still in the messages of its role.
 pub(super) const MOST_NOTICES: usize = 10;
 
+/// What a notice offers to do about what it tells, besides being dismissed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NoticeAction {
+    /// The settings could not be written.
+    SaveAgain,
+    /// The settings could not be read, and until then nothing is saved.
+    ReadSettingsAgain,
+    /// Takes a project out of the recent ones.
+    ForgetProject(PathBuf),
+}
+
+#[derive(PartialEq, Eq)]
+struct Notice {
+    message: CleanMessage,
+    action: Option<NoticeAction>,
+    /// It is still true after another run starts.
+    is_about_the_settings: bool,
+}
+
 /// The oldest first. A new one never takes the place of another, so the one that the user is about to
 /// dismiss is always the one on the screen.
 #[derive(Default)]
 pub(super) struct Notices {
-    waiting: VecDeque<CleanMessage>,
+    waiting: VecDeque<Notice>,
 }
 
 impl Notices {
     pub(super) fn add(&mut self, message: CleanMessage) {
-        if self.waiting.len() < MOST_NOTICES {
-            self.waiting.push_back(message);
+        self.add_with(message, None);
+    }
+
+    pub(super) fn add_once(&mut self, message: CleanMessage, action: Option<NoticeAction>) {
+        if self
+            .waiting
+            .iter()
+            .all(|waiting| waiting.message != message)
+        {
+            self.add_with(message, action);
         }
     }
 
-    pub(super) fn clear(&mut self) {
-        self.waiting.clear();
+    fn add_with(&mut self, message: CleanMessage, action: Option<NoticeAction>) {
+        if self.waiting.len() < MOST_NOTICES {
+            self.waiting.push_back(Notice {
+                message,
+                action,
+                is_about_the_settings: false,
+            });
+        }
+    }
+
+    pub(super) fn forget_the_ones_of_the_last_run(&mut self) {
+        self.waiting.retain(|notice| notice.is_about_the_settings);
     }
 }
 
 impl OfficeState {
     /// The oldest notice that the user did not dismiss. It stays until
-    /// [`dismiss_notice`](Self::dismiss_notice) or the next start, which are both acts of the user.
+    /// [`dismiss_notice`](Self::dismiss_notice) or the next start, which are both acts of the user. The ones about the
+    /// settings also stay after a start.
     #[must_use]
     pub fn notice(&self) -> Option<&CleanMessage> {
-        self.notices.waiting.front()
+        self.notices.waiting.front().map(|notice| &notice.message)
+    }
+
+    /// What the button of the same notice does. `None` when it only has the one that dismisses it.
+    #[must_use]
+    pub fn notice_action(&self) -> Option<&NoticeAction> {
+        self.notices.waiting.front()?.action.as_ref()
     }
 
     /// How many notices wait, with the one on the screen.

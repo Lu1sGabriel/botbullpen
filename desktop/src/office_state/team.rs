@@ -7,7 +7,8 @@ use botbullpen::agents::{AgentKind, AgentMode};
 use botbullpen::orchestration::{Role, RoleAssignment, RunSettings};
 
 use super::{Folder, OfficeState, Panel};
-use crate::clean_text::CleanText;
+use crate::clean_text::{CleanMessage, CleanText};
+use crate::texts;
 use crate::user_settings::{ThemeChoice, UserSettings};
 
 /// The functions that return `bool` tell whether the team changed. During a run it never does.
@@ -216,7 +217,12 @@ impl OfficeState {
         if let Some(ended) = &mut self.ended {
             ended.project_changed_to(&project);
         }
+        let is_kept = project.to_str().is_some();
         self.project = Some(Folder::new(project));
+        if !is_kept && let Some(shown) = self.project_text().cloned() {
+            self.notices
+                .add(CleanMessage::quoting(texts::PROJECT_IS_NOT_KEPT, shown));
+        }
     }
 
     /// The user knows that the request, the plan and the diff of this project go to the services of the

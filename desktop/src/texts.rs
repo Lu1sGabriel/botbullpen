@@ -155,6 +155,9 @@ pub(crate) const APPROVAL_SENT: &str = "Resposta enviada: permitir.";
 pub(crate) const DENIED: &str = "Negado por você.";
 pub(crate) const DENIED_BY_THE_STOP: &str = "Negado, porque a execução está parando.";
 
+pub(crate) const PROJECT_DID_NOT_OPEN: &str = "Este projeto não abriu: ";
+pub(crate) const PROJECT_IS_NOT_KEPT: &str = "O caminho deste projeto tem caracteres que não dá para guardar. Ele vale só até você fechar o \
+     programa:";
 pub(crate) const COULD_NOT_START: &str = "Não deu para começar: ";
 
 /// `Implementador 1`, to start a line.
@@ -279,6 +282,9 @@ pub fn start_refusal(refusal: &StartRefusal) -> CleanMessage {
     };
     match refusal {
         StartRefusal::NoProject => CleanMessage::program("Escolha a pasta do projeto."),
+        StartRefusal::ChoosingProject => {
+            CleanMessage::program("Espere a conferência da pasta que você escolheu.")
+        }
         StartRefusal::EmptyRequest => CleanMessage::program("Escreva o pedido."),
         StartRefusal::AlreadyRunning => {
             CleanMessage::program("Já há uma execução. Espere ela terminar.")

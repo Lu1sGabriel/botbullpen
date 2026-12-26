@@ -151,18 +151,13 @@ fn the_first_run_that_could_not_begin_leaves_no_trace() {
 
 #[test]
 fn the_newest_recent_project_is_chosen_at_the_start() {
-    let newest = TestFolder::new();
-    let older = TestFolder::new();
     let mut settings = UserSettings::default();
-    settings.remember_project(older.path().to_owned());
-    settings.remember_project(newest.path().to_owned());
+    settings.remember_project(PathBuf::from("C:/projects/older"));
+    settings.remember_project(PathBuf::from(PROJECT));
 
-    let office = OfficeState::new(settings.clone());
-    assert_eq!(office.project(), Some(newest.path()));
-
-    settings.remember_project(newest.path().join("gone"));
+    // It is not known yet whether the folder is still there: a disk that does not answer would freeze the window.
     let office = OfficeState::new(settings);
-    assert_eq!(office.project(), None);
+    assert_eq!(office.project(), Some(Path::new(PROJECT)));
     assert_eq!(OfficeState::new(UserSettings::default()).project(), None);
 }
 

@@ -6,6 +6,7 @@ mod desks;
 mod outcome;
 mod panel;
 mod permissions;
+mod project;
 mod run;
 mod team;
 

@@ -85,6 +85,11 @@ impl UserSettings {
         self.recent_projects.truncate(MOST_RECENT_PROJECTS);
     }
 
+    /// The user asked for it. The notice of the project stays accepted.
+    pub fn forget_recent_project(&mut self, project: &Path) {
+        self.recent_projects.retain(|recent| recent != project);
+    }
+
     /// Remembers that the user accepted the notice in this project.
     ///
     /// A path that is not valid Unicode is left out, as in [`remember_project`](Self::remember_project). It

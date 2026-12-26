@@ -1,14 +1,14 @@
 //! Everything that the window knows, without drawing anything: it receives what the core tells and what the
 //! user does, and decides what the screen shows.
 //!
-//! There is no Bevy, egui, thread or clock here: the caller gives `now`. The only thing that it looks at in
-//! the disk is whether the folder of the last project still exists.
+//! There is no Bevy, egui, thread, disk or clock here: the caller gives `now` and what the checks found.
 
 mod checks;
 mod correction;
 mod desks;
 mod notices;
 mod outcome;
+mod project_choice;
 mod requests;
 mod team;
 #[cfg(test)]
@@ -27,7 +27,9 @@ use botbullpen::presentation::Message;
 pub use checks::{CheckOrder, CheckState, ShownProgram, ShownStatus};
 pub use desks::DeskStatus;
 pub(crate) use desks::moment;
+pub use notices::NoticeAction;
 pub use outcome::{ListsState, OutcomeKind, OutcomeView, ShownEvidence, ShownReview};
+pub use project_choice::ProjectChoice;
 
 use self::checks::{Checks, PerAgent};
 use self::correction::{RejectedWork, RunEnd};
@@ -92,6 +94,8 @@ pub enum ResultTab {
 #[derive(Clone, PartialEq, Eq)]
 pub enum StartRefusal {
     NoProject,
+    /// The user is choosing another project, and the run would be in the one of before.
+    ChoosingProject,
     /// Also when what a correction has to change is empty.
     EmptyRequest,
     /// Also while a run is stopping, and after the user confirmed to close the program.
@@ -110,6 +114,7 @@ impl fmt::Debug for StartRefusal {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
             Self::NoProject => "NoProject",
+            Self::ChoosingProject => "ChoosingProject",
             Self::EmptyRequest => "EmptyRequest",
             Self::AlreadyRunning => "AlreadyRunning",
             Self::InvalidTeam(_) => "InvalidTeam",
@@ -177,6 +182,7 @@ pub struct OfficeState {
     /// The projects whose notice was accepted since the program opened.
     informed_now: HashSet<PathBuf>,
     project: Option<Folder>,
+    choice: ProjectChoice,
     /// The text in the bar: a new request, or what a correction has to change.
     request: String,
     phase: Phase,
@@ -209,19 +215,15 @@ pub struct OfficeState {
 }
 
 impl OfficeState {
-    /// The newest recent project is chosen, unless its folder does not exist anymore.
+    /// The newest recent project is chosen. Only the check of its folder tells whether it still exists.
     #[must_use]
     pub fn new(settings: UserSettings) -> Self {
-        let project = settings
-            .recent_projects
-            .first()
-            .filter(|project| project.is_dir())
-            .cloned()
-            .map(Folder::new);
+        let project = settings.recent_projects.first().cloned().map(Folder::new);
         Self {
             settings,
             informed_now: HashSet::new(),
             project,
+            choice: ProjectChoice::Nothing,
             request: String::new(),
             phase: Phase::Idle,
             closing_since: None,
@@ -308,7 +310,7 @@ impl OfficeState {
             rejected,
         });
         self.approvals.clear();
-        self.notices.clear();
+        self.notices.forget_the_ones_of_the_last_run();
         if matches!(self.panel, Panel::Result(_)) {
             self.close_panel();
         }
@@ -318,6 +320,9 @@ impl OfficeState {
     fn check_start(&self) -> Result<PathBuf, StartRefusal> {
         if self.is_running() || self.closing_since.is_some() {
             return Err(StartRefusal::AlreadyRunning);
+        }
+        if !matches!(self.choice, ProjectChoice::Nothing) {
+            return Err(StartRefusal::ChoosingProject);
         }
         let project = self.project().ok_or(StartRefusal::NoProject)?.to_owned();
         if self.request.trim().is_empty() {

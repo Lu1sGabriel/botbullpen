@@ -189,7 +189,7 @@ fn has_problem(state: &CheckState<ShownProgram>) -> bool {
 }
 
 /// Whether the folder surely does not serve. The others may be only of that moment.
-fn is_certain(error: &SnapshotError) -> bool {
+pub(super) fn is_certain(error: &SnapshotError) -> bool {
     match error {
         SnapshotError::FolderNotReadable
         | SnapshotError::NotAGitRepository
@@ -268,9 +268,13 @@ impl OfficeState {
 
     pub fn project_checked(&mut self, order: &CheckOrder, result: Result<(), SnapshotError>) {
         let is_git_missing = result == Err(SnapshotError::GitNotFound);
+        let is_gone = result == Err(SnapshotError::FolderNotReadable);
         let status = ShownStatus::of_project(result);
         if self.checks.project.end(order, status) {
             self.checks.is_git_missing = is_git_missing;
+            if is_gone && let Some(project) = self.project().map(ToOwned::to_owned) {
+                self.tell_about_refused_folder(&project, &SnapshotError::FolderNotReadable);
+            }
         }
     }
 
