@@ -226,7 +226,7 @@ impl PersonLook {
                     Material::Plum,
                     Material::Linen,
                     Material::Mustard,
-                    Material::Charcoal,
+                    Material::Stone,
                     Material::Leather,
                 ],
                 face(Material::Bronze, Material::Raven, HairStyle::Bun),

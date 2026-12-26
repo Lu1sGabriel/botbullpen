@@ -15,7 +15,7 @@
 //! ```
 //!
 //! So the place of a role depends only on the role: who comes or goes never moves the others, and no room is
-//! drawn in front of another one. Inside of every room there is a free lane from the back to the front, and the
+//! drawn in front of another one. The empty corner of the L is of everybody: see [`common_area`](super::common_area). Inside of every room there is a free lane from the back to the front, and the
 //! door is on it. That is why a path is only a few fixed corners, without any search.
 
 use botbullpen::orchestration::Role;
@@ -89,30 +89,37 @@ pub(super) struct Place {
     pub(super) room: RoomKind,
     /// The whole room, or the part of a reviewer in the review room.
     pub(super) area: GridRect,
-    /// The desk is on this tile, with the computer, and on the next one along `y`, with the lamp.
+    /// The desk is on this tile, with the computer, and on the next one along `y`.
     pub(super) desk: Tile,
     pub(super) chair: Tile,
     /// Where who waits stands, with a window to look at. In the review room that is some steps before it: closer, the
     /// desk or the low wall would be in the way.
     pub(super) by_the_window: Tile,
-    /// Where a messenger stops, beside the chair.
+    /// Where a messenger stops, beside the chair or before the desk of the orchestrator.
     pub(super) visitor: Tile,
-    pub(super) decorations: [Option<Tile>; 2],
+    /// Where a messenger looks there.
+    pub(super) visitor_faces: Direction,
+    /// For something tall, with nothing behind it.
+    pub(super) corner: Tile,
+    /// On which tile the lamp of the wall ends.
+    pub(super) lamp: Tile,
     pub(super) window: Window,
     pub(super) doorway: Doorway,
     /// The `x` of the free lane.
     lane: i32,
+    /// The `y` along which who sits goes to the lane.
+    way_from_the_chair: i32,
 }
 
 /// How deep the rooms at the back are, and how wide the review room is. The corridor starts here.
-const ROOM_DEPTH: i32 = 4;
-const CORRIDOR_WIDTH: i32 = 2;
+pub(super) const ROOM_DEPTH: i32 = 4;
+pub(super) const CORRIDOR_WIDTH: i32 = 2;
 /// Wider than the others, because the review room takes the front of its first tiles.
 const ORCHESTRATOR_WIDTH: i32 = 6;
 const IMPLEMENTER_WIDTH: i32 = 5;
 /// The part of each reviewer.
 const REVIEWER_DEPTH: i32 = 4;
-/// The first `x` and `y` after its corner. The office is never smaller than this.
+/// The first `x` and `y` after its corner.
 pub(super) const END_OF_THE_CORNER: i32 = ROOM_DEPTH + CORRIDOR_WIDTH;
 /// Where people walk in the corridor.
 const CORRIDOR_CORNER: Tile = Tile {
@@ -170,7 +177,7 @@ impl GridRect {
 /// Where a role is, whatever the rest of the team.
 pub(super) fn place_of(role: Role) -> Place {
     match role {
-        Role::Orchestrator => private_room(RoomKind::Orchestrator, 0, ORCHESTRATOR_WIDTH),
+        Role::Orchestrator => room_of_the_orchestrator(),
         Role::Implementer(number) => private_room(
             RoomKind::Implementer(number),
             ORCHESTRATOR_WIDTH + IMPLEMENTER_WIDTH * index_of(number),
@@ -183,6 +190,19 @@ pub(super) fn place_of(role: Role) -> Place {
 /// The roles count from 1. The limit only keeps the multiplications above from an overflow.
 fn index_of(number: usize) -> i32 {
     i32::try_from(number.saturating_sub(1)).map_or(i32::MAX / 16, |index| index.min(i32::MAX / 16))
+}
+
+/// Who plans the work receives people: a second desk is between the chair and the door, with two chairs before it. The
+/// computer stays on the one at the wall, where its screen is seen.
+fn room_of_the_orchestrator() -> Place {
+    Place {
+        by_the_window: Tile { x: 3, y: 0 },
+        visitor: Tile { x: 2, y: 3 },
+        visitor_faces: Direction::NorthEast,
+        lamp: Tile { x: 2, y: 0 },
+        way_from_the_chair: ROOM_DEPTH - 1,
+        ..private_room(RoomKind::Orchestrator, 0, ORCHESTRATOR_WIDTH)
+    }
 }
 
 fn private_room(room: RoomKind, x: i32, width: i32) -> Place {
@@ -199,18 +219,17 @@ fn private_room(room: RoomKind, x: i32, width: i32) -> Place {
         chair: Tile { x: x + 1, y: 1 },
         by_the_window: Tile { x: x + 2, y: 0 },
         visitor: Tile { x: x + 2, y: 1 },
-        decorations: [
-            Some(Tile { x, y: 0 }),
-            Some(Tile {
-                x: x + width - 1,
-                y: 0,
-            }),
-        ],
+        visitor_faces: Direction::NorthWest,
+        corner: Tile {
+            x: x + width - 1,
+            y: 0,
+        },
+        lamp: Tile { x: x + 3, y: 0 },
         window: Window {
             tiles: GridRect {
                 x: x + 1,
                 y: 0,
-                width: width - 2,
+                width: width - 1,
                 depth: 1,
             },
             side: Direction::NorthEast,
@@ -223,6 +242,7 @@ fn private_room(room: RoomKind, x: i32, width: i32) -> Place {
             side: Direction::SouthWest,
         },
         lane,
+        way_from_the_chair: 1,
     }
 }
 
@@ -237,10 +257,12 @@ fn review_desk(y: i32) -> Place {
         },
         desk: Tile { x: 0, y: y + 1 },
         chair: Tile { x: 1, y: y + 1 },
-        // Farther than the desk, whose lamp would be behind who stands before it.
+        // Farther than the desk, which would be behind who stands before it.
         by_the_window: Tile { x: 2, y },
         visitor: Tile { x: 2, y: y + 1 },
-        decorations: [Some(Tile { x: 0, y }), None],
+        visitor_faces: Direction::NorthWest,
+        corner: Tile { x: 0, y },
+        lamp: Tile { x: 0, y: y + 2 },
         window: Window {
             tiles: GridRect {
                 x: 0,
@@ -252,6 +274,7 @@ fn review_desk(y: i32) -> Place {
         },
         doorway: REVIEW_DOORWAY,
         lane: ROOM_DEPTH - 1,
+        way_from_the_chair: y + 1,
     }
 }
 
@@ -286,7 +309,7 @@ impl Route {
         let mut way_in = Self::to_the_corridor(to.0, to.1).reversed().0;
         if from.0.room == to.0.room {
             // Only the lane, without going out and in again.
-            corners.truncate(2);
+            corners.truncate(3);
             way_in.drain(..2);
         } else if let (Some(out), Some(into)) = (corners.last(), way_in.first())
             && out.x != into.x
@@ -298,13 +321,19 @@ impl Route {
         Self(corners)
     }
 
-    /// Always four corners, some of them maybe equal: the tile, the lane, the door and the corridor.
+    /// Always five corners, some of them maybe equal: the tile, the way to the lane, the lane, the door and the corridor.
     pub(super) fn to_the_corridor(place: &Place, from: Tile) -> Self {
         let Doorway { inside, side } = place.doorway;
         let on_the_lane = |y| Tile { x: place.lane, y };
+        let way = if from == place.chair {
+            place.way_from_the_chair
+        } else {
+            from.y
+        };
         Self(vec![
             from,
-            on_the_lane(from.y),
+            Tile { y: way, ..from },
+            on_the_lane(way),
             on_the_lane(inside.y),
             inside.next_to(side),
         ])

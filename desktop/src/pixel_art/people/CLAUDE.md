@@ -18,4 +18,6 @@ Para uma pose nova ser só alguns pontos e valer para todos, com qualquer cabelo
   e a luz é calculada depois dele.
 - O que fica sobre o rosto (barba, óculos) entra por `on_the_face`, sem linha em volta: a linha já cobriu os olhos.
 - `Worried`, `Focused` e `Asleep` têm os olhos uma linha mais abaixo. Barba e óculos têm uma grade para eles.
+- Quem senta é desenhado em duas partes: as pernas que passam por baixo do assento (`below`) e o corpo. O contorno vem no fim,
+  em volta do corpo inteiro: não há linha entre a camisa e a calça.
 - Toda imagem tem o mesmo tamanho e `anchor`. Um teste falha se um desenho encosta na borda.

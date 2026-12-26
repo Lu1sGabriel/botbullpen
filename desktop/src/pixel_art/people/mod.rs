@@ -12,10 +12,31 @@ use self::looks::PersonLook;
 use self::stances::{Arms, Held, Legs, Mood, Stance};
 use super::canvas::{Canvas, PixelImage};
 use super::palette::{Ink, Material, Tone};
+use super::seats::{HALF_SEAT, SEAT_HEIGHT};
 use crate::office_life::{Direction, Pose};
 
 /// Relative to the center of the tile, or to the body.
 type Point = (i32, i32);
+
+/// How far from the middle of the chair the middle of each leg is.
+const SIDE: i32 = 2;
+/// From the middle of the chair to the knee. The leg bends right after the edge of the seat.
+const KNEE: i32 = 8;
+/// How high the middle of a thigh is. Its lower side is on the seat.
+const THIGH: i32 = SEAT_HEIGHT + 2;
+/// The last row of the shirt, from the place of the body. The trousers start right below it.
+const HEM: i32 = -14;
+
+const BODY_OF_A_SLEEPER: Point = (2, 2);
+const FEET_OF_A_SLEEPER: [i32; 2] = [KNEE + 3; 2];
+
+/// The two pictures of somebody. Who stands has nothing in the first one.
+#[derive(Debug, Clone)]
+pub struct PersonPicture {
+    /// The legs of somebody who sits with the back to who looks at the screen: the seat is over them.
+    pub below_the_seat: PixelImage,
+    pub body: PixelImage,
+}
 
 /// How high the top of the head is, over the floor. The point of a balloon goes there.
 #[must_use]
@@ -30,8 +51,12 @@ pub fn height_of_head(pose: Pose) -> i32 {
 
 /// Every image of a person has the same size and anchor.
 #[must_use]
-pub fn person(role: Role, pose: Pose, facing: Direction, frame: u8) -> PixelImage {
-    draw(role, pose, facing, frame).canvas.into_image()
+pub fn person(role: Role, pose: Pose, facing: Direction, frame: u8) -> PersonPicture {
+    let Drawing { canvas, below, .. } = draw(role, pose, facing, frame);
+    PersonPicture {
+        below_the_seat: below.into_image(),
+        body: canvas.into_image(),
+    }
 }
 
 /// The light of the screen on who types, for when it is dark. It goes right over the image of the person, without the
@@ -70,8 +95,10 @@ pub fn screen_light_on_person(role: Role, frame: u8) -> PixelImage {
 }
 
 fn draw(role: Role, pose: Pose, facing: Direction, frame: u8) -> Drawing {
+    let empty = Canvas::new(64, 68, (32, 55));
     let mut drawing = Drawing {
-        canvas: Canvas::new(48, 64, (24, 53)),
+        below: empty.another(),
+        canvas: empty,
         look: PersonLook::of(role),
         // The grids look to the south east, or to the north west.
         is_mirrored: matches!(facing, Direction::SouthWest | Direction::NorthEast),
@@ -90,6 +117,8 @@ fn draw(role: Role, pose: Pose, facing: Direction, frame: u8) -> Drawing {
 
 struct Drawing {
     canvas: Canvas,
+    /// What the seat of the chair covers.
+    below: Canvas,
     look: PersonLook,
     is_mirrored: bool,
 }
@@ -109,8 +138,7 @@ impl Drawing {
         }
         self.torso(view, stance.body);
         if let Legs::Seated { feet } = stance.legs {
-            self.seated_leg((3, -7), feet[1]);
-            self.seated_leg((-4, -5), feet[0]);
+            self.seated_legs(view, stance.body, feet);
         }
         let head = (stance.body.0 + stance.head.0, stance.body.1 + stance.head.1);
         let is_arm_below = stance.arms == Arms::BehindTheHead
@@ -128,7 +156,7 @@ impl Drawing {
         if stance.arms == Arms::OverTheHead {
             self.arm(stance.far_arm, stance.body);
         }
-        self.canvas.outline();
+        self.outline();
         if stance.mood == Mood::Worried {
             self.loose(&SWEAT, (head.0 + 8, head.1 - 33));
         }
@@ -143,27 +171,54 @@ impl Drawing {
     /// Bent over the desk, with the head on the arms and the face to who looks at the screen: closed eyes tell more
     /// than the back of a head.
     fn sleeper(&mut self, frame: u8) {
-        let breath = -i32::from(frame % 2);
-        let mut back = self.canvas.another();
-        self.grid(&mut back, BENT_BACK, (-8, -20 + breath));
-        self.add(&back);
+        self.bent_back(frame);
+        self.seated_legs(View::Back, BODY_OF_A_SLEEPER, FEET_OF_A_SLEEPER);
         self.arm([(-9, -17), (-16, -14), (-20, -17)], (0, 0));
         // The face is drawn in the mirror, so the place is too.
         self.is_mirrored = true;
         self.head(View::Front, (9, 10), Mood::Asleep);
         self.is_mirrored = false;
-        self.arm([(-4, -14), (-10, -11), (-16, -13)], (0, 0));
+        self.arm([(-4, -16), (-10, -13), (-16, -14)], (0, 0));
+        self.outline();
+    }
+
+    /// Around both parts, but never between a thigh and its shin: a line there cuts the leg at the knee.
+    fn outline(&mut self) {
         self.canvas.outline();
+        self.below.outline();
+        for (x, y) in self.canvas.positions() {
+            let is_line_of_the_leg = self
+                .canvas
+                .get(x, y)
+                .is_some_and(|ink| ink.tone == Tone::Line && ink.material == self.look.pants);
+            let has_the_shin = self
+                .below
+                .get(x, y)
+                .is_some_and(|ink| ink.tone != Tone::Line);
+            if is_line_of_the_leg && has_the_shin {
+                self.canvas.clear(x, y);
+            }
+        }
+    }
+
+    fn bent_back(&mut self, frame: u8) {
+        let breath = -i32::from(frame % 2);
+        let mut back = self.canvas.another();
+        self.grid(&mut back, BENT_BACK, (-7, -21 + breath));
+        self.add(&back);
     }
 
     fn add(&mut self, layer: &Canvas) {
-        let mut layer = if self.is_mirrored {
-            layer.mirrored()
-        } else {
-            layer.clone()
-        };
-        layer.light_from_upper_left();
+        let mut layer = layer.clone();
+        self.mirror_and_light(&mut layer);
         self.canvas.put(&layer, true);
+    }
+
+    fn mirror_and_light(&self, layer: &mut Canvas) {
+        if self.is_mirrored {
+            *layer = layer.mirrored();
+        }
+        layer.light_from_upper_left();
     }
 
     fn grid(&self, layer: &mut Canvas, rows: &[&str], at: Point) {
@@ -181,19 +236,55 @@ impl Drawing {
         self.add(&leg);
     }
 
-    /// To the front until the knee, and then down.
-    fn seated_leg(&mut self, hip: Point, foot: Point) {
-        let mut leg = self.canvas.another();
-        let pants = self.look.pants.base();
-        let knee = (foot.0 - 1, hip.1 + 3);
-        for x in hip.0..knee.0 + 4 {
-            let y = hip.1 + (x - hip.0) / 2;
-            leg.fill(x, y.min(knee.1) - 2, 1, 5, pants);
+    /// Both legs come out of one hip, right below the shirt: the thighs lie on the seat, the knees bend at its edge and
+    /// the feet are on the floor. The farther one is in the shadow of the other, and that is all that separates them: a
+    /// line there, or at the hip, looks like a cut.
+    fn seated_legs(&mut self, view: View, body: Point, [near, far]: [i32; 2]) {
+        let pants = self.look.pants;
+        let mut thighs = self.canvas.another();
+        let mut shins = self.canvas.another();
+        for (side, foot, ink) in [(-SIDE, far, pants.shade()), (SIDE, near, pants.base())] {
+            self.seated_leg((&mut thighs, &mut shins), view, (side, foot), ink);
         }
-        leg.fill(knee.0, knee.1, 4, (foot.1 - knee.1).max(1), pants);
-        let (rows, dx) = View::Front.shoe();
-        self.grid(&mut leg, rows, (foot.0 - 1 + dx, foot.1 - 2));
-        self.add(&leg);
+        self.mirror_and_light(&mut thighs);
+        self.mirror_and_light(&mut shins);
+        for (x, y) in self.canvas.positions() {
+            let is_over_the_shirt = self
+                .canvas
+                .get(x, y)
+                .is_some_and(|ink| ink.material != pants);
+            // Who is seen from the back has the thighs before the body, and they rise on the screen.
+            let is_above_the_hip = view == View::Front && y <= body.1 + HEM;
+            if is_over_the_shirt && view == View::Back || is_above_the_hip {
+                thighs.clear(x, y);
+            }
+        }
+        if view == View::Front {
+            self.canvas.put(&shins, false);
+        } else {
+            self.below.put(&shins, false);
+        }
+        self.canvas.put(&thighs, false);
+    }
+
+    /// The foot is `foot` units before the middle of the chair, and `side` is from the middle to the lower left.
+    fn seated_leg(
+        &self,
+        (thighs, shins): (&mut Canvas, &mut Canvas),
+        view: View,
+        (side, foot): (i32, i32),
+        ink: Ink,
+    ) {
+        let (thigh, shin) = bones(view, side, foot);
+        for (x, y) in thigh {
+            thighs.fill(x - 2, y - 1, 4, 4, ink);
+        }
+        for (x, y) in &shin {
+            shins.fill(x - 2, *y, 4, 1, ink);
+        }
+        let ground = on_the_chair(view, side, foot, 0);
+        let (rows, dx) = view.shoe();
+        self.grid(shins, rows, (ground.0 - 2 + dx, ground.1 - 2));
     }
 
     fn arm(&mut self, [shoulder, elbow, hand]: [Point; 3], (x, y): Point) {
@@ -302,6 +393,30 @@ impl Drawing {
     }
 }
 
+/// Where a point over the floor is on the picture: that far before the middle of the chair, and to the lower left of it.
+fn on_the_chair(view: View, side: i32, forward: i32, h: i32) -> Point {
+    match view {
+        View::Front => (forward - side, (forward + side).div_euclid(2) - h),
+        View::Back => (-forward - side - 1, (side - forward).div_euclid(2) - h),
+    }
+}
+
+/// The middle of a thigh, from the hip to the knee, and of its shin, from the knee to the floor.
+fn bones(view: View, side: i32, foot: i32) -> (Vec<Point>, Vec<Point>) {
+    // Who types has the knees below the desk.
+    let knee = if view == View::Back { KNEE + 2 } else { KNEE };
+    let thigh = (-HALF_SEAT / 2..=knee).map(|forward| on_the_chair(view, side, forward, THIGH));
+    let (bend, ground) = (
+        on_the_chair(view, side, knee, THIGH),
+        on_the_chair(view, side, foot, 0),
+    );
+    let shin = (bend.1..=ground.1).map(|y| {
+        let x = bend.0 + (ground.0 - bend.0) * (y - bend.1) / (ground.1 - bend.1).max(1);
+        (x, y)
+    });
+    (thigh.collect(), shin.collect())
+}
+
 /// A round pen of three pixels, from one point to the other.
 fn line(canvas: &mut Canvas, from: Point, to: Point, ink: Ink) {
     let steps = (to.0 - from.0).abs().max((to.1 - from.1).abs()).max(1);
@@ -330,11 +445,184 @@ mod tests {
     fn head_of(look: PersonLook, mood: Mood) -> Canvas {
         let mut drawing = Drawing {
             canvas: Canvas::new(48, 64, (24, 53)),
+            below: Canvas::new(48, 64, (24, 53)),
             look,
             is_mirrored: false,
         };
         drawing.head(View::Front, (0, 0), mood);
         drawing.canvas
+    }
+
+    /// The body and the legs of who sits, without the arms, which may be over them. What the seat covers is there too.
+    struct Seated {
+        shape: Canvas,
+        view: View,
+        body: Point,
+        feet: [i32; 2],
+        look: PersonLook,
+        is_mirrored: bool,
+    }
+
+    impl Seated {
+        fn of(role: Role, pose: Pose, facing: Direction, frame: u8) -> Self {
+            let empty = Canvas::new(64, 68, (32, 55));
+            let mut drawing = Drawing {
+                below: empty.another(),
+                canvas: empty,
+                look: PersonLook::of(role),
+                is_mirrored: matches!(facing, Direction::SouthWest | Direction::NorthEast),
+            };
+            let view = match facing {
+                Direction::NorthWest | Direction::NorthEast => View::Back,
+                Direction::SouthEast | Direction::SouthWest => View::Front,
+            };
+            let (body, feet) = if pose == Pose::Sleeping {
+                drawing.bent_back(frame);
+                (BODY_OF_A_SLEEPER, FEET_OF_A_SLEEPER)
+            } else {
+                let stance = Stance::of(pose, view, frame);
+                drawing.torso(view, stance.body);
+                let Legs::Seated { feet } = stance.legs else {
+                    panic!("{pose:?} has no legs on a chair");
+                };
+                (stance.body, feet)
+            };
+            drawing.seated_legs(view, body, feet);
+            drawing.outline();
+            let mut shape = drawing.below.another();
+            shape.put(&drawing.below, false);
+            shape.put(&drawing.canvas, false);
+            Self {
+                shape,
+                view,
+                body,
+                feet,
+                look: drawing.look,
+                is_mirrored: drawing.is_mirrored,
+            }
+        }
+
+        fn get(&self, (x, y): Point) -> Option<Ink> {
+            let x = if self.is_mirrored { -x - 1 } else { x };
+            self.shape.get(x, y)
+        }
+
+        /// `None` also for the line around something.
+        fn inside(&self, at: Point) -> Option<Material> {
+            let ink = self.get(at).filter(|ink| ink.tone != Tone::Line)?;
+            Some(ink.material)
+        }
+
+        fn legs(&self) -> [(i32, i32); 2] {
+            [(SIDE, self.feet[0]), (-SIDE, self.feet[1])]
+        }
+    }
+
+    fn everybody_who_sits() -> impl Iterator<Item = (String, Seated)> {
+        let team = std::iter::once(Role::Orchestrator)
+            .chain((1..=7).flat_map(|number| [Role::Implementer(number), Role::Reviewer(number)]));
+        team.flat_map(|role| {
+            let poses = Pose::ALL.into_iter().filter(|pose| pose.is_seated());
+            poses.flat_map(move |pose| {
+                pose.directions().iter().flat_map(move |facing| {
+                    (0..pose.frames()).map(move |frame| {
+                        let name = format!("{role:?} {pose:?} {facing:?} {frame}");
+                        (name, Seated::of(role, pose, *facing, frame))
+                    })
+                })
+            })
+        })
+    }
+
+    /// The body, the hip, the thigh, the shin and the shoe are one shape, for each of the two legs: no line and no hole
+    /// is on the way from the shirt to the floor.
+    #[test]
+    fn both_legs_of_who_sits_are_joined_to_the_body() {
+        for (name, seated) in everybody_who_sits() {
+            for (side, foot) in seated.legs() {
+                let (thigh, shin) = bones(seated.view, side, foot);
+                // From the last rows of the shirt (who sleeps breathes) down to the hip, and then along the bones.
+                let hip = thigh[0];
+                let from_the_shirt: Vec<_> = (seated.body.1 + HEM - 1..hip.1)
+                    .map(|y| (hip.0, y))
+                    .collect();
+                let materials: Vec<_> = from_the_shirt
+                    .iter()
+                    .chain(&thigh)
+                    .chain(&shin)
+                    .map(|at| {
+                        let material = seated.inside(*at);
+                        material.unwrap_or_else(|| panic!("{name}, leg {side}: cut at {at:?}"))
+                    })
+                    .collect();
+                let pants = seated.look.pants;
+                assert_ne!(materials[0], pants, "{name}, leg {side}: above the hem");
+                assert!(materials.contains(&pants), "{name}, leg {side}");
+                assert_ne!(
+                    materials.last(),
+                    Some(&pants),
+                    "{name}, leg {side}: no shoe"
+                );
+                // One after the other, and never back. From the back, the body is before a part of the thigh.
+                let changes = materials.windows(2).filter(|pair| pair[0] != pair[1]);
+                let of_the_trousers = changes.filter(|pair| pair.contains(&pants)).count();
+                assert!(
+                    of_the_trousers == 2 || seated.view == View::Back,
+                    "{name}, leg {side}: {materials:?}"
+                );
+            }
+        }
+    }
+
+    /// The two thighs start at the same height, right below the shirt.
+    #[test]
+    fn the_trousers_start_right_below_the_shirt() {
+        for (name, seated) in everybody_who_sits() {
+            if seated.view == View::Back {
+                continue;
+            }
+            let hem = seated.body.1 + HEM;
+            let pants = seated.look.pants;
+            for (side, _) in seated.legs() {
+                let x = seated.body.0 - side;
+                let above = seated.inside((x, hem));
+                assert!(
+                    above.is_some_and(|above| above != pants),
+                    "{name}: {above:?}"
+                );
+                assert_eq!(
+                    seated.inside((x, hem + 1)),
+                    Some(pants),
+                    "{name}, leg {side}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn who_sits_has_the_hips_on_the_seat_and_the_feet_on_the_floor() {
+        for (name, seated) in everybody_who_sits() {
+            for (side, foot) in seated.legs() {
+                // Right over the top of the seat, before the body.
+                let (x, y) = on_the_chair(seated.view, side, HALF_SEAT - 1, SEAT_HEIGHT);
+                let pants = Some(seated.look.pants);
+                assert_eq!(
+                    seated.inside((x, y)),
+                    pants,
+                    "{name}: the thigh is in the air"
+                );
+                let (x, y) = on_the_chair(seated.view, side, foot, 0);
+                assert!(
+                    seated.get((x, y)).is_some(),
+                    "{name}: the foot is in the air"
+                );
+                // The point of a shoe is before the foot.
+                assert!(
+                    seated.get((x, y + 6)).is_none(),
+                    "{name}: the foot is in the floor"
+                );
+            }
+        }
     }
 
     /// Not even its line, or the person seems to wear a mask.
