@@ -19,4 +19,6 @@ Para entregar o programa a quem não tem o Rust. As alternativas estão no ADR 0
 - Os dois arquivos têm BOM: sem ele, o PowerShell 5 lê errado os acentos.
 - Para testar, compile com `/DTestSettingsFolder=<pasta>`: não cria atalho e não toca nas configurações de verdade. Instale em
   uma pasta temporária (`/DIR=`), e não abra o programa.
+- O texto de costume do Inno Setup em português usa "pra" e "Aonde". `[Messages]` troca os que aparecem no nosso instalador. Página nova?
+  Confira se o texto dela também precisa.
 - Mudou uma página ou um aviso? Olhe no claro e no escuro.

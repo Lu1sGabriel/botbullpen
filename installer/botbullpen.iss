@@ -58,6 +58,24 @@ Name: "ptbr"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
 [Messages]
 ; The usual text asks to close every other program, and this one does not need it.
 WelcomeLabel2=O [name/ver] vai ser instalado só para você, sem pedir senha de administrador.%n%nEle trabalha com o Git e com os agentes do seu computador, como o Claude Code e o Gemini. Se faltar algum, o programa mostra quando abrir.
+; The usual texts with "Onde" and "para", as in the program. Only the ones of pages and dialogs that this installer shows.
+ExitSetupMessage=A Instalação não está completa. Se você sair agora o programa não será instalado.%n%nVocê pode executar o instalador novamente outra hora para completar a instalação.%n%nSair do instalador?
+ClickNext=Clique em Avançar para continuar ou em Cancelar para sair do instalador.
+SelectDirDesc=Onde o [name] deve ser instalado?
+SelectDirBrowseLabel=Para continuar clique em Avançar. Se você gostaria de selecionar uma pasta diferente, clique em Procurar.
+DiskSpaceWarning=O instalador requer pelo menos %1 KB de espaço livre para instalar mas o drive selecionado só tem %2 KB disponíveis.%n%nVocê quer continuar de qualquer maneira?
+WizardReady=Pronto para Instalar
+ReadyLabel1=O instalador está agora pronto para começar a instalar o [name] no seu computador.
+ReadyLabel2a=Clique em Instalar para continuar com a instalação ou clique em Voltar se você quer revisar ou mudar quaisquer configurações.
+ReadyLabel2b=Clique em Instalar para continuar com a instalação.
+WizardPreparing=Preparando para Instalar
+PreparingDesc=O instalador está se preparando para instalar o [name] no seu computador.
+PreviousInstallNotCompleted=A instalação/remoção de um programa anterior não foi completada. Você precisará reiniciar o computador para completar essa instalação.%n%nApós reiniciar seu computador execute o instalador novamente para completar a instalação do [name].
+CannotContinue=O instalador não pode continuar. Por favor clique em Cancelar para sair.
+ClickFinish=Clique em Concluir para sair do Instalador.
+FinishedRestartLabel=Para completar a instalação do [name], o instalador deve reiniciar seu computador. Você gostaria de reiniciar agora?
+FinishedRestartMessage=Para completar a instalação do [name], o instalador deve reiniciar seu computador.%n%nVocê gostaria de reiniciar agora?
+UninstalledAndNeedsRestart=Para completar a desinstalação do %1, seu computador deve ser reiniciado.%n%nVocê gostaria de reiniciar agora?
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
