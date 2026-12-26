@@ -27,6 +27,7 @@ use super::living_office::{IsMinimized, LivingOffice};
 use super::window_rules::{
     Dialog, MOST_EVENTS_IN_A_FRAME, OpenDialog, Runner, UserAction, add_office,
 };
+use super::zoom_that_fits_the_window::zoom_with_the_keyboard;
 use super::*;
 use crate::messages::Entry;
 use crate::office_life::FRAME;
@@ -320,7 +321,9 @@ impl DrawnWindow {
         let cover = self.cover;
         let office = self.window.office();
         let mut actions = Vec::new();
+        let size = self.screen.window;
         self.drawn = self.screen.frame(events, |ui, tokens| {
+            zoom_with_the_keyboard(ui.ctx(), size);
             everything(
                 ui,
                 office,

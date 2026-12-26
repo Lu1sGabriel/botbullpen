@@ -466,3 +466,20 @@ fn a_zoom_in_the_middle_of_a_click_on_allow_allows_nothing() {
         assert_eq!(asked.answer(), None);
     }
 }
+
+/// egui learns the new scale one frame after the window, and the limit cannot be of a window that never was so small.
+#[test]
+fn another_scale_of_the_monitor_keeps_the_zoom() {
+    for (size, zoom) in [((1024.0, 640.0), 1.4), ((1280.0, 800.0), 1.7)] {
+        for (before, after) in [(1.5, 1.0), (1.0, 1.5)] {
+            let mut window = WindowWithAMouse::new();
+            window.resize(size.0, size.1, before);
+            window.frames(3);
+            window.zoom_to(zoom);
+            window.resize(size.0, size.1, after);
+            window.frames(5);
+            let kept = window.zoom_factor();
+            assert!((kept - zoom).abs() < 0.01, "{before} to {after}: {kept}");
+        }
+    }
+}

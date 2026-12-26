@@ -4,6 +4,9 @@
 //! begins, so a limit from outside would come one frame late, with "Parar tudo" out of the window. Here the shortcuts are
 //! read by the program, and what egui receives already has the limit.
 
+use bevy::prelude::{Result, Single, Window, With};
+use bevy::window::PrimaryWindow;
+use bevy_egui::EguiContexts;
 use bevy_egui::egui::gui_zoom::kb_shortcuts::{ZOOM_IN, ZOOM_IN_SECONDARY, ZOOM_OUT, ZOOM_RESET};
 use bevy_egui::egui::{Context, Vec2, vec2};
 
@@ -16,7 +19,20 @@ const STEPS: f32 = 10.0;
 const SMALLEST: f32 = 0.2;
 
 /// In every frame, because the window can also get smaller after the zoom.
-pub(super) fn follow_the_keyboard(context: &Context) {
+///
+/// The size comes from Bevy: egui learns a new scale of the monitor and a new size in different frames, and between them
+/// its window is smaller than the real one.
+pub(super) fn follow_the_keyboard(
+    mut contexts: EguiContexts,
+    window: Single<&Window, With<PrimaryWindow>>,
+) -> Result {
+    let size = window.size();
+    zoom_with_the_keyboard(contexts.ctx_mut()?, vec2(size.x, size.y));
+    Ok(())
+}
+
+/// `window` is its size without the zoom.
+pub(super) fn zoom_with_the_keyboard(context: &Context, window: Vec2) {
     context.options_mut(|options| options.zoom_with_keyboard = false);
     let zoom = context.zoom_factor();
     let wanted = context.input_mut(|input| {
@@ -30,14 +46,13 @@ pub(super) fn follow_the_keyboard(context: &Context) {
             zoom
         }
     });
-    let window = context.content_rect().size() * zoom;
     context.set_zoom_factor(wanted.clamp(SMALLEST, largest_zoom(window)));
 }
 
 /// The window without zoom always fits: the program does not let it be smaller than that.
 fn largest_zoom(window: Vec2) -> f32 {
     let fits = (window / LEAST_SPACE).min_elem();
-    // The size comes from a division by the zoom, and 1.3999 is still 1.4.
+    // The size comes from a division by the scale of the monitor, and 1.3999 is still 1.4.
     in_steps(fits + 0.001, f32::floor).max(1.0)
 }
 

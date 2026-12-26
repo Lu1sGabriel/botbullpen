@@ -112,6 +112,7 @@ fn add_drawing(app: &mut App) {
         EguiPrimaryContextPass,
         (
             choose_theme,
+            zoom_that_fits_the_window::follow_the_keyboard,
             mouse_after_zoom::follow_the_size_of_a_point,
             draw_screen,
         )
@@ -274,7 +275,6 @@ fn everything(
     view: &mut OfficeView,
     actions: &mut Vec<UserAction>,
 ) {
-    zoom_that_fits_the_window::follow_the_keyboard(ui.ctx());
     top_bar::top_bar(ui, office, tokens, actions);
     notice_strip::notice_strip(ui, office, tokens, actions);
     request_bar::request_bar(ui, office, tokens, actions);
