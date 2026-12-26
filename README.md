@@ -4,9 +4,8 @@ Programa para orquestrar agentes de IA: um **orquestrador** planeja, um **implem
 projeto e um **revisor** julga o diff. Por padrão, o Claude Code orquestra e implementa e o Gemini
 revisa.
 
-Por enquanto existe o núcleo (a biblioteca), um exemplo de console para testá-lo e o começo da janela, no
-pacote `desktop/`. A janela ainda não deixa escolher o projeto nem mostra o resultado. Para vê-la com
-agentes de demonstração, que não gastam cota: `cargo run -p botbullpen-desktop --example demo`.
+O programa é uma janela com um escritório em pixel art: cada agente é uma pessoa na própria mesa, e você
+acompanha e confere tudo com o mouse. Há também um exemplo de console, usado para testar o núcleo.
 
 ## Requisitos
 
@@ -18,12 +17,82 @@ agentes de demonstração, que não gastam cota: `cargo run -p botbullpen-deskto
 - Git. A pasta do projeto precisa estar em um repositório Git.
 - Rust. A versão certa vem do `rust-toolchain.toml`.
 - Windows. Nos outros sistemas nada foi testado.
-- Um terminal com pelo menos 80 colunas de largura.
+- Para a janela, uma tela com pelo menos 1024x640 (já descontada a escala do Windows) e placa de vídeo que o Bevy
+  aceite. Só foi testada em um computador.
+- Para compilar a janela, tempo e espaço em disco. Do zero, em um computador com 28 threads, a compilação final levou 7
+  minutos e ocupou 1,5 GB; a de desenvolvimento, menos de 2 minutos e 6 GB.
 
 Cada execução gasta cota das suas contas. O pedido, o plano e as mudanças nos arquivos são enviados
 aos serviços dos agentes.
 
-## Como rodar
+## A janela
+
+Na pasta do BotBullpen, no PowerShell:
+
+```powershell
+cargo run --release -p botbullpen-desktop
+```
+
+Não feche o terminal: a janela fecha junto, sem esperar os agentes.
+
+Para experimentar sem gastar cota, com agentes de mentira em uma pasta temporária:
+
+```powershell
+cargo run --release -p botbullpen-desktop --example demo
+```
+
+O que ela mostra e faz:
+
+- **Projeto:** você escolhe a pasta na barra de cima, e os últimos 8 ficam no menu. A pasta precisa estar em um
+  repositório Git.
+- **Conferência:** se o Claude, o Gemini e o Git estão instalados, com versão que serve e com login. Com problema certo,
+  "Começar" não funciona e a tela diz o que fazer. O que não deu para conferir é só um aviso.
+- **Equipe:** o orquestrador, os implementadores e os revisores. Clique em uma pessoa para ver as mensagens dela e mudar
+  o agente, o modelo e as instruções. "+ Mais um" acrescenta alguém.
+- **Pedido:** escreva embaixo e clique em "Começar". No primeiro uso de cada projeto, a janela pergunta antes de enviar.
+- **Pedido de permissão:** a pessoa levanta a mão. Leia o texto até o fim: só então "Permitir" funciona, e só com o mouse.
+  "Negar" funciona sempre, também com o teclado.
+- **Parar tudo:** para os agentes e mostra o resultado.
+- **Resultado:** aprovado, reprovado ou sem revisão, com o que nenhum revisor viu, o que mudou no Git, o diff, o plano, as
+  revisões e o resumo do implementador.
+- **Configurações** (a engrenagem): tema, menos movimento, o caminho do `claude` e do `agy`, e os conectores.
+
+O teclado faz tudo, menos permitir: Tab, Shift+Tab, Enter e Espaço. Ctrl e `+`, `-` ou `0` mudam o zoom.
+
+### Corrigir um trabalho reprovado
+
+No resultado, clique em "Mandar corrigir". A crítica dos revisores aparece embaixo, e você pode mudá-la. Clique em
+"Começar": o implementador corrige, e os revisores veem tudo o que mudou desde o primeiro pedido, também o que você editou
+no meio.
+
+Faça isso antes de fechar o programa, trocar de projeto ou começar outro pedido. Depois, o trabalho reprovado continua nos
+arquivos, mas não dá mais para corrigi-lo por ali, e ele fica fora da próxima revisão.
+
+### Onde ficam as configurações e as falhas
+
+Em `%APPDATA%\BotBullpen`:
+
+- `settings.json`: as suas escolhas. Nunca tem pedido, texto de agente nem senha. Um arquivo estragado é guardado como
+  `settings.broken.json`, e a janela avisa.
+- `botbullpen.log`: quando o programa abriu e onde ele falhou, sem o texto da falha.
+
+### Limites da janela
+
+- Linux e macOS não foram testados. No macOS, a escolha da pasta não deve funcionar: a biblioteca (`rfd`) só abre essa
+  janela na thread principal, e o programa a abre em outra.
+- Com duas janelas do programa abertas, valem as configurações da que gravou por último.
+- Um projeto cujo caminho tem caracteres inválidos em Unicode só vale até fechar o programa.
+- O aviso de que um trabalho reprovado ficou fora da revisão se perde quando o programa fecha.
+- "Permitir" fica apagado enquanto a janela está sem o foco. Mas ela não percebe quando está com o foco e coberta por outra.
+- Ela não chama a atenção na barra de tarefas quando um agente pede permissão: olhe a janela de vez em quando.
+- Não foram testados: leitor de tela de verdade, tela de toque, um segundo monitor e a escala do Windows em 150 %.
+
+O roteiro para conferir a janela à mão, com o que já foi testado, está em
+[docs/testes/interface-roteiro.md](docs/testes/interface-roteiro.md).
+
+## O exemplo de console
+
+Precisa de um terminal com pelo menos 80 colunas.
 
 ```text
 cargo run --example run_in_console -- <pasta do projeto> "<pedido>" [--manual]
@@ -58,7 +127,7 @@ cargo run --example run_in_console -- <pasta do projeto> "<pedido>" [--manual]
 - O código de saída é 0 só quando o resultado é "aprovado" ou quando não houve diff, mesmo que essa lista
   não esteja vazia.
 
-### Use `parar`, não Ctrl+C
+### No console, use `parar`, não Ctrl+C
 
 Ctrl+C fecha o programa na hora: não há resultado e o `verdict.txt` não é gravado. No Windows, os
 agentes e o que eles iniciaram terminam junto, mesmo quando o programa é encerrado à força (medido com
@@ -72,16 +141,17 @@ novo quando inicia.
 
 - **Automático** (padrão): o implementador usa o modo automático do próprio agente, que age sozinho na
   maior parte do tempo e bloqueia ou pergunta o que é arriscado. Nunca pula todas as verificações.
-- **Manual** (`--manual`): o implementador pergunta antes de agir. O que as suas configurações do
+- **Manual** (`--manual` no console): o implementador pergunta antes de agir. O que as suas configurações do
   agente já liberam continua sem pergunta.
 
 O orquestrador e o revisor são sempre só leitura. O modo vale só para o implementador. Servidores MCP
-(conectores) ficam desligados no Claude.
+(conectores) ficam desligados no Claude. Na janela, você pode ligá-los para os implementadores: eles gastam mais cota e
+chegam a serviços externos.
 
 ## Onde fica o registro
 
 Em `.botbullpen/runs/<número>/`, dentro do projeto: `request.txt`, `plan.md`, `changes.diff`,
-`review-1.md` e `verdict.txt`. A pasta se esconde do Git sozinha. O programa mostra o caminho. Os agentes
+`review-1.md` (um por revisor) e `verdict.txt`. Uma correção também tem `correction.txt`. A pasta se esconde do Git sozinha. O programa mostra o caminho. Os agentes
 podem escrever ali, então tudo é gravado de novo no fim. As respostas dos revisores só aparecem ali no fim
 da execução, para um revisor não ler a de outro.
 
@@ -177,7 +247,8 @@ o Claude no papel do Gemini.
 **Onde os programas são procurados:** `claude`, `agy` e `git`, no `PATH` (os dois primeiros, também na pasta
 do instalador), nunca dentro do repositório do projeto nem por um atalho que passe por ele. Vale o
 repositório mais externo: se a sua pasta pessoal inteira for um repositório Git, os programas instalados nela
-não são achados, e este exemplo não tem opção para informar o caminho.
+não são achados. Na janela, você pode informar o caminho do `claude` e do `agy` nas configurações, fora da pasta do
+projeto. O do `git`, não. O exemplo de console não tem essa opção.
 
 **Variáveis de ambiente:** os agentes não recebem as que começam com `CLAUDE`, `ANTHROPIC`, `AI_AGENT` e
 `HERDR`, inclusive `ANTHROPIC_API_KEY`: use o login do próprio `claude`. As exceções são `CLAUDE_CONFIG_DIR` e
@@ -187,7 +258,7 @@ não são achados, e este exemplo não tem opção para informar o caminho.
 
 - No Windows, tudo o que um agente iniciou termina com ele. Nos outros sistemas, um comando que se solta
   sozinho (`cmd &`), ou o que o agente deixou aberto, pode continuar rodando, mudar o projeto depois do
-  "aprovado" e sobreviver ao `parar`.
+  "aprovado" e sobreviver ao `parar` e ao "Parar tudo".
 - Cada execução lê todos os arquivos três vezes e guarda uma cópia de cada vez na pasta temporária do
   sistema, menos dos que passam de 16 MB. As cópias são apagadas no fim; se o programa for encerrado à força,
   na próxima execução. Medido em um computador, sem contar os agentes, com 20 mil arquivos pequenos: de 5 a
@@ -218,8 +289,8 @@ não são achados, e este exemplo não tem opção para informar o caminho.
 ## Dependências
 
 O motivo de cada uma, o que ela traz junto e as alternativas estão em
-[docs/adr/0002-dependencias.md](docs/adr/0002-dependencias.md). As da janela, que ainda está em construção no pacote
-`desktop/` (Bevy, `bevy_egui`, `rfd` e `jiff`), estão em
+[docs/adr/0002-dependencias.md](docs/adr/0002-dependencias.md). As da janela, no pacote `desktop/`
+(Bevy, `bevy_egui`, `rfd` e `jiff`), estão em
 [docs/adr/0003-dependencias-da-interface.md](docs/adr/0003-dependencias-da-interface.md). As do núcleo são:
 
 - `serde`, `serde_json`: o JSON dos protocolos dos agentes.
