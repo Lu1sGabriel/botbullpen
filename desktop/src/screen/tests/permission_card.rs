@@ -19,6 +19,18 @@ pub(super) struct Asked {
 }
 
 impl Asked {
+    pub(super) fn with(tool: &str, details: &str) -> (PermissionRequest, Self) {
+        let (reply, decision) = sync_channel(1);
+        let request = PermissionRequest::new(tool.to_owned(), details.to_owned(), reply);
+        let id = request.id;
+        (request, Self { id, decision })
+    }
+
+    /// `None` while the agent waits.
+    pub(super) fn answer(&self) -> Option<Decision> {
+        self.decision.try_recv().ok()
+    }
+
     #[track_caller]
     fn assert_waits(&self) {
         assert_eq!(self.decision.try_recv(), Err(TryRecvError::Empty));
@@ -45,11 +57,9 @@ fn long_details() -> String {
 impl DrawnWindow {
     /// The agent asks, and nothing is drawn yet.
     fn ask(&mut self, role: Role, tool: &str, details: &str) -> Asked {
-        let (reply, decision) = sync_channel(1);
-        let request = PermissionRequest::new(tool.to_owned(), details.to_owned(), reply);
-        let id = request.id;
+        let (request, asked) = Asked::with(tool, details);
         self.receive(role, AgentEvent::Permission(request));
-        Asked { id, decision }
+        asked
     }
 
     pub(super) fn receive(&mut self, role: Role, event: AgentEvent) {

@@ -14,6 +14,7 @@ mod dialogs;
 mod drawn_screen;
 mod frame_alarm;
 mod living_office;
+mod mouse_after_zoom;
 mod mouse_clicks_on_allow;
 mod notice_strip;
 mod office_map;
@@ -95,14 +96,27 @@ impl Plugin for ScreenPlugin {
         app.add_plugins((bevy_plugins(self.settings.theme), EguiPlugin::default()))
             .insert_resource(only_when_something_happens())
             .insert_resource(tokens(ActualTheme::Light, self.settings.reduce_motion))
-            .add_systems(Startup, add_camera)
-            .add_systems(EguiPrimaryContextPass, (choose_theme, draw_screen).chain());
+            .add_systems(Startup, add_camera);
+        add_drawing(app);
         add_pixel_scene(app);
         let wake = wake_of(app);
         let office = OfficeState::new(self.settings.clone());
         add_living_office(app, wake.clone());
         add_office(app, office, self.agents.clone(), wake);
     }
+}
+
+/// What egui draws in each frame.
+fn add_drawing(app: &mut App) {
+    app.add_systems(
+        EguiPrimaryContextPass,
+        (
+            choose_theme,
+            mouse_after_zoom::follow_the_size_of_a_point,
+            draw_screen,
+        )
+            .chain(),
+    );
 }
 
 fn bevy_plugins(theme: ThemeChoice) -> PluginGroupBuilder {

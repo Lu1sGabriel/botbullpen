@@ -1,6 +1,7 @@
 //! The systems without a window: each update is one frame, and only what winit would do to draw another one
 //! leads to it.
 
+mod mouse_after_zoom;
 mod permission_card;
 mod zoom;
 

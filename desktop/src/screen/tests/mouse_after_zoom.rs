@@ -1,0 +1,401 @@
+//! What a click means after the zoom or the scale of the monitor changed, and the mouse did not move.
+//!
+//! The defect would be in how `bevy_egui` turns the messages of the window into the events of egui, so here its plugin
+//! is the real one, and the messages arrive as `winit` sends them. A place of the mouse is always in pixels of the
+//! monitor: that is what stays the same when everything else changes.
+
+use std::collections::HashMap;
+
+use bevy::a11y::AccessibilityPlugin;
+use bevy::camera::RenderTargetInfo;
+use bevy::input::keyboard::{Key as KeyOfBevy, KeyboardInput};
+use bevy::input::mouse::{MouseButtonInput, MouseScrollUnit, MouseWheel};
+use bevy::input::{ButtonState, InputPlugin};
+use bevy::math::DVec2;
+use bevy::shader::Shader;
+use bevy::window::{CursorMoved, WindowEvent};
+use bevy_egui::{EguiContext, EguiFullOutput, EguiPostUpdateSet};
+
+use super::permission_card::Asked;
+use super::*;
+use crate::permission_queue::LEAST_TIME_ON_SCREEN;
+use crate::screen::drawn_screen::LEAST_WINDOW;
+
+const WHO: Role = Role::Orchestrator;
+const BUTTONS: [&str; 2] = [texts::DENY, texts::ALLOW];
+
+/// What the last frame drew, in pixels of the monitor.
+#[derive(Resource, Default)]
+struct OnTheMonitor(HashMap<&'static str, bevy::math::Rect>);
+
+/// The whole program without a monitor: only what `winit` and the camera of Bevy would do is done here.
+struct WindowWithAMouse {
+    window: TestWindow,
+}
+
+impl WindowWithAMouse {
+    fn new() -> Self {
+        let mut window = TestWindow::new(0);
+        window.office().change_reduce_motion(true);
+        let app = &mut window.app;
+        app.add_plugins((
+            WindowPlugin {
+                primary_window: None,
+                ..WindowPlugin::default()
+            },
+            AssetPlugin::default(),
+            AccessibilityPlugin,
+            InputPlugin,
+        ))
+        .init_asset::<Image>()
+        .init_asset::<Shader>()
+        .add_plugins(EguiPlugin::default())
+        .init_resource::<OnTheMonitor>()
+        .init_resource::<OfficeView>()
+        .insert_resource(tokens(ActualTheme::Light, true))
+        .add_systems(Startup, |mut commands: Commands| {
+            commands.spawn(Camera2d);
+        })
+        .add_systems(
+            PostUpdate,
+            (
+                see.after(EguiPostUpdateSet::EndPass)
+                    .before(EguiPostUpdateSet::ProcessOutput),
+                measure_the_camera.after(EguiPostUpdateSet::PostProcessOutput),
+            ),
+        );
+        add_drawing(app);
+        let mut window = Self { window };
+        window.resize(LEAST_WINDOW.x, LEAST_WINDOW.y, 1.0);
+        window.frames(3);
+        window.window.start();
+        window.frames(2);
+        window
+    }
+
+    fn of_bevy(&mut self) -> Mut<'_, Window> {
+        let window = self.window.window;
+        self.window.app.world_mut().get_mut(window).unwrap()
+    }
+
+    /// The logical size, as in the smallest window, and the scale of the monitor. On Windows both arrive together.
+    fn resize(&mut self, width: f32, height: f32, scale: f32) {
+        let mut window = self.of_bevy();
+        window.resolution.set_scale_factor(scale);
+        window.resolution.set(width, height);
+    }
+
+    fn frames(&mut self, count: usize) {
+        for _ in 0..count {
+            self.window.frame();
+        }
+    }
+
+    /// Both as `winit` does: the message by itself, and then in the order of everything that happened.
+    fn send<M: Message + Clone>(&mut self, message: M, in_order: fn(M) -> WindowEvent) {
+        let world = self.window.app.world_mut();
+        world.write_message(message.clone());
+        world.write_message(in_order(message));
+    }
+
+    /// It draws nothing yet.
+    fn move_to(&mut self, pixel: Vec2) {
+        let window = self.window.window;
+        let mut of_bevy = self.of_bevy();
+        of_bevy.set_physical_cursor_position(Some(DVec2::from(pixel)));
+        let position = pixel / of_bevy.scale_factor();
+        let moved = CursorMoved {
+            window,
+            position,
+            delta: None,
+        };
+        self.send(moved, WindowEvent::CursorMoved);
+    }
+
+    fn button(&mut self, state: ButtonState) {
+        let button = MouseButtonInput {
+            button: MouseButton::Left,
+            state,
+            window: self.window.window,
+        };
+        self.send(button, WindowEvent::MouseButtonInput);
+    }
+
+    /// Without moving the mouse.
+    fn click(&mut self) {
+        self.button(ButtonState::Pressed);
+        self.frames(1);
+        self.button(ButtonState::Released);
+        self.frames(2);
+    }
+
+    fn key(&mut self, logical_key: KeyOfBevy, key_code: KeyCode, state: ButtonState) {
+        let key = KeyboardInput {
+            key_code,
+            logical_key,
+            state,
+            text: None,
+            repeat: false,
+            window: self.window.window,
+        };
+        self.send(key, WindowEvent::KeyboardInput);
+    }
+
+    /// Ctrl and `+` or `-`. It draws nothing yet.
+    fn press_zoom(&mut self, is_larger: bool) {
+        let (letter, code) = if is_larger {
+            ("+", KeyCode::NumpadAdd)
+        } else {
+            ("-", KeyCode::NumpadSubtract)
+        };
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            if state.is_pressed() {
+                self.key(KeyOfBevy::Control, KeyCode::ControlLeft, state);
+            }
+            self.key(KeyOfBevy::Character(letter.into()), code, state);
+        }
+    }
+
+    fn release_control(&mut self) {
+        self.key(
+            KeyOfBevy::Control,
+            KeyCode::ControlLeft,
+            ButtonState::Released,
+        );
+        self.frames(1);
+    }
+
+    fn zoom_to(&mut self, wanted: f32) {
+        for _ in 0..20 {
+            let zoom = self.zoom_factor();
+            if (zoom - wanted).abs() < 0.01 {
+                break;
+            }
+            self.press_zoom(zoom < wanted);
+            self.frames(2);
+        }
+        self.release_control();
+        assert!((self.zoom_factor() - wanted).abs() < 0.01);
+    }
+
+    fn egui(&mut self) -> egui::Context {
+        let world = self.window.app.world_mut();
+        let mut contexts = world.query::<&mut EguiContext>();
+        contexts.single_mut(world).unwrap().get_mut().clone()
+    }
+
+    fn zoom_factor(&mut self) -> f32 {
+        self.egui().zoom_factor()
+    }
+
+    /// Where it is, in pixels of the monitor.
+    #[track_caller]
+    fn place_of(&self, name: &'static str) -> bevy::math::Rect {
+        let places = &self.window.app.world().resource::<OnTheMonitor>().0;
+        *places.get(name).unwrap()
+    }
+
+    fn ask(&mut self) -> Asked {
+        let (request, asked) = Asked::with("Bash", "rm a.txt");
+        self.window
+            .office()
+            .receive(BridgeEvent::Run(RunEvent::Agent {
+                role: WHO,
+                event: AgentEvent::Permission(request),
+            }));
+        self.frames(3);
+        asked
+    }
+
+    fn wait(&mut self) {
+        thread::sleep(LEAST_TIME_ON_SCREEN + Duration::from_millis(20));
+        self.frames(2);
+    }
+
+    fn can_allow(&mut self) -> bool {
+        self.window.can_allow()
+    }
+}
+
+/// `camera_system` needs the renderer. It also runs after the pass of egui.
+fn measure_the_camera(window: Single<&Window>, mut cameras: Query<&mut Camera>) {
+    for mut camera in &mut cameras {
+        camera.computed.target_info = Some(RenderTargetInfo {
+            physical_size: window.physical_size(),
+            scale_factor: window.scale_factor(),
+        });
+    }
+}
+
+fn see(contexts: Query<&EguiFullOutput>, mut seen: ResMut<OnTheMonitor>) {
+    for output in contexts.iter().filter_map(|output| output.0.as_ref()) {
+        let drawn = Drawn::of(output);
+        let pixels = output.pixels_per_point;
+        seen.0.clear();
+        for name in [texts::DENY, texts::ALLOW, texts::STOP_ALL] {
+            // The words of a button, and what is inside of its frame.
+            if let Some(words) = drawn.place_of(name) {
+                let min = Vec2::new(words.min.x, words.min.y) * pixels;
+                let max = Vec2::new(words.max.x, words.max.y) * pixels;
+                seen.0
+                    .insert(name, bevy::math::Rect::from_corners(min, max));
+            }
+        }
+    }
+}
+
+/// The places where the mouse is wrong after the change if its place is not corrected, and the ones where it is right.
+fn places_around_the_buttons(window: &WindowWithAMouse) -> Vec<Vec2> {
+    let [deny, allow] = BUTTONS.map(|name| window.place_of(name));
+    let between = (deny.max + allow.min) / 2.0;
+    vec![
+        deny.center(),
+        allow.center(),
+        Vec2::new(between.x, deny.center().y),
+        Vec2::new(deny.center().x, deny.min.y - 60.0),
+        Vec2::new(allow.center().x, allow.min.y - 60.0),
+    ]
+}
+
+/// The user clicks where a button is now, whatever was there before.
+#[test]
+fn after_a_zoom_a_click_counts_where_the_mouse_is() {
+    for (before, after) in [(1.0, 1.2), (1.2, 1.0), (1.0, 0.8)] {
+        let mut probe = WindowWithAMouse::new();
+        let _asked = probe.ask();
+        probe.zoom_to(after);
+        let places = places_around_the_buttons(&probe);
+        for (index, place) in places.into_iter().enumerate() {
+            let mut window = WindowWithAMouse::new();
+            window.zoom_to(before);
+            let asked = window.ask();
+            window.move_to(place);
+            window.frames(1);
+            window.zoom_to(after);
+            window.wait();
+            assert!(window.can_allow());
+            window.click();
+            let case = format!("{before} to {after}, place {index}");
+            match index {
+                0 => assert_eq!(asked.answer(), Some(Decision::Deny), "{case}"),
+                1 => assert_eq!(asked.answer(), Some(Decision::Allow), "{case}"),
+                _ => assert_eq!(asked.answer(), None, "{case}"),
+            }
+        }
+    }
+}
+
+/// Where the mouse has to be for its old place, in the new measure, to be over "Permitir".
+fn trap(window: &WindowWithAMouse, before: f32, after: f32) -> Vec2 {
+    window.place_of(texts::ALLOW).center() * before / after
+}
+
+#[test]
+fn a_click_outside_of_allow_never_allows_after_a_zoom() {
+    for (before, after) in [(1.0, 1.2), (1.0, 1.1), (1.1, 1.0), (1.0, 0.9)] {
+        let mut probe = WindowWithAMouse::new();
+        let _asked = probe.ask();
+        probe.zoom_to(after);
+        let trap = trap(&probe, before, after);
+
+        let mut window = WindowWithAMouse::new();
+        window.zoom_to(before);
+        let asked = window.ask();
+        window.move_to(trap);
+        window.frames(1);
+        window.zoom_to(after);
+        window.wait();
+        window.click();
+        assert_ne!(
+            asked.answer(),
+            Some(Decision::Allow),
+            "{before} to {after}, at {trap}"
+        );
+    }
+}
+
+/// The monitor of a laptop and one beside it: the window goes to the other one with the keyboard.
+#[test]
+fn after_another_scale_of_the_monitor_a_click_counts_where_the_mouse_is() {
+    for (before, after) in [(1.0, 1.5), (1.5, 1.0)] {
+        let mut probe = WindowWithAMouse::new();
+        probe.resize(LEAST_WINDOW.x, LEAST_WINDOW.y, after);
+        let _asked = probe.ask();
+        for (index, place) in places_around_the_buttons(&probe).into_iter().enumerate() {
+            let mut window = WindowWithAMouse::new();
+            window.resize(LEAST_WINDOW.x, LEAST_WINDOW.y, before);
+            let asked = window.ask();
+            window.move_to(place);
+            window.frames(1);
+            window.resize(LEAST_WINDOW.x, LEAST_WINDOW.y, after);
+            // egui has the right size only in the third one, and then the time of the request starts.
+            window.frames(5);
+            window.wait();
+            assert!(window.can_allow());
+            window.click();
+            let case = format!("{before} to {after}, place {index}");
+            match index {
+                0 => assert_eq!(asked.answer(), Some(Decision::Deny), "{case}"),
+                1 => assert_eq!(asked.answer(), Some(Decision::Allow), "{case}"),
+                _ => assert_eq!(asked.answer(), None, "{case}"),
+            }
+        }
+    }
+}
+
+/// The user saw the buttons before the zoom, so what is judged is where they were.
+#[test]
+fn a_zoom_and_a_click_in_one_frame() {
+    for is_larger in [true, false] {
+        let mut window = WindowWithAMouse::new();
+        let asked = window.ask();
+        window.move_to(window.place_of(texts::DENY).center());
+        window.frames(1);
+        window.press_zoom(is_larger);
+        window.button(ButtonState::Pressed);
+        window.button(ButtonState::Released);
+        window.frames(2);
+        assert_eq!(asked.answer(), Some(Decision::Deny));
+    }
+}
+
+#[test]
+fn stop_all_gets_a_click_after_a_zoom() {
+    for (before, after) in [(1.0, 1.4), (1.4, 1.0)] {
+        let mut probe = WindowWithAMouse::new();
+        probe.zoom_to(after);
+        let stop = probe.place_of(texts::STOP_ALL).center();
+
+        let mut window = WindowWithAMouse::new();
+        window.zoom_to(before);
+        window.move_to(stop);
+        window.frames(1);
+        window.zoom_to(after);
+        window.click();
+        assert_ne!(*window.window.office().phase(), Phase::Running);
+    }
+}
+
+/// The wheel and the color under the mouse have no place of their own: egui uses the last one that it knows.
+#[test]
+fn egui_knows_where_the_mouse_is_after_a_zoom() {
+    let mut window = WindowWithAMouse::new();
+    let place = Vec2::new(700.0, 420.0);
+    window.move_to(place);
+    window.frames(1);
+    window.press_zoom(true);
+    window.frames(3);
+    let wheel = MouseWheel {
+        unit: MouseScrollUnit::Line,
+        x: 0.0,
+        y: -1.0,
+        phase: bevy::input::touch::TouchPhase::Moved,
+        window: window.window.window,
+    };
+    window.send(wheel, WindowEvent::MouseWheel);
+    window.frames(1);
+    let zoom = window.zoom_factor();
+    let known = window.egui().input(|input| input.pointer.latest_pos());
+    let known = known.unwrap() * zoom;
+    assert!((known.x - place.x).abs() < 0.01 && (known.y - place.y).abs() < 0.01);
+}
