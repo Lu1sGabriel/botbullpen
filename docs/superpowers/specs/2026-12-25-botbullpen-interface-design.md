@@ -8,6 +8,10 @@ documento cobre só a etapa 2: a janela com painéis e botões. Os bonecos anima
 O que está marcado com **(proposta)** não foi pedido pelo usuário: foi sugerido na conversa ou definido aqui, e
 pode ser trocado.
 
+**Mudança de 26/12/2026:** a pedido do usuário, os bonecos animados entram já nesta etapa, em pixel art. O escritório
+e o visual seguem o [desenho do escritório em pixel art](2026-12-26-botbullpen-pixel-office-design.md), que vale no
+lugar do que este documento diz sobre eles.
+
 ## Para que serve
 
 Usar o BotBullpen com o mouse, sem terminal, e conferir por conta própria o que cada agente fez. Quem usa é o
