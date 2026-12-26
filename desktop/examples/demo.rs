@@ -16,6 +16,8 @@
 //! - `--panels <folder>`: the same for the panel of a person and the permission requests, and it never allows one;
 //! - `--results <folder>`: the same for the panel of the result and the correction, and it denies every request;
 //! - `--settings <folder>`: the same for the project, the check of the programs and the settings;
+//! - `--introduction`: opens as in the first use, with an invented computer where nothing is really installed;
+//! - `--introduction-pictures <folder>`: goes through the introduction by itself and saves an image of each step;
 //! - `--film <folder>`: plays a whole run by itself, then a larger team and "Parar tudo", saves 8 images for
 //!   each second and closes;
 //! - `--measure`: tells how many frames were drawn in 60 seconds, and closes.
@@ -30,6 +32,7 @@
 mod demo_agents;
 mod demo_film;
 mod demo_screenshots;
+mod demo_setup;
 
 use std::error::Error;
 use std::path::PathBuf;
@@ -86,6 +89,8 @@ struct Options {
     panels: Option<PathBuf>,
     results: Option<PathBuf>,
     settings: Option<PathBuf>,
+    has_introduction: bool,
+    introduction: Option<PathBuf>,
     film: Option<PathBuf>,
     is_measure: bool,
 }
@@ -104,6 +109,14 @@ impl Options {
                 "--with-result" => options.has_result = true,
                 "--minimized" => options.is_minimized = true,
                 "--measure" => options.is_measure = true,
+                "--introduction" => options.has_introduction = true,
+                "--introduction-pictures" => {
+                    let folder = arguments
+                        .next()
+                        .ok_or("--introduction-pictures precisa de uma pasta")?;
+                    options.introduction = Some(folder.into());
+                    options.has_introduction = true;
+                }
                 "--hour" => {
                     let hour = arguments.next().and_then(|hour| hour.parse().ok());
                     options.hour = Some(hour.ok_or("--hour precisa de algo como 21:30")?);
@@ -183,6 +196,11 @@ fn settings(project: &DemoProject, options: &Options) -> UserSettings {
     let mut settings = project.settings();
     settings.theme = options.theme;
     settings.reduce_motion = options.has_less_movement;
+    settings.is_introduction_unfinished = options.has_introduction;
+    if options.has_introduction {
+        // Nobody chose one before the first use.
+        settings.recent_projects.clear();
+    }
     if options.has_large_team {
         let team = &mut settings.team;
         team.implementers = vec![team.implementers[0].clone(); 3];
@@ -203,6 +221,7 @@ fn open_window(options: &Options, project: &DemoProject, agents: AgentFactory) -
         } else {
             demo_agents::checks()
         },
+        setup: demo_setup::invented_setup(),
     });
     if let Some(size) = options.size {
         app.add_systems(
@@ -239,6 +258,9 @@ fn open_window(options: &Options, project: &DemoProject, agents: AgentFactory) -
     }
     if let Some(folder) = &options.settings {
         demo_screenshots::play_settings(&mut app, folder.clone());
+    }
+    if let Some(folder) = &options.introduction {
+        demo_screenshots::play_introduction(&mut app, folder.clone());
     }
     if options.is_measure {
         app.add_systems(Last, count_frames);
