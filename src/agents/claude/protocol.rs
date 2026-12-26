@@ -6,6 +6,7 @@
 use serde_json::{Value, json};
 
 use crate::agents::types::whole_percent;
+use crate::agents::version::is_older_than;
 use crate::agents::{
     AgentAccess, AgentError, AgentMode, AgentTask, Notice, QuotaWindow, ResetTime, WindowKind,
 };
@@ -166,19 +167,13 @@ pub fn parse_claude_message(value: &Value) -> Vec<ClaudeSignal> {
 
 /// Whether the version is [`MINIMUM_VERSION`] or newer. One that cannot be read is not.
 pub(super) fn is_supported_version(version: &str) -> bool {
-    version_numbers(version) >= version_numbers(MINIMUM_VERSION)
+    is_older_than_minimum(version) == Some(false)
 }
 
 /// Whether the version is surely older than [`MINIMUM_VERSION`]. `None` when it cannot be read, and then a
 /// run refuses it too.
 pub(crate) fn is_older_than_minimum(version: &str) -> Option<bool> {
-    version_numbers(version).map(|_| !is_supported_version(version))
-}
-
-/// `None`, which is less than any version, when the text is not three numbers.
-fn version_numbers(version: &str) -> Option<[u64; 3]> {
-    let numbers: Option<Vec<u64>> = version.split('.').map(|part| part.parse().ok()).collect();
-    numbers?.try_into().ok()
+    is_older_than(version, MINIMUM_VERSION)
 }
 
 fn text_of(value: &Value) -> String {

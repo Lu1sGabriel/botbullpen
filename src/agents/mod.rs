@@ -8,8 +8,10 @@ mod json_text;
 mod locate;
 mod process;
 mod program_output;
+mod project_items;
 mod repository;
 mod types;
+mod version;
 
 pub use adapter::{Agent, AgentTask};
 pub(crate) use adapter::{Delivery, deliver};
