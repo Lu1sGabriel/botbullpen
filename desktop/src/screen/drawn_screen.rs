@@ -27,7 +27,7 @@ pub(super) struct Drawn {
     pub(super) cut_texts: Vec<String>,
     /// Each rectangle, such as a button or a panel.
     pub(super) boxes: Vec<Rect>,
-    /// Everything that an accessibility tool finds, by its name.
+    /// Everything that an accessibility tool finds, by its name, or by its words when it is only text.
     pub(super) nodes: Vec<(String, NodeId, Node)>,
 }
 
@@ -116,7 +116,7 @@ impl Drawn {
             .flat_map(|update| &update.nodes)
             .map(|(id, node)| {
                 (
-                    node.label().unwrap_or_default().to_owned(),
+                    node.label().or(node.value()).unwrap_or_default().to_owned(),
                     *id,
                     node.clone(),
                 )

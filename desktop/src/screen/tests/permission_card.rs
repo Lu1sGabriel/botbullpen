@@ -545,6 +545,9 @@ fn a_request_of_one_megabyte_is_whole_and_only_a_part_is_drawn() {
     window.show();
     let letters: usize = window.drawn.texts.iter().map(|(text, _)| text.len()).sum();
     assert!(letters < 5_000, "{letters}");
+    let nodes = window.drawn.nodes.iter();
+    let read: usize = nodes.map(|(words, _, _)| words.len()).sum();
+    assert!(read < 5_000, "{read}");
     window.wait();
     assert!(window.sees("first 0123"));
     assert!(!window.is_enabled());
@@ -794,6 +797,46 @@ fn a_broken_row_and_a_code_are_explained_apart() {
         assert_eq!(window.sees(texts::WHAT_A_BROKEN_ROW_IS), is_broken);
         assert_eq!(window.sees(texts::REQUEST_HAS_CODES), has_codes);
     }
+}
+
+/// It can read what is on the screen, and it can still only deny.
+#[test]
+fn an_accessibility_tool_reads_the_request() {
+    let words = |window: &DrawnWindow| -> Vec<String> {
+        let nodes = window.drawn.nodes.iter();
+        nodes.map(|(words, _, _)| words.clone()).collect()
+    };
+    let mut window = running();
+    let long_line = "word ".repeat(20);
+    let details = format!("{long_line}\n{}", long_details());
+    let asked = window.ask(WHO, "Bash", &details);
+    window.show();
+    let read = words(&window);
+    for expected in [
+        "✋ Orquestrador pede permissão",
+        "O Claude quer usar:",
+        "Bash",
+    ] {
+        assert!(read.iter().any(|words| words == expected), "{expected}");
+    }
+    // As the agent wrote it, without the marks of the screen.
+    let start = format!("{}: {long_line}\nline 1;\nline 2;", texts::REQUEST_DETAILS);
+    let of_the_request = |read: &[String]| {
+        let found = read.iter().find(|words| words.contains(";\nline "));
+        found.cloned().unwrap()
+    };
+    assert!(of_the_request(&read).starts_with(&start));
+    assert!(!of_the_request(&read).contains("line 200;"));
+
+    window.wheel_over("line 1;", -9_000.0);
+    let read = words(&window);
+    assert!(of_the_request(&read).ends_with("line 200;"));
+    assert!(!of_the_request(&read).contains("line 1;"));
+    for (words, _, node) in &window.drawn.nodes {
+        let is_of_the_request = words == "Bash" || words.contains("line 200;");
+        assert!(!is_of_the_request || !node.supports_action(Action::Click));
+    }
+    asked.assert_waits();
 }
 
 /// Such as a window of egui: the user clicks on what is seen.

@@ -11,7 +11,8 @@ use std::time::Instant;
 use bevy_egui::egui::accesskit::Action;
 use bevy_egui::egui::{
     Align2, Color32, Event, FontId, Galley, Id, Key, Label, PointerButton, Pos2, Rect, Response,
-    ScrollArea, Stroke, StrokeKind, TextStyle, Ui, UiBuilder, pos2, vec2,
+    ScrollArea, Sense, Stroke, StrokeKind, TextStyle, Ui, UiBuilder, WidgetInfo, WidgetType, pos2,
+    vec2,
 };
 use botbullpen::agents::{AgentKind, PermissionId};
 use botbullpen::orchestration::Role;
@@ -362,7 +363,9 @@ impl CardParts {
                     text: &row.text,
                     goes_on: row.goes_on,
                 });
-                self.draw_rows(ui, area.shrink(MARGIN_OF_A_BOX), rows, tokens);
+                let text = area.shrink(MARGIN_OF_A_BOX);
+                self.draw_rows(ui, text, rows.clone(), tokens);
+                readable(ui, text, "name", || joined(rows.clone()));
             }
         }
         place.min.y += self.height_of_the_name() + SPACE;
@@ -410,7 +413,11 @@ impl CardParts {
         let rows =
             (first..first + self.visible_rows).filter_map(|index| self.rows.row(request, index));
         let text = area.shrink(MARGIN_OF_A_BOX);
-        self.draw_rows(ui, text, rows, tokens);
+        self.draw_rows(ui, text, rows.clone(), tokens);
+        // Only what is on the screen: the user hears what the others see, and the tree never gets 1 MB.
+        readable(ui, text, "visible rows", || {
+            format!("{}: {}", texts::REQUEST_DETAILS, joined(rows.clone()))
+        });
         let rows_below = count - self.visible_rows - first;
         Seen {
             end_is_visible: rows_below == 0 && ui.clip_rect().contains_rect(text),
@@ -567,6 +574,26 @@ fn draw_title(
 fn words(ui: &mut Ui, position: Pos2, text: &Arc<Galley>) {
     let label = Label::new(Arc::clone(text)).selectable(false);
     ui.put(Rect::from_min_size(position, text.size()), label);
+}
+
+/// Painted words do not exist for an accessibility tool. This gives them to it as text, which has no action: a tool can
+/// read a request and deny it, and never allow it.
+fn readable(ui: &Ui, area: Rect, id: &str, words: impl Fn() -> String) {
+    let response = ui.interact(area, ui.id().with(id), Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, words()));
+}
+
+/// As the agent wrote it: the rows of one line are together again.
+fn joined<'a>(rows: impl Iterator<Item = RowText<'a>>) -> String {
+    let mut text = String::new();
+    for row in rows {
+        text.push_str(row.text);
+        if !row.goes_on {
+            text.push('\n');
+        }
+    }
+    text.truncate(text.trim_end_matches('\n').len());
+    text
 }
 
 /// The same look as every word from outside.
