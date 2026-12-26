@@ -15,6 +15,9 @@ use crate::texts;
 
 /// A longer notice scrolls, so that the office and the request always have their space.
 const MOST_HEIGHT: f32 = 110.0;
+/// While a permission request waits. The decision comes first, and an agent can make a notice as long as it wants: the
+/// whole request has to fit in the smallest window.
+const MOST_HEIGHT_WITH_A_REQUEST: f32 = 70.0;
 
 /// Below the bar at the top, and only when there is a notice.
 pub(super) fn notice_strip(
@@ -29,6 +32,11 @@ pub(super) fn notice_strip(
         (reason, UserAction::ClosePanel)
     } else {
         return;
+    };
+    let most_height = if office.current_request().is_some() {
+        MOST_HEIGHT_WITH_A_REQUEST
+    } else {
+        MOST_HEIGHT
     };
     let frame = Frame::new().fill(tokens.attention).inner_margin(Margin {
         left: 16,
@@ -52,9 +60,9 @@ pub(super) fn notice_strip(
                 ScrollArea::vertical()
                     // Another notice starts from its first line.
                     .id_salt((notice.text(), notice.quote().map(CleanText::as_str)))
-                    .max_height(MOST_HEIGHT)
+                    .max_height(most_height)
                     // The bar has the height of what is in it, so by itself this would stay with only two lines.
-                    .min_scrolled_height(MOST_HEIGHT)
+                    .min_scrolled_height(most_height)
                     .auto_shrink([false, true])
                     .show(ui, |ui| clean_message(ui, notice, tokens));
             });

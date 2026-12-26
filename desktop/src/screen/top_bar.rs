@@ -44,7 +44,7 @@ pub(super) fn top_bar(
             // agents tell about their limits.
             ui.spacing_mut().item_spacing.x = 2.0 * tokens.space;
             let size = vec2(ui.available_width(), HEIGHT);
-            let width_of_the_project = size.x - width_of_the_rest(ui, office, tokens);
+            let width_of_the_project = (size.x - width_of_the_rest(ui, office, tokens)).max(0.0);
             ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
                 project(ui, office, width_of_the_project);
                 mode(ui, office, tokens, actions);

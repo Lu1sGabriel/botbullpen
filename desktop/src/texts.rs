@@ -316,12 +316,29 @@ fn grouped(number: usize) -> String {
     grouped
 }
 
+const DOES_NOT_FIT: &str = "O pedido não cabe na janela.";
+
+/// In the place of a request that has no space, with only what helps now.
+#[must_use]
+pub fn how_to_make_it_fit(has_notice: bool, is_zoomed: bool) -> String {
+    let mut ways = vec!["aumente a janela"];
+    if has_notice {
+        ways.push("feche o aviso do alto");
+    }
+    if is_zoomed {
+        ways.push("diminua o zoom (Ctrl e -)");
+    }
+    let ways = ways.join(" ou ");
+    format!("{DOES_NOT_FIT} Para ver tudo e poder permitir, {ways}.")
+}
+
 /// What the disabled button says about itself. `None` when it is enabled.
 #[must_use]
 pub fn why_not_allow(when: WhenToAllow) -> Option<&'static str> {
     match when {
         WhenToAllow::Now => None,
         WhenToAllow::At(_) => Some("Um instante: o pedido acabou de aparecer."),
+        WhenToAllow::WhenItFits => Some(DOES_NOT_FIT),
         WhenToAllow::AfterItsEnd => Some("Primeiro veja o texto até o fim."),
         WhenToAllow::WhenVisible => {
             Some("A janela precisa estar em uso, sem outra pergunta aberta.")

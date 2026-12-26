@@ -556,17 +556,22 @@ fn a_request_of_one_megabyte_is_whole_and_only_a_part_is_drawn() {
     asked.assert_received(Decision::Allow);
 }
 
+fn with_a_large_team() -> DrawnWindow {
+    let mut window = TestWindow::new(0);
+    window.office().change_reduce_motion(true);
+    for _ in 0..8 {
+        assert!(window.office().add_reviewer());
+        assert!(window.office().add_implementer());
+    }
+    window.start();
+    DrawnWindow::new(window)
+}
+
 /// The smallest window with everything that takes height: a notice, a large team, codes, a long name, the sentence
 /// about Gemini and another request that waits.
 #[test]
 fn the_buttons_and_the_text_are_always_in_the_window() {
-    let mut test_window = TestWindow::new(0);
-    for _ in 0..8 {
-        assert!(test_window.office().add_reviewer());
-        assert!(test_window.office().add_implementer());
-    }
-    test_window.start();
-    let mut window = DrawnWindow::new(test_window);
+    let mut window = with_a_large_team();
     let who = Role::Reviewer(1);
     let gone = window.ask(WHO, "Bash", "x");
     window.show();
@@ -600,35 +605,173 @@ fn the_buttons_and_the_text_are_always_in_the_window() {
     assert!(title.top() > tabs.bottom(), "the title is over the tabs");
 }
 
-/// A row that passes the edge of its box would hide its end.
-#[test]
-fn every_row_fits_in_its_box() {
-    let mut window = running();
-    let _asked = window.ask(WHO, "Bash", &"W".repeat(2_000));
+/// The smallest window with everything that takes height and that an agent can cause: the longest notice, a name of a
+/// tool with two rows, broken rows, codes and the sentence about Gemini.
+fn crowded() -> (DrawnWindow, Asked) {
+    let mut window = with_a_large_team();
+    let gone = window.ask(WHO, &"tool_of_the_notice_".repeat(60), "x");
     window.show();
-    let rows: Vec<Rect> = window
-        .drawn
-        .texts
-        .iter()
-        .filter(|(text, _)| text.starts_with("WWW") || text == texts::BROKEN_ROW)
-        .map(|(_, place)| *place)
-        .collect();
-    assert!(rows.len() > 6);
-    let marks = || {
-        window
-            .drawn
-            .texts
-            .iter()
-            .filter(|(text, _)| text == texts::BROKEN_ROW)
-    };
-    assert!(marks().count() > 3);
-    for (_, mark) in marks() {
-        let is_covered = |row: &&Rect| row.right() > mark.left() + 0.5 && row.width() > 20.0;
-        assert_eq!(rows.iter().find(is_covered), None);
+    window.receive(WHO, AgentEvent::PermissionEnded(gone.id));
+    let tool = "mcp__a_server_with_a_name__and_a_tool_with_a_long_name";
+    let details = format!("echo \u{202e} {}", "word ".repeat(12));
+    let asked = window.ask(Role::Reviewer(1), tool, &details);
+    window.show();
+    (window, asked)
+}
+
+/// What the user has to read before allowing, and the two buttons.
+const PARTS_OF_THE_CARD: [&str; 9] = [
+    "Revisor 1 pede permissão",
+    "O Gemini quer usar:",
+    "mcp__a_server",
+    "echo ",
+    texts::END_OF_THE_REQUEST,
+    texts::REQUEST_HAS_CODES,
+    texts::GEMINI_STOPS_AT_A_DENIAL,
+    texts::ALLOW,
+    texts::DENY,
+];
+
+impl DrawnWindow {
+    fn zoom(&mut self, factor: f32) {
+        self.screen.zoom(factor);
+        self.show();
     }
-    for row in rows {
-        let is_inside = |area: &Rect| area.shrink(4.0).contains_rect(row) && area.width() < 450.0;
-        assert!(window.drawn.boxes.iter().any(is_inside), "{row:?}");
+
+    /// The part of the card that is missing or not whole.
+    fn cut_part(&self) -> Option<&'static str> {
+        let tabs = self.drawn.place_of(texts::MESSAGES).unwrap();
+        PARTS_OF_THE_CARD.into_iter().find(|part| {
+            let is_cut = self.drawn.cut_texts.iter().any(|text| text.contains(part));
+            let place = self.drawn.place_of(part);
+            is_cut || place.is_none_or(|place| place.top() < tabs.bottom())
+        })
+    }
+}
+
+#[test]
+fn the_most_crowded_card_is_whole_in_the_smallest_window() {
+    let (mut window, asked) = crowded();
+    window.wait();
+    assert_eq!(window.cut_part(), None);
+    assert!(window.is_enabled());
+    let allow = window.place_of(texts::ALLOW);
+    window.click_at(allow);
+    asked.assert_received(Decision::Allow);
+}
+
+/// Without the title nobody knows who asks, and without the name of the tool, what for.
+#[test]
+fn a_card_that_does_not_fit_allows_nothing_and_can_be_denied() {
+    for zoom in [1.3, 1.4, 1.6] {
+        let (mut window, asked) = crowded();
+        window.zoom(zoom);
+        window.wait();
+        window.wait();
+        assert!(window.cut_part().is_some(), "{zoom}");
+        assert!(!window.is_enabled(), "{zoom}");
+        let allow = window.place_of(texts::ALLOW);
+        window.click_at(allow);
+        window.frame(vec![primary(allow, true), primary(allow, false)]);
+        asked.assert_waits();
+        assert!(window.sees("O pedido não cabe na janela."), "{zoom}");
+        assert_eq!(
+            window.window.office().when_to_allow(Instant::now()),
+            Some(WhenToAllow::WhenItFits)
+        );
+        let deny = window.place_of(texts::DENY);
+        window.click_at(deny);
+        asked.assert_received(Decision::Deny);
+    }
+}
+
+/// Whatever the zoom is, what can be allowed can be read.
+#[test]
+fn it_is_only_enabled_when_every_part_is_on_the_screen() {
+    let (mut window, _asked) = crowded();
+    let mut enabled = 0;
+    for tenths in 5_u8..=18 {
+        window.zoom(f32::from(tenths) / 10.0);
+        window.wait();
+        assert_eq!(
+            window.is_enabled(),
+            window.cut_part().is_none(),
+            "{tenths}: {:?}",
+            window.cut_part()
+        );
+        enabled += u8::from(window.is_enabled());
+    }
+    assert!((6..14).contains(&enabled), "{enabled}");
+}
+
+/// The queue remembers that the end was seen, and that is not enough. Each change also comes in the middle of a click.
+#[test]
+fn a_card_that_stops_fitting_loses_its_time_and_the_click() {
+    type Change = fn(&mut DrawnWindow);
+    let changes: [(&str, Change, Change, Change); 3] = [
+        (
+            "notice",
+            |window| {
+                window.window.act(UserAction::DismissNotice);
+                window.zoom(1.15);
+            },
+            |window| {
+                // Another agent, whose request nobody saw.
+                let gone = window.ask(WHO, "Bash", "x");
+                window.receive(WHO, AgentEvent::PermissionEnded(gone.id));
+            },
+            |window| window.window.act(UserAction::DismissNotice),
+        ),
+        (
+            "zoom",
+            |_| {},
+            |window| window.screen.zoom(1.6),
+            |window| window.screen.zoom(1.0),
+        ),
+        (
+            "window",
+            |_| {},
+            |window| window.screen.window.y = 380.0,
+            |window| window.screen.window.y = LEAST_WINDOW.y,
+        ),
+    ];
+    for (name, prepare, cut, restore) in changes {
+        let (mut window, asked) = crowded();
+        prepare(&mut window);
+        window.wait();
+        assert!(window.is_enabled(), "{name}");
+        let allow = window.place_of(texts::ALLOW);
+        window.mouse(allow, true);
+        cut(&mut window);
+        // The same frame that cuts it has the end of the click.
+        window.mouse(allow, false);
+        window.show();
+        asked.assert_waits();
+        assert!(!window.is_enabled(), "{name}");
+        assert_eq!(window.sees("diminua o zoom"), name != "window", "{name}");
+        assert!(window.sees("feche o aviso do alto"), "{name}");
+
+        restore(&mut window);
+        window.show();
+        assert!(!window.is_enabled(), "{name}: the time starts again");
+        window.mouse(allow, false);
+        asked.assert_waits();
+        window.wait();
+        assert!(window.is_enabled(), "{name}");
+
+        // The user holds the button while it is cut and until it could be allowed again.
+        window.mouse(allow, true);
+        cut(&mut window);
+        window.show();
+        assert!(window.sees("O pedido não cabe"), "{name}");
+        restore(&mut window);
+        window.show();
+        window.wait();
+        assert!(window.is_enabled(), "{name}");
+        window.mouse(allow, false);
+        asked.assert_waits();
+        window.click_at(allow);
+        asked.assert_received(Decision::Allow);
     }
 }
 
@@ -668,6 +811,38 @@ fn what_is_over_the_button_gets_the_click() {
     window.show();
     window.click_at(allow.center());
     asked.assert_received(Decision::Allow);
+}
+
+/// A row that passes the edge of its box would hide its end.
+#[test]
+fn every_row_fits_in_its_box() {
+    let mut window = running();
+    let _asked = window.ask(WHO, "Bash", &"W".repeat(2_000));
+    window.show();
+    let rows: Vec<Rect> = window
+        .drawn
+        .texts
+        .iter()
+        .filter(|(text, _)| text.starts_with("WWW") || text == texts::BROKEN_ROW)
+        .map(|(_, place)| *place)
+        .collect();
+    assert!(rows.len() > 6);
+    let marks = || {
+        window
+            .drawn
+            .texts
+            .iter()
+            .filter(|(text, _)| text == texts::BROKEN_ROW)
+    };
+    assert!(marks().count() > 3);
+    for (_, mark) in marks() {
+        let is_covered = |row: &&Rect| row.right() > mark.left() + 0.5 && row.width() > 20.0;
+        assert_eq!(rows.iter().find(is_covered), None);
+    }
+    for row in rows {
+        let is_inside = |area: &Rect| area.shrink(4.0).contains_rect(row) && area.width() < 450.0;
+        assert!(window.drawn.boxes.iter().any(is_inside), "{row:?}");
+    }
 }
 
 /// The question comes to the user, but not to what the user is typing.

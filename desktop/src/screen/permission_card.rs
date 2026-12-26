@@ -61,7 +61,14 @@ pub(super) fn card_below_messages(
     let id = request.id;
     let agent = office.assignment_of(role).map(|role| role.agent);
     let parts = CardParts::of(ui, request, agent, office.waiting_requests(), space, tokens);
-    let card = space.with_min_y(space.bottom() - parts.height());
+    let is_whole = parts.fits_in(space, ui.clip_rect().intersect(ui.ctx().content_rect()));
+    let short = (!is_whole).then(|| {
+        let is_zoomed = ui.ctx().zoom_factor() > 1.0;
+        let hint = texts::how_to_make_it_fit(office.notice().is_some(), is_zoomed);
+        ShortCard::of(ui, &parts, hint, space, tokens)
+    });
+    let height = short.as_ref().map_or(parts.height(), ShortCard::height);
+    let card = space.with_min_y(space.bottom() - height);
 
     let above = space.with_max_y(card.top() - tokens.space);
     if above.height() >= LEAST_HEIGHT_OF_THE_MESSAGES {
@@ -81,6 +88,14 @@ pub(super) fn card_below_messages(
     let inputs = last.map_or_else(Vec::new, |last| last.inputs(&ui));
     actions.extend(inputs);
 
+    if let Some(short) = short {
+        // After the inputs of this frame, so a click that ends now finds a request that cannot be allowed.
+        office.request_does_not_fit(id);
+        if short.draw(&mut ui, card, tokens) {
+            actions.push(UserAction::Deny(id));
+        }
+        return;
+    }
     let mut place = parts.draw_top(&mut ui, card, tokens);
     let Some(request) = office.current_request() else {
         return;
@@ -104,6 +119,62 @@ pub(super) fn card_below_messages(
     }
     let allow = allow_place(&mut ui, allow, when, tokens);
     LastCard::keep(&ui, id, allow.rect, when == WhenToAllow::Now);
+}
+
+/// In the place of a card that does not fit. A part of a request could deceive, so it shows nothing of it: only who asks,
+/// what the user can do about it, and the buttons.
+struct ShortCard {
+    /// `None` when there is no space even for it.
+    title: Option<Arc<Galley>>,
+    hint: Arc<Galley>,
+}
+
+impl ShortCard {
+    fn of(ui: &Ui, parts: &CardParts, hint: String, space: Rect, tokens: &Tokens) -> Self {
+        let width = space.width() - 2.0 * (FRAME_WIDTH + MARGIN + SPACE);
+        let font = FontId::proportional(SMALL_TEXT_SIZE);
+        let mut card = Self {
+            title: Some(Arc::clone(&parts.title)),
+            hint: ui
+                .painter()
+                .layout(hint, font, tokens.on_attention, width.max(1.0)),
+        };
+        if card.height() > space.height() {
+            card.title = None;
+        }
+        card
+    }
+
+    fn height(&self) -> f32 {
+        let title = self.title.as_ref().map_or(0.0, height_of_the_title);
+        2.0 * FRAME_WIDTH
+            + title
+            + SPACE
+            + self.hint.size().y
+            + 2.0 * SPACE
+            + BUTTON_HEIGHT
+            + MARGIN
+    }
+
+    /// Tells whether the user denies it.
+    fn draw(&self, ui: &mut Ui, card: Rect, tokens: &Tokens) -> bool {
+        draw_frame(ui, card, tokens);
+        let mut inside = card.shrink(FRAME_WIDTH);
+        if let Some(title) = &self.title {
+            draw_title(ui, inside, title, None, tokens);
+            inside.min.y += height_of_the_title(title);
+        }
+        let mut place = inside.shrink2(vec2(MARGIN, 0.0));
+        place.min.y += SPACE;
+        let band = place.with_max_y(place.top() + self.hint.size().y);
+        ui.painter().rect_filled(band, 0, tokens.attention);
+        words(ui, band.min + vec2(SPACE, 0.0), &self.hint);
+        place.min.y = band.bottom() + 2.0 * SPACE;
+        let [deny, allow] = places_of_the_buttons(place);
+        let is_denied = deny_button(ui, deny, tokens);
+        allow_place(ui, allow, WhenToAllow::WhenItFits, tokens);
+        is_denied
+    }
 }
 
 /// Everything in the card, laid out before anything is drawn: the text of the agent takes what is left, so the buttons
@@ -221,10 +292,18 @@ impl CardParts {
         parts
     }
 
+    /// `visible` is what the user can see of the panel.
+    fn fits_in(&self, space: Rect, visible: Rect) -> bool {
+        // Less than a pixel is only the rounding of the sums.
+        const ROUNDING: f32 = 0.5;
+        let card = space.with_min_y(space.bottom() - self.height());
+        space.expand(ROUNDING).contains_rect(card) && visible.expand(ROUNDING).contains_rect(card)
+    }
+
     fn height(&self) -> f32 {
         let notes: f32 = self.notes.iter().map(|note| note.size().y + SPACE).sum();
         2.0 * FRAME_WIDTH
-            + self.height_of_the_title()
+            + height_of_the_title(&self.title)
             + SPACE
             + self.who.size().y
             + SPACE
@@ -237,10 +316,6 @@ impl CardParts {
             + notes
             + BUTTON_HEIGHT
             + MARGIN
-    }
-
-    fn height_of_the_title(&self) -> f32 {
-        self.title.size().y + 2.0 * SPACE
     }
 
     fn height_of_the_name(&self) -> f32 {
@@ -262,26 +337,14 @@ impl CardParts {
 
     /// Who asks and for which tool. Gives the place of what comes next.
     fn draw_top(&self, ui: &mut Ui, card: Rect, tokens: &Tokens) -> Rect {
-        let colors = FrameColors {
-            outline: tokens.outline,
-            edge: tokens.edge,
-            fill: tokens.panel,
-        };
-        let frame = pixel_frame(ui.painter(), card, colors);
-        ui.painter().add(frame);
+        draw_frame(ui, card, tokens);
         let inside = card.shrink(FRAME_WIDTH);
-        let band = inside.with_max_y(inside.top() + self.height_of_the_title());
-        ui.painter().rect_filled(band, 0, tokens.attention);
+        let queue = self.place_in_the_queue.as_ref();
+        draw_title(ui, inside, &self.title, queue, tokens);
         let mut place = inside
             .shrink2(vec2(MARGIN, 0.0))
             .with_max_y(inside.bottom() - MARGIN);
-        if let Some(queue) = &self.place_in_the_queue {
-            let area = Align2::RIGHT_CENTER.align_size_within_rect(queue.size(), band);
-            words(ui, area.translate(vec2(-MARGIN, 0.0)).min, queue);
-        }
-        place.min.y += SPACE;
-        words(ui, place.min, &self.title);
-        place.min.y = band.bottom() + SPACE;
+        place.min.y += height_of_the_title(&self.title) + SPACE;
         words(ui, place.min, &self.who);
         if let Some(legend) = &self.broken_rows {
             // Above the column of the marks.
@@ -467,6 +530,37 @@ fn cached_rows(ui: &Ui, request: &PendingRequest, columns: usize) -> Arc<Request
     let cached: Cached = Some((key, Arc::clone(&rows)));
     ui.data_mut(|data| data.insert_temp(place, cached));
     rows
+}
+
+fn draw_frame(ui: &Ui, card: Rect, tokens: &Tokens) {
+    let colors = FrameColors {
+        outline: tokens.outline,
+        edge: tokens.edge,
+        fill: tokens.panel,
+    };
+    let frame = pixel_frame(ui.painter(), card, colors);
+    ui.painter().add(frame);
+}
+
+fn height_of_the_title(title: &Arc<Galley>) -> f32 {
+    title.size().y + 2.0 * SPACE
+}
+
+/// The band at the top of the card, with who asks and the place in the queue.
+fn draw_title(
+    ui: &mut Ui,
+    inside: Rect,
+    title: &Arc<Galley>,
+    queue: Option<&Arc<Galley>>,
+    tokens: &Tokens,
+) {
+    let band = inside.with_max_y(inside.top() + height_of_the_title(title));
+    ui.painter().rect_filled(band, 0, tokens.attention);
+    words(ui, band.min + vec2(MARGIN, SPACE), title);
+    if let Some(queue) = queue {
+        let area = Align2::RIGHT_CENTER.align_size_within_rect(queue.size(), band);
+        words(ui, area.translate(vec2(-MARGIN, 0.0)).min, queue);
+    }
 }
 
 /// Words of the program, already laid out.

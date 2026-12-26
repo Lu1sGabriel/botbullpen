@@ -14,6 +14,8 @@ pub(super) const LEAST_WINDOW: Vec2 = Vec2::new(1024.0, 640.0);
 pub(super) struct DrawnScreen {
     context: Context,
     pub(super) tokens: Tokens,
+    /// Without the zoom.
+    pub(super) window: Vec2,
 }
 
 /// What one frame drew.
@@ -21,6 +23,8 @@ pub(super) struct DrawnScreen {
 pub(super) struct Drawn {
     /// Each text, with the part of it that can be seen.
     pub(super) texts: Vec<(String, Rect)>,
+    /// The texts of which some part cannot be seen.
+    pub(super) cut_texts: Vec<String>,
     /// Each rectangle, such as a button or a panel.
     pub(super) boxes: Vec<Rect>,
     /// Everything that an accessibility tool finds, by its name.
@@ -34,7 +38,16 @@ impl DrawnScreen {
         context.enable_accesskit();
         let tokens = tokens(ActualTheme::Light, true);
         context.all_styles_mut(|style| *style = tokens.style());
-        Self { context, tokens }
+        Self {
+            context,
+            tokens,
+            window: LEAST_WINDOW,
+        }
+    }
+
+    /// As Ctrl and `+` do: it counts from the next frame.
+    pub(super) fn zoom(&self, factor: f32) {
+        self.context.set_zoom_factor(factor);
     }
 
     pub(super) fn frame(
@@ -43,7 +56,10 @@ impl DrawnScreen {
         mut draw: impl FnMut(&mut Ui, &Tokens),
     ) -> Drawn {
         let input = RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, LEAST_WINDOW)),
+            screen_rect: Some(Rect::from_min_size(
+                Pos2::ZERO,
+                self.window / self.context.zoom_factor(),
+            )),
             events,
             ..RawInput::default()
         };
@@ -129,7 +145,11 @@ impl Drawn {
                 }
             }
             Shape::Text(text) => {
-                let area = text.visual_bounding_rect().intersect(visible);
+                let whole = text.visual_bounding_rect();
+                let area = whole.intersect(visible);
+                if !visible.expand(0.5).contains_rect(whole) {
+                    self.cut_texts.push(text.galley.text().to_owned());
+                }
                 let cut = if text.galley.elided { "…" } else { "" };
                 self.texts
                     .push((format!("{}{cut}", text.galley.text()), area));

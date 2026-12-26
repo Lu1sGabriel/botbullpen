@@ -54,6 +54,8 @@ pub enum WhenToAllow {
     At(Instant),
     /// The end of its text was not on the screen yet.
     AfterItsEnd,
+    /// Some part of it is out of the screen, also if its end was seen before.
+    WhenItFits,
     /// The user may not be seeing it.
     WhenVisible,
 }
@@ -67,6 +69,8 @@ struct WaitingRequest {
     /// `None` while the user cannot see the request.
     visible_since: Option<Instant>,
     end_was_seen: bool,
+    /// The last frame had no space for all of it.
+    is_cut: bool,
     /// The button of the mouse went down on "Permitir" when that was possible, and is still down.
     is_pressed: bool,
 }
@@ -74,6 +78,7 @@ struct WaitingRequest {
 impl WaitingRequest {
     fn when_to_allow(&self, now: Instant) -> WhenToAllow {
         match self.visible_since {
+            None if self.is_cut => WhenToAllow::WhenItFits,
             None => WhenToAllow::WhenVisible,
             Some(_) if !self.end_was_seen => WhenToAllow::AfterItsEnd,
             Some(since) if has_waited_enough(since, now) => WhenToAllow::Now,
@@ -122,6 +127,7 @@ impl PermissionQueue {
             reply,
             visible_since: None,
             end_was_seen: false,
+            is_cut: false,
             is_pressed: false,
         });
     }
@@ -149,7 +155,7 @@ impl PermissionQueue {
             .any(|request| request.shown.role == role)
     }
 
-    /// Called in every frame that draws the current request. The first one starts its time. It does nothing
+    /// Called in every frame that draws the whole current request. The first one starts its time. It does nothing
     /// between [`hidden`](Self::hidden) and [`visible_again`](Self::visible_again), because a window that
     /// the user does not see may go on drawing.
     ///
@@ -162,6 +168,23 @@ impl PermissionQueue {
         if let Some(current) = self.current_with(id) {
             current.visible_since.get_or_insert(now);
             current.end_was_seen |= end_is_visible;
+            current.is_cut = false;
+        }
+    }
+
+    /// Called instead of [`shown`](Self::shown) in every frame that has no space for the whole request: who asks, the
+    /// tool, the text and the buttons. The window may be small, the zoom large or a notice high.
+    ///
+    /// The request loses its time and its press, as in [`hidden`](Self::hidden), and gets a new time at the next
+    /// [`shown`](Self::shown). That its end was already seen changes nothing here.
+    pub fn does_not_fit(&mut self, id: PermissionId) {
+        if !self.is_visible {
+            return;
+        }
+        if let Some(current) = self.current_with(id) {
+            current.visible_since = None;
+            current.is_cut = true;
+            current.is_pressed = false;
         }
     }
 
@@ -177,6 +200,7 @@ impl PermissionQueue {
         self.is_visible = false;
         if let Some(current) = self.waiting.front_mut() {
             current.visible_since = None;
+            current.is_cut = false;
             current.is_pressed = false;
         }
     }
@@ -399,6 +423,34 @@ mod tests {
         assert!(first.received(Decision::Allow));
         assert!(second.still_waits());
         assert_eq!(current_id(&queue), Some(second.id));
+    }
+
+    /// The memory that the end was seen does not keep it enabled.
+    #[test]
+    fn a_request_that_does_not_fit_loses_its_time_and_its_press() {
+        let mut queue = PermissionQueue::default();
+        let agent = push_request(&mut queue, IMPLEMENTER);
+        let start = Instant::now();
+        let later = start + LEAST_TIME_ON_SCREEN;
+        queue.visible_again();
+        queue.shown(agent.id, true, start);
+        queue.allow_pressed(agent.id, later);
+        queue.does_not_fit(agent.id);
+        assert_eq!(queue.when_to_allow(later), Some(WhenToAllow::WhenItFits));
+
+        queue.shown(agent.id, false, later);
+        let again = later + LEAST_TIME_ON_SCREEN;
+        assert_eq!(queue.when_to_allow(later), Some(WhenToAllow::At(again)));
+        assert!(queue.can_allow(again));
+        // The button was held the whole time.
+        assert_eq!(queue.allow_released(agent.id, again), None);
+        assert!(agent.still_waits());
+
+        // What hides it matters more.
+        queue.does_not_fit(agent.id);
+        queue.hidden();
+        queue.does_not_fit(agent.id);
+        assert_eq!(queue.when_to_allow(again), Some(WhenToAllow::WhenVisible));
     }
 
     #[test]
