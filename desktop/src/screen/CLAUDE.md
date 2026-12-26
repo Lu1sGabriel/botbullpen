@@ -102,6 +102,7 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - O zoom do egui fica desligado (`zoom_with_keyboard`): ele lê o teclado no fim do quadro e guarda o valor novo só para
   ele, então um limite posto por fora chegaria um quadro atrasado. `follow_the_keyboard` lê os mesmos atalhos. O tamanho da
   janela vem do Bevy: na troca de escala do monitor, o do egui fica errado por um quadro, e o zoom cairia sem voltar.
+  Minimizada, a janela tem tamanho 0x0 no Windows: o zoom fica como está e os atalhos não valem.
 - O maior zoom deixa a tela com pelo menos `LEAST_SPACE` (720x450 pontos), e acompanha a janela que diminui. Com esse
   espaço "Parar tudo", "Negar" e a dica do cartão curto cabem inteiros: `tests/zoom.rs` confere em cada quadro. O que
   aumentar a barra de cima ou o cartão curto tem de continuar passando nele.

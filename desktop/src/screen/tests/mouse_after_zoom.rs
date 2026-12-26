@@ -85,6 +85,12 @@ impl WindowWithAMouse {
         window.resolution.set(width, height);
     }
 
+    /// Windows gives this size to a minimized window. The scale stays.
+    fn minimize(&mut self) {
+        self.of_bevy().resolution.set_physical_resolution(0, 0);
+        self.frames(2);
+    }
+
     fn frames(&mut self, count: usize) {
         for _ in 0..count {
             self.window.frame();
@@ -558,5 +564,56 @@ fn another_scale_of_the_monitor_keeps_the_zoom() {
             let kept = window.zoom_factor();
             assert!((kept - zoom).abs() < 0.01, "{before} to {after}: {kept}");
         }
+    }
+}
+
+/// A window without a size has no limit to give, and what the user presses then cannot pass the limit later.
+#[test]
+fn a_minimized_window_keeps_its_zoom() {
+    for zoom in [1.4, 1.7] {
+        for pressed in [None, Some(true), Some(false)] {
+            let mut window = WindowWithAMouse::new();
+            window.resize(1280.0, 800.0, 1.0);
+            window.frames(3);
+            window.zoom_to(zoom);
+            window.minimize();
+            if let Some(is_larger) = pressed {
+                window.press_zoom(is_larger);
+                window.frames(2);
+                window.release_control();
+            }
+            window.resize(1280.0, 800.0, 1.0);
+            for _ in 0..4 {
+                window.frames(1);
+                let kept = window.zoom_factor();
+                assert!((kept - zoom).abs() < 0.01, "{zoom}, {pressed:?}: {kept}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_click_counts_where_the_mouse_is_after_the_window_was_minimized() {
+    for before in [1.0, 1.5] {
+        let mut probe = WindowWithAMouse::new();
+        let _asked = probe.ask();
+        probe.zoom_to(1.2);
+        let place = probe.place_of(texts::DENY).center();
+
+        let mut window = WindowWithAMouse::new();
+        window.resize(LEAST_WINDOW.x, LEAST_WINDOW.y, before);
+        window.frames(5);
+        window.zoom_to(1.2);
+        let asked = window.ask();
+        window.move_to(place);
+        window.frames(1);
+        window.minimize();
+        // It can come back in another monitor.
+        window.of_bevy().resolution.set_scale_factor(1.0);
+        window.frames(2);
+        window.resize(LEAST_WINDOW.x, LEAST_WINDOW.y, 1.0);
+        window.frames(5);
+        window.click();
+        assert_eq!(asked.answer(), Some(Decision::Deny), "{before}");
     }
 }

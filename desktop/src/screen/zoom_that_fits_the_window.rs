@@ -46,6 +46,11 @@ pub(super) fn zoom_with_the_keyboard(context: &Context, window: Vec2) {
             zoom
         }
     });
+    // A minimized window has no size on Windows, so there is no limit to give: the zoom stays, and the shortcuts read
+    // meanwhile do nothing.
+    if window.min_elem() < 1.0 {
+        return;
+    }
     context.set_zoom_factor(wanted.clamp(SMALLEST, largest_zoom(window)));
 }
 
