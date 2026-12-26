@@ -27,7 +27,7 @@ fn draw(stage: &mut Stage, pictures: Vec<PlacedPicture>, origin: (i32, i32)) {
 }
 
 /// Where the center of the tile (0, 0) is, for the office to be in the middle of the picture.
-fn origin_of(scene: &Scene, width: i32) -> (i32, i32) {
+pub fn origin_of(scene: &Scene, width: i32) -> (i32, i32) {
     let GridRect {
         width: tiles_along_x,
         depth: tiles_along_y,

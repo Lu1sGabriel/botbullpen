@@ -34,3 +34,8 @@ serde_json.workspace = true
 
 [lints]
 workspace = true
+
+[[example]]
+name = "package_files"
+# Without it, `cargo test` only builds the example and skips its tests.
+test = true

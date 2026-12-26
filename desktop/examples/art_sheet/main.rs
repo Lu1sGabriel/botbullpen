@@ -40,7 +40,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     ];
     for (name, picture, scale) in pictures {
         let file = folder.join(format!("arte-{name}-{scale}x.png"));
-        png::write(&file, &picture.enlarged(scale))?;
+        let picture = picture.enlarged(scale);
+        png::write(&file, picture.width, &picture.pixels)?;
     }
     Ok(())
 }
