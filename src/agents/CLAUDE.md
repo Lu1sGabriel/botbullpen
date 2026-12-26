@@ -115,6 +115,9 @@ mais um adaptador, sem refazer a sequência.
   conta do usuário e o Git Bash.
 - Caminho configurado que não existe não é trocado por outro programa. Caminho relativo nunca vale, e no
   Windows só `.exe`.
+- Caminho configurado de dentro da pasta do projeto, ou que passe por ela, não é usado (`find_agent_program`): um
+  agente escreve ali. O resto de um repositório de fora continua livre para ele, porque é a saída de quem tem a
+  pasta pessoal inteira em um repositório.
 - `locate_program` só recebe `None` como projeto enquanto nenhum foi escolhido: aí vale qualquer pasta do `PATH`.
 - O repositório da tarefa nunca fornece o programa, nem decide onde ele está: um agente poderia gravar um
   lá, ou trocar uma pasta do `PATH` por um atalho (junção). Cada pasta do caminho e cada alvo de atalho são

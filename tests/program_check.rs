@@ -28,6 +28,8 @@ const SOON: Duration = Duration::from_secs(5);
 /// Invented account data, in every place where a CLI could tell it.
 const ACCOUNT: &str = "someone@example.invalid";
 
+const NOTHING_WAS_ASKED: [&str; 0] = [];
+
 /// A folder with a CLI of its own, whose `check.json` says how it answers each question.
 struct FakeCli {
     folder: TemporaryFolder,
@@ -509,6 +511,30 @@ fn a_missing_program_is_a_problem() {
         let problem = CheckStatus::Problem(AgentError::ProgramNotFound);
         assert_eq!(check, without_quota(None, problem));
     }
+}
+
+/// The agents write in the project, so they would decide what runs with the account of the user. The rest of an outer
+/// repository is free: there, the configured path is the only way to a program.
+#[test]
+fn a_configured_program_inside_the_project_is_not_used() {
+    let cli = claude(&sign_in(true));
+    let inside = |project: &Path| {
+        check_agent(
+            AgentKind::Claude,
+            Some(&cli.program()),
+            Some(project),
+            &CancelToken::new(),
+        )
+    };
+    let missing = without_quota(None, CheckStatus::Problem(AgentError::ProgramNotFound));
+    assert_eq!(inside(cli.folder.path()), missing);
+    assert_eq!(cli.asked(), NOTHING_WAS_ASKED);
+
+    fs::create_dir_all(cli.path(".git")).expect("a new folder");
+    fs::write(cli.path(".git/HEAD"), "").expect("a new file");
+    let project = cli.path("project");
+    fs::create_dir(&project).expect("a new folder");
+    assert_eq!(inside(&project).program.status, CheckStatus::Ready);
 }
 
 /// An update or an antivirus may hold the file only for a moment, so the reason may already be gone.

@@ -297,7 +297,9 @@ fn agent_failure(failure: &AgentFailure) -> Message {
 #[must_use]
 pub fn agent_error(error: &AgentError) -> Message {
     match error {
-        AgentError::ProgramNotFound => Message::new("o programa do agente não foi encontrado."),
+        AgentError::ProgramNotFound => Message::new(
+            "o programa do agente não foi encontrado. Um programa de dentro do projeto não é usado.",
+        ),
         AgentError::Spawn(kind) => Message::quoting(
             "não foi possível iniciar o programa do agente:",
             kind.to_string(),
@@ -606,7 +608,7 @@ mod tests {
     #[test]
     fn explains_every_failure_of_an_agent_in_portuguese() {
         for (error, expected, quote) in [
-            (AgentError::ProgramNotFound, "não foi encontrado", None),
+            (AgentError::ProgramNotFound, "de dentro do projeto", None),
             (
                 AgentError::Spawn(io::ErrorKind::PermissionDenied),
                 "não foi possível iniciar",

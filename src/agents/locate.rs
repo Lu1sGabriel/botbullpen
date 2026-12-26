@@ -76,6 +76,17 @@ fn find_outside_project(
         .find(|path| is_program(path) && !is_of_the_project(path))
 }
 
+/// Whether something inside of this folder of a project is on the way of `path`: the agents write there, so they would
+/// decide what it is. Only the folder itself counts, and not an outer repository, because a path that the user
+/// configured is the way to a program when the whole personal folder is a repository.
+///
+/// A project that does not exist has nothing inside.
+pub(crate) fn is_inside_the_project(path: &Path, project_folder: &Path) -> bool {
+    project_folder
+        .canonicalize()
+        .is_ok_and(|project| depends_on(path, &project, MOST_LINKS))
+}
+
 /// Whether something inside `repository` is on the way of `path`, so that who writes there decides what
 /// `path` is. Each folder of the path may be a link, and so may the target of a link. A way that cannot
 /// be followed counts too.

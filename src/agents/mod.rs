@@ -20,8 +20,8 @@ pub use claude::{
 };
 pub(crate) use gemini::read_gemini_usage;
 pub use gemini::{GeminiAgent, gemini_mode_id, parse_gemini_usage, permission_result};
-pub(crate) use locate::locate_outside_project;
 pub use locate::locate_program;
+pub(crate) use locate::{is_inside_the_project, locate_outside_project};
 pub use process::JsonLinesProcess;
 pub(crate) use program_output::read_program_output;
 pub use types::{

@@ -13,8 +13,8 @@ use serde::Deserialize;
 
 use crate::agents::{
     AgentError, AgentKind, CLAUDE_MINIMUM_VERSION, CancelToken, QuotaWindow,
-    is_claude_older_than_minimum, locate_outside_project, locate_program, read_claude_usage,
-    read_gemini_usage, read_program_output,
+    is_claude_older_than_minimum, is_inside_the_project, locate_outside_project, locate_program,
+    read_claude_usage, read_gemini_usage, read_program_output,
 };
 
 /// The version of the Antigravity CLI that this program was tested with. Another one is not refused.
@@ -97,17 +97,25 @@ pub fn check_agent(
 /// The same as [`locate_program`], with the reason when there is no program. The check and a run that begins
 /// tell the user the same one.
 ///
+/// A configured path that is inside of the folder of the project, or that goes through it, is not used either: the
+/// agents write there. The rest of an outer repository is free for it.
+///
 /// # Errors
 ///
 /// - [`AgentError::FolderNotFound`] when nothing was searched, because the path of the project cannot be
-///   resolved. A configured path does not depend on the project.
+///   resolved. A configured path is still used then.
 /// - [`AgentError::ProgramNotFound`] in every other case.
 pub fn find_agent_program(
     kind: AgentKind,
     configured: Option<&Path>,
     project: Option<&Path>,
 ) -> Result<PathBuf, AgentError> {
+    let is_free = |program: &PathBuf| {
+        configured.is_none()
+            || !project.is_some_and(|project| is_inside_the_project(program, project))
+    };
     locate_program(kind, configured, project)
+        .filter(is_free)
         .ok_or_else(|| not_found(project.filter(|_| configured.is_none())))
 }
 

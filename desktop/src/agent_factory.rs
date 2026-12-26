@@ -31,8 +31,8 @@ pub type FindAgents = Box<dyn FnOnce() -> Result<AgentFactory, MissingAgent> + S
 /// The real agents of the team. It searches the disk, so it never runs in the thread of the window.
 ///
 /// A path chosen in the settings is the only place searched for that agent, as in [`find_agent_program`]: when
-/// it has no program, another copy is not used in its place. Without a chosen path, a program from inside the
-/// project is never used.
+/// it has no program, another copy is not used in its place. A program from inside the project is
+/// never used.
 ///
 /// # Errors
 ///
@@ -129,40 +129,52 @@ mod tests {
 
     #[test]
     fn uses_the_chosen_paths() {
-        let folder = TestFolder::new();
-        let settings = settings_in(&folder, &["claude", "agy"]);
+        let (programs, project) = (TestFolder::new(), TestFolder::new());
+        let settings = settings_in(&programs, &["claude", "agy"]);
 
-        assert_eq!(missing_agent(&settings, folder.path()), None);
+        assert_eq!(missing_agent(&settings, project.path()), None);
+    }
+
+    /// The agents write in the project, and what is there would run with the account of the user.
+    #[test]
+    fn a_chosen_path_inside_the_project_is_not_used() {
+        let project = TestFolder::new();
+        let settings = settings_in(&project, &["claude", "agy"]);
+
+        assert_eq!(
+            missing_agent(&settings, project.path()),
+            Some((AgentKind::Claude, AgentError::ProgramNotFound))
+        );
     }
 
     #[test]
     fn a_chosen_path_without_a_program_is_missing_even_if_there_is_another_copy() {
-        let folder = TestFolder::new();
+        let (programs, project) = (TestFolder::new(), TestFolder::new());
 
-        let settings = settings_in(&folder, &["claude"]);
+        let settings = settings_in(&programs, &["claude"]);
         assert_eq!(
-            missing_agent(&settings, folder.path()),
+            missing_agent(&settings, project.path()),
             Some((AgentKind::Gemini, AgentError::ProgramNotFound))
         );
 
         let settings = settings_in(&TestFolder::new(), &["agy"]);
         assert_eq!(
-            missing_agent(&settings, folder.path()),
+            missing_agent(&settings, project.path()),
             Some((AgentKind::Claude, AgentError::ProgramNotFound))
         );
     }
 
     #[test]
     fn an_agent_out_of_the_team_is_not_needed() {
-        let folder = TestFolder::new();
-        let mut settings = settings_in(&folder, &["claude"]);
+        let (programs, project) = (TestFolder::new(), TestFolder::new());
+        let mut settings = settings_in(&programs, &["claude"]);
         settings.team.reviewers[0].agent = AgentKind::Claude;
 
-        let agents = real_agents(&settings, folder.path())
+        let agents = real_agents(&settings, project.path())
             .unwrap_or_else(|missing| panic!("{missing:?} should not be needed"));
 
         assert_eq!(
-            agents(AgentKind::Gemini).check_project(folder.path()),
+            agents(AgentKind::Gemini).check_project(project.path()),
             Err(AgentError::ProgramNotFound)
         );
     }
