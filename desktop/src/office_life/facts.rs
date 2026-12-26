@@ -45,6 +45,7 @@ pub struct OfficeFacts {
     /// The number of the first reviewer who rejected the work, when that is how the run ended.
     pub rejected_by: Option<usize>,
     pub has_less_movement: bool,
+    pub has_balloons: bool,
 }
 
 impl OfficeFacts {
@@ -68,6 +69,7 @@ impl OfficeFacts {
                 .then(|| first_rejection(office))
                 .flatten(),
             has_less_movement: office.settings().reduce_motion,
+            has_balloons: office.settings().show_balloons,
         }
     }
 

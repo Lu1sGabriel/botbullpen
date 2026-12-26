@@ -140,6 +140,14 @@ pub fn people() -> Stage {
     stage
 }
 
+pub fn balloons() -> Stage {
+    let mut stage = Stage::new(270, 34);
+    for (index, kind) in (0..).zip(Balloon::ALL) {
+        put(&mut stage, &balloon(kind), (12 + index * 24, 27));
+    }
+    stage
+}
+
 pub fn objects() -> Stage {
     let mut stage = Stage::new(560, 420);
     let kinds = [
@@ -185,9 +193,8 @@ pub fn objects() -> Stage {
     }
     put(&mut stage, &padlock_of_the_desk(), (220, 232));
     put(&mut stage, &building_site(), (262, 226));
-    let balloons = [Balloon::Exclamation, Balloon::Cross, Balloon::Sleep];
-    for (index, kind) in (0..).zip(balloons) {
-        put(&mut stage, &balloon(kind), (304 + index * 28, 232));
+    for (index, kind) in (0..).zip(Balloon::ALL) {
+        put(&mut stage, &balloon(kind), (304 + index * 23, 232));
     }
     let rooms = [
         RoomKind::Orchestrator,

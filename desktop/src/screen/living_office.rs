@@ -88,6 +88,7 @@ fn live(
     mut living: ResMut<LivingOffice>,
 ) {
     let now = Instant::now();
+    living.life.listen(&office.0);
     let scene = living.life.update(
         OfficeFacts::of(&office.0, Timestamp::now()),
         &Moment {

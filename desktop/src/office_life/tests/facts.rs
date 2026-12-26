@@ -20,7 +20,7 @@ const FIVE_HOUR_RENEWAL: &str = "2026-12-26T15:00:00Z";
 const WEEKLY_RENEWAL: &str = "2026-12-30T15:00:00Z";
 
 /// Claude implements and Gemini reviews.
-fn running_office() -> OfficeState {
+pub(super) fn running_office() -> OfficeState {
     let project = PathBuf::from("C:/projects/site");
     let mut office = OfficeState::new(UserSettings {
         team: RunSettings::default(),
@@ -33,7 +33,7 @@ fn running_office() -> OfficeState {
     office
 }
 
-fn send(office: &mut OfficeState, role: Role, event: AgentEvent) {
+pub(super) fn send(office: &mut OfficeState, role: Role, event: AgentEvent) {
     office.receive(BridgeEvent::Run(RunEvent::Agent { role, event }));
 }
 
@@ -45,7 +45,7 @@ fn use_tool(office: &mut OfficeState, role: Role, name: &str) {
     send(office, role, event);
 }
 
-fn end(office: &mut OfficeState, outcome: RunOutcome, verdicts: &[Verdict]) {
+pub(super) fn end(office: &mut OfficeState, outcome: RunOutcome, verdicts: &[Verdict]) {
     let reviews = (1..)
         .zip(verdicts)
         .map(|(reviewer, verdict)| Review {
@@ -64,7 +64,7 @@ fn end(office: &mut OfficeState, outcome: RunOutcome, verdicts: &[Verdict]) {
     })));
 }
 
-fn facts_of(office: &OfficeState) -> OfficeFacts {
+pub(super) fn facts_of(office: &OfficeState) -> OfficeFacts {
     OfficeFacts::of(office, NOW.parse().unwrap())
 }
 
@@ -79,6 +79,7 @@ fn follows_a_run_from_the_start_to_the_approval() {
         facts_of(&office),
         OfficeFacts {
             is_running: true,
+            has_balloons: true,
             ..waiting_team(1, 1)
         }
     );
@@ -309,6 +310,7 @@ fn the_team_and_less_movement_come_from_the_settings() {
 
     let expected = OfficeFacts {
         has_less_movement: true,
+        has_balloons: true,
         ..waiting_team(2, 3)
     };
     assert_eq!(facts_of(&office), expected);

@@ -36,6 +36,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         ("folha-poses", contact_sheets::poses(), 3),
         ("folha-pessoas", contact_sheets::people(), 4),
         ("folha-objetos", contact_sheets::objects(), 3),
+        ("baloes", contact_sheets::balloons(), 5),
         ("digitando", contact_sheets::typing(), 6),
     ];
     for (name, picture, scale) in pictures {

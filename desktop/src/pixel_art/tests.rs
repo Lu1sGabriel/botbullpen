@@ -236,7 +236,7 @@ fn the_rooms_doors_and_signs_are_whole() {
     for room in ROOMS {
         assert_is_whole(&rug(room), &format!("rug of {room:?}"));
     }
-    for kind in [Balloon::Exclamation, Balloon::Cross, Balloon::Sleep] {
+    for kind in Balloon::ALL {
         assert_is_whole(&balloon(kind), &format!("{kind:?}"));
     }
     assert_is_whole(&padlock_of_the_desk(), "padlock");

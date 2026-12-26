@@ -1,5 +1,6 @@
 //! One group of tests for each question. The helpers of all of them are here.
 
+mod balloons;
 mod facts;
 mod floor_plan;
 mod life;
@@ -29,6 +30,7 @@ fn waiting_team(implementers: usize, reviewers: usize) -> OfficeFacts {
         outcome: None,
         rejected_by: None,
         has_less_movement: false,
+        has_balloons: false,
     }
 }
 

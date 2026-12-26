@@ -95,7 +95,7 @@ fn furniture() -> Vec<PixelImage> {
         images.push(picture.image);
         images.extend(picture.glow);
     }
-    images.extend([Balloon::Exclamation, Balloon::Cross, Balloon::Sleep].map(balloon));
+    images.extend(Balloon::ALL.map(balloon));
     for side in [Direction::SouthWest, Direction::SouthEast] {
         for is_locked in [false, true] {
             let picture = door(side, is_locked);

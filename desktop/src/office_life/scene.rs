@@ -1,6 +1,7 @@
 //! What to draw in one frame. This is the contract with who draws: everything is in tiles, and nothing here
 //! knows about images or pixels.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use botbullpen::orchestration::Role;
@@ -13,6 +14,7 @@ use super::floor_plan::{
 };
 use super::look::{Habit, Look, Pose, balloon_of, screen_of};
 use super::sky::Sky;
+use super::words::Words;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Scene {
@@ -29,6 +31,8 @@ pub struct Scene {
     pub objects: Vec<Object>,
     /// One for each role of the team, except while its room is built, and also who is leaving.
     pub characters: Vec<Character>,
+    /// The balloons with words. Who has one has no drawn one.
+    pub spoken: Vec<Spoken>,
     pub sky: Sky,
     /// How long the scene stays like this if nothing else happens: never less than a
     /// [`FRAME`](super::FRAME). `None` while nobody can see the window.
@@ -154,6 +158,45 @@ pub enum Balloon {
     Cross,
     /// `z z z`
     Sleep,
+    /// From here on they are invented, and that is why none has a word. This one is still small and empty: it appears, or
+    /// leaves.
+    Opening,
+    /// Thinks about what somebody else said.
+    Dots,
+    ThumbsUp,
+    /// The sheet was taken.
+    Sheet,
+    Coffee,
+    MusicNote,
+    Laugh,
+    Idea,
+}
+
+impl Balloon {
+    pub const ALL: [Self; 11] = [
+        Self::Exclamation,
+        Self::Cross,
+        Self::Sleep,
+        Self::Opening,
+        Self::Dots,
+        Self::ThumbsUp,
+        Self::Sheet,
+        Self::Coffee,
+        Self::MusicNote,
+        Self::Laugh,
+        Self::Idea,
+    ];
+}
+
+/// Somebody with words over the head.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Spoken {
+    pub role: Role,
+    pub words: Arc<Words>,
+    /// They are beside the desk of this one, who may answer with a drawn balloon.
+    pub beside: Option<Role>,
+    /// It appears or leaves, and there is no space for the words.
+    pub is_small: bool,
 }
 
 /// The pieces of a room, in the order in which they appear.
@@ -343,6 +386,7 @@ pub(super) fn draw(occupants: &[Occupant], clock: Duration, sky: Sky) -> Scene {
         windows,
         objects,
         characters,
+        spoken: Vec::new(),
         sky,
         next_frame: None,
     }
