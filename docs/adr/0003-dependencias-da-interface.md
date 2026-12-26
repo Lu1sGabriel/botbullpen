@@ -2,7 +2,7 @@
 
 Data: 25/12/2026. Situação: **aprovado pelo usuário em 25/12/2026**, as quatro bibliotecas, sem `bevy_text`, com as licenças novas abaixo.
 
-A conferência abaixo foi feita antes da aprovação, sem compilar nada: os `build.rs` e as macros não rodaram. As features foram conferidas pela leitura dos manifestos e do código das versões exatas. O que se mediu depois está em "Compilação".
+A conferência abaixo foi feita antes da aprovação, sem compilar nada: os `build.rs` e as macros não rodaram. As features foram conferidas pela leitura dos manifestos e do código das versões exatas. O que se mediu depois está em "Compilação" e em "Conferido com a janela pronta".
 
 ## Motivo de cada uma
 | Biblioteca | Versão | Para quê | Por que não fazer à mão | Recomendação |
@@ -65,7 +65,8 @@ que o Bevy desenha.
 | Licenças novas | as mesmas | as mesmas |
 
 O clique em uma mesa é um teste próprio de retângulo, com `EguiWantsInput` dizendo se o clique é de um painel.
-Imagens (etapa 3, personagens) vão precisar da feature `png`.
+A arte do escritório de hoje é desenhada no código, como imagens em memória, e não precisa de feature nenhuma. Imagens
+em arquivo vão precisar da feature `png`.
 
 ## O que foi conferido
 | | `bevy` | `bevy_egui` | `rfd` | `jiff` |
@@ -86,8 +87,10 @@ Imagens (etapa 3, personagens) vão precisar da feature `png`.
 `bevy_egui` 0.43 é a linha do Bevy 0.20, segundo a tabela do projeto, e resolve com o 0.20.1.
 
 ### Problemas abertos que nos tocam
-- `rfd` 375: no Windows, `set_directory` ignora um caminho escrito com `/`. Passar o caminho com `\`.
-- `rfd` 276: um relato de um núcleo do processador em 100% com a janela de pastas aberta (versão 0.15.4). Medir na nossa.
+- `rfd` 375: no Windows, `set_directory` ignora um caminho escrito com `/`. O programa passa o caminho com `\`
+  (`desktop/src/screen/project_picker.rs`).
+- `rfd` 276: um relato de um núcleo do processador em 100% com a janela de pastas aberta (versão 0.15.4). Não aconteceu na
+  nossa: a medida está em "Conferido com a janela pronta".
 
 ## O grafo inteiro
 | | Antes | Depois |
@@ -115,8 +118,8 @@ Imagens (etapa 3, personagens) vão precisar da feature `png`.
 | ISC | `libloading` | Windows | Manter o aviso de autoria, como a MIT |
 | OFL-1.1 e Ubuntu-font-1.0 | `epaint_default_fonts` (fontes do egui) | Windows | Entregar o aviso e a licença junto; não vender a fonte sozinha (OFL); não usar o nome em fonte modificada |
 
-Nenhuma obriga a abrir o nosso código. Ao entregar o programa a outra pessoa, é preciso um arquivo com os avisos:
-as fontes, a MIT e a ISC pedem isso.
+Nenhuma obriga a abrir o nosso código. **Antes de entregar o programa compilado a outra pessoa, é preciso um arquivo com
+os avisos de licença, e ele ainda não existe:** as fontes, a MIT e a ISC pedem isso.
 
 Mudança no `deny.toml`: `MIT-0` e `Zlib` na lista geral, por virem de vários pacotes e pedirem pouco; as outras
 só para o pacote que as traz.
@@ -158,7 +161,20 @@ Medida em 25/12/2026, no Windows, com 28 threads, 32 GB de memória e os pacotes
 
 - O conjunto de features compila no Windows, com `unsafe_code = "forbid"` no nosso pacote.
 - Os 486 pacotes do `Cargo.lock` são os previstos, e nenhum dos 39 que já havia mudou de versão.
-- A medição é de um pacote que ainda não usa o Bevy nem o egui: a ligação do programa final vai demorar mais.
+- Essa medição é de um pacote que ainda não usava o Bevy nem o egui. A da janela pronta vem a seguir.
+
+## Conferido com a janela pronta
+Em 26/12/2026, no Windows 11, com um Core i7-14700 (28 threads), 32 GB de memória e os pacotes já baixados. Cada
+compilação começou em uma pasta `target` vazia, apagada depois. Uma medição só de cada.
+
+| | Pacotes compilados | Tempo | Pasta `target` | Programa |
+|---|---|---|---|---|
+| `cargo build --release -p botbullpen-desktop --locked` | 323 | 7 min 17 s | 1,5 GB | 48.321.536 bytes (46 MiB) |
+| `cargo build -p botbullpen-desktop --locked` | 323 | 1 min 38 s | 6,0 GB | 123.941.376 bytes (118 MiB) |
+
+- Este conjunto de features abre a janela no Windows, também na compilação final.
+- `rfd` 276, no Windows: a janela de pastas aberta usou em média 2,1 % de um núcleo, com pico de 22 %. Antes de abrir, o
+  programa usava 0,6 %, e depois de fechar, 0,3 %.
 
 ## Alternativas deixadas de fora
 | | Esforço | Risco |
@@ -169,7 +185,6 @@ Medida em 25/12/2026, no Windows, com 28 threads, 32 GB de memória e os pacotes
 As duas são viáveis se alguma biblioteca for recusada. Pelo que economizam, não compensam.
 
 ## Não verificado
-- Se este conjunto de features abre a janela: ainda não há janela.
-- Tempo de compilação e tamanho do programa final (`--release`).
 - Manutenção das indiretas, uma a uma. O `cargo deny` só mostra as que têm aviso registrado.
-- Linux e macOS: só a resolução dos pacotes foi conferida.
+- Linux e macOS: só a resolução dos pacotes foi conferida. No macOS, a escolha da pasta não deve funcionar: o `rfd` só
+  abre a janela dele na thread principal, e o programa a abre em outra.
