@@ -129,6 +129,8 @@ fn assert_it_covers_no_button(window: &mut DrawnWindow, panel: &str) {
     window.frame(Vec::new());
     window.frame(Vec::new());
     let toast = place_of_the_toast(window);
+    let bar_above = window.drawn.place_of(texts::STOP_ALL).unwrap();
+    assert!(toast.top() > bar_above.bottom(), "{panel}: {toast}");
     let buttons = buttons(window);
     assert!(buttons.len() > 5, "{panel}: {}", buttons.len());
     for (name, place) in buttons {
