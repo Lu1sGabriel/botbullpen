@@ -40,6 +40,11 @@ mais um adaptador, sem refazer a sequência.
 - Nunca passar opção que pule todas as verificações de permissão.
 - Permissão só é concedida por decisão explícita do usuário; erro, tempo esgotado, cancelamento ou
   canal fechado significam negar.
+- Cada `PermissionRequest` tem um `id` único no programa (`PermissionId`). `AgentEvent::PermissionEnded` diz
+  que ninguém mais espera a resposta daquele pedido e que nada foi permitido, mesmo que o usuário tenha
+  acabado de clicar: a tela tira o botão. Nunca vem para um pedido cuja decisão chegou ao agente, nem para
+  os que estão abertos quando a execução termina ou é parada, porque o fim já diz isso. Se o processo do
+  agente sair sozinho, ele ainda pode vir antes de `Failed`.
 - O último evento de uma execução é `Finished` ou `Failed`; depois de um cancelamento não vem nenhum.
 - `run` não deixa nenhuma cópia do canal de eventos viva ao retornar: a orquestração espera o canal fechar.
 - Canal de eventos cheio faz o agente esperar. O canal precisa ter lugar para pelo menos um evento: com

@@ -15,6 +15,7 @@
 //! as long, and a very large one is denied. While a question is on screen, nothing from an agent is
 //! printed.
 
+use std::collections::HashMap;
 use std::env;
 use std::ffi::OsString;
 use std::io::{self, BufRead, IsTerminal, Write};
@@ -271,6 +272,7 @@ fn follow(
 ) -> Option<PathBuf> {
     let mut record = None;
     let mut questions = 0;
+    let mut asked_tools = HashMap::new();
     for event in events {
         match event {
             RunEvent::RecordCreated(folder) => {
@@ -282,7 +284,20 @@ fn follow(
                 event: AgentEvent::Permission(request),
             } => {
                 questions += 1;
+                asked_tools.insert(request.id, request.tool.clone());
                 answer(screen, role, request, keyboard, questions);
+            }
+            RunEvent::Agent {
+                role,
+                event: event @ AgentEvent::PermissionEnded(id),
+            } => {
+                say(screen, &describe(role, &event));
+                if let Some(tool) = asked_tools.remove(&id) {
+                    say(
+                        screen,
+                        &format!("Ferramenta do pedido:\n{}", start_of_tool(&tool)),
+                    );
+                }
             }
             RunEvent::Agent { role, event } => say(screen, &describe(role, &event)),
             // The outcome is also in what `run_sequence` returns.
@@ -337,7 +352,8 @@ fn answer(
         screen,
         match (was_waiting, decision) {
             (false, _) => "O pedido não esperava mais resposta: nada foi feito com ela.",
-            (true, Decision::Allow) => "Permitido.",
+            // The agent may give up before it gets the answer, and then the end of the request is told.
+            (true, Decision::Allow) => "Resposta enviada: permitir.",
             (true, Decision::Deny) => "Negado.",
         },
     );
@@ -501,6 +517,9 @@ fn describe(role: Role, event: &AgentEvent) -> String {
         AgentEvent::Permission(request) => {
             permission_text(request).unwrap_or_else(|| too_large(&request.tool))
         }
+        AgentEvent::PermissionEnded(_) => "não espera mais a resposta de um pedido de permissão. \
+                                           Nada foi permitido nele."
+            .to_owned(),
         AgentEvent::Quota(windows) => windows
             .iter()
             .map(quota_text)
@@ -586,12 +605,17 @@ fn permission_text(request: &PermissionRequest) -> Option<String> {
 }
 
 /// Names the tool, only its start when the name itself is huge.
-fn too_large(tool: &str) -> String {
+fn start_of_tool(tool: &str) -> String {
     let start: String = tool.chars().take(AGENT_LINE_CHARS).collect();
     let mut shown = marked_line(&start);
     if start.len() < tool.len() {
         shown.push(CUT_MARK);
     }
+    shown
+}
+
+fn too_large(tool: &str) -> String {
+    let shown = start_of_tool(tool);
     format!(
         "pede permissão para usar uma ferramenta:\n{shown}\nO pedido é grande demais para ser \
          conferido no console: negado sem perguntar."
@@ -1043,11 +1067,11 @@ mod tests {
     #[test]
     fn a_permission_request_shows_role_tool_and_details() {
         let (reply, _decision) = sync_channel(1);
-        let event = AgentEvent::Permission(PermissionRequest {
-            tool: "Bash\nfake".to_owned(),
-            details: r#"{"command":"rm -rf x","timeout":1}"#.to_owned(),
+        let event = AgentEvent::Permission(PermissionRequest::new(
+            "Bash\nfake".to_owned(),
+            r#"{"command":"rm -rf x","timeout":1}"#.to_owned(),
             reply,
-        });
+        ));
 
         let text = describe(Role::Implementer(2), &event);
 
@@ -1056,6 +1080,50 @@ mod tests {
             "[implementador 2] pede permissão para usar uma ferramenta:\n    | \
              Bash\\u{a}fake\nDetalhes:\n    | {\n    |   \"command\": \"rm -rf x\",\n    |   \
              \"timeout\": 1\n    | }"
+        );
+    }
+
+    #[test]
+    fn tells_that_nobody_waits_for_a_request_anymore() {
+        let (request, _decision) = request_with("Bash", "ls");
+
+        let text = describe(
+            Role::Implementer(1),
+            &AgentEvent::PermissionEnded(request.id),
+        );
+
+        assert_eq!(
+            text,
+            "[implementador 1] não espera mais a resposta de um pedido de permissão. Nada foi \
+             permitido nele."
+        );
+    }
+
+    /// The keyboard already closed, so the request is denied, and then its end arrives.
+    #[test]
+    fn the_end_of_a_request_names_its_tool() {
+        let (request, _decision) = request_with("Bash", "ls");
+        let ended = AgentEvent::PermissionEnded(request.id);
+        let (sender, events) = sync_channel(2);
+        let role = Role::Implementer(1);
+        for event in [AgentEvent::Permission(request), ended] {
+            sender.send(RunEvent::Agent { role, event }).unwrap();
+        }
+        drop(sender);
+        let (input, answers) = sync_channel(1);
+        drop(input);
+        let mut screen = Vec::new();
+
+        follow(
+            &mut screen,
+            events,
+            &keyboard(&answers, &CancelToken::new()),
+        );
+
+        let screen = String::from_utf8(screen).unwrap();
+        assert!(
+            screen.ends_with("Nada foi permitido nele.\nFerramenta do pedido:\n    | Bash\n"),
+            "{screen}"
         );
     }
 
@@ -1739,11 +1807,7 @@ mod tests {
 
     fn request_with(tool: &str, details: &str) -> (PermissionRequest, Receiver<Decision>) {
         let (reply, decision) = sync_channel(1);
-        let request = PermissionRequest {
-            tool: tool.to_owned(),
-            details: details.to_owned(),
-            reply,
-        };
+        let request = PermissionRequest::new(tool.to_owned(), details.to_owned(), reply);
         (request, decision)
     }
 
@@ -1797,7 +1861,10 @@ mod tests {
     fn delivers_what_the_user_answered() {
         let (decision, screen) = answer_to(request_with("Bash", "ls"), typing("s 1"));
         assert_eq!(decision, Some(Decision::Allow));
-        assert!(screen.ends_with("Permitido.\n"), "{screen}");
+        assert!(
+            screen.ends_with("Resposta enviada: permitir.\n"),
+            "{screen}"
+        );
 
         let (decision, screen) = answer_to(request_with("Bash", "ls"), typing("n 1"));
         assert_eq!(decision, Some(Decision::Deny));
@@ -1813,7 +1880,7 @@ mod tests {
         let (_, screen) = answer_to((request, never_answered), typing("s 1"));
 
         assert!(screen.contains("não esperava mais"), "{screen}");
-        assert!(!screen.contains("Permitido."), "{screen}");
+        assert!(!screen.contains("Resposta enviada"), "{screen}");
     }
 
     #[test]

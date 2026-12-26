@@ -64,11 +64,7 @@ impl Call<'_> {
     /// Asks for permission and gives the receiver of the decision.
     fn ask(&self) -> Receiver<Decision> {
         let (reply, decision) = sync_channel(1);
-        let request = PermissionRequest {
-            tool: "Bash".to_owned(),
-            details: "rm".to_owned(),
-            reply,
-        };
+        let request = PermissionRequest::new("Bash".to_owned(), "rm".to_owned(), reply);
         // When nobody is listening, the request is dropped, which denies it.
         let _ = self.events.send(AgentEvent::Permission(request));
         decision

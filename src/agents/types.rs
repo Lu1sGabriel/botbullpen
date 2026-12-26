@@ -2,6 +2,7 @@
 
 use std::io;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::SyncSender;
 
 use serde::{Deserialize, Serialize};
@@ -110,13 +111,40 @@ pub enum AgentError {
     ContextLost,
 }
 
+/// Tells one [`PermissionRequest`] from every other one of this program, whatever agent or run it came
+/// from, so that an answer or an end never reaches another request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct PermissionId(u64);
+
+impl PermissionId {
+    fn next() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        // Only the number matters, and not its order among other changes in memory.
+        Self(NEXT.fetch_add(1, Ordering::Relaxed))
+    }
+}
+
 /// A tool call waiting for the user. Dropping `reply` without answering must be treated as
 /// [`Decision::Deny`] by the adapter.
 #[derive(Debug)]
 pub struct PermissionRequest {
+    pub id: PermissionId,
     pub tool: String,
     pub details: String,
     pub reply: SyncSender<Decision>,
+}
+
+impl PermissionRequest {
+    /// A request with an id of its own.
+    #[must_use]
+    pub fn new(tool: String, details: String, reply: SyncSender<Decision>) -> Self {
+        Self {
+            id: PermissionId::next(),
+            tool,
+            details,
+            reply,
+        }
+    }
 }
 
 /// What an agent is doing, in the same shape for every protocol.
@@ -138,6 +166,13 @@ pub enum AgentEvent {
         reason: BlockReason,
     },
     Permission(PermissionRequest),
+    /// Nobody waits for the answer to this request anymore, and nothing was allowed, even if the user
+    /// just did: the agent gave up on it, its time ended, or the approval could not be delivered.
+    ///
+    /// It never comes for a request whose decision reached the agent, nor for the ones that are open when
+    /// the run ends or is stopped, because the end of the run tells it. If the process of the agent ends
+    /// by itself, it may still come before `Failed`.
+    PermissionEnded(PermissionId),
     Quota(Vec<QuotaWindow>),
     Finished,
     Failed(AgentError),

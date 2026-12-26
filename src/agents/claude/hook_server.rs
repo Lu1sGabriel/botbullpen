@@ -27,7 +27,7 @@ use crate::agents::adapter::{Delivery, deliver};
 use crate::agents::json_text::parse_json;
 use crate::agents::{
     AgentAccess, AgentError, AgentEvent, AgentTask, BlockReason, CancelToken, Decision,
-    PermissionRequest,
+    PermissionId, PermissionRequest,
 };
 use crate::secret_files::SECRET_FILE_PATTERNS;
 
@@ -172,6 +172,15 @@ impl HookServer {
         settings.to_string()
     }
 
+    /// Accepts nothing else and denies the requests that wait, without waiting for the connections to
+    /// close.
+    ///
+    /// Call it before the process ends: its connections close then, and they would look like requests
+    /// that Claude gave up on.
+    pub(super) fn stop(&self) {
+        self.is_closed.store(true, Ordering::Release);
+    }
+
     /// Removes the secret from a message of Claude, which repeats the address of a hook that failed.
     pub(super) fn hide_secret(&self, message: &mut Value) {
         hide_text(message, &self.secret);
@@ -190,7 +199,7 @@ impl HookServer {
 
 impl Drop for HookServer {
     fn drop(&mut self) {
-        self.is_closed.store(true, Ordering::Release);
+        self.stop();
         if let Some(listener) = self.listener.take() {
             // It fails only if a thread panicked, and then its connection closed without an answer,
             // which denies the request.
@@ -233,29 +242,31 @@ fn hide_text(value: &mut Value, hidden: &str) {
 /// The answer to one permission request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Answer {
-    Allowed,
+    Allowed(PermissionId),
     DeniedByTheUser,
     DeniedToReadOnlyTask,
-    /// Nobody decided: the request was not valid, the time ended, or the run did.
+    /// Nobody decided: the request was not valid, the screen dropped it, or the run ended.
     NotDecided,
+    /// The user has this request, and nobody waits for the decision anymore: the time ended, or Claude
+    /// closed the connection.
+    Expired(PermissionId),
 }
 
 impl Answer {
     /// What Claude reads as the reason of a denial.
     const fn message(self) -> &'static str {
         match self {
-            Self::Allowed => "",
+            Self::Allowed(_) => "",
             Self::DeniedByTheUser => "The user denied this request.",
             Self::DeniedToReadOnlyTask => "This task is read-only.",
-            Self::NotDecided => "The user did not approve this request.",
+            Self::NotDecided | Self::Expired(_) => "The user did not approve this request.",
         }
     }
 
     fn body(self) -> String {
-        let decision = if self == Self::Allowed {
-            json!({ "behavior": "allow" })
-        } else {
-            json!({ "behavior": "deny", "message": self.message() })
+        let decision = match self {
+            Self::Allowed(_) => json!({ "behavior": "allow" }),
+            _ => json!({ "behavior": "deny", "message": self.message() }),
         };
         json!({ "hookSpecificOutput": {
             "hookEventName": "PermissionRequest",
@@ -348,21 +359,26 @@ impl PermissionDesk {
             desk: self,
         });
 
-        let response = if self.is_for_this_hook(&mut request) {
+        let is_sent = if self.is_for_this_hook(&mut request) {
             // Claude is asking, so every failure from here on is an explicit denial.
             let answer = read_hook_input(&mut request)
-                .map_or(Answer::NotDecided, |input| self.decide(input));
+                .map_or(Answer::NotDecided, |input| self.decide(input, stream));
             let body = answer.body();
-            format!(
+            let response = format!(
                 "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\
                  Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
                 body.len()
-            )
+            );
+            let is_sent = send_response(stream, &response).is_ok();
+            self.tell_if_ended(answer, is_sent);
+            is_sent
         } else {
-            "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_owned()
+            let response =
+                "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+            send_response(stream, response).is_ok()
         };
 
-        if send_response(stream, &response).is_ok() {
+        if is_sent {
             // Closing with unread data would discard the response on its way. Nothing here matters
             // for the answer, so a failure only ends the wait.
             let _ = io::copy(
@@ -374,6 +390,21 @@ impl PermissionDesk {
                 &mut io::sink(),
             );
         }
+    }
+
+    /// Tells that a request which the user has does not wait anymore. Not when the run is ending,
+    /// because its end tells it.
+    fn tell_if_ended(&self, answer: Answer, is_sent: bool) {
+        let ended = match answer {
+            Answer::Expired(id) => id,
+            // The user allowed it, and Claude did not get the whole answer, so it denies.
+            Answer::Allowed(id) if !is_sent => id,
+            _ => return,
+        };
+        // When nobody receives the event, there is no screen with the request.
+        let _ = deliver(&self.events, AgentEvent::PermissionEnded(ended), || {
+            self.is_stopping()
+        });
     }
 
     /// Reads the first line and compares it with the only accepted one.
@@ -394,9 +425,10 @@ impl PermissionDesk {
     }
 
     /// Asks the user, unless the task is read-only.
-    fn decide(&self, input: HookInput) -> Answer {
+    fn decide(&self, input: HookInput, stream: &TcpStream) -> Answer {
         let deadline = Instant::now() + self.waits.decision;
-        let should_stop = || self.is_stopping() || Instant::now() >= deadline;
+        let is_late = || Instant::now() >= deadline;
+        let should_stop = || self.is_stopping() || is_late();
 
         if self.access == AgentAccess::ReadOnly {
             let event = AgentEvent::Blocked {
@@ -412,16 +444,54 @@ impl PermissionDesk {
         // Replaced in the final text, so no field can disappear from what the user sees.
         let details = format!("{:#}", self.details_of(&input)).replace(&self.secret, HIDDEN_TEXT);
         let (reply, decision) = sync_channel(1);
-        let event = AgentEvent::Permission(PermissionRequest {
-            tool: input.tool_name,
-            details,
-            reply,
-        });
+        let request = PermissionRequest::new(input.tool_name, details, reply);
+        let id = request.id;
+        let event = AgentEvent::Permission(request);
         if deliver(&self.events, event, should_stop) == Delivery::Delivered {
-            wait_for_decision(&decision, should_stop)
+            self.wait_for_decision(id, &decision, || is_late() || is_closed_by_client(stream))
         } else {
             Answer::NotDecided
         }
+    }
+
+    /// The only place that allows a request. `is_abandoned` tells that nobody waits for the answer.
+    fn wait_for_decision(
+        &self,
+        id: PermissionId,
+        decision: &Receiver<Decision>,
+        is_abandoned: impl Fn() -> bool,
+    ) -> Answer {
+        loop {
+            let received = decision.recv_timeout(POLL_INTERVAL);
+            match received {
+                Ok(Decision::Deny) => return Answer::DeniedByTheUser,
+                Err(RecvTimeoutError::Disconnected) => return Answer::NotDecided,
+                Ok(Decision::Allow) | Err(RecvTimeoutError::Timeout) => {}
+            }
+            // Also after an approval, because one that comes too late does not count.
+            if self.is_stopping() {
+                return Answer::NotDecided;
+            }
+            if is_abandoned() {
+                return Answer::Expired(id);
+            }
+            if received == Ok(Decision::Allow) {
+                return Answer::Allowed(id);
+            }
+        }
+    }
+}
+
+/// Whether the other side closed the connection, or it broke, while the answer was not sent yet.
+///
+/// A client that closed only its sending side looks the same. Claude does not do it (2.1.358).
+fn is_closed_by_client(stream: &TcpStream) -> bool {
+    let peeked = stream
+        .set_nonblocking(true)
+        .and_then(|()| stream.peek(&mut [0]));
+    match peeked {
+        Ok(length) => length == 0,
+        Err(error) => error.kind() != io::ErrorKind::WouldBlock,
     }
 }
 
@@ -430,23 +500,6 @@ fn is_same_folder(one: &Path, other: &Path) -> bool {
     match (one.canonicalize(), other.canonicalize()) {
         (Ok(one), Ok(other)) => one == other,
         _ => false,
-    }
-}
-
-/// The only place that allows a request.
-fn wait_for_decision(decision: &Receiver<Decision>, should_stop: impl Fn() -> bool) -> Answer {
-    loop {
-        let received = decision.recv_timeout(POLL_INTERVAL);
-        // Also after a decision, because an approval that comes after a cancel does not count.
-        if should_stop() {
-            return Answer::NotDecided;
-        }
-        match received {
-            Ok(Decision::Allow) => return Answer::Allowed,
-            Ok(Decision::Deny) => return Answer::DeniedByTheUser,
-            Err(RecvTimeoutError::Disconnected) => return Answer::NotDecided,
-            Err(RecvTimeoutError::Timeout) => {}
-        }
     }
 }
 
@@ -519,16 +572,21 @@ fn read_body_length(headers: &mut impl BufRead) -> Option<u64> {
     }
 }
 
-/// Sends the response and tells the other side that nothing else comes.
+/// Sends the response and tells the other side that nothing else comes. After an error, the other side
+/// did not get the whole response.
 fn send_response(mut stream: &TcpStream, response: &str) -> io::Result<()> {
     stream.set_nonblocking(false)?;
     stream.set_write_timeout(Some(CLOSE_WAIT))?;
     stream.write_all(response.as_bytes())?;
-    stream.shutdown(Shutdown::Write)
+    // The whole response is already on its way, so this is not a failure to send it.
+    let _ = stream.shutdown(Shutdown::Write);
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc::TrySendError;
+
     use super::*;
     use crate::agents::AgentMode;
 
@@ -552,6 +610,15 @@ mod tests {
     }
 
     fn start_with(access: AgentAccess, waits: Waits, waiting_events: usize) -> Setup {
+        start_with_sender(access, waits, waiting_events).0
+    }
+
+    /// The same, with also a sender, so the test can fill the channel.
+    fn start_with_sender(
+        access: AgentAccess,
+        waits: Waits,
+        waiting_events: usize,
+    ) -> (Setup, SyncSender<AgentEvent>) {
         let (sender, events) = sync_channel(waiting_events);
         let cancel = CancelToken::new();
         let task = AgentTask {
@@ -562,13 +629,14 @@ mod tests {
             mode: AgentMode::Automatic,
             use_mcp_servers: false,
         };
-        let server = HookServer::start_with_waits(&task, sender, cancel.clone(), waits)
+        let server = HookServer::start_with_waits(&task, sender.clone(), cancel.clone(), waits)
             .expect("the server should start");
-        Setup {
+        let setup = Setup {
             server,
             events,
             cancel,
-        }
+        };
+        (setup, sender)
     }
 
     impl Setup {
@@ -602,6 +670,24 @@ mod tests {
                 Ok(AgentEvent::Permission(request)) => request,
                 other => panic!("unexpected event: {other:?}"),
             }
+        }
+
+        fn assert_next_is_the_end_of(&self, request: PermissionId) {
+            let event = self.events.recv_timeout(DEADLINE);
+            assert!(
+                matches!(event, Ok(AgentEvent::PermissionEnded(id)) if id == request),
+                "{event:?}"
+            );
+        }
+
+        /// Ends the server, which waits for every connection, and looks at what is left in the channel.
+        fn assert_nothing_else_is_told(self) {
+            drop(self.server);
+            let event = self.events.recv_timeout(DEADLINE);
+            assert!(
+                matches!(event, Err(RecvTimeoutError::Disconnected)),
+                "{event:?}"
+            );
         }
     }
 
@@ -777,6 +863,14 @@ mod tests {
     /// A request that already arrived, answered without the accepting thread, so the test chooses
     /// when the cancel comes.
     fn answer_arrived_request(cancel: &CancelToken, events: SyncSender<AgentEvent>) -> TcpStream {
+        answer_arrived_request_on(cancel, events).0
+    }
+
+    /// The same, with also the side of the server, so the test can break it.
+    fn answer_arrived_request_on(
+        cancel: &CancelToken,
+        events: SyncSender<AgentEvent>,
+    ) -> (TcpStream, TcpStream) {
         let desk = PermissionDesk {
             secret: "secret".to_owned(),
             access: AgentAccess::CanEdit,
@@ -798,8 +892,9 @@ mod tests {
         .expect("the head should be sent");
         client.write_all(&body).expect("the body should be sent");
         let (stream, _) = listener.accept().expect("the connection");
+        let server_side = stream.try_clone().expect("another handle");
         thread::spawn(move || desk.answer(&stream));
-        client
+        (client, server_side)
     }
 
     /// The run may stop before the thread of the connection reads the request.
@@ -850,6 +945,138 @@ mod tests {
 
         assert_eq!(behavior(client), "deny");
         assert!(request.reply.send(Decision::Allow).is_err());
+    }
+
+    #[test]
+    fn an_expired_request_is_told() {
+        let setup = start_with(AgentAccess::CanEdit, SHORT_WAITS, 8);
+        let client = setup.post(&write_request());
+        let request = setup.next_permission();
+
+        setup.assert_next_is_the_end_of(request.id);
+
+        assert!(request.reply.send(Decision::Allow).is_err());
+        assert_eq!(behavior(client), "deny");
+        setup.assert_nothing_else_is_told();
+    }
+
+    /// Claude gave up on the tool, long before the time of the user ends.
+    #[test]
+    fn a_request_whose_connection_closed_is_told() {
+        let setup = start(AgentAccess::CanEdit);
+        let client = setup.post(&write_request());
+        let request = setup.next_permission();
+
+        drop(client);
+
+        setup.assert_next_is_the_end_of(request.id);
+        assert!(request.reply.send(Decision::Allow).is_err());
+        setup.assert_nothing_else_is_told();
+    }
+
+    /// The click and the end of the connection may come together: the request ends, and only once.
+    #[test]
+    fn an_approval_of_a_request_whose_connection_closed_does_not_count() {
+        let setup = start(AgentAccess::CanEdit);
+        let client = setup.post(&write_request());
+        let request = setup.next_permission();
+
+        drop(client);
+        // It fails when the hook already saw the end of the connection.
+        let _ = request.reply.send(Decision::Allow);
+
+        setup.assert_next_is_the_end_of(request.id);
+        setup.assert_nothing_else_is_told();
+    }
+
+    #[test]
+    fn an_allowed_answer_that_cannot_be_sent_is_told() {
+        let (events, receiver) = sync_channel(8);
+        let (client, server_side) = answer_arrived_request_on(&CancelToken::new(), events);
+        let Ok(AgentEvent::Permission(request)) = receiver.recv_timeout(DEADLINE) else {
+            panic!("a permission request should come first");
+        };
+        // Claude still waits, so only the sending fails.
+        server_side
+            .shutdown(Shutdown::Write)
+            .expect("the connection is open");
+
+        let allowed = request.reply.send(Decision::Allow);
+
+        allowed.expect("the hook is waiting");
+        let event = receiver.recv_timeout(DEADLINE);
+        assert!(
+            matches!(event, Ok(AgentEvent::PermissionEnded(id)) if id == request.id),
+            "{event:?}"
+        );
+        assert_eq!(read_response(client), "");
+    }
+
+    /// Dropping the request without a decision is also something that the screen did.
+    #[test]
+    fn a_decided_request_is_not_told_as_ended() {
+        for decision in [Some(Decision::Allow), Some(Decision::Deny), None] {
+            let setup = start(AgentAccess::CanEdit);
+            let client = setup.post(&write_request());
+            let PermissionRequest { reply, .. } = setup.next_permission();
+            if let Some(decision) = decision {
+                reply.send(decision).expect("the hook is waiting");
+            }
+            drop(reply);
+            behavior(client);
+
+            setup.assert_nothing_else_is_told();
+        }
+    }
+
+    /// The end of the run and the stop already tell it.
+    #[test]
+    fn the_end_of_a_run_does_not_tell_its_requests_as_ended() {
+        for is_cancelled in [false, true] {
+            let setup = start(AgentAccess::CanEdit);
+            let client = setup.post(&write_request());
+            let _request = setup.next_permission();
+            if is_cancelled {
+                setup.cancel.cancel();
+            } else {
+                setup.server.stop();
+            }
+            // The process ends after that, and its connections close.
+            drop(client);
+
+            setup.assert_nothing_else_is_told();
+        }
+    }
+
+    /// The end of a request waits for a place in the channel, and the end of the run cannot wait for it.
+    #[test]
+    fn the_end_of_the_server_interrupts_an_event_that_waits_for_a_full_channel() {
+        let (setup, sender) = start_with_sender(AgentAccess::CanEdit, WAITS, 1);
+        let client = setup.post(&write_request());
+        let request = setup.next_permission();
+        sender.send(AgentEvent::Finished).expect("room for one");
+
+        drop(client);
+        // The hook drops the other side when it sees that the connection closed. An approval that it reads
+        // before that does not count.
+        while !matches!(
+            request.reply.try_send(Decision::Allow),
+            Err(TrySendError::Disconnected(_))
+        ) {
+            thread::yield_now();
+        }
+
+        let (done, is_done) = sync_channel(1);
+        let server = setup.server;
+        // In another thread, so that an end that never comes fails the test instead of hanging it.
+        thread::spawn(move || {
+            server.stop();
+            drop(server);
+            done.send(())
+        });
+        is_done.recv_timeout(SOON).expect("the server should end");
+        assert!(matches!(setup.events.try_recv(), Ok(AgentEvent::Finished)));
+        assert!(setup.events.try_recv().is_err());
     }
 
     #[test]

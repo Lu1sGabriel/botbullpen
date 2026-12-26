@@ -1070,6 +1070,56 @@ fn a_request_that_the_agent_withdraws_is_cancelled() {
 }
 
 #[test]
+fn a_withdrawn_request_is_told() {
+    let steps = json!([
+        asks_permission("p1", "echo one"),
+        asks_permission("p2", "echo two"),
+        { "print": { "method": "$/cancel_request", "params": { "requestId": "p1" } } },
+        { "wait_for_answer_to": "p1" },
+        { "wait_for_answer_to": "p2" },
+        says("done"),
+        ends("end_turn"),
+    ]);
+    let run = start_manual(&steps);
+    let withdrawn = run.next_permission();
+    let decided = run.next_permission();
+
+    let event = run.events.recv_timeout(DEADLINE);
+
+    assert!(
+        matches!(event, Ok(AgentEvent::PermissionEnded(id)) if id == withdrawn.id),
+        "{event:?}"
+    );
+    decided.reply.send(Decision::Allow).expect("it is waiting");
+    let outcome = run.finish();
+    assert_eq!(outcome.result.expect("an answer"), "done");
+    assert!(!has_ended_request(&outcome.events), "{:?}", outcome.events);
+}
+
+/// The end of the turn already tells it.
+#[test]
+fn a_request_that_waits_at_the_end_of_the_turn_is_not_told_as_ended() {
+    let steps = json!([
+        asks_permission("p1", "echo one"),
+        says("done"),
+        ends("end_turn")
+    ]);
+    let run = start_manual(&steps);
+    let _request = run.next_permission();
+
+    let outcome = run.finish();
+
+    assert_eq!(outcome.result.expect("an answer"), "done");
+    assert!(!has_ended_request(&outcome.events), "{:?}", outcome.events);
+}
+
+fn has_ended_request(events: &[AgentEvent]) -> bool {
+    events
+        .iter()
+        .any(|event| matches!(event, AgentEvent::PermissionEnded(_)))
+}
+
+#[test]
 fn a_read_only_task_denies_requests_without_asking() {
     let script = fixture_script(include_str!("fixtures/gemini/denied_run.jsonl"));
 

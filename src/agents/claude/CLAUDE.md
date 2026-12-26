@@ -31,6 +31,8 @@ do programa não conheça o protocolo do Claude.
 - Os servidores MCP do usuário (conectores) só são carregados quando a tarefa pode editar e
   `use_mcp_servers` está ligado; no resto vai `--strict-mcp-config`. O padrão é desligado, porque eles
   gastam muita cota em cada execução e, no modo automático, o agente poderia alcançar serviços externos.
+  Medido na 2.1.358, em uma tarefa que edita: com ele desligado, a lista `mcp_servers` do `system/init` veio
+  vazia.
 - Tarefa só de leitura nunca recebe ferramentas de MCP, seja qual for o valor. Ela leva também
   `--disallowedTools mcp__*`, porque `--tools` só limita as ferramentas embutidas.
 - As configurações do usuário são carregadas: o que ele já libera nelas não gera pedido.
@@ -83,9 +85,19 @@ do programa não conheça o protocolo do Claude.
 - O caminho secreto é apagado das mensagens do Claude e dos detalhes do pedido: quando um hook falha, o
   Claude repete o endereço dele no motivo, no texto e na resposta.
 - Caminho certo com cabeçalho ou corpo inválido recebe a negação explícita, não 404.
-- Quando o Claude fecha a conexão antes da decisão (por exemplo, desistiu da ferramenta), o servidor
-  não percebe: o pedido continua aberto para o usuário por até 590 segundos, e o clique não faz nada.
-  Os painéis precisam contar com isso.
+- Enquanto espera a decisão, o servidor olha a conexão a cada 50 ms, sem bloquear (`TcpStream::peek`). Se o
+  Claude a fechou (por exemplo, desistiu da ferramenta), se os 590 segundos acabaram ou se a permissão não
+  pôde ser enviada, ele nega e emite `PermissionEnded`. A conexão é olhada também depois do clique em
+  permitir, então um clique que chega tarde não vale.
+- Um cliente que fecha só o próprio lado de envio e continua esperando parece uma conexão fechada, e o
+  pedido seria negado. O Claude não faz isso. Medido uma vez na 2.1.358: um pedido de `Write` esperou 20
+  segundos sem `PermissionEnded`, e a negação chegou a ele. Uma versão nova pode mudar isso.
+- Limite: se o cliente mandar mais bytes depois do corpo do pedido, o servidor não vê que a conexão fechou, e
+  o pedido só sai da tela quando os 590 segundos acabam.
+- Limite: se a conexão cair logo depois de a resposta ser enviada, ninguém sabe se o Claude a leu, e nada é
+  avisado.
+- `HookServer::stop` vem antes do fim do processo: as conexões que ele fecha ao sair não são pedidos
+  abandonados.
 - Limites: 16 KiB na primeira linha e 16 KiB nos cabeçalhos, 1 MiB de corpo, 5 segundos para o pedido chegar, 16 conexões. A
   conexão seguinte espera uma vaga.
 - As threads verificam o cancelamento e o fim da execução a cada 50 ms, porque a biblioteca padrão não

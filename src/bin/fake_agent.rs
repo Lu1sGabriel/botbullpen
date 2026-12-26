@@ -230,6 +230,8 @@ enum AfterSteps {
 
 fn take_script_steps(arguments: &[&str], steps: &[Value]) -> io::Result<AfterSteps> {
     let mut last_decision = String::new();
+    // A request whose answer no step reads.
+    let mut open_permission = None;
     for step in steps {
         if let Some(message) = step.get("print") {
             print_message(message)?;
@@ -241,6 +243,12 @@ fn take_script_steps(arguments: &[&str], steps: &[Value]) -> io::Result<AfterSte
         } else if let Some(hook_input) = step.get("ask_permission") {
             last_decision = read_decision(send_hook_input(arguments, hook_input)?)?;
             print_text(&last_decision)?;
+        } else if let Some(hook_input) = step.get("open_permission") {
+            open_permission = Some(send_hook_input(arguments, hook_input)?);
+        } else if step.get("give_up_permission").is_some() {
+            drop(open_permission.take());
+        } else if let Some(path) = step.get("wait_for_file") {
+            wait_for_file(Path::new(path.as_str().unwrap_or_default()));
         } else if let Some(path) = step.get("write_if_allowed_or_hang") {
             // Without the permission it goes on with something else, so only the program can end it.
             if last_decision != "allow" {

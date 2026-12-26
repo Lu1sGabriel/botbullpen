@@ -18,7 +18,7 @@ use super::protocol::{
 use crate::agents::adapter::{may_tell_quota, tell, tell_quota, tell_the_end, tool_failed};
 use crate::agents::{
     Agent, AgentAccess, AgentError, AgentEvent, AgentTask, BlockReason, CancelToken, Decision,
-    JsonLinesProcess, Notice, PermissionRequest,
+    JsonLinesProcess, Notice, PermissionId, PermissionRequest,
 };
 
 /// How long the CLI may take to end the session and exit. It took less than 2 seconds in version
@@ -159,7 +159,10 @@ struct Conversation<'a> {
 /// A permission request that the user did not decide yet. Dropping it tells the user's side that
 /// the decision does not matter anymore.
 struct PendingPermission {
+    /// The id of the message of the agent.
     id: Value,
+    /// The id that the user's side knows.
+    permission_id: PermissionId,
     /// Empty for a tool call that is not known here.
     tool_call_id: String,
     options: Value,
@@ -444,18 +447,16 @@ impl Conversation<'_> {
         }
 
         let (reply, decision) = sync_channel(1);
+        // All of the call, because the title, the changes and the files may be missing from the input.
+        let request = PermissionRequest::new(tool, tool_call.to_string(), reply);
         self.pending_permissions.push(PendingPermission {
             id,
+            permission_id: request.id,
             tool_call_id,
             options,
             decision,
         });
-        self.tell(AgentEvent::Permission(PermissionRequest {
-            tool,
-            // All of it, because the title, the changes and the files may be missing from the input.
-            details: tool_call.to_string(),
-            reply,
-        }))
+        self.tell(AgentEvent::Permission(request))
     }
 
     /// A request whose sender is gone without a decision is denied.
@@ -481,6 +482,7 @@ impl Conversation<'_> {
         Ok(())
     }
 
+    /// The agent gave up on a request. A decision that did not reach the agent does not count.
     fn withdraw_permission(&mut self, id: &Value) -> Result<(), AgentError> {
         let position = self
             .pending_permissions
@@ -489,8 +491,9 @@ impl Conversation<'_> {
         let Some(position) = position else {
             return Ok(());
         };
-        self.pending_permissions.remove(position);
-        self.answer_permission(id, &cancelled_permission())
+        let PendingPermission { permission_id, .. } = self.pending_permissions.remove(position);
+        self.answer_permission(id, &cancelled_permission())?;
+        self.tell(AgentEvent::PermissionEnded(permission_id))
     }
 
     fn decide(

@@ -646,6 +646,64 @@ fn the_end_of_the_process_denies_the_pending_permission() {
 }
 
 #[test]
+fn a_request_that_the_cli_gave_up_on_is_told_while_the_run_goes_on() {
+    let folder = TemporaryFolder::new();
+    let (give_up, answer) = (folder.path().join("give up"), folder.path().join("answer"));
+    let steps = json!([
+        started("default"),
+        { "open_permission": write_request() },
+        { "wait_for_file": give_up },
+        { "give_up_permission": true },
+        { "wait_for_file": answer },
+        answers("done"),
+    ]);
+    let run = start_manual(&steps);
+    let request = run.next_permission();
+
+    fs::write(&give_up, "").expect("a new file");
+
+    let event = run.events.recv_timeout(DEADLINE);
+    assert!(
+        matches!(event, Ok(AgentEvent::PermissionEnded(id)) if id == request.id),
+        "{event:?}"
+    );
+    assert!(request.reply.send(Decision::Allow).is_err());
+    fs::write(&answer, "").expect("a new file");
+    assert_eq!(run.finish().0.expect("an answer"), "done");
+}
+
+/// The process ends with its connection open. `Finished` already tells that nobody waits.
+///
+/// It does not protect the call of `HookServer::stop` before the process ends: without it, the hook would
+/// have to look at the connection in the moment between the end of the process and its own, which almost
+/// never happens here. No signal of the test can come in that moment, because the CLI is already ended by
+/// force. The unit tests of the hook cover what `stop` does.
+#[test]
+fn a_request_that_waits_at_the_end_of_the_run_is_not_told_as_ended() {
+    let folder = TemporaryFolder::new();
+    let answer = folder.path().join("answer");
+    let steps = json!([
+        started("default"),
+        { "open_permission": write_request() },
+        { "wait_for_file": answer },
+        answers("done"),
+    ]);
+    let run = start_manual(&steps);
+    let _request = run.next_permission();
+
+    fs::write(&answer, "").expect("a new file");
+    let (result, events) = run.finish();
+
+    assert_eq!(result.expect("an answer"), "done");
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, AgentEvent::PermissionEnded(_))),
+        "{events:?}"
+    );
+}
+
+#[test]
 fn a_full_event_channel_does_not_hang_a_cancel() {
     let steps = json!([
         started("default"),

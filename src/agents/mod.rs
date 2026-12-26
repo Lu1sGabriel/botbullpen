@@ -22,5 +22,5 @@ pub use locate::locate_program;
 pub use process::JsonLinesProcess;
 pub use types::{
     AgentAccess, AgentError, AgentEvent, AgentKind, AgentMode, BlockReason, Decision, Notice,
-    PermissionRequest, QuotaWindow, ResetTime, WindowKind,
+    PermissionId, PermissionRequest, QuotaWindow, ResetTime, WindowKind,
 };

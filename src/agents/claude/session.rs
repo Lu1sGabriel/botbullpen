@@ -99,6 +99,18 @@ impl Turn<'_> {
         // Declared after the hook, so it ends first: no request can come when the hook is gone.
         let mut process =
             JsonLinesProcess::start(program, &arguments, &self.task.cwd, self.cancel)?;
+        let result = self.follow(&hook, &mut process);
+        // The process ends next, and the connections that it closes are not requests that it gave up on.
+        hook.stop();
+        result
+    }
+
+    /// Sends the prompt and follows the messages until the answer.
+    fn follow(
+        &mut self,
+        hook: &HookServer,
+        process: &mut JsonLinesProcess,
+    ) -> Result<String, AgentError> {
         process
             .send(&user_message(&self.task.prompt))
             .map_err(|error| hook.hide_secret_in_error(error))?;

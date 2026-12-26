@@ -22,7 +22,7 @@ do programa não conheça o protocolo do `agy`. Por padrão o Gemini é o reviso
   `allow_always` nunca é escolhido. A opção é achada pelo `kind`. Pedido sem `allow_once` é negado com
   `Blocked`, sem perguntar: o clique não teria o efeito que a tela promete.
 - Canal fechado nega. Cancelamento, fim da execução e pedido retirado pelo agente (`$/cancel_request`)
-  cancelam.
+  cancelam. O pedido retirado também emite `PermissionEnded`, mesmo que o usuário tenha acabado de decidir.
 - No protocolo, o pedido pode trazer só o que mudou na ferramenta. O adaptador guarda o que já foi dito
   de cada `toolCallId` da nossa sessão, também depois de uma negação, e mostra tudo junto. Sem entrada nem
   conteúdo, o título só basta para `read`, `search`, `think` e `fetch`. Qualquer outro tipo, ou nenhum, é
