@@ -275,10 +275,18 @@ fn steps_of_the_settings() -> Vec<Step> {
             is_ready: |office| matches!(office.agent_check(AgentKind::Gemini), CheckState::Done(_)),
         },
         Step {
-            name: "configuracoes-salvo",
+            name: "conferencia-caminho-que-nao-serve",
             begin: |world| {
                 act(world, UserAction::EnlargePanel(false));
+                act(world, UserAction::OpenCheck);
+            },
+            is_ready: |_| true,
+        },
+        Step {
+            name: "configuracoes-salvo",
+            begin: |world| {
                 check_again(world, READY);
+                act(world, UserAction::OpenSettings);
                 act(world, UserAction::AddReviewer);
             },
             is_ready: |_| true,
@@ -310,6 +318,15 @@ fn steps_of_the_file() -> Vec<Step> {
                 act(world, UserAction::DismissNotice);
                 act(world, UserAction::OpenSettings);
                 tell(world, SettingsTrouble::Unreadable);
+            },
+            is_ready: |_| true,
+        },
+        Step {
+            name: "configuracoes-arquivo-estragado-ao-tentar-de-novo",
+            begin: |world| {
+                let copy = r"C:\Users\Alguém\AppData\Roaming\BotBullpen\settings.broken.json";
+                let copy = Some(copy.into());
+                tell(world, SettingsTrouble::BrokenWhileOpen { copy });
             },
             is_ready: |_| true,
         },
