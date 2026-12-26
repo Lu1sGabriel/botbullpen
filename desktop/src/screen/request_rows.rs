@@ -4,10 +4,9 @@
 //! Every character that [`strict_text`](botbullpen::presentation::strict_text) leaves is one column wide in the font of
 //! the card, so counting them is enough: nothing has to be laid out to know the number of rows.
 
-use std::ops::Range;
-
 use botbullpen::presentation::CUT_MARK;
 
+use super::wrapped_rows::{Row, wrapped};
 use crate::permission_queue::PendingRequest;
 
 /// A longer name of a tool is read with the details, where everything can be scrolled.
@@ -21,13 +20,6 @@ pub(super) struct RequestRows {
     has_broken_rows: bool,
 }
 
-struct Row {
-    /// In bytes.
-    place: Range<usize>,
-    /// The same line of the text continues in the next row.
-    goes_on: bool,
-}
-
 /// One row, to be drawn. Without `Debug`, because it has words of the agent.
 pub(super) struct RowText<'a> {
     pub(super) text: &'a str,
@@ -39,7 +31,8 @@ impl RequestRows {
         let has_codes = |text: &str| text.contains(CUT_MARK) || text.contains("\\u{");
         let (name, details) = (request.tool.as_str(), request.details.as_str());
         let has_codes = has_codes(name) || has_codes(details);
-        let (name, details) = (wrapped(name, columns), wrapped(details, columns));
+        let rows_of = |text| wrapped(text, columns, |_| 1);
+        let (name, details) = (rows_of(name), rows_of(details));
         Self {
             has_codes,
             has_broken_rows: name.iter().chain(&details).any(|row| row.goes_on),
@@ -63,7 +56,7 @@ impl RequestRows {
     /// The name of the tool, which has its own box when it is not in the text.
     pub(super) fn name<'a>(&self, request: &'a PendingRequest) -> Vec<RowText<'a>> {
         let name = self.name.iter();
-        name.map(|row| row.of(request.tool.as_str())).collect()
+        name.map(|row| row_of(row, request.tool.as_str())).collect()
     }
 
     pub(super) fn name_is_in_the_text(&self) -> bool {
@@ -87,54 +80,17 @@ impl RequestRows {
     /// One row of the text that scrolls.
     pub(super) fn row<'a>(&self, request: &'a PendingRequest, index: usize) -> Option<RowText<'a>> {
         match index.checked_sub(self.rows_of_the_name()) {
-            None => Some(self.name.get(index)?.of(request.tool.as_str())),
-            Some(index) => Some(self.details.get(index)?.of(request.details.as_str())),
+            None => Some(row_of(self.name.get(index)?, request.tool.as_str())),
+            Some(index) => Some(row_of(self.details.get(index)?, request.details.as_str())),
         }
     }
 }
 
-impl Row {
-    fn of<'a>(&self, text: &'a str) -> RowText<'a> {
-        RowText {
-            text: text.get(self.place.clone()).unwrap_or_default(),
-            goes_on: self.goes_on,
-        }
+fn row_of<'a>(row: &Row, text: &'a str) -> RowText<'a> {
+    RowText {
+        text: text.get(row.place.clone()).unwrap_or_default(),
+        goes_on: row.goes_on,
     }
-}
-
-/// An empty line also has its row.
-fn wrapped(text: &str, columns: usize) -> Vec<Row> {
-    let mut rows = Vec::new();
-    let mut start = 0;
-    for line in text.split('\n') {
-        let end_of_the_line = start + line.len();
-        while let Some(length) = length_of_a_full_row(&text[start..end_of_the_line], columns.max(1))
-        {
-            rows.push(Row {
-                place: start..start + length,
-                goes_on: true,
-            });
-            start += length;
-        }
-        rows.push(Row {
-            place: start..end_of_the_line,
-            goes_on: false,
-        });
-        start = end_of_the_line + 1;
-    }
-    rows
-}
-
-/// In bytes, and `None` when all of it fits in one row. It breaks after a space when that leaves no large hole, because
-/// a word in two parts is hard to read.
-fn length_of_a_full_row(text: &str, columns: usize) -> Option<usize> {
-    let (most, _) = text.char_indices().nth(columns)?;
-    let after_a_space = text[..most].rfind(' ').map(|space| space + 1);
-    Some(
-        after_a_space
-            .filter(|length| 2 * length > most)
-            .unwrap_or(most),
-    )
 }
 
 #[cfg(test)]

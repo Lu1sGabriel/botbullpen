@@ -35,6 +35,7 @@ mod tests;
 mod theme;
 mod top_bar;
 mod window_rules;
+mod wrapped_rows;
 mod zoom_that_fits_the_window;
 
 use std::sync::Arc;
