@@ -142,6 +142,8 @@ fn it_covers_no_button_of_an_enlarged_panel() {
     for size in [LEAST_WINDOW, vec2(1280.0, 800.0)] {
         for zoom in [1.0, 1.4] {
             let mut window = started();
+            // Otherwise "Salvo", of what `started` changed, could take the place of the toast on a slow computer.
+            window.window.settle();
             window.screen.window = size;
             window.screen.zoom(zoom);
             let open = |window: &mut DrawnWindow, action: UserAction| {
