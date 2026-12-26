@@ -223,5 +223,5 @@ impl<'a> GitRunner<'a> {
 fn git_program(project_folder: &Path) -> Result<PathBuf, SnapshotError> {
     // Without the folder nobody knows which programs are in the project.
     fs::read_dir(project_folder).map_err(|_| SnapshotError::FolderNotReadable)?;
-    locate_outside_project("git", None, project_folder).ok_or(SnapshotError::GitNotFound)
+    locate_outside_project("git", None, Some(project_folder)).ok_or(SnapshotError::GitNotFound)
 }

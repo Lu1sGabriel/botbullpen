@@ -30,4 +30,6 @@ pub use settings::{RoleAssignment, RunSettings, SettingsError};
 pub use snapshot_changes::{Changes, changes_between};
 pub use staged_content::unreviewed_staged_files;
 pub use verdict::{Verdict, combine_verdicts, parse_verdict};
-pub use workspace_snapshot::{Snapshot, SnapshotError, take_snapshot, take_snapshot_since};
+pub use workspace_snapshot::{
+    Snapshot, SnapshotError, check_project_folder, take_snapshot, take_snapshot_since,
+};

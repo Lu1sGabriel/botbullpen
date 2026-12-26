@@ -16,16 +16,19 @@ const MOST_LINKS: usize = 16;
 /// the answer is `None`: running another copy in silence would hide the mistake. Without it, the
 /// order is `PATH` and then the folder where the agent's installer puts the program.
 ///
-/// The outermost repository that contains `project_folder` never provides the program, nor decides
-/// where it is, because an agent could write there: a folder inside of it does not count, even when it
-/// is a link to another place. A personal folder that is a repository hides its own programs for the
-/// same reason. Only the path configured by the user is free of this rule. On Windows only `.exe` files count, because a batch file would run
-/// through `cmd.exe`, where arguments are not safe.
+/// `project_folder` is `None` only while no project was ever chosen, and then every folder counts. In
+/// every other case, the outermost repository that contains it never provides the program, nor
+/// decides where it is, because an agent could write there: a folder inside of it does not count, even
+/// when it is a link to another place. A personal folder that is a repository hides its own programs for
+/// the same reason. Only the path configured by the user is free of this rule.
+///
+/// On Windows only `.exe` files count, because a batch file would run through `cmd.exe`, where arguments
+/// are not safe.
 #[must_use]
 pub fn locate_program(
     kind: AgentKind,
     configured: Option<&Path>,
-    project_folder: &Path,
+    project_folder: Option<&Path>,
 ) -> Option<PathBuf> {
     if let Some(configured) = configured {
         return is_program(configured).then(|| configured.to_path_buf());
@@ -44,7 +47,7 @@ pub fn locate_program(
 pub(crate) fn locate_outside_project(
     name: &str,
     last_folder: Option<&Path>,
-    project_folder: &Path,
+    project_folder: Option<&Path>,
 ) -> Option<PathBuf> {
     let search_path = env::var_os("PATH");
     find_outside_project(name, search_path.as_deref(), last_folder, project_folder)
@@ -55,9 +58,14 @@ fn find_outside_project(
     name: &str,
     search_path: Option<&OsStr>,
     last_folder: Option<&Path>,
-    project_folder: &Path,
+    project_folder: Option<&Path>,
 ) -> Option<PathBuf> {
-    let repository = repository_root(project_folder).ok()?;
+    let repository = project_folder.map(repository_root).transpose().ok()?;
+    let is_of_the_project = |path: &Path| {
+        repository
+            .as_deref()
+            .is_some_and(|repository| depends_on(path, repository, MOST_LINKS))
+    };
     let file_name = format!("{name}{}", env::consts::EXE_SUFFIX);
 
     search_path
@@ -65,7 +73,7 @@ fn find_outside_project(
         .flat_map(env::split_paths)
         .chain(last_folder.map(Path::to_path_buf))
         .map(|folder| folder.join(&file_name))
-        .find(|path| is_program(path) && !depends_on(path, &repository, MOST_LINKS))
+        .find(|path| is_program(path) && !is_of_the_project(path))
 }
 
 /// Whether something inside `repository` is on the way of `path`, so that who writes there decides what
@@ -154,14 +162,19 @@ mod tests {
             search_path: Option<&OsStr>,
             installer: Option<&Path>,
         ) -> Option<PathBuf> {
-            find_outside_project("claude", search_path, installer, &self.root.join("project"))
+            find_outside_project(
+                "claude",
+                search_path,
+                installer,
+                Some(&self.root.join("project")),
+            )
         }
 
         fn locate(&self, configured: &Path) -> Option<PathBuf> {
             locate_program(
                 AgentKind::Claude,
                 Some(configured),
-                &self.root.join("project"),
+                Some(&self.root.join("project")),
             )
         }
 
@@ -263,9 +276,22 @@ mod tests {
         let tools = computer.root.join("project/tools").into_os_string();
 
         assert_eq!(
-            find_outside_project("claude", Some(&tools), None, &app),
+            find_outside_project("claude", Some(&tools), None, Some(&app)),
             None
         );
+    }
+
+    #[test]
+    fn without_a_project_every_folder_of_the_search_path_counts() {
+        let computer = Computer::with_program_in(&["project", "installer"]);
+        let installer = computer.root.join("installer");
+        let find = |folder: &str| {
+            let search_path = computer.root.join(folder).into_os_string();
+            find_outside_project("claude", Some(&search_path), Some(&installer), None)
+        };
+
+        assert_eq!(find("project"), Some(computer.program_in("project")));
+        assert_eq!(find("first"), Some(computer.program_in("installer")));
     }
 
     #[test]
@@ -277,7 +303,7 @@ mod tests {
             "claude",
             Some(&search_path),
             None,
-            &computer.root.join("missing"),
+            Some(&computer.root.join("missing")),
         );
 
         assert_eq!(found, None);

@@ -2,13 +2,13 @@
 //!
 //! The first argument chooses the behavior. `tests/agent_process.rs` starts it, and
 //! `tests/claude_session.rs`, `tests/gemini_session.rs` and `tests/sequence.rs` start it in the place of
-//! the real CLIs.
+//! the real CLIs. `tests/program_check.rs` starts copies of it that only answer questions.
 
 use std::fs::{self, File};
 use std::io::{self, BufRead, Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{self, Child, Command, Stdio};
 use std::time::{Duration, Instant};
 use std::{env, mem, thread};
 
@@ -24,6 +24,10 @@ const USAGE_MARKER: &str = "usage_asked.txt";
 fn main() -> io::Result<()> {
     let arguments: Vec<String> = env::args().skip(1).collect();
     let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    let program = env::current_exe()?;
+    if let Ok(answers) = fs::read_to_string(program.with_file_name("check.json")) {
+        return answer_check(&program, &arguments, &serde_json::from_str(&answers)?);
+    }
 
     match arguments.as_slice() {
         ["echo"] => echo(),
@@ -69,6 +73,30 @@ fn main() -> io::Result<()> {
         ["-c", "core.quotePath=false", ..] => hang(Path::new("git.lock")),
         _ => Err(io::Error::other("unknown behavior")),
     }
+}
+
+/// Plays a CLI that is only asked for its version, its sign-in or its limits. `check.json`, beside the
+/// program, has the steps of each answer, and `questions.jsonl` gets the questions.
+fn answer_check(program: &Path, arguments: &[&str], answers: &Value) -> io::Result<()> {
+    let question = json!({ "arguments": arguments.join(" "), "folder": env::current_dir()? });
+    let mut questions = File::options()
+        .create(true)
+        .append(true)
+        .open(program.with_file_name("questions.jsonl"))?;
+    writeln!(questions, "{question}")?;
+
+    let answer = match arguments {
+        ["--version"] => "version",
+        ["auth", "status"] => "auth",
+        ["usage", "--json"] => "usage",
+        ["-p", ..] => {
+            io::stdin().lock().read_line(&mut String::new())?;
+            "usage"
+        }
+        _ => return Err(io::Error::other("unknown question")),
+    };
+    let steps: Vec<Value> = serde_json::from_value(answers[answer].clone())?;
+    take_script_steps(arguments, &steps).map(drop)
 }
 
 /// Sends every input line back.
@@ -278,6 +306,11 @@ fn take_script_steps(arguments: &[&str], steps: &[Value]) -> io::Result<AfterSte
             hang_holding(lock)?;
         } else if step.get("complain_about_arguments").is_some() {
             writeln!(io::stderr(), "unknown option: {}", arguments.join(" "))?;
+        } else if let Some(text) = step.get("complain") {
+            writeln!(io::stderr(), "{}", text.as_str().unwrap_or_default())?;
+        } else if let Some(code) = step.get("exit_with") {
+            let code = code.as_i64().and_then(|code| i32::try_from(code).ok());
+            process::exit(code.unwrap_or(1));
         } else if step.get("exit").is_some() {
             return Ok(AfterSteps::Exit);
         } else {

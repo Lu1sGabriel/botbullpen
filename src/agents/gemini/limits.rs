@@ -17,15 +17,28 @@ use crate::agents::{
 /// The group of the account that Gemini spends. The CLI also tells the limits of other models.
 const GEMINI_GROUP: &str = "Gemini Models";
 
+/// What a run without a terminal tells when nobody is signed in, on the error output and, with `--json`,
+/// in `error`. It was not seen in this command.
+///
+/// Reference: <https://antigravity.google/docs/cli/headless>.
+const NOT_SIGNED_IN: &str = "authentication required";
+
 /// The date that means that there is no date.
 const EPOCH_YEAR_PREFIX: &str = "1970-";
 
 /// Runs `agy usage --json` and waits at most [`USAGE_LIMIT`] for its answer and its exit. The
 /// process is ended when this returns.
 ///
-/// The folder is the one of the task, and the agent may have changed it, so its files are looked at
-/// again.
-pub(super) fn read_gemini_usage(
+/// After a task, the folder is the one of the task, and the agent may have changed it, so its files are
+/// looked at again.
+///
+/// # Errors
+///
+/// - [`AgentError::LoginRequired`] when the whole message of the CLI is the text of the documentation for
+///   an account that is not signed in, which nobody saw here.
+/// - [`AgentError::NotReadyInTime`] when it does not answer in time.
+/// - What the start of the CLI and [`JsonLinesProcess::receive`] give, and an unsafe file of the folder.
+pub(crate) fn read_gemini_usage(
     program: &Path,
     folder: &Path,
     cancel: &CancelToken,
@@ -34,11 +47,31 @@ pub(super) fn read_gemini_usage(
     let arguments = ["usage", "--json"].map(str::to_owned);
     let mut process = JsonLinesProcess::start(program, &arguments, folder, cancel)?;
     let deadline = Instant::now() + USAGE_LIMIT;
-    let output = process.receive_within(USAGE_LIMIT)?;
+    let output = process
+        .receive_within(USAGE_LIMIT)
+        .map_err(|error| match error {
+            AgentError::ExitedWithError(text) if tells_no_sign_in(&text) => {
+                AgentError::LoginRequired
+            }
+            error => error,
+        })?
+        .ok_or(AgentError::NotReadyInTime)?;
     // The answer is one line, so what comes next is the exit: waiting for it lets the CLI save its
     // state. Its result does not matter, because the drop ends a CLI that is still running.
     let _ = process.receive_within(deadline.saturating_duration_since(Instant::now()));
-    Ok(output.map_or_default(|output| windows_of(&output)))
+    if output["error"] == NOT_SIGNED_IN {
+        return Err(AgentError::LoginRequired);
+    }
+    Ok(windows_of(&output))
+}
+
+/// Whether one line says only that. Inside another sentence, the same words may be about an MCP server or a
+/// proxy.
+fn tells_no_sign_in(errors: &str) -> bool {
+    errors.lines().any(|line| {
+        let line = line.trim();
+        line.strip_prefix("Error: ").unwrap_or(line) == NOT_SIGNED_IN
+    })
 }
 
 /// The five-hour and weekly limits of the Gemini models in the output of `agy usage --json`.

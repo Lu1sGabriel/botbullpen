@@ -126,6 +126,11 @@ do programa não conheça o protocolo do Claude.
   capturado.
 - Resposta vazia depois de uma negação é o erro `StoppedAfterDenial`.
 
+## Login
+- `claude auth status` imprime um JSON em várias linhas e sai com 0, ou com 1 sem login
+  (<https://code.claude.com/docs/en/cli-reference>). Medido na 2.1.358, com login: o campo é `loggedIn`, e os
+  outros têm dados da conta (e-mail, organização). A resposta sem login segue a documentação; não foi capturada.
+
 ## Limites de uso
 - Depois da resposta ou de um erro do agente, e com o processo da tarefa já encerrado, o adaptador roda outro `claude` só para
   o `/usage`: `--safe-mode --tools "" --strict-mcp-config --setting-sources user

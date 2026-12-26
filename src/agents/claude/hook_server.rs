@@ -1059,10 +1059,15 @@ mod tests {
         drop(client);
         // The hook drops the other side when it sees that the connection closed. An approval that it reads
         // before that does not count.
+        let start = Instant::now();
         while !matches!(
             request.reply.try_send(Decision::Allow),
             Err(TrySendError::Disconnected(_))
         ) {
+            assert!(
+                start.elapsed() < DEADLINE,
+                "the closed connection was not seen"
+            );
             thread::yield_now();
         }
 

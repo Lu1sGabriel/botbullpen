@@ -24,7 +24,8 @@ A sequência fixa do programa (orquestrar, implementar, revisar) e o que o usuá
 - `../secret_files.rs`: a lista de nomes de arquivos de segredo. Fica fora deste módulo porque `agents`
   também a usa.
 - `workspace_snapshot.rs`: a foto do repositório (`take_snapshot` antes, `take_snapshot_since` depois, a
-  partir da anterior): os arquivos com o conteúdo, os itens escondidos e a situação do Git.
+  partir da anterior): os arquivos com o conteúdo, os itens escondidos e a situação do Git. Também tem
+  `check_project_folder`, com que a tela confere se uma pasta serve antes de qualquer execução.
 - `project_walk.rs`: percorre as pastas do projeto e separa o que entra na foto do que só é listado.
 - `snapshot_files.rs`: lê os arquivos e os guarda em um pacote do Git.
 - `private_repository.rs`: o repositório Git do próprio programa, onde as fotos ficam e o diff é feito.

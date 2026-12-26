@@ -141,22 +141,12 @@ impl JsonLinesProcess {
             return Err(AgentError::Cancelled);
         }
 
-        let mut command = Command::new(program);
+        let mut command = agent_command(program, args, cwd);
         command
-            .args(args)
-            .current_dir(cwd)
-            .env_clear()
-            .envs(without_agent_variables(env::vars_os()))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        let tree = ProcessTree::spawn(command).map_err(|error| {
-            if error.kind() == io::ErrorKind::NotFound && !program.exists() {
-                AgentError::ProgramNotFound
-            } else {
-                AgentError::Spawn(error.kind())
-            }
-        })?;
+        let tree = ProcessTree::spawn(command).map_err(|error| start_error(program, &error))?;
 
         Self::serve(tree, cancel, exit_grace).map_err(|error| AgentError::Spawn(error.kind()))
     }
@@ -411,6 +401,30 @@ impl Drop for JsonLinesProcess {
             // the supervisor panicked, and then the process tree was dropped, which ends it.
             let _ = supervisor.join();
         }
+    }
+}
+
+/// A command that does not make an agent believe that it runs inside another one.
+pub(super) fn agent_command(
+    program: &Path,
+    arguments: &[impl AsRef<OsStr>],
+    folder: &Path,
+) -> Command {
+    let mut command = Command::new(program);
+    command
+        .args(arguments)
+        .current_dir(folder)
+        .env_clear()
+        .envs(without_agent_variables(env::vars_os()));
+    command
+}
+
+/// Why `program` did not start. A missing folder gives the same kind of error as a missing program.
+pub(super) fn start_error(program: &Path, error: &io::Error) -> AgentError {
+    if error.kind() == io::ErrorKind::NotFound && !program.exists() {
+        AgentError::ProgramNotFound
+    } else {
+        AgentError::Spawn(error.kind())
     }
 }
 

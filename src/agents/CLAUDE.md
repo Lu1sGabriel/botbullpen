@@ -7,10 +7,14 @@ A camada que conversa com os agentes de IA (Claude Code e Antigravity/Gemini).
 - `types.rs`: os tipos comuns. Quem é o agente, o modo (automático ou manual), o acesso (só leitura ou
   pode editar), o pedido de permissão, os eventos, os limites de uso e os erros.
 - `process.rs`: inicia o programa do agente e troca linhas JSON com ele (`send` e `receive`).
+- `program_output.rs`: faz uma pergunta a um programa (`--version`, `auth status`) e lê a saída inteira, de até
+  64 KiB, em até 10 segundos. Serve para o que não vem em uma linha JSON.
 - `json_text.rs`: lê o JSON dos agentes, também com um texto cortado no meio de um caractere.
 - `repository.rs`: acha a raiz do repositório mais externo que contém uma tarefa.
 - `cancel.rs`: o sinal de "Parar tudo" (`CancelToken`), um por execução, compartilhado por clones.
 - `locate.rs`: acha o programa de cada agente no computador.
+- `../program_check.rs`: `check_agent` e `check_git`, a conferência que a tela faz antes de qualquer execução.
+  Fica fora deste módulo porque também confere o Git.
 - `adapter.rs`: o que a orquestração pede a um agente (`Agent` e `AgentTask`) e a entrega de eventos
   (`tell`), que um cancelamento interrompe mesmo com o canal cheio. A orquestração usa a mesma entrega
   (`deliver`) para os eventos dela.
@@ -31,6 +35,25 @@ Cada protocolo tem um adaptador que traduz as próprias mensagens para os evento
 - `resets_at` diz o formato que veio (`ResetTime`): `Iso8601` (`agy usage` e `/usage`) ou
   `UnixSeconds` (`rate_limit_event` do Claude). Nada é convertido aqui.
 - Janela que o agente não informa não aparece: não é o mesmo que 0% usado.
+
+## Conferência dos programas (`../program_check.rs`)
+- Responde `Ready`, `Problem` (só o que é certo: programa que falta, versão antiga, sem login) ou `Unknown`
+  (não deu para saber, e a execução ainda pode funcionar). Um programa que não inicia é `Unknown`: uma
+  atualização ou o antivírus pode segurar o arquivo por um momento, e um programa quebrado falha na execução.
+- A versão só vale sozinha na linha, ou com uma observação entre parênteses: um aviso pode ter outros números.
+  Uma versão do Claude que não são três números é `Unknown` aqui, e a execução a recusa.
+- O resultado de uma conferência cancelada não quer dizer nada, nem `Ready`: a tela o descarta.
+- Limite: se o programa responde e sai, mas deixa outro processo com a saída aberta, a conferência espera os 10
+  segundos e só avisa (`NotReadyInTime`).
+- Bloqueia por até 10 segundos em cada pergunta, no máximo três: nunca na thread da tela. O cancelamento
+  encerra na hora.
+- Os dados da conta não saem dela: do `claude auth status` só se lê `loggedIn`, e nenhum texto de um programa,
+  nem o erro do leitor de JSON, entra no resultado.
+- As perguntas de versão e de login rodam na pasta do próprio programa, porque um `.claude/settings.json` plantado
+  na pasta onde o `claude` inicia pode rodar comandos. A de limites roda na pasta temporária, como no fim de
+  uma tarefa.
+- Se a pasta do projeto sumiu, nenhum programa é procurado, e o resultado é `Unknown(FolderNotFound)`, não
+  "programa que falta".
 
 ## Por que existe
 Para que a orquestração e a tela não saibam qual agente está por trás: um agente novo entra como
@@ -90,6 +113,7 @@ mais um adaptador, sem refazer a sequência.
   conta do usuário e o Git Bash.
 - Caminho configurado que não existe não é trocado por outro programa. Caminho relativo nunca vale, e no
   Windows só `.exe`.
+- `locate_program` só recebe `None` como projeto enquanto nenhum foi escolhido: aí vale qualquer pasta do `PATH`.
 - O repositório da tarefa nunca fornece o programa, nem decide onde ele está: um agente poderia gravar um
   lá, ou trocar uma pasta do `PATH` por um atalho (junção). Cada pasta do caminho e cada alvo de atalho são
   conferidos (`depends_on`).

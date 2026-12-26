@@ -16,7 +16,7 @@ pub(super) const MANUAL_MODE: &str = "default";
 
 /// The first version that denies when the hook does not answer (`onFailure: "block"`). An older one
 /// would go on as if there was no hook.
-pub(super) const MINIMUM_VERSION: &str = "2.1.295";
+pub(crate) const MINIMUM_VERSION: &str = "2.1.295";
 
 /// What one message of Claude means for the run.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -167,6 +167,12 @@ pub fn parse_claude_message(value: &Value) -> Vec<ClaudeSignal> {
 /// Whether the version is [`MINIMUM_VERSION`] or newer. One that cannot be read is not.
 pub(super) fn is_supported_version(version: &str) -> bool {
     version_numbers(version) >= version_numbers(MINIMUM_VERSION)
+}
+
+/// Whether the version is surely older than [`MINIMUM_VERSION`]. `None` when it cannot be read, and then a
+/// run refuses it too.
+pub(crate) fn is_older_than_minimum(version: &str) -> Option<bool> {
+    version_numbers(version).map(|_| !is_supported_version(version))
 }
 
 /// `None`, which is less than any version, when the text is not three numbers.

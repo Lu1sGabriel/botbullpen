@@ -156,6 +156,19 @@ pub(super) fn find_repository(
     Repository::find(project, &GitRunner::new(project, cancel)?)
 }
 
+/// Whether a run could work in `project`: it is a folder of a Git repository that can be read. It reads no
+/// file of the project.
+///
+/// It is quick, but it runs git, so it does not belong in the thread of a screen.
+///
+/// # Errors
+///
+/// - [`SnapshotError::Cancelled`] when the token is cancelled, also while git is working.
+/// - The reason why the folder does not serve, in every other case.
+pub fn check_project_folder(project: &Path, cancel: &CancelToken) -> Result<(), SnapshotError> {
+    find_repository(project, cancel).map(drop)
+}
+
 /// Records the current content of the whole repository that contains `project`, before the agents work.
 ///
 /// # Errors

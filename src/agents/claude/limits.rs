@@ -51,7 +51,7 @@ const USAGE_ARGUMENTS: [&str; 15] = [
 ///
 /// The first message of the model or result ends the wait, with a report or not, so a turn that
 /// starts by mistake is ended with the process.
-pub(super) fn read_claude_usage(
+pub(crate) fn read_claude_usage(
     program: &Path,
     folder: &Path,
     cancel: &CancelToken,

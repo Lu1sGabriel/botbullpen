@@ -104,6 +104,15 @@ do programa não conheça o protocolo do `agy`. Por padrão o Gemini é o reviso
   o restante. Data vazia ou de 1970 é sem data.
 - O programa imprime a linha e sai sozinho pouco depois; o adaptador espera a saída, dentro do mesmo
   limite. Passado o limite, ou no cancelamento, o processo é encerrado.
+- Na conferência inicial, limites recebidos querem dizer que há login. Como `agy usage` responde sem login **não
+  foi verificado**: seria preciso sair da conta. A documentação só diz que uma execução sem terminal e sem login
+  termina com `authentication required`, no erro e no campo `error` do JSON
+  (<https://antigravity.google/docs/cli/headless>). Esse texto só vira `LoginRequired` se for a
+  mensagem inteira: uma linha do erro, com ou sem `Error: ` antes, ou o campo `error` exato. No meio de outra
+  frase, ele pode ser de um servidor MCP ou de um proxy. Qualquer outra falha deixa o login como desconhecido.
+- A documentação cita `agy login --status`, que sai com 0 com login e 1 sem
+  (<https://antigravity.google/docs/cli/install>). Não é usado: não diz desde qual versão existe, e em uma versão
+  que não conheça a opção o comando poderia começar um login.
 - Medido em uma pasta vazia: o comando não deixa nenhum arquivo nela. Isso importa porque um arquivo
   novo no projeto invalidaria a revisão.
 

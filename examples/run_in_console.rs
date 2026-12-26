@@ -206,7 +206,7 @@ fn find_agents(
     project: &Path,
 ) -> Result<impl Fn(AgentKind) -> Arc<dyn Agent> + Send + use<>, String> {
     let find = |kind, name| {
-        locate_program(kind, None, project).ok_or_else(|| {
+        locate_program(kind, None, Some(project)).ok_or_else(|| {
             format!(
                 "Programa `{name}` não encontrado fora do repositório do projeto. Instale e faça \
                      login."
