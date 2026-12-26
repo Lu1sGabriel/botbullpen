@@ -131,7 +131,7 @@ pub enum HowToRepair {
     InTheSettings,
 }
 
-pub const CORRECT_THE_PATH: &str = "Não há programa no caminho que está nas configurações. Corrija o caminho, ou deixe o campo vazio para o \
+pub const CORRECT_THE_PATH: &str = "O caminho que está nas configurações não serve. Corrija o caminho, ou deixe o campo vazio para o \
      BotBullpen procurar sozinho.";
 pub const OPEN_THE_SETTINGS: &str = "Abrir as configurações";
 

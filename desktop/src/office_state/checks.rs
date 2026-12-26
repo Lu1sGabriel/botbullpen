@@ -53,7 +53,7 @@ impl ShownStatus {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WhatToDo {
     Install,
-    /// The user told where the program is, and it is not there.
+    /// The user told where the program is, and it is not there, or the place is inside the project.
     CorrectThePath,
     Update,
     SignIn,
