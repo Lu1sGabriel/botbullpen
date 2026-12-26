@@ -949,6 +949,7 @@ mod tests {
                         Some("2026-12-31T08:58:00Z"),
                         Some("2027-01-02T00:00:00Z"),
                         Some("2028-08-28T08:58:00Z"),
+                        Some("2888-08-28T08:58:00Z"),
                         Some("2025-08-28T08:58:00Z"),
                     ] {
                         let time = time.map(|time| ResetTime::Iso8601(time.to_owned()));

@@ -4,13 +4,15 @@
 use botbullpen::agents::{AgentKind, AgentMode, QuotaWindow, ResetTime, WindowKind};
 use botbullpen::orchestration::Role;
 use botbullpen::presentation::{agent_name, role_name};
-use jiff::Timestamp;
 use jiff::tz::TimeZone;
+use jiff::{SignedDuration, Timestamp};
 
 use crate::clean_text::CleanMessage;
 use crate::office_state::{DeskStatus, ListsState, OutcomeKind, StartRefusal, moment};
 
 pub const NOT_INFORMED: &str = "não informado";
+/// The same about a renewal.
+const RENEWAL_NOT_INFORMED: &str = "não informada";
 
 pub const NO_PROJECT: &str = "Nenhum projeto escolhido";
 pub const CONNECTORS_ON: &str = "Conectores ligados";
@@ -260,7 +262,7 @@ pub fn more_notices(count: usize) -> String {
 #[must_use]
 pub fn renewal_text(time: Option<&ResetTime>, zone: &TimeZone, now: Timestamp) -> String {
     let Some(renewal) = Renewal::of(time, zone, now) else {
-        return NOT_INFORMED.to_owned();
+        return RENEWAL_NOT_INFORMED.to_owned();
     };
     let Renewal { date, hour, .. } = &renewal;
     if renewal.is_over {
@@ -270,26 +272,39 @@ pub fn renewal_text(time: Option<&ResetTime>, zone: &TimeZone, now: Timestamp) -
     }
 }
 
-/// The same in short lines, for a name plate, below `Limite esgotado`. Only one that is over needs a second line, and
-/// with a year there is no space for `até`.
+/// The same in short lines, for a name plate, below `Limite esgotado`. Only one that is over needs a second line.
+///
+/// There is no space for a year and an hour together. A date of the next weeks needs no year, also after the new one
+/// begins, and nobody waits for the hour of a date that is far away.
 #[must_use]
 pub fn renewal_lines(time: Option<&ResetTime>, zone: &TimeZone, now: Timestamp) -> Vec<String> {
     let Some(renewal) = Renewal::of(time, zone, now) else {
-        return vec!["renovação incerta".to_owned()];
+        return vec!["sem previsão".to_owned()];
     };
-    let Renewal { date, hour, .. } = &renewal;
-    match (renewal.is_over, renewal.is_in_another_year) {
-        (false, false) => vec![format!("até {date} às {hour}")],
-        (false, true) => vec![format!("{date}, {hour}")],
-        (true, false) => vec![format!("até {date} às {hour}"), "já passou".to_owned()],
-        (true, true) => vec![format!("até {date}"), format!("às {hour}, já passou")],
+    let until = if renewal.is_in_another_year && !renewal.is_near {
+        format!("até {}", renewal.date)
+    } else {
+        format!("até {} às {}", renewal.day, renewal.hour)
+    };
+    let mut lines = vec![until];
+    if renewal.is_over {
+        lines.push("já passou".to_owned());
     }
+    lines
 }
 
+/// More than any limit of the agents lasts.
+const FEW_WEEKS: SignedDuration = SignedDuration::from_hours(30 * 24);
+
 struct Renewal {
+    /// With the year only when it is not the current one.
     date: String,
+    /// Never with the year.
+    day: String,
     hour: String,
     is_in_another_year: bool,
+    /// Before or after now.
+    is_near: bool,
     is_over: bool,
 }
 
@@ -298,15 +313,18 @@ impl Renewal {
         let moment = time.and_then(moment)?;
         let time = moment.to_zoned_datetime(zone.clone());
         let is_in_another_year = time.year() != now.to_zoned_datetime(zone.clone()).year();
+        let day = time.strftime("%d/%m").to_string();
         let date = if is_in_another_year {
-            time.strftime("%d/%m/%Y")
+            time.strftime("%d/%m/%Y").to_string()
         } else {
-            time.strftime("%d/%m")
+            day.clone()
         };
         Some(Self {
-            date: date.to_string(),
+            date,
+            day,
             hour: time.strftime("%H:%M").to_string(),
             is_in_another_year,
+            is_near: moment.duration_since(now).abs() <= FEW_WEEKS,
             is_over: moment <= now,
         })
     }
@@ -348,19 +366,18 @@ mod tests {
         let lines = |time: Option<&ResetTime>| renewal_lines(time, &zone, NOW.parse().unwrap());
         for (time, expected) in [
             ("2026-12-28T14:25:38Z", vec!["até 28/12 às 11:25"]),
-            ("2027-01-02T14:25:38Z", vec!["02/01/2027, 11:25"]),
+            ("2027-01-02T14:25:38Z", vec!["até 02/01 às 11:25"]),
             (
                 "2026-01-02T14:25:38Z",
                 vec!["até 02/01 às 11:25", "já passou"],
             ),
-            (
-                "2025-12-31T14:25:38Z",
-                vec!["até 31/12/2025", "às 11:25, já passou"],
-            ),
+            ("2027-03-02T14:25:38Z", vec!["até 02/03/2027"]),
+            ("2127-01-02T14:25:38Z", vec!["até 02/01/2127"]),
+            ("2025-12-31T14:25:38Z", vec!["até 31/12/2025", "já passou"]),
         ] {
             assert_eq!(lines(Some(&iso(time))), expected, "{time}");
         }
-        assert_eq!(lines(None), ["renovação incerta"]);
+        assert_eq!(lines(None), ["sem previsão"]);
     }
 
     #[test]
@@ -397,7 +414,7 @@ mod tests {
 
     #[test]
     fn a_renewal_that_is_missing_or_invalid_is_not_a_date() {
-        assert_eq!(renewal(None), "não informado");
+        assert_eq!(renewal(None), "não informada");
         for time in [
             iso(""),
             iso("amanhã"),
@@ -406,7 +423,7 @@ mod tests {
             iso("2026-12-28T14:25:38"),
             ResetTime::UnixSeconds(u64::MAX),
         ] {
-            assert_eq!(renewal(Some(&time)), "não informado");
+            assert_eq!(renewal(Some(&time)), "não informada");
         }
     }
 
@@ -428,7 +445,7 @@ mod tests {
         let zone = TimeZone::get("America/Sao_Paulo").unwrap();
         assert_eq!(
             renewals_text(&limits, &zone, NOW.parse().unwrap()),
-            "Renovação (5 h): 25/12 às 12:30\nRenovação (semana): não informado"
+            "Renovação (5 h): 25/12 às 12:30\nRenovação (semana): não informada"
         );
     }
 
