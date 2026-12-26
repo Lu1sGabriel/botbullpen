@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use bevy_egui::egui::accesskit::Action;
+use bevy_egui::egui::text::{LayoutJob, TextFormat};
 use bevy_egui::egui::{
     Align2, Color32, Event, FontId, Galley, Id, Key, Label, PointerButton, Pos2, Rect, Response,
     ScrollArea, Sense, Stroke, StrokeKind, TextStyle, Ui, UiBuilder, WidgetInfo, WidgetType, pos2,
@@ -269,8 +270,8 @@ impl CardParts {
             place_in_the_queue: queue.map(|queue| text(queue, TEXT_SIZE, tokens.on_attention)),
             who: text(who, TEXT_SIZE, tokens.ink),
             broken_rows: rows.has_broken_rows().then(|| {
-                let legend = texts::WHAT_A_BROKEN_ROW_IS.to_owned();
-                text(legend, SMALL_TEXT_SIZE, tokens.ink_muted)
+                ui.painter()
+                    .layout_job(legend_of_a_broken_row(&font, tokens))
             }),
             name,
             visible_rows: 0,
@@ -574,6 +575,17 @@ fn draw_title(
 fn words(ui: &mut Ui, position: Pos2, text: &Arc<Galley>) {
     let label = Label::new(Arc::clone(text)).selectable(false);
     ui.put(Rect::from_min_size(position, text.size()), label);
+}
+
+/// The mark has the font of the rows: in another one it has another shape, and it would not explain what is seen.
+fn legend_of_a_broken_row(font_of_the_rows: &FontId, tokens: &Tokens) -> LayoutJob {
+    let color = tokens.ink_muted;
+    let mark = TextFormat::simple(font_of_the_rows.clone(), color);
+    let words = TextFormat::simple(FontId::proportional(SMALL_TEXT_SIZE), color);
+    let mut legend = LayoutJob::default();
+    legend.append(texts::BROKEN_ROW, 0.0, mark);
+    legend.append(texts::WHAT_A_BROKEN_ROW_IS, 0.0, words);
+    legend
 }
 
 /// Painted words do not exist for an accessibility tool. This gives them to it as text, which has no action: a tool can

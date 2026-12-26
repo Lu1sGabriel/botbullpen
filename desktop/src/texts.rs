@@ -265,7 +265,7 @@ pub const REQUEST_HAS_CODES: &str =
 /// Beside the rows of a request, where a line that is too long goes on in the next row. An agent cannot write it: it
 /// would become a code, as every character out of the strict list.
 pub const BROKEN_ROW: &str = "↩";
-pub const WHAT_A_BROKEN_ROW_IS: &str = "↩ a linha continua embaixo";
+pub const WHAT_A_BROKEN_ROW_IS: &str = " a linha continua embaixo";
 pub const GEMINI_STOPS_AT_A_DENIAL: &str = "O Gemini costuma parar no primeiro “não”.";
 pub const END_OF_THE_REQUEST: &str = "O texto acaba aqui.";
 
