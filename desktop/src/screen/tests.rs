@@ -5,6 +5,7 @@ mod correction;
 mod mouse_after_zoom;
 mod permission_card;
 mod program_checks;
+mod project;
 mod result_panel;
 mod settings_saving;
 mod toasts;

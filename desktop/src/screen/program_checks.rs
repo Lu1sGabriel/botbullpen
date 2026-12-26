@@ -23,7 +23,8 @@ const PAUSE_AFTER_A_NEW_PATH: Duration = Duration::from_secs(1);
 
 type CheckAgent = dyn Fn(AgentKind, &CheckedPlaces, &CancelToken) -> AgentCheck + Send + Sync;
 type CheckGit = dyn Fn(&CheckedPlaces, &CancelToken) -> ProgramCheck + Send + Sync;
-type CheckFolder = dyn Fn(&Path, &CancelToken) -> Result<(), SnapshotError> + Send + Sync;
+pub(super) type CheckFolder =
+    dyn Fn(&Path, &CancelToken) -> Result<(), SnapshotError> + Send + Sync;
 
 /// What a check has to look at.
 #[derive(Debug, Clone)]
@@ -236,7 +237,7 @@ fn nobody_could_tell() -> ProgramCheck {
     }
 }
 
-fn folder_not_checked() -> SnapshotError {
+pub(super) fn folder_not_checked() -> SnapshotError {
     SnapshotError::GitFailed {
         detail: "the check did not run".to_owned(),
     }

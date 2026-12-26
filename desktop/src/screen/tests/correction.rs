@@ -168,3 +168,41 @@ fn during_a_correction_the_bar_is_as_low_as_in_any_run() {
     again.settle();
     assert!((again.place_of(texts::REQUEST_IS_LOCKED).y - top).abs() < 1.0);
 }
+
+/// Another project takes the correction away, so the user is asked first, and only then.
+#[test]
+fn another_project_asks_before_the_rejected_work_is_left() {
+    let another = TestFolder::new();
+    let project = another.path().to_owned();
+    let is_chosen = |window: &mut DrawnWindow| window.window.office().project() == Some(&project);
+    let mut window = rejected();
+    let choose = |window: &mut DrawnWindow| {
+        window
+            .window
+            .act(UserAction::ChooseProject(project.clone()));
+        window
+            .window
+            .run_until(|window| window.dialog() == Some(Dialog::LeaveRejectedWork));
+        window.settle();
+        assert!(window.sees_text(texts::LEAVE_REJECTED_WORK_EXPLAINED));
+    };
+    choose(&mut window);
+    window.click(texts::KEEP_PROJECT);
+    assert_eq!(window.window.dialog(), None);
+    assert!(!is_chosen(&mut window) && window.window.office().can_correct());
+
+    choose(&mut window);
+    window.click(texts::CHANGE_PROJECT);
+    assert_eq!(window.window.dialog(), None);
+    assert!(is_chosen(&mut window) && !window.window.office().can_correct());
+
+    // Nothing is left to lose.
+    let third = TestFolder::new();
+    window
+        .window
+        .act(UserAction::ChooseProject(third.path().to_owned()));
+    window
+        .window
+        .run_until(|window| window.office().project() == Some(third.path()));
+    assert_eq!(window.window.dialog(), None);
+}

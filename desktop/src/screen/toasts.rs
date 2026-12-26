@@ -74,7 +74,7 @@ pub(super) fn toast(context: &Context, space: Rect, shown: ShownToast, tokens: &
             // Its size is known only after the words are there.
             let background = ui.painter().add(Shape::Noop);
             let frame = Frame::new().inner_margin(Margin::symmetric(14, 9));
-            let content = frame.show(ui, |ui| {
+            let inside = frame.show(ui, |ui| {
                 let label = Label::new(format!("✓ {words}")).extend().selectable(false);
                 let response = ui.add(label);
                 // It has no focus, so the screen reader is told to say it.
@@ -86,7 +86,7 @@ pub(super) fn toast(context: &Context, space: Rect, shown: ShownToast, tokens: &
                 edge: tokens.edge,
                 fill: tokens.panel,
             };
-            let area = content.response.rect.expand(FRAME_WIDTH / 2.0);
+            let area = inside.response.rect.expand(FRAME_WIDTH / 2.0);
             let painter = ui.painter();
             painter.set(background, pixel_frame(painter, area, colors));
         });

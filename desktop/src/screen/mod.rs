@@ -29,6 +29,8 @@ mod person_panel;
 mod pixel_frame;
 mod pixel_scene;
 mod program_checks;
+mod project_menu;
+mod project_picker;
 mod record_folder_opening;
 mod request_bar;
 mod request_rows;

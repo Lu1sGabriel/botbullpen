@@ -47,9 +47,19 @@ impl OfficeState {
         }
     }
 
+    /// The answer of the dialog.
     pub fn folder_was_picked(&mut self, folder: PathBuf) -> bool {
         self.folder_dialog_was_cancelled();
         self.begin_choice(folder)
+    }
+
+    /// It could not even be opened, so the user is told.
+    pub fn folder_dialog_did_not_open(&mut self) {
+        self.folder_dialog_was_cancelled();
+        self.notices.add_once(
+            CleanMessage::program(texts::FOLDER_DIALOG_DID_NOT_OPEN),
+            None,
+        );
     }
 
     /// Of a folder that is known. The one of before is given up when it is still being checked.

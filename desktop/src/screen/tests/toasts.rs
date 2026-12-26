@@ -36,14 +36,14 @@ fn it_is_read_aloud_and_leaves_without_any_input() {
 
     // Only the alarm wakes the window.
     let start = Instant::now();
-    while is_shown(&window.window) {
-        assert!(start.elapsed() < DEADLINE);
-        thread::sleep(Duration::from_millis(5));
+    while window.drawn.place_of(texts::COPIED).is_some() {
+        assert!(start.elapsed() < DEADLINE, "nothing woke the window");
+        if window.window.wakes.swap(0, Ordering::SeqCst) > 0 {
+            window.frame(Vec::new());
+        }
+        thread::sleep(Duration::from_millis(1));
     }
-    window.window.wakes.store(0, Ordering::SeqCst);
-    window.window.wait_for_wakes(1);
-    window.frame(Vec::new());
-    assert!(window.drawn.place_of(texts::COPIED).is_none());
+    assert!(!is_shown(&window.window));
 }
 
 #[test]

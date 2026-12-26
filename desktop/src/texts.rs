@@ -15,7 +15,18 @@ pub const NOT_INFORMED: &str = "não informado";
 /// The same about a renewal.
 const RENEWAL_NOT_INFORMED: &str = "não informada";
 
+pub const PROJECT: &str = "Projeto";
 pub const NO_PROJECT: &str = "Nenhum projeto escolhido";
+pub const CLICK_TO_CHOOSE: &str = "Clique para escolher a pasta";
+pub const PROJECT_IS_LOCKED: &str = "O projeto não muda durante a execução.";
+pub const CHOOSE_FOLDER: &str = "Escolher pasta";
+/// Of the dialog of the system.
+pub const CHOOSE_FOLDER_TITLE: &str = "Escolha a pasta do projeto";
+pub const RECENT_PROJECTS: &str = "Recentes";
+pub const CHECKING_THE_FOLDER: &str = "Conferindo a pasta...";
+pub const GIVE_UP_CHOICE: &str = "Desistir da troca";
+pub(crate) const FOLDER_DIALOG_DID_NOT_OPEN: &str =
+    "Não deu para abrir a janela de escolher a pasta. Tente de novo.";
 pub const CONNECTORS_ON: &str = "Conectores ligados";
 pub const CONNECTORS_EXPLAINED: &str = "Os implementadores que usam o Claude podem usar os conectores da sua conta, que chegam a serviços \
      externos.";
@@ -76,6 +87,10 @@ pub const FORCE_CLOSE_EXPLAINED: &str =
 pub const GEMINI_MAY_GO_ON: &str =
     "O Gemini está trabalhando: o agy pode continuar essa conversa sozinho depois.";
 pub const FORCE_CLOSE: &str = "Fechar mesmo assim";
+pub const LEAVE_REJECTED_WORK_TITLE: &str = "Trocar de projeto?";
+pub const LEAVE_REJECTED_WORK_EXPLAINED: &str = "O trabalho reprovado neste projeto não poderá mais ser corrigido por aqui. Os arquivos ficam como estão.";
+pub const CHANGE_PROJECT: &str = "Trocar mesmo assim";
+pub const KEEP_PROJECT: &str = "Continuar neste";
 
 /// The title of the list of what changed without its content in the diff.
 pub const NOT_SHOWN_TITLE: &str = "Mudou e nenhum revisor viu o conteúdo:";

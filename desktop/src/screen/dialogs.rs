@@ -1,4 +1,4 @@
-//! The questions that a run needs an answer to before anything else in the window.
+//! The questions that need an answer before anything else in the window.
 
 use std::time::Instant;
 
@@ -41,6 +41,7 @@ pub(super) fn dialog(
             Dialog::FirstRunNotice => first_run(ui, office, tokens, is_new, actions),
             Dialog::CloseDuringRun if office.is_closing() => closing(ui, office, tokens, actions),
             Dialog::CloseDuringRun => close_question(ui, tokens, is_new, actions),
+            Dialog::LeaveRejectedWork => leave_rejected_work(ui, tokens, is_new, actions),
         }
         let colors = FrameColors {
             outline: tokens.outline,
@@ -100,6 +101,18 @@ fn close_question(ui: &mut Ui, tokens: &Tokens, is_new: bool, actions: &mut Vec<
     });
 }
 
+fn leave_rejected_work(ui: &mut Ui, tokens: &Tokens, is_new: bool, actions: &mut Vec<UserAction>) {
+    title(ui, texts::LEAVE_REJECTED_WORK_TITLE);
+    paragraph(ui, texts::LEAVE_REJECTED_WORK_EXPLAINED);
+    buttons(ui, |ui| {
+        let change = PixelButton::new(texts::CHANGE_PROJECT, tokens).colors(tokens.primary);
+        if ui.add(change).clicked() {
+            actions.push(UserAction::ConfirmChoice);
+        }
+        harmless_button(ui, texts::KEEP_PROJECT, tokens, is_new, actions);
+    });
+}
+
 /// The user confirmed, and the program waits for the agents.
 fn closing(ui: &mut Ui, office: &OfficeState, tokens: &Tokens, actions: &mut Vec<UserAction>) {
     title(ui, texts::CLOSING_TITLE);
@@ -156,7 +169,11 @@ mod tests {
     use crate::screen::drawn_screen::DrawnScreen;
     use crate::user_settings::UserSettings;
 
-    const DIALOGS: [Dialog; 2] = [Dialog::FirstRunNotice, Dialog::CloseDuringRun];
+    const DIALOGS: [(Dialog, &str); 3] = [
+        (Dialog::FirstRunNotice, texts::CANCEL),
+        (Dialog::CloseDuringRun, texts::KEEP_RUNNING),
+        (Dialog::LeaveRejectedWork, texts::KEEP_PROJECT),
+    ];
 
     fn draw(open: Dialog, actions: &mut Vec<UserAction>) -> impl FnMut(&mut Ui, &Tokens) {
         let office = OfficeState::new(UserSettings::default());
@@ -166,7 +183,7 @@ mod tests {
     /// The second click of a double click on "Começar" falls outside.
     #[test]
     fn a_click_outside_dismisses_nothing() {
-        for open in DIALOGS {
+        for (open, _) in DIALOGS {
             let screen = DrawnScreen::new();
             let mut actions = Vec::new();
             screen.drawn(draw(open, &mut actions));
@@ -177,10 +194,7 @@ mod tests {
 
     #[test]
     fn esc_and_the_harmless_button_dismiss_it() {
-        for (open, button) in DIALOGS
-            .into_iter()
-            .zip([texts::CANCEL, texts::KEEP_RUNNING])
-        {
+        for (open, button) in DIALOGS {
             let screen = DrawnScreen::new();
             let mut actions = Vec::new();
             let drawn = screen.drawn(draw(open, &mut actions));

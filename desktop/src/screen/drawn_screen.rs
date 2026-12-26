@@ -162,6 +162,8 @@ impl Drawn {
                     self.add(shape, visible);
                 }
             }
+            // Who paints its own words gives none to the button.
+            Shape::Text(text) if text.galley.text().is_empty() => {}
             Shape::Text(text) => {
                 let whole = text.visual_bounding_rect();
                 let area = whole.intersect(visible);

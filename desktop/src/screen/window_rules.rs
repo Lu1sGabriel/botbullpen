@@ -4,6 +4,7 @@
 //! No system here needs a window or draws, so the tests run them without one.
 
 use std::io;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -21,14 +22,15 @@ use super::living_office::IsMinimized;
 use super::program_checks::{
     CheckSource, ProgramChecks, begin_what_is_not_checked, hear_from_the_checks,
 };
+use super::project_picker::{ProjectPicker, hear_from_the_picker};
 use super::record_folder_opening::{RecordFolderOpening, tell_when_the_folder_did_not_open};
 use super::settings_saving::{hear_from_the_keeper, keep_the_settings, tell};
 use super::toasts::{Toast, Toasts};
 use super::{AgentSource, Office, only_when_something_happens};
 use crate::agent_factory::{FindAgents, real_agents};
 use crate::office_state::{
-    BridgeEvent, CancelRun, CloseAnswer, NoticeAction, OfficeState, Panel, PersonTab, ResultTab,
-    StartOrder, StartRefusal,
+    BridgeEvent, CancelRun, CloseAnswer, NoticeAction, OfficeState, Panel, PersonTab,
+    ProjectChoice, ResultTab, StartOrder, StartRefusal,
 };
 use crate::run_bridge::RunHandle;
 use crate::settings_keeper::{Leaving, SettingsKeeper};
@@ -80,6 +82,14 @@ pub enum UserAction {
     ReleaseAllow(PermissionId),
     CancelAllow,
     Deny(PermissionId),
+    /// Opens the dialog of the system.
+    PickProject,
+    /// One of the last ones.
+    ChooseProject(PathBuf),
+    /// The project of before stays.
+    GiveUpChoice,
+    /// The rejected work of the project of before is left.
+    ConfirmChoice,
     AddImplementer,
     AddReviewer,
     RemoveRole(Role),
@@ -96,6 +106,8 @@ pub(super) enum Dialog {
     FirstRunNotice,
     /// Before and after the user confirms: then it tells that the program is waiting.
     CloseDuringRun,
+    /// Another project was chosen, and the rejected work of this one could not be corrected anymore.
+    LeaveRejectedWork,
 }
 
 #[derive(Resource, Default)]
@@ -150,7 +162,9 @@ pub(super) fn add_office(
     checks: CheckSource,
     wake: Wake,
 ) {
-    app.insert_non_send(ProgramChecks::new(checks, &office, Arc::clone(&wake)))
+    let picker = ProjectPicker::new(Arc::clone(&checks.folder), Arc::clone(&wake));
+    app.insert_non_send(picker)
+        .insert_non_send(ProgramChecks::new(checks, &office, Arc::clone(&wake)))
         .insert_resource(Office(office))
         .insert_non_send(keeper)
         .init_resource::<OpenDialog>()
@@ -169,6 +183,7 @@ pub(super) fn add_office(
                 tell_when_the_folder_did_not_open,
                 hear_from_the_keeper,
                 hear_from_the_checks,
+                hear_from_the_picker,
                 answer_close_request,
                 follow_visibility,
             )
@@ -245,7 +260,9 @@ pub(super) fn follow_visibility(
 ) {
     let (entity, window) = *window;
     let lost_the_focus = focus_changes.read().any(|change| !change.focused);
-    let is_visible = dialog.0.is_none() && window.focused && !is_minimized.0 && has_focus(entity);
+    // The one of the system is a dialog too.
+    let has_dialog = dialog.0.is_some() || *office.0.project_choice() == ProjectChoice::InTheDialog;
+    let is_visible = !has_dialog && window.focused && !is_minimized.0 && has_focus(entity);
     if lost_the_focus || !is_visible {
         office.0.requests_hidden();
     }
@@ -286,10 +303,14 @@ pub(super) fn apply_actions(
     mut actions: MessageReader<UserAction>,
     mut office: ResMut<Office>,
     mut runner: NonSendMut<Runner>,
-    (mut folder_opening, mut keeper): (NonSendMut<RecordFolderOpening>, NonSendMut<SettingsKeeper>),
+    (mut folder_opening, mut keeper, mut picker): (
+        NonSendMut<RecordFolderOpening>,
+        NonSendMut<SettingsKeeper>,
+        NonSendMut<ProjectPicker>,
+    ),
     (mut dialog, mut toasts): (ResMut<OpenDialog>, ResMut<Toasts>),
-    mut exit: MessageWriter<AppExit>,
-    mut redraw: MessageWriter<RequestRedraw>,
+    (mut exit, mut redraw): (MessageWriter<AppExit>, MessageWriter<RequestRedraw>),
+    window: Single<Entity, With<PrimaryWindow>>,
 ) {
     let office = &mut office.0;
     for action in actions.read() {
@@ -316,7 +337,11 @@ pub(super) fn apply_actions(
             }
             // There is no way back after the user confirmed to close, and the dialog tells what is missing.
             UserAction::DismissDialog if office.is_closing() => {}
-            UserAction::DismissDialog => dialog.0 = None,
+            UserAction::DismissDialog => {
+                if dialog.0.take() == Some(Dialog::LeaveRejectedWork) {
+                    picker.give_up(office);
+                }
+            }
             UserAction::DismissNotice => office.dismiss_notice(),
             UserAction::ActOnNotice(action) => act_on_notice(action, office, &mut keeper),
             UserAction::OpenPerson(role) => office.open_person(role),
@@ -358,6 +383,18 @@ pub(super) fn apply_actions(
             }
             UserAction::ChangeMode(mode) => {
                 office.change_mode(mode);
+            }
+            UserAction::PickProject => picker.open_dialog(*window, office),
+            UserAction::ChooseProject(folder) => picker.choose(folder, office),
+            UserAction::GiveUpChoice => picker.give_up(office),
+            UserAction::ConfirmChoice => {
+                if dialog
+                    .0
+                    .take_if(|open| *open == Dialog::LeaveRejectedWork)
+                    .is_some()
+                {
+                    office.confirm_choice();
+                }
             }
             UserAction::Copied => toasts.show(Toast::Copied, Instant::now()),
         }

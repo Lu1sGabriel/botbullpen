@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use bevy_egui::egui::text::{LayoutJob, TextFormat, TextWrapping};
 use bevy_egui::egui::{
-    Align, Align2, ComboBox, FontId, Frame, Galley, Label, Layout, Margin, Panel, RichText, Sense,
-    Ui, WidgetInfo, WidgetType, vec2,
+    Align, Align2, ComboBox, FontId, Frame, Galley, Label, Layout, Margin, Panel, Sense, Ui,
+    WidgetInfo, WidgetType, vec2,
 };
 use botbullpen::agents::{AgentKind, AgentMode};
 use botbullpen::presentation::agent_name;
@@ -13,16 +13,18 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
 use super::UserAction;
-use super::agent_text::drawable;
 use super::pixel_frame::{FrameColors, PixelButton, border_of_a_bar, cut_corners, pixel_frame};
+use super::project_menu::project_button;
 use super::theme::{SMALL_TEXT_SIZE, Tokens};
 use crate::office_state::{OfficeState, Panel as OpenPanel, Phase};
 use crate::texts;
 
 /// The project has two lines, and everything else is in the middle of them.
-const HEIGHT: f32 = 38.0;
+const HEIGHT: f32 = 42.0;
 /// A little more than the longest name of a mode needs, or the list would be wider than this.
 const WIDTH_OF_THE_MODE: f32 = 164.0;
+/// It is a button, so with a large zoom it still has a place for a click.
+const LEAST_WIDTH_OF_THE_PROJECT: f32 = 72.0;
 const PADDING_OF_THE_SIGN: f32 = 8.0;
 
 pub(super) fn top_bar(
@@ -34,8 +36,8 @@ pub(super) fn top_bar(
     let frame = Frame::new().fill(tokens.panel).inner_margin(Margin {
         left: 16,
         right: 16,
-        top: 7,
-        bottom: 11,
+        top: 5,
+        bottom: 9,
     });
     let bar = Panel::top("top bar")
         .frame(frame)
@@ -48,7 +50,9 @@ pub(super) fn top_bar(
             let size = vec2(ui.available_width(), HEIGHT);
             let agents = agents_of_the_team(office);
             let left = size.x - width_of_the_rest(ui, office, tokens);
-            let limits_of_the_agents = limits_that_fit(ui, office, &agents, left, tokens);
+            let left_for_limits = left - LEAST_WIDTH_OF_THE_PROJECT;
+            let limits_of_the_agents =
+                limits_that_fit(ui, office, &agents, left_for_limits, tokens);
             let space = ui.spacing().item_spacing.x;
             let used: f32 = limits_of_the_agents
                 .iter()
@@ -56,7 +60,8 @@ pub(super) fn top_bar(
                 .sum();
             let width_of_the_project = (left - used).max(0.0);
             ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
-                project(ui, office, width_of_the_project);
+                let size = vec2(width_of_the_project, HEIGHT);
+                project_button(ui, office, size, tokens, actions);
                 mode(ui, office, tokens, actions);
                 for (kind, text) in agents.into_iter().zip(limits_of_the_agents) {
                     limits(ui, office, kind, text);
@@ -127,22 +132,6 @@ fn limits_that_fit(
     #[expect(clippy::cast_precision_loss, reason = "there are few kinds of agents")]
     let part = left / agents.len() as f32;
     laid_out((part - width_of_a_place(0.0, space)).floor().max(0.0))
-}
-
-fn project(ui: &mut Ui, office: &OfficeState, width: f32) {
-    let size = vec2(width, HEIGHT);
-    ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
-        ui.set_min_size(size);
-        ui.spacing_mut().item_spacing.y = 1.0;
-        let (Some(name), Some(path)) = (office.project_name(), office.project_text()) else {
-            ui.label(texts::NO_PROJECT);
-            return;
-        };
-        let name = drawable(ui.ctx(), name.as_str());
-        ui.add(Label::new(RichText::new(name).size(17.0)).truncate());
-        let path = drawable(ui.ctx(), path.as_str());
-        ui.add(Label::new(RichText::new(path).small().weak()).truncate());
-    });
 }
 
 fn mode(ui: &mut Ui, office: &OfficeState, tokens: &Tokens, actions: &mut Vec<UserAction>) {
@@ -358,7 +347,7 @@ mod tests {
 
     /// The first line at the left.
     fn title(drawn: &Drawn) -> (&str, Rect) {
-        let left = |area: &Rect| area.left() < 20.0;
+        let left = |area: &Rect| area.left() < 30.0;
         let (text, area) = drawn
             .texts
             .iter()
@@ -442,11 +431,12 @@ mod tests {
         }
     }
 
-    /// Tab goes the way that the eyes do: the mode, "Parar tudo" while there is something to stop, and the settings.
+    /// Tab goes the way that the eyes do: the project and the mode while they can change, "Parar tudo" while there is
+    /// something to stop, and the settings.
     #[test]
     fn tab_goes_from_left_to_right() {
         let mut office = office_in("C:/projects/site");
-        assert_eq!(stops_of_tab(&office), 2);
+        assert_eq!(stops_of_tab(&office), 3);
         start(&mut office);
         assert_eq!(stops_of_tab(&office), 2);
         // There is no agent here to cancel.
