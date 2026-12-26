@@ -1,6 +1,8 @@
 //! Goes through the screens of the window by itself and saves an image of each one, taken by Bevy: only the
 //! window is in it, and never the rest of the screen of the user.
 
+mod panels;
+
 use std::collections::VecDeque;
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Write};
@@ -45,10 +47,66 @@ struct Show {
     waiting: VecDeque<Step>,
     current: Option<Step>,
     ready_since: Option<Instant>,
+    ended_at: Option<Instant>,
 }
 
+/// The time that the main thread spends in each frame, without waiting for the monitor.
+#[derive(Resource)]
+struct FrameTimes {
+    start: Instant,
+    /// Of the step that goes on, in milliseconds.
+    times: Vec<f32>,
+}
+
+/// The whole window, from the first request to the end.
 pub fn play(app: &mut App, folder: PathBuf) {
-    let steps = [
+    play_steps(app, folder, every_screen());
+}
+
+/// The panel of a person and the permission requests.
+pub fn play_panels(app: &mut App, folder: PathBuf) {
+    play_steps(app, folder, panels::steps());
+}
+
+fn play_steps(app: &mut App, folder: PathBuf, steps: Vec<Step>) {
+    app.insert_resource(Show {
+        folder,
+        waiting: steps.into(),
+        current: None,
+        ready_since: None,
+        ended_at: None,
+    })
+    .insert_resource(FrameTimes {
+        start: Instant::now(),
+        times: Vec::new(),
+    })
+    .add_systems(First, start_the_time)
+    .add_systems(Last, keep_the_time)
+    .add_systems(Update, go_on);
+}
+
+fn start_the_time(mut frames: ResMut<FrameTimes>) {
+    frames.start = Instant::now();
+}
+
+fn keep_the_time(mut frames: ResMut<FrameTimes>) {
+    let time = frames.start.elapsed().as_secs_f32() * 1000.0;
+    frames.times.push(time);
+}
+
+fn tell_the_times(world: &mut World, step: &str) {
+    let mut times = std::mem::take(&mut world.resource_mut::<FrameTimes>().times);
+    times.sort_by(f32::total_cmp);
+    if let (Some(middle), Some(longest)) = (times.get(times.len() / 2), times.last()) {
+        println!(
+            "{step}: {} quadros, mediana {middle:.2} ms, maior {longest:.2} ms",
+            times.len()
+        );
+    }
+}
+
+fn every_screen() -> Vec<Step> {
+    vec![
         Step {
             name: "01-repouso",
             begin: |_| {},
@@ -116,14 +174,7 @@ pub fn play(app: &mut App, folder: PathBuf) {
             begin: |_| {},
             is_ready: |office| office.can_force_close(Instant::now()),
         },
-    ];
-    app.insert_resource(Show {
-        folder,
-        waiting: steps.into(),
-        current: None,
-        ready_since: None,
-    })
-    .add_systems(Update, go_on);
+    ]
 }
 
 fn act(world: &mut World, action: UserAction) {
@@ -179,6 +230,8 @@ fn go_on(world: &mut World) {
                 (step.begin)(world);
                 show.current = Some(step);
                 show.ready_since = None;
+            } else if show.ended_at.get_or_insert_with(Instant::now).elapsed() >= SETTLE {
+                world.write_message(AppExit::Success);
             }
             return;
         };
@@ -190,6 +243,7 @@ fn go_on(world: &mut World) {
             return;
         }
         if let Some(step) = show.current.take() {
+            tell_the_times(world, step.name);
             take_picture(world, show.folder.join(step.name).with_extension("bmp"));
         }
     });

@@ -75,7 +75,7 @@ fn go_on(world: &mut World) {
     });
 }
 
-/// There is no card yet for the user to answer, and the film cannot stop there. It never allows anything.
+/// Nobody is there to answer the card, and the film cannot stop there. It never allows anything.
 fn say_no(office: &mut OfficeState, film: &mut Film, now: Instant) {
     let Some(request) = office.current_request().map(|request| request.id) else {
         film.asked_since = None;

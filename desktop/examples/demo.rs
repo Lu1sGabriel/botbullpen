@@ -9,8 +9,10 @@
 //! - `--day-in 60`: a whole day passes in that many seconds, from that hour;
 //! - `--less-movement`: as the user can choose in the settings;
 //! - `--run`: starts a run by itself, with agents that work for minutes;
+//! - `--with-panel`: with `--run`, opens the panel of the first agent;
 //! - `--minimized`: minimizes the window after it opens;
 //! - `--screenshots <folder>`: goes through the screens by itself, saves an image of each one and closes;
+//! - `--panels <folder>`: the same for the panel of a person and the permission requests, and it never allows one;
 //! - `--film <folder>`: plays a whole run by itself, then a larger team and "Parar tudo", saves 8 images for
 //!   each second and closes;
 //! - `--measure`: tells how many frames were drawn in 60 seconds, and closes.
@@ -36,8 +38,10 @@ use bevy::app::AppExit;
 use bevy::diagnostic::FrameCount;
 use bevy::prelude::*;
 use bevy::window::{PrimaryWindow, RequestRedraw};
+use botbullpen::orchestration::Role;
 use botbullpen_desktop::agent_factory::AgentFactory;
 use botbullpen_desktop::failure_log::hide_text_of_panics;
+use botbullpen_desktop::office_state::Phase;
 use botbullpen_desktop::screen::{AgentSource, Office, ScreenPlugin, TimeOfDay, UserAction};
 use botbullpen_desktop::user_settings::{ThemeChoice, UserSettings};
 use jiff::civil::Time as Hour;
@@ -72,8 +76,10 @@ struct Options {
     day_in: Option<f64>,
     has_less_movement: bool,
     is_run: bool,
+    has_panel: bool,
     is_minimized: bool,
     screenshots: Option<PathBuf>,
+    panels: Option<PathBuf>,
     film: Option<PathBuf>,
     is_measure: bool,
 }
@@ -88,6 +94,7 @@ impl Options {
                 "--large-team" => options.has_large_team = true,
                 "--less-movement" => options.has_less_movement = true,
                 "--run" => options.is_run = true,
+                "--with-panel" => options.has_panel = true,
                 "--minimized" => options.is_minimized = true,
                 "--measure" => options.is_measure = true,
                 "--hour" => {
@@ -102,6 +109,10 @@ impl Options {
                 "--film" => {
                     let folder = arguments.next().ok_or("--film precisa de uma pasta")?;
                     options.film = Some(folder.into());
+                }
+                "--panels" => {
+                    let folder = arguments.next().ok_or("--panels precisa de uma pasta")?;
+                    options.panels = Some(folder.into());
                 }
                 "--size" => {
                     let size = arguments.next().and_then(|size| parse_size(&size));
@@ -184,6 +195,9 @@ fn open_window(options: &Options, settings: UserSettings, agents: AgentFactory) 
     if options.is_run {
         app.add_systems(Update, start_a_run);
     }
+    if options.has_panel {
+        app.add_systems(Update, open_a_panel);
+    }
     if options.is_minimized {
         app.add_systems(Update, minimize);
     }
@@ -192,6 +206,9 @@ fn open_window(options: &Options, settings: UserSettings, agents: AgentFactory) 
     }
     if let Some(folder) = &options.screenshots {
         demo_screenshots::play(&mut app, folder.clone());
+    }
+    if let Some(folder) = &options.panels {
+        demo_screenshots::play_panels(&mut app, folder.clone());
     }
     if options.is_measure {
         app.add_systems(Last, count_frames);
@@ -236,6 +253,17 @@ fn start_a_run(
     }
     *steps += 1;
     redraw.write(RequestRedraw);
+}
+
+fn open_a_panel(
+    office: Res<Office>,
+    mut writer: MessageWriter<UserAction>,
+    mut is_done: Local<bool>,
+) {
+    if !*is_done && *office.0.phase() == Phase::Running {
+        writer.write(UserAction::OpenPerson(Role::Orchestrator));
+        *is_done = true;
+    }
 }
 
 fn minimize(
