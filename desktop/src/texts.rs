@@ -48,6 +48,11 @@ pub const DARK_THEME: &str = "Escuro";
 pub const MOVEMENT: &str = "Movimento";
 pub const WHOLE_MOVEMENT: &str = "Normal";
 pub const LESS_MOVEMENT: &str = "Menos movimento";
+pub const BALLOONS: &str = "Balões";
+pub const BALLOONS_ARE_SHOWN: &str = "Mostrar";
+pub const BALLOONS_ARE_HIDDEN: &str = "Esconder";
+pub const BALLOONS_EXPLAINED: &str =
+    "As palavras são do que cada agente contou. Os desenhos são só enfeite.";
 pub const SEARCH_FOR_THE_PROGRAM: &str = "Procurar sozinho";
 pub const PROGRAMS_EXPLAINED: &str = "Vazio procura sozinho. Para usar outro, escreva o caminho completo do arquivo do programa, fora da pasta do \
      projeto.";
@@ -93,6 +98,18 @@ pub const CLOSE: &str = "Fechar";
 pub const NO_MESSAGES: &str =
     "Ainda não há mensagens. O que este agente disser e fizer aparece aqui.";
 pub const USED_A_TOOL: &str = "Usou uma ferramenta:";
+
+// What comes before a file, a command or a name in a balloon.
+pub const READING: &str = "Lendo";
+pub const WRITING: &str = "Escrevendo";
+pub const EDITING: &str = "Editando";
+pub const RUNNING_A_COMMAND: &str = "Rodando";
+pub const SEARCHING: &str = "Procurando";
+pub const DELETING: &str = "Apagando";
+pub const MOVING: &str = "Movendo";
+pub const FETCHING: &str = "Buscando";
+/// A tool that the program does not know.
+pub const USING: &str = "Usando";
 
 pub const ADJUSTMENTS_ARE_LOCKED: &str = "Os ajustes ficam travados durante a execução.";
 pub const AGENT: &str = "Agente";

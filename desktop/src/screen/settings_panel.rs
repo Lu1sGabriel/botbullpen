@@ -25,6 +25,10 @@ const THEMES: [(ThemeChoice, &str); 3] = [
     (ThemeChoice::Dark, texts::DARK_THEME),
 ];
 const MOVEMENTS: [(bool, &str); 2] = [(false, texts::WHOLE_MOVEMENT), (true, texts::LESS_MOVEMENT)];
+const BALLOONS: [(bool, &str); 2] = [
+    (true, texts::BALLOONS_ARE_SHOWN),
+    (false, texts::BALLOONS_ARE_HIDDEN),
+];
 const CONNECTORS: [(bool, &str); 2] = [
     (false, texts::CONNECTORS_ARE_OFF),
     (true, texts::CONNECTORS_ARE_ON),
@@ -89,6 +93,11 @@ fn appearance(ui: &mut Ui, office: &OfficeState, tokens: &Tokens, actions: &mut 
     if let Some(is_reduced) = one_of(ui, &MOVEMENTS, settings.reduce_motion, tokens) {
         actions.push(UserAction::ReduceMotion(is_reduced));
     }
+    title(ui, texts::BALLOONS);
+    if let Some(are_shown) = one_of(ui, &BALLOONS, settings.show_balloons, tokens) {
+        actions.push(UserAction::ShowBalloons(are_shown));
+    }
+    explanation(ui, texts::BALLOONS_EXPLAINED, tokens);
 }
 
 fn programs(ui: &mut Ui, office: &mut OfficeState, tokens: &Tokens, actions: &mut Vec<UserAction>) {

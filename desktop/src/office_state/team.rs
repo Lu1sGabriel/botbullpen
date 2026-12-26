@@ -162,6 +162,10 @@ impl OfficeState {
         self.settings.reduce_motion = is_reduced;
     }
 
+    pub fn change_show_balloons(&mut self, are_shown: bool) {
+        self.settings.show_balloons = are_shown;
+    }
+
     /// The path that the user configured. `None` searches for the program.
     #[must_use]
     pub fn program_path(&self, kind: AgentKind) -> Option<&Path> {
