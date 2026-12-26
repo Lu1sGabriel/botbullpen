@@ -8,6 +8,8 @@ O programa que o usuário abre: a futura janela, com Bevy e egui. Ainda não há
   (`%APPDATA%\BotBullpen` no Windows).
 - `failure_log.rs`: o registro de falhas, `botbullpen.log`, na mesma pasta. Por enquanto só tem o começo de cada
   uso e os panics.
+- `permission_queue.rs`: a fila dos pedidos de permissão. Decide o que um clique permite ou nega, sem Bevy, egui
+  nem relógio (quem chama passa a hora).
 - `main.rs`: só liga as peças.
 - `test_folder.rs`: pasta temporária dos testes. Nenhum teste toca a pasta do usuário.
 
@@ -42,6 +44,26 @@ Separado do núcleo para os testes dele não compilarem o Bevy (ADR 0003).
 - Em toda versão futura, `version` continua um número inteiro no primeiro nível, e o arquivo continua com até
   1 MiB. Sem isso, uma versão antiga trata um arquivo bom como estragado.
 - Nada de pedido, texto de agente, senha ou token no arquivo.
+
+### Pedidos de permissão
+- Na dúvida, nada é permitido. Pedido que sai da fila sem resposta é negado, porque a resposta dele é solta ali
+  mesmo: o que `current` e `remove` entregam não consegue responder nem segurar o agente.
+- Só o pedido mais antigo, o que está na tela, recebe cliques. O tempo visível, o fim do texto e o botão apertado
+  ficam guardados no próprio pedido, e por isso nunca valem para o seguinte.
+- `Answered::Allowed` diz que a resposta foi entregue, não que a ação foi permitida: um `PermissionEnded` com o
+  mesmo `id` ainda pode vir, e então nada foi permitido.
+- O que a janela precisa cumprir, porque a fila não tem como conferir:
+  - `hidden` quando a janela perde o foco ou é minimizada, quando há um diálogo aberto e quando o pedido deixa de
+    ser desenhado (outro painel ou aba). `visible_again` só quando nada disso vale mais; pode ser a cada quadro.
+    Entre os dois, nenhum pedido pode ser permitido, nem um que chegue depois, mas "Negar" funciona. A fila nova
+    começa escondida. No Windows, janela coberta que continua com o foco não é detectada.
+  - "Permitir" só com os eventos do ponteiro, cada um no próprio momento (`allow_pressed`, `allow_released`,
+    `allow_cancelled`). Nunca com o `clicked()` do egui, que também vale para Enter, Espaço e programas de
+    acessibilidade.
+  - A hora é a do momento da chamada (`Instant::now()`), não a do começo do quadro. Em um quadro demorado, os 500 ms
+    contariam antes de o pedido aparecer.
+  - O `id` do clique é o do pedido desenhado quando o botão foi apertado. Se for o do pedido atual, "Negar" pode
+    negar o seguinte sem leitura quando o primeiro expira no meio do clique.
 
 ### Registro de falhas
 - Em inglês, uma linha por falha. Nunca tem o texto de um panic, pedido, texto de agente, conteúdo de arquivo ou
