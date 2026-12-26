@@ -150,12 +150,15 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - `begin_what_is_not_checked` é o único lugar que começa uma conferência: tudo que o estado não sabe começa ali, e o que ele
   esqueceu é cancelado. Depois de um caminho novo há 1 segundo de pausa, para não conferir metade do que se digita.
 - Um comando (`claude update`, `agy login`) é só texto para copiar. A janela nunca executa um, nem abre a página oficial.
-- O painel abre sozinho só no primeiro uso (`LoadedSettings::Missing`). Depois, "Ver o motivo", abaixo do "Começar", leva a
+- O painel abre sozinho só no primeiro uso: há pasta de dados, e o arquivo não existe nela. Depois, "Ver o motivo", abaixo do "Começar", leva a
   ele. O botão tem o lugar reservado na largura da barra.
 - Ligar os conectores só vale pela resposta do diálogo (`TurnConnectorsOn` com ele aberto). Desligar não pergunta.
-- Um caminho dentro da pasta do projeto é recusado pelo núcleo, e a tela mostra como programa que falta.
+- Um caminho dentro da pasta do projeto é recusado pelo núcleo, e a tela mostra como programa que falta. Com um caminho
+  configurado, o que fazer é corrigi-lo nas configurações, e não instalar (`WhatToDo::CorrectThePath`).
 - Toda cópia manda também `UserAction::Copied`. Um aviso curto (`Toast`) nunca é um erro, um pedido ou um resultado, não
-  recebe clique e não aparece enquanto um pedido de permissão espera.
+  recebe clique e não aparece enquanto um pedido de permissão espera. Com o painel ampliado ele fica na parte vazia da linha
+  de "Reduzir" e "Fechar" (`take_empty_part_of_the_row`), porque um painel pode ter um botão em qualquer canto.
+- A faixa de avisos tem um `Id` por aviso: um clique que começou em um não fecha outro que tomou o lugar dele.
 
 ### Resultado e correção
 - O painel só lê `OutcomeView` e `ShownEvidence`. As duas listas ficam logo abaixo do resultado, sempre abertas, antes das

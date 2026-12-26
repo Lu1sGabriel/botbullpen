@@ -45,7 +45,8 @@ Para testar, sem abrir uma janela, cada sequência que o usuário ou o núcleo p
 - Um projeto que sumiu só sai da lista quando o usuário pede (`forget_recent_project`): o disco pode só não estar ligado
   agora. Um caminho que não é Unicode vale nesta sessão e não é lembrado, e o usuário é avisado.
 - Nada aqui olha o disco: quem abre a pasta, ou confere se ela existe, está em outra thread.
-- Um aviso pode oferecer o que fazer (`NoticeAction`). O das configurações não sai quando uma execução começa.
+- Um aviso pode oferecer o que fazer (`NoticeAction`). O das configurações não sai quando uma execução começa e vem antes
+  dos outros, porque o modo pode não ser o que o usuário escolheu. O que ele estava lendo volta depois.
 - O trabalho reprovado só deixa de poder ser corrigido com a aprovação da correção dele, com outro pedido em que
   algum agente trabalhou ou com outro projeto. Só um `Baseline` é guardado.
 - O aviso de trabalho reprovado dura mais que o `Baseline`: todo pedido seguinte, e a correção dele, avisa antes do

@@ -77,8 +77,14 @@ Separado do núcleo para os testes dele não compilarem o Bevy (ADR 0003).
   nova é sempre a última. Se o programa for encerrado à força, perde-se no máximo o que mudou desde o começo dessa pausa.
 - Ao fechar, o que falta é gravado sem a pausa, e a janela espera até 5 segundos (`LONGEST_WAIT_TO_CLOSE`). Se a gravação
   falhar, a janela fica aberta uma vez, com o aviso. "Fechar mesmo assim", com um agente que não termina, não espera por ela.
-- Depois de `Unreadable`, nada é gravado até "Tentar de novo" ler o arquivo. O que ele diz substitui o que foi mudado nesse
-  meio tempo, e o aviso conta isso antes. Só o projeto escolhido, e a aceitação do aviso dele, ficam.
+- Depois de `Unreadable`, nada é gravado até "Tentar de novo" ler o arquivo. Só um arquivo bom (`Found`) substitui o que foi
+  mudado nesse meio tempo, e o aviso conta isso antes. Ficam o projeto escolhido, a aceitação do aviso dele e o modo manual:
+  o padrão é o automático, então o manual foi escolhido agora, e um arquivo nunca dá aos agentes mais do que isso.
+- Com a janela aberta, um arquivo que sumiu, estragou ou é de versão mais nova não muda nada nela. Nos dois primeiros casos o
+  que está na janela é gravado, mesmo sem outra mudança; no último, nada mais é gravado. Os textos são outros
+  (`...WhileOpen`): "tudo voltou ao padrão" só é verdade quando o programa abre.
+- Voltar ao que está no arquivo depois de uma falha tira o aviso dela (`NothingToSave`). Uma versão mais nova achada ao
+  gravar conta como falha: a janela fica aberta uma vez para contar o que se perde.
 - Limite: com duas janelas do programa abertas, vale o que a última gravou.
 
 ### Textos de fora
