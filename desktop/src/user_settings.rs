@@ -101,7 +101,7 @@ impl UserSettings {
     }
 }
 
-/// What [`load`] found. The defaults apply to everything that is not [`Found`](Self::Found).
+/// What [`load`] found. When the program opens, the defaults apply to everything that is not [`Found`](Self::Found).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LoadedSettings {
     Found(UserSettings),

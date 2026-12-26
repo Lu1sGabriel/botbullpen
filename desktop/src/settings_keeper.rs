@@ -37,11 +37,8 @@ enum Place {
 #[derive(Debug, PartialEq, Eq)]
 pub enum KeeperEvent {
     Saved,
-    /// Now it is known what the file has. These settings take the place of the ones of the window.
-    Read {
-        settings: Box<UserSettings>,
-        trouble: Option<SettingsTrouble>,
-    },
+    /// The file could be read at last, and its settings take the place of the ones of the window.
+    Read(Box<UserSettings>),
     Trouble(SettingsTrouble),
 }
 
@@ -59,8 +56,9 @@ struct Change {
 /// The jobs can only be used in one thread, which is the one of the window.
 pub struct SettingsKeeper {
     place: Place,
-    /// What the file has.
-    saved: UserSettings,
+    /// What the file has. `None` when it surely has nothing that can be used, so the settings of the window are written
+    /// even if nobody changes them.
+    saved: Option<UserSettings>,
     writing: Option<Writing>,
     reading: Option<Background<LoadedSettings>>,
     change: Option<Change>,
@@ -108,7 +106,7 @@ impl SettingsKeeper {
         };
         let keeper = Self {
             place,
-            saved: settings.clone(),
+            saved: Some(settings.clone()),
             writing: None,
             reading: None,
             change: None,
@@ -135,7 +133,7 @@ impl SettingsKeeper {
         let result = result.unwrap_or_else(|_| Err(io::ErrorKind::Other.into()));
         match result {
             Ok(()) => {
-                self.saved = content;
+                self.saved = Some(content);
                 Some(KeeperEvent::Saved)
             }
             // Another version of the program wrote the file meanwhile.
@@ -158,17 +156,32 @@ impl SettingsKeeper {
         let Place::Unread(folder) = &self.place else {
             return None;
         };
-        let loaded = loaded.unwrap_or(LoadedSettings::Unreadable(io::ErrorKind::Other));
-        if matches!(loaded, LoadedSettings::Unreadable(_)) {
-            return Some(KeeperEvent::Trouble(SettingsTrouble::Unreadable));
-        }
-        let (place, settings, trouble) = opened(folder.clone(), loaded);
-        self.place = place;
-        self.saved.clone_from(&settings);
-        Some(KeeperEvent::Read {
-            settings: Box::new(settings),
-            trouble,
-        })
+        let file = Place::File(folder.clone());
+        let trouble = match loaded.unwrap_or(LoadedSettings::Unreadable(io::ErrorKind::Other)) {
+            LoadedSettings::Found(settings) => {
+                self.place = file;
+                self.saved = Some(settings.clone());
+                return Some(KeeperEvent::Read(Box::new(settings)));
+            }
+            // From here on, the file has nothing that could take the place of what the user chose in the window.
+            LoadedSettings::Missing => {
+                self.place = file;
+                SettingsTrouble::GoneWhileOpen
+            }
+            LoadedSettings::Broken { copy } => {
+                self.place = file;
+                SettingsTrouble::BrokenWhileOpen { copy }
+            }
+            LoadedSettings::NewerVersion => {
+                self.place = Place::Nowhere;
+                SettingsTrouble::NewerVersionWhileOpen
+            }
+            LoadedSettings::Unreadable(_) => {
+                return Some(KeeperEvent::Trouble(SettingsTrouble::Unreadable));
+            }
+        };
+        self.saved = None;
+        Some(KeeperEvent::Trouble(trouble))
     }
 
     /// Looks at the settings after each thing that may have changed them, and starts to write them when the user stopped
@@ -184,7 +197,7 @@ impl SettingsKeeper {
         {
             self.failed = None;
         }
-        let is_in_the_file = self.writing.is_none() && self.saved == *settings;
+        let is_in_the_file = self.writing.is_none() && self.saved.as_ref() == Some(settings);
         if is_in_the_file || self.failed.is_some() {
             self.change = None;
             return None;
@@ -303,6 +316,7 @@ impl SettingsKeeper {
     }
 }
 
+/// Only for the start of the program: later, what the user chose in the window counts more than a file without settings.
 fn opened(
     folder: PathBuf,
     loaded: LoadedSettings,
@@ -564,10 +578,7 @@ mod tests {
 
         kept.keeper.loads_with(load);
         assert_eq!(kept.keeper.read_again(), None);
-        let read = KeeperEvent::Read {
-            settings: Box::new(of_the_file.clone()),
-            trouble: None,
-        };
+        let read = KeeperEvent::Read(Box::new(of_the_file.clone()));
         assert_eq!(kept.next_event(), read);
         assert_eq!(load(folder.path()), LoadedSettings::Found(of_the_file));
     }
@@ -582,7 +593,24 @@ mod tests {
 
         assert_eq!(kept.keeper.take_event(true), None);
         let event = kept.keeper.take_event(false);
-        assert!(matches!(event, Some(KeeperEvent::Read { .. })));
+        let gone = KeeperEvent::Trouble(SettingsTrouble::GoneWhileOpen);
+        assert_eq!(event, Some(gone));
+    }
+
+    /// Otherwise the window would say that they are kept, and there would be no file.
+    #[test]
+    fn the_settings_of_the_window_are_written_when_the_file_has_none() {
+        let folder = TestFolder::new();
+        let unreadable = LoadedSettings::Unreadable(io::ErrorKind::PermissionDenied);
+        let mut kept = Kept::new(Some(folder.path()), unreadable);
+        kept.keeper.read_again();
+        kept.next_event();
+
+        kept.follow_at(0);
+        kept.follow_at(1000);
+
+        assert_eq!(kept.next_event(), KeeperEvent::Saved);
+        assert_eq!(load(folder.path()), LoadedSettings::Found(kept.settings));
     }
 
     #[test]

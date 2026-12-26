@@ -61,8 +61,8 @@ pub(crate) const DATA_FOLDER_DID_NOT_OPEN: &str =
 pub(crate) const NO_FAILURE_LOG: &str =
     "Não achei a sua pasta de dados, e por isso não há registro de falhas.";
 pub const SETTINGS_ARE_NOT_KEPT: &str = "O que você mudar vale só até fechar o programa.";
-pub const SETTINGS_WAIT_FOR_THE_FILE: &str =
-    "O arquivo das configurações não pôde ser lido. Até lá, o que você mudar não é guardado.";
+pub const SETTINGS_WAIT_FOR_THE_FILE: &str = "O arquivo das configurações não pôde ser lido, e o que você mudar não é guardado. Quando a leitura funcionar, \
+     o que está no arquivo entra no lugar do que você mudar agora. Só o projeto escolhido e o modo manual ficam.";
 pub const STOP_ALL: &str = "Parar tudo";
 pub const STOPPING: &str = "Parando...";
 pub const MODE_EXPLAINED: &str = "Vale para os implementadores. No automático, o agente age sozinho e pergunta o que é arriscado. No \
@@ -274,9 +274,18 @@ pub(crate) const SETTINGS_WERE_BROKEN_WITHOUT_A_COPY: &str = "O arquivo das suas
      no modo automático. Se não der para tirar o arquivo do caminho, nada do que você mudar será guardado.";
 pub(crate) const SETTINGS_ARE_UNREADABLE: &str = "Não deu para ler as suas configurações. Outro programa pode estar usando o arquivo. Tudo está no \
      padrão, com o modo automático, e nada é guardado até a leitura funcionar. Quando ela funcionar, o \
-     que está no arquivo entra no lugar do que você mudar agora.";
+     que está no arquivo entra no lugar do que você mudar agora. Só o projeto escolhido e o modo manual ficam.";
 pub(crate) const SETTINGS_ARE_OF_A_NEWER_VERSION: &str = "As suas configurações são de uma versão mais nova do BotBullpen, e o arquivo fica como está. Tudo \
      está no padrão, com o modo automático, e nada do que você mudar aqui será guardado.";
+/// The ones about a file that is found this way after the user already chose something in the window.
+pub(crate) const SETTINGS_ARE_GONE: &str = "O arquivo das suas configurações não está mais lá. O que está nesta janela continua valendo e será guardado \
+     em um arquivo novo. Confira a equipe e o modo.";
+pub(crate) const SETTINGS_BROKE_WHILE_OPEN: &str = "O arquivo das suas configurações está estragado. O que está nesta janela continua valendo e será guardado \
+     em um arquivo novo. Confira a equipe e o modo. O arquivo antigo ficou em:";
+pub(crate) const SETTINGS_BROKE_WHILE_OPEN_WITHOUT_A_COPY: &str = "O arquivo das suas configurações está estragado. O que está nesta janela continua valendo. Se não der para \
+     tirar o arquivo do caminho, nada disso será guardado.";
+pub(crate) const SETTINGS_ARE_OF_A_NEWER_VERSION_NOW: &str = "As configurações guardadas agora são de uma versão mais nova do BotBullpen, e o arquivo fica como está. O \
+     que está nesta janela continua valendo, mas só até você fechar o programa.";
 pub(crate) const NO_DATA_FOLDER: &str = "O sistema não disse onde fica a sua pasta de dados. Nada do que você mudar aqui será guardado.";
 pub(crate) const SETTINGS_WERE_NOT_SAVED: &str = "Não deu para guardar as suas configurações. Se você fechar agora, o que mudou se perde. O motivo:";
 

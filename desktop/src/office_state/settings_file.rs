@@ -5,6 +5,7 @@
 use std::io;
 use std::path::PathBuf;
 
+use botbullpen::agents::AgentMode;
 use botbullpen::orchestration::Role;
 
 use super::{NoticeAction, OfficeState, Panel};
@@ -12,7 +13,8 @@ use crate::clean_text::{CleanMessage, CleanText};
 use crate::texts;
 use crate::user_settings::UserSettings;
 
-/// What went wrong with the file. In all but the last one, the window has the default settings.
+/// What went wrong with the file. The ones that end in `WhileOpen` are of a window where the user already chose something:
+/// what is in it goes on. In the others the window opens with the default settings, but for `NotSaved`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SettingsTrouble {
     /// The file was damaged, and is not used anymore.
@@ -25,6 +27,12 @@ pub enum SettingsTrouble {
     NewerVersion,
     /// The system did not tell where the data of the user is.
     NoDataFolder,
+    /// The file that could not be read does not exist anymore.
+    GoneWhileOpen,
+    BrokenWhileOpen {
+        copy: Option<PathBuf>,
+    },
+    NewerVersionWhileOpen,
     NotSaved(io::ErrorKind),
 }
 
@@ -47,19 +55,23 @@ impl OfficeState {
     /// It stays on the screen until the user acts, also when a run starts.
     pub fn tell_about_settings(&mut self, trouble: SettingsTrouble) {
         self.settings_keeping = match trouble {
-            SettingsTrouble::Broken { .. } | SettingsTrouble::NotSaved(_) => SettingsKeeping::Kept,
+            SettingsTrouble::Broken { .. }
+            | SettingsTrouble::BrokenWhileOpen { .. }
+            | SettingsTrouble::GoneWhileOpen
+            | SettingsTrouble::NotSaved(_) => SettingsKeeping::Kept,
             SettingsTrouble::Unreadable => SettingsKeeping::WaitingForTheFile,
-            SettingsTrouble::NewerVersion | SettingsTrouble::NoDataFolder => {
-                SettingsKeeping::NotKept
-            }
+            SettingsTrouble::NewerVersion
+            | SettingsTrouble::NewerVersionWhileOpen
+            | SettingsTrouble::NoDataFolder => SettingsKeeping::NotKept,
         };
         let action = match trouble {
             SettingsTrouble::Unreadable => Some(NoticeAction::ReadSettingsAgain),
             SettingsTrouble::NotSaved(_) => Some(NoticeAction::SaveAgain),
-            SettingsTrouble::Broken { .. }
-            | SettingsTrouble::NewerVersion
-            | SettingsTrouble::NoDataFolder => None,
+            _ => None,
         };
+        // What an older one offered was about how the file was before.
+        self.notices.forget_action(&NoticeAction::SaveAgain);
+        self.notices.forget_action(&NoticeAction::ReadSettingsAgain);
         self.notices.tell_about_settings(message(trouble), action);
     }
 
@@ -69,7 +81,8 @@ impl OfficeState {
     }
 
     /// The file could be read at last. What it says takes the place of what was changed meanwhile, as the notice told.
-    /// The project that was chosen meanwhile stays, with the acceptance of its notice.
+    /// The project that was chosen meanwhile stays, with the acceptance of its notice. The manual mode also stays: it is not
+    /// the default, so the user chose it now, and no file gives the agents more than that.
     ///
     /// The caller waits for the end of a run: what the run uses never changes.
     pub fn use_settings_of_the_file(&mut self, mut settings: UserSettings) {
@@ -83,6 +96,9 @@ impl OfficeState {
         }
         for project in &self.settings.informed_projects {
             settings.remember_informed_project(project.clone());
+        }
+        if self.settings.team.mode == AgentMode::Manual {
+            settings.team.mode = AgentMode::Manual;
         }
         self.settings = settings;
         self.settings_keeping = SettingsKeeping::Kept;
@@ -114,6 +130,16 @@ fn message(trouble: SettingsTrouble) -> CleanMessage {
         SettingsTrouble::Unreadable => CleanMessage::program(texts::SETTINGS_ARE_UNREADABLE),
         SettingsTrouble::NewerVersion => {
             CleanMessage::program(texts::SETTINGS_ARE_OF_A_NEWER_VERSION)
+        }
+        SettingsTrouble::GoneWhileOpen => CleanMessage::program(texts::SETTINGS_ARE_GONE),
+        SettingsTrouble::BrokenWhileOpen { copy: Some(copy) } => {
+            CleanMessage::quoting(texts::SETTINGS_BROKE_WHILE_OPEN, CleanText::of_path(&copy))
+        }
+        SettingsTrouble::BrokenWhileOpen { copy: None } => {
+            CleanMessage::program(texts::SETTINGS_BROKE_WHILE_OPEN_WITHOUT_A_COPY)
+        }
+        SettingsTrouble::NewerVersionWhileOpen => {
+            CleanMessage::program(texts::SETTINGS_ARE_OF_A_NEWER_VERSION_NOW)
         }
         SettingsTrouble::NoDataFolder => CleanMessage::program(texts::NO_DATA_FOLDER),
         SettingsTrouble::NotSaved(reason) => CleanMessage::quoting(

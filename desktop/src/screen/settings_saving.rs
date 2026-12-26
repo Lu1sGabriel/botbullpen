@@ -67,12 +67,7 @@ pub(super) fn keep_the_settings(
 pub(super) fn tell(office: &mut OfficeState, event: KeeperEvent) {
     match event {
         KeeperEvent::Saved => office.settings_were_saved(),
-        KeeperEvent::Read { settings, trouble } => {
-            office.use_settings_of_the_file(*settings);
-            if let Some(trouble) = trouble {
-                office.tell_about_settings(trouble);
-            }
-        }
+        KeeperEvent::Read(settings) => office.use_settings_of_the_file(*settings),
         KeeperEvent::Trouble(trouble) => office.tell_about_settings(trouble),
     }
 }

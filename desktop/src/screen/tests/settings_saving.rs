@@ -87,28 +87,84 @@ fn trying_again_saves_and_takes_the_notice_away() {
     assert!(window.office().notice().is_none());
 }
 
-#[test]
-fn a_file_that_can_be_read_again_brings_its_settings() {
-    let of_the_file = UserSettings {
-        theme: ThemeChoice::Dark,
-        ..UserSettings::default()
-    };
+/// A window that opened without being able to read the file. The next try finds this.
+fn window_with_an_unread_file(found: LoadedSettings) -> TestWindow {
     let mut window = TestWindow::new(0);
-    crate::user_settings::save(window.data.path(), &of_the_file).unwrap();
     let unreadable = LoadedSettings::Unreadable(io::ErrorKind::PermissionDenied);
     let folder = Some(window.data.path().to_owned());
     let wakes = Arc::clone(&window.wakes);
     let wake: Wake = Arc::new(move || {
         wakes.fetch_add(1, Ordering::SeqCst);
     });
-    let (unread, _, trouble) = SettingsKeeper::new(folder, unreadable, wake);
+    let (mut unread, _, trouble) = SettingsKeeper::new(folder, unreadable, wake);
+    unread.loads_with(move |_| found.clone());
     *keeper(&mut window) = unread;
     window.office().tell_about_settings(trouble.unwrap());
+    window
+}
+
+fn read_again(window: &mut TestWindow) {
+    let read_again = NoticeAction::ReadSettingsAgain;
+    window.act(UserAction::ActOnNotice(read_again.clone()));
+    window.run_until(|window| window.office().notice_action() != Some(&read_again));
+}
+
+#[test]
+fn a_file_that_can_be_read_again_brings_its_settings() {
+    let of_the_file = UserSettings {
+        theme: ThemeChoice::Dark,
+        ..UserSettings::default()
+    };
+    let mut window = window_with_an_unread_file(LoadedSettings::Found(of_the_file));
     window.act(UserAction::AddReviewer);
 
-    window.act(UserAction::ActOnNotice(NoticeAction::ReadSettingsAgain));
-    window.run_until(|window| window.office().notice().is_none());
+    read_again(&mut window);
 
+    assert!(window.office().notice().is_none());
     assert_eq!(window.office().settings().theme, ThemeChoice::Dark);
     assert_eq!(window.office().settings().team.reviewers.len(), 1);
+}
+
+/// The default is automatic, so the manual mode was chosen now, and no file can give the agents more than that.
+#[test]
+fn the_manual_mode_of_the_window_is_kept_whatever_the_file_says() {
+    let mut window = window_with_an_unread_file(LoadedSettings::Found(UserSettings::default()));
+    window.act(UserAction::ChangeMode(AgentMode::Manual));
+
+    read_again(&mut window);
+
+    assert_eq!(window.office().settings().team.mode, AgentMode::Manual);
+    window.run_until(is_saved);
+}
+
+/// The file has nothing to take the place of what the user chose.
+#[test]
+fn a_file_without_settings_changes_nothing_in_the_window() {
+    let copy = PathBuf::from("C:/data/settings.broken.json");
+    for (found, words) in [
+        (LoadedSettings::Missing, "não está mais lá"),
+        (LoadedSettings::Broken { copy: Some(copy) }, "estragado"),
+        (LoadedSettings::Broken { copy: None }, "estragado"),
+        (LoadedSettings::NewerVersion, "versão mais nova"),
+    ] {
+        let is_newer = found == LoadedSettings::NewerVersion;
+        let mut window = window_with_an_unread_file(found);
+        window.act(UserAction::ChangeMode(AgentMode::Manual));
+        window.act(UserAction::AddReviewer);
+        let chosen = window.office().settings().clone();
+
+        read_again(&mut window);
+
+        assert_eq!(window.office().settings(), &chosen, "{words}");
+        let notice = window.office().notice().unwrap().text().to_owned();
+        assert!(notice.contains(words), "{notice}");
+        assert!(!notice.contains("padrão"), "{notice}");
+        assert_eq!(window.office().waiting_notices(), 1);
+        if is_newer {
+            window.settle();
+            assert_eq!(settings_of_the_file(&window), None);
+        } else {
+            window.run_until(is_saved);
+        }
+    }
 }

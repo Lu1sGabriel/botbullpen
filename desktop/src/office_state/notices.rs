@@ -61,15 +61,12 @@ impl Notices {
         }
     }
 
-    /// Whatever else waits, this one is never left out. It takes the place of an older one that offers the same.
+    /// Whatever else waits, this one is never left out.
     pub(super) fn tell_about_settings(
         &mut self,
         message: CleanMessage,
         action: Option<NoticeAction>,
     ) {
-        if let Some(action) = &action {
-            self.forget_action(action);
-        }
         self.waiting.push_back(Notice {
             message,
             action,
