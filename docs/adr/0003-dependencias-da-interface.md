@@ -1,0 +1,160 @@
+# ADR 0003: dependências da interface
+
+Data: 25/12/2026. Situação: **aprovado pelo usuário em 25/12/2026**, as quatro bibliotecas, sem `bevy_text`, com as licenças novas abaixo.
+
+Nada foi compilado para esta conferência, feita antes da aprovação: os `build.rs` e as macros não rodaram. As features foram conferidas pela leitura dos manifestos e do código das versões exatas.
+
+## Motivo de cada uma
+| Biblioteca | Versão | Para quê | Por que não fazer à mão | Recomendação |
+|---|---|---|---|---|
+| `bevy` | 0.20.1 | Janela, laço de eventos e desenho do escritório | É um motor gráfico inteiro | aprovar |
+| `bevy_egui` | 0.43.2 | Barras, painéis, botões e campos de texto | Interface com texto, foco, área de transferência e leitor de tela é difícil de acertar | aprovar |
+| `rfd` | 0.18.0 | Janela do sistema para escolher a pasta do projeto | Exigiria `unsafe` nosso, que o projeto proíbe | aprovar |
+| `jiff` | 1.1.1 | Mostrar a renovação dos limites no fuso do computador | Datas e fusos são fáceis de errar, e ler o fuso do Windows exigiria `unsafe` nosso | aprovar |
+
+Só o pacote `desktop/` as usa. O núcleo (`src/`) continua com as cinco do ADR 0002.
+
+## Features ligadas
+```toml
+bevy = { version = "0.20.1", default-features = false, features = [
+    "std",
+    "async_executor",
+    "multi_threaded",
+    "bevy_log",
+    "bevy_winit",
+    "bevy_sprite_render",
+] }
+bevy_egui = { version = "0.43.2", default-features = false, features = [
+    "render",
+    "default_fonts",
+    "manage_clipboard",
+    "accesskit",
+] }
+rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] }
+jiff = { version = "1.1.1", default-features = false, features = [
+    "std",
+    "tz-system",
+    "tzdb-bundle-platform",
+] }
+```
+
+| Feature | Por quê |
+|---|---|
+| `bevy/std`, `async_executor`, `multi_threaded` | Base usada pelo Bevy em programas de computador |
+| `bevy/bevy_log` | Registro de falhas |
+| `bevy/bevy_winit` | Janela e eventos; liga também `bevy_window` |
+| `bevy/bevy_sprite_render` | Câmera 2D, retângulos (`Sprite`) e formas (`Mesh2d`) |
+| `bevy_egui/render`, `default_fonts` | Desenhar os painéis, com fontes que têm os acentos do português |
+| `bevy_egui/manage_clipboard` | Copiar e colar (11 pacotes no Windows) |
+| `bevy_egui/accesskit` | Leitor de tela (nenhum pacote a mais) |
+| `rfd/xdg-portal` | Só vale no Linux, onde o `build.rs` do `rfd` exige uma opção. O Windows não precisa de nenhuma |
+| `jiff/tz-system`, `tzdb-bundle-platform` | Ler o fuso do sistema. O Windows não tem o banco de fusos: sem a segunda, o fuso não é encontrado |
+
+Ficaram de fora: som, controle de jogo, web, 3D, cenas, `sysinfo_plugin`, `wayland`, `bevy_gizmos`, `bevy_picking`
+e `open_url` (texto de agente não abre link).
+
+### O texto do escritório
+A lista acima **não** liga `bevy_text`. Os nomes e estados das mesas são escritos pelo egui, por cima das formas
+que o Bevy desenha.
+
+| | Sem `bevy_text` (escolhido) | Com `bevy_text` |
+|---|---|---|
+| Pacotes no Windows | 323 | 363 |
+| Pacotes no `Cargo.lock` | 486 | 524 |
+| Acentos | As fontes do egui têm | A fonte padrão do Bevy só tem 96 caracteres, sem acentos: seria preciso trazer outra |
+| Licenças novas | as mesmas | as mesmas |
+
+O clique em uma mesa é um teste próprio de retângulo, com `EguiWantsInput` dizendo se o clique é de um painel.
+Imagens (etapa 3, personagens) vão precisar da feature `png`.
+
+## O que foi conferido
+| | `bevy` | `bevy_egui` | `rfd` | `jiff` |
+|---|---|---|---|---|
+| Licença | MIT ou Apache-2.0 | MIT | MIT | Unlicense ou MIT |
+| Quem mantém | organização bevyengine | vladbat00 | PolyMeilex | BurntSushi |
+| Último lançamento | 28/10/2026 | 11/12/2026 | 07/11/2026 | 09/12/2026 |
+| Último push no GitHub | 25/12/2026 | 21/12/2026 | 28/11/2026 | 24/12/2026 |
+| Issues / PRs abertos | 2982 / 735 | 38 / 7 | 73 / 16 | 13 / 0 |
+| MSRV | 1.97.1 | 1.95.0 | 1.92 | 1.85 |
+| Pacote no crates.io | 904 KiB (só a fachada) | 184 KiB | 63 KiB | 704 KiB |
+| `build.rs` no próprio pacote | não | não | sim (só confere o sistema e a feature) | não |
+| Macro procedural no próprio pacote | não (vêm nas partes, como `bevy_derive`) | não | não | não |
+| Linhas com `unsafe` | 0 (`bevy_ecs`: 2.336) | 2 (nenhuma vale no Windows) | 276, de todos os sistemas | 79 |
+| Pacotes que só ela traz, no Windows | 5 | 35 | 1 | 4 |
+
+`bevy` e `bevy_egui` dividem quase todos os pacotes, por isso o número próprio de cada uma é pequeno.
+`bevy_egui` 0.43 é a linha do Bevy 0.20, segundo a tabela do projeto, e resolve com o 0.20.1.
+
+### Problemas abertos que nos tocam
+- `rfd` 375: no Windows, `set_directory` ignora um caminho escrito com `/`. Passar o caminho com `\`.
+- `rfd` 276: um relato de um núcleo do processador em 100% com a janela de pastas aberta (versão 0.15.4). Medir na nossa.
+
+## O grafo inteiro
+| | Antes | Depois |
+|---|---|---|
+| Pacotes de terceiros no Windows | 33 | 323 |
+| Pacotes no `Cargo.lock` (com os nossos dois) | 39 | 486 |
+
+- As versões do núcleo no `Cargo.lock` não mudam.
+- MSRV: o maior declarado é 1.97.1 (`bevy` e as partes do `wesl`), abaixo do nosso 1.101. Dos pacotes do Windows,
+  78 não declaram MSRV.
+- `build.rs`: 32 pacotes no Windows. O do `blake3` (vem do `bevy_asset`) monta arquivos `.asm` com as ferramentas do Visual Studio.
+- Macros procedurais: 27 pacotes no Windows.
+- `unsafe` no grafo do Windows, por busca de texto: cerca de 29 mil linhas, mais 682 mil geradas nos pacotes `windows*`.
+  Não foi auditado.
+- Download: cerca de 54 MB compactados.
+- Duplicatas: 17 nomes no Windows, `syn` incluído. A maior parte é o `windows` 0.62 (`wgpu`) ao lado do 0.101 (`process-wrap`).
+  Continuam só como aviso.
+
+## Licenças novas
+| Licença | Quem traz | Onde | O que pede |
+|---|---|---|---|
+| Zlib | `foldhash`, `slotmap`, `const_panic`, `typewit`; `tracing-oslog` | Windows; o último só na Apple | Não dizer que o original é seu e marcar alterações no código |
+| MIT-0 | `encase`, `encase_derive`, `encase_derive_impl` | Windows | Nada. É a MIT sem a obrigação do aviso |
+| BSL-1.0 | `clipboard-win`, `error-code` | Windows | Manter o aviso ao distribuir o código-fonte. O programa compilado não precisa |
+| ISC | `libloading` | Windows | Manter o aviso de autoria, como a MIT |
+| OFL-1.1 e Ubuntu-font-1.0 | `epaint_default_fonts` (fontes do egui) | Windows | Entregar o aviso e a licença junto; não vender a fonte sozinha (OFL); não usar o nome em fonte modificada |
+
+Nenhuma obriga a abrir o nosso código. Ao entregar o programa a outra pessoa, é preciso um arquivo com os avisos:
+as fontes, a MIT e a ISC pedem isso.
+
+Mudança no `deny.toml`: `MIT-0` e `Zlib` na lista geral, por virem de vários pacotes e pedirem pouco; as outras
+só para o pacote que as traz.
+```toml
+allow = [
+    "Apache-2.0",
+    "MIT",
+    "MIT-0",
+    "Unicode-3.0",
+    "Zlib",
+]
+exceptions = [
+    { crate = "clipboard-win", allow = ["BSL-1.0"] },
+    { crate = "epaint_default_fonts", allow = ["OFL-1.1", "Ubuntu-font-1.0"] },
+    { crate = "error-code", allow = ["BSL-1.0"] },
+    { crate = "libloading", allow = ["ISC"] },
+]
+```
+
+## Resultado do `cargo deny check`
+cargo-deny 0.22.3, base de avisos de 24/12/2026.
+- Com o `deny.toml` atual: `advisories ok, bans ok, licenses FAILED, sources ok` (12 pacotes, os da tabela acima).
+- Com a mudança proposta: `advisories ok, bans ok, licenses ok, sources ok`.
+- Nenhum aviso de vulnerabilidade, abandono, `unsound` ou versão retirada, também com `unsound = "all"`.
+
+Evitado pela escolha de features: a feature `2d` completa liga `wayland`, que traz o `ttf-parser` 0.25.1, sem manutenção
+(RUSTSEC-2026-0192, sem correção). Só entra no Linux, mas reprovaria o `cargo deny`.
+
+## Alternativas deixadas de fora
+| | Esforço | Risco |
+|---|---|---|
+| Campo próprio para a pasta, no lugar do `rfd` | Pequeno: um campo de texto. A conferência da pasta já é necessária | Baixo, mas pior de usar: digitar ou colar o caminho. Economiza 1 pacote |
+| Mostrar UTC, no lugar do `jiff` | Pequeno, mas ainda é preciso ler a data ISO e os segundos desde 1970, e calcular o dia | O usuário no Brasil lê um horário 3 horas adiantado, às vezes no dia errado. Economiza 4 pacotes |
+
+As duas são viáveis se alguma biblioteca for recusada. Pelo que economizam, não compensam.
+
+## Não verificado
+- Se este conjunto de features compila e abre a janela: só a compilação mostra.
+- Tempo de compilação e tamanho do programa: medidos depois da aprovação.
+- Manutenção das indiretas, uma a uma. O `cargo deny` só mostra as que têm aviso registrado.
+- Linux e macOS: só a resolução dos pacotes foi conferida.
