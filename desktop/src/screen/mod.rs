@@ -28,8 +28,10 @@ mod person_messages;
 mod person_panel;
 mod pixel_frame;
 mod pixel_scene;
+mod record_folder_opening;
 mod request_bar;
 mod request_rows;
+mod result_panel;
 mod scroll_keys;
 mod side_panel;
 #[cfg(test)]

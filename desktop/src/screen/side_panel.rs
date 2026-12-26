@@ -1,14 +1,18 @@
-//! The panel beside the office. It is only the place: each kind of panel draws what is inside.
+//! The panel beside the office. It is only the place, with the two buttons that change it: each kind of panel draws what
+//! is inside.
 //!
-//! For now only the one of a person exists. While the state says that another one is open, nothing is drawn here.
+//! The ones of the settings and of the check do not exist yet. While the state says that one of them is open, nothing is
+//! drawn here.
 
 use bevy_egui::egui::{CentralPanel, Frame, Margin, Panel, Ui};
 
 use super::UserAction;
 use super::person_panel::person_panel;
-use super::pixel_frame::border_of_a_panel;
+use super::pixel_frame::{PixelButton, border_of_a_panel};
+use super::result_panel::{forget_result, result_panel};
 use super::theme::Tokens;
 use crate::office_state::{OfficeState, Panel as OpenPanel};
+use crate::texts;
 
 /// How much of the window it takes, between the two limits. The office keeps more than half of the smallest window.
 const PART_OF_THE_WINDOW: f32 = 0.44;
@@ -22,9 +26,12 @@ pub(super) fn side_panel(
     tokens: &Tokens,
     actions: &mut Vec<UserAction>,
 ) {
-    let OpenPanel::Person { role, tab } = office.panel() else {
+    if office.outcome_view().is_none() {
+        forget_result(ui);
+    }
+    if !is_drawn(office) {
         return;
-    };
+    }
     let frame = Frame::new().fill(tokens.panel).inner_margin(Margin {
         left: 16,
         right: 12,
@@ -32,7 +39,7 @@ pub(super) fn side_panel(
         bottom: 10,
     });
     let place = if office.is_panel_enlarged() {
-        let content = |ui: &mut Ui| person_panel(ui, office, role, tab, tokens, actions);
+        let content = |ui: &mut Ui| open_panel(ui, office, tokens, actions);
         CentralPanel::default().frame(frame).show(ui, content)
     } else {
         let width = (ui.max_rect().width() * PART_OF_THE_WINDOW).clamp(LEAST_WIDTH, MOST_WIDTH);
@@ -41,14 +48,57 @@ pub(super) fn side_panel(
             .resizable(false)
             .show_separator_line(false)
             .frame(frame)
-            .show(ui, |ui| {
-                person_panel(ui, office, role, tab, tokens, actions);
-            })
+            .show(ui, |ui| open_panel(ui, office, tokens, actions))
     };
     border_of_a_panel(ui.painter(), place.response.rect, tokens);
 }
 
+fn is_drawn(office: &OfficeState) -> bool {
+    match office.panel() {
+        OpenPanel::Person { .. } | OpenPanel::Result(_) => true,
+        OpenPanel::Closed | OpenPanel::Settings | OpenPanel::Check => false,
+    }
+}
+
+fn open_panel(
+    ui: &mut Ui,
+    office: &mut OfficeState,
+    tokens: &Tokens,
+    actions: &mut Vec<UserAction>,
+) {
+    match office.panel() {
+        OpenPanel::Person { role, tab } => person_panel(ui, office, role, tab, tokens, actions),
+        OpenPanel::Result(tab) => result_panel(ui, office, tab, tokens, actions),
+        OpenPanel::Closed | OpenPanel::Settings | OpenPanel::Check => {}
+    }
+}
+
 /// The panel is enlarged, and there is no place for the office. The bars stay: "Parar tudo" is always one click away.
 pub(super) fn is_the_whole_space(office: &OfficeState) -> bool {
-    office.is_panel_enlarged() && matches!(office.panel(), OpenPanel::Person { .. })
+    office.is_panel_enlarged() && is_drawn(office)
+}
+
+/// The two last buttons of the first row of a panel, at its right.
+pub(super) fn size_and_close(
+    ui: &mut Ui,
+    office: &OfficeState,
+    tokens: &Tokens,
+    actions: &mut Vec<UserAction>,
+) {
+    let is_enlarged = office.is_panel_enlarged();
+    let size = if is_enlarged {
+        texts::REDUCE
+    } else {
+        texts::ENLARGE
+    };
+    let [size, close] = [size, texts::CLOSE].map(|text| PixelButton::new(text, tokens).small());
+    // From left to right, which is also the way of the Tab key.
+    let both = size.width(ui) + close.width(ui) + ui.spacing().item_spacing.x;
+    ui.add_space((ui.available_width() - both.ceil() - 2.0).max(0.0));
+    if ui.add(size).clicked() {
+        actions.push(UserAction::EnlargePanel(!is_enlarged));
+    }
+    if ui.add(close).clicked() {
+        actions.push(UserAction::ClosePanel);
+    }
 }

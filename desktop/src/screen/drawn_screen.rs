@@ -2,8 +2,8 @@
 
 use bevy_egui::egui::accesskit::{Node, NodeId};
 use bevy_egui::egui::{
-    Context, Event, FullOutput, Key, Memory, Modifiers, PointerButton, Pos2, RawInput, Rect, Shape,
-    Ui, Vec2,
+    Context, Event, FullOutput, Key, Memory, Modifiers, OutputCommand, PointerButton, Pos2,
+    RawInput, Rect, Shape, Ui, Vec2,
 };
 
 use super::theme::{ActualTheme, Tokens, fonts, tokens};
@@ -29,6 +29,8 @@ pub(super) struct Drawn {
     pub(super) boxes: Vec<Rect>,
     /// Everything that an accessibility tool finds, by its name, or by its words when it is only text.
     pub(super) nodes: Vec<(String, NodeId, Node)>,
+    /// What this frame put in the clipboard.
+    pub(super) copied: Vec<String>,
 }
 
 impl DrawnScreen {
@@ -115,6 +117,13 @@ impl Drawn {
         for clipped in &output.shapes {
             drawn.add(&clipped.shape, clipped.clip_rect);
         }
+        let commands = output.platform_output.commands.iter();
+        drawn.copied = commands
+            .filter_map(|command| match command {
+                OutputCommand::CopyText(text) => Some(text.clone()),
+                _ => None,
+            })
+            .collect();
         let update = output.platform_output.accesskit_update.iter();
         drawn.nodes = update
             .flat_map(|update| &update.nodes)

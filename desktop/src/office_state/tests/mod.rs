@@ -234,7 +234,7 @@ impl Agent for FailingAgent {
 }
 
 /// A real one, because only a run makes it: in a new repository that is deleted at once.
-fn new_baseline() -> Baseline {
+pub(crate) fn new_baseline() -> Baseline {
     let folder = TestFolder::new();
     create_repository(folder.path());
     let (sender, _events) = sync_channel(16);

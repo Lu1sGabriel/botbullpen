@@ -12,7 +12,7 @@ mod outcome;
 mod requests;
 mod team;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -503,6 +503,12 @@ impl OfficeState {
     #[must_use]
     pub fn result_number(&self) -> Option<u64> {
         self.ended.as_ref().map(|ended| ended.number)
+    }
+
+    /// The tab that the result opens with, for the way back to it. `None` when there is no result.
+    #[must_use]
+    pub fn first_result_tab(&self) -> Option<ResultTab> {
+        self.ended.as_ref().map(EndedRun::first_tab)
     }
 
     /// What the tabs of the result show.

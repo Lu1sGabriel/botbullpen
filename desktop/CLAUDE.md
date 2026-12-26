@@ -2,7 +2,8 @@
 
 ## O que é
 O programa que o usuário abre: a janela, com Bevy e egui. Ela já executa os agentes, mostra as mensagens e os ajustes de
-cada pessoa e responde aos pedidos de permissão. O resultado, a escolha do projeto e as configurações ainda não existem.
+cada pessoa, responde aos pedidos de permissão, mostra o resultado e manda corrigir. A escolha do projeto e as
+configurações ainda não existem.
 
 ## O que faz
 - `user_settings.rs`: lê e grava as escolhas do usuário em `settings.json`, e diz onde fica a pasta de dados dele
@@ -19,6 +20,8 @@ cada pessoa e responde aos pedidos de permissão. O resultado, a escolha do proj
   cada uma na tela (tem o próprio `CLAUDE.md`).
 - `run_bridge.rs`: a ponte entre a janela e as outras threads: uma execução (`RunHandle`) e trabalhos curtos, como
   uma verificação (`Background`).
+- `open_folder.rs`: abre uma pasta no programa de arquivos do sistema, pelo caminho completo do programa e sem shell. Espera
+  o programa responder, então nunca é chamado na thread da janela.
 - `agent_factory.rs`: quais agentes uma execução usa: os de verdade (`real_agents`) ou os de um teste.
 - `clean_text.rs`: o único caminho de um texto de fora até a tela.
 - `messages.rs`: as mensagens de cada papel, no máximo 2.000.

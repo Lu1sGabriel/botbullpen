@@ -581,6 +581,31 @@ fn with_a_large_team() -> DrawnWindow {
 
 /// With so many more of each role than at the start, and more words of the user in the request.
 fn running_with(more_people: usize, more_words: &str) -> DrawnWindow {
+    let mut window = window_with(more_people);
+    window.office().request_mut().unwrap().push_str(more_words);
+    window.start();
+    DrawnWindow::new(window)
+}
+
+/// The same in the run of a correction, where both the first request and what to correct have these words.
+fn correcting_with(more_people: usize, more_words: &str) -> DrawnWindow {
+    let mut window = window_with(more_people);
+    let office = window.office();
+    office.accept_notice();
+    office.request_mut().unwrap().push_str("add a greeting");
+    office.request_mut().unwrap().push_str(more_words);
+    assert!(office.start().is_ok());
+    let mut window = DrawnWindow::new(window);
+    super::correction::reject(&mut window, more_words);
+    window.click(texts::CORRECT);
+    window.settle();
+    assert!(window.sees(texts::FIRST_REQUEST));
+    assert!(window.window.office().start().is_ok());
+    window.settle();
+    window
+}
+
+fn window_with(more_people: usize) -> TestWindow {
     let mut window = TestWindow::new(0);
     window.office().change_reduce_motion(true);
     for _ in 0..more_people {
@@ -589,9 +614,7 @@ fn running_with(more_people: usize, more_words: &str) -> DrawnWindow {
     }
     // One more thing in the bar at the top.
     assert!(window.office().change_connectors(true));
-    window.office().request_mut().unwrap().push_str(more_words);
-    window.start();
-    DrawnWindow::new(window)
+    window
 }
 
 /// The smallest window with everything that takes height: a notice, a large team, codes, a long name, the sentence
@@ -721,13 +744,20 @@ fn every_card_is_whole_in_the_smallest_window_without_zoom() {
     let long_name = "mcp__a_server_with_a_name__and_a_tool_with_a_long_name";
     let who = Role::Reviewer(1);
     let mut failures = Vec::new();
-    for (people, request) in [
-        (0, ""),
-        (0, long_request.as_str()),
-        (8, ""),
-        (8, &long_request),
+    let no_request = "";
+    for (begin, people, request) in [
+        (
+            running_with as fn(usize, &str) -> DrawnWindow,
+            0,
+            no_request,
+        ),
+        (running_with, 0, &long_request),
+        (running_with, 8, no_request),
+        (running_with, 8, &long_request),
+        (correcting_with, 0, &long_request),
+        (correcting_with, 8, &long_request),
     ] {
-        let mut window = running_with(people, request);
+        let mut window = begin(people, request);
         // The card has some space left.
         window.screen.window.y = LEAST_WINDOW.y - LEAST_SLACK;
         for notice in ["", "Bash", &"tool_of_the_notice_".repeat(60)] {

@@ -7,7 +7,7 @@ use bevy_egui::egui::{
     Widget, WidgetInfo, WidgetType, vec2,
 };
 
-use super::theme::{ButtonColors, TEXT_SIZE, Tokens};
+use super::theme::{ButtonColors, SMALL_TEXT_SIZE, TEXT_SIZE, Tokens};
 
 /// How thick each line is, in points.
 const LINE: f32 = 2.0;
@@ -134,6 +134,11 @@ impl<'a> PixelButton<'a> {
             name: Some(name),
             ..self
         }
+    }
+
+    /// For a tab, and for what is beside one.
+    pub(super) fn small(self) -> Self {
+        self.text_size(SMALL_TEXT_SIZE).padding(vec2(8.0, 5.0))
     }
 
     pub(super) fn text_size(self, text_size: f32) -> Self {

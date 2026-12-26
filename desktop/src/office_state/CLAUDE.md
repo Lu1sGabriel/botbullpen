@@ -29,6 +29,7 @@ Para testar, sem abrir uma janela, cada sequência que o usuário ou o núcleo p
 - `OutcomeView` é o único jeito de desenhar um resultado: a aprovação vem sempre com as listas. Execução que não
   terminou bem nunca tem texto que sugira aprovação. Lista vazia só quer dizer "nada" com `ListsState::Complete`; nos
   outros casos, a tela mostra `texts::lists_warning`.
+- Cada resultado tem um número (`result_number`): a tela guarda o que preparou de um texto e sabe quando é outro.
 - Aprovação entregue não é ação permitida: o texto é "Resposta enviada: permitir.", porque um `PermissionEnded` ainda
   pode vir.
 - O painel só muda por `set_panel`, que esconde da fila o pedido que não está nele. A janela chama

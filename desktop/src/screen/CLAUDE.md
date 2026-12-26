@@ -9,8 +9,8 @@ textos.
 - `window_rules.rs`: o que não desenha: lê a execução, acompanha o foco, aplica o que o usuário fez (`UserAction`) e
   fecha o programa. Os testes (`tests.rs`) rodam estes sistemas sem janela.
 - `theme.rs`: cores, espaços, durações e fontes dos dois temas.
-- `top_bar.rs`, `request_bar.rs`, `notice_strip.rs`: as barras e a faixa de avisos. A faixa também conta por que uma
-  execução acabou antes de qualquer trabalho, só até existir o painel do resultado (`reason_of_an_early_end`).
+- `top_bar.rs`, `request_bar.rs`, `notice_strip.rs`: as barras e a faixa de avisos. A barra do pedido também é onde se
+  prepara uma correção e onde fica "Ver resultado", a volta ao resultado que foi fechado.
 - `living_office.rs`: guarda o `OfficeLife`, dá a ele os fatos, a hora e se a janela está minimizada, e marca o despertador
   para o próximo quadro. `TimeOfDay` é a hora do céu, que a demonstração troca.
 - `frame_alarm.rs`: o despertador: uma thread que dorme até a hora do próximo quadro e acorda a janela uma vez. A hora é a
@@ -24,8 +24,13 @@ textos.
   (`OfficeView`). Pinta cada imagem na primeira vez e guarda.
 - `pixel_frame.rs`: a cara de jogo do que é do egui: a moldura (`pixel_frame`), a borda das barras, o canto cortado de um
   campo e o botão que afunda (`PixelButton`).
-- `side_panel.rs`: o lugar do painel, ao lado do escritório ou no lugar dele (ampliado). Cada tipo de painel desenha o
-  próprio conteúdo: hoje só o da pessoa.
+- `side_panel.rs`: o lugar do painel, ao lado do escritório ou no lugar dele (ampliado), com "Ampliar" e "Fechar". Cada
+  tipo de painel desenha o próprio conteúdo: hoje o da pessoa e o do resultado.
+- `result_panel.rs`: como a última execução terminou, o que nenhum revisor viu, os textos dos agentes em abas, "Mandar
+  corrigir" e "Abrir a pasta do registro".
+- `long_text.rs`: o desenho de um texto de fora que pode ser enorme. Só as linhas visíveis são montadas.
+- `diff_view.rs`: de que tipo é cada linha de um diff. `wrapped_rows.rs`: onde cada linha de um texto quebra.
+- `record_folder_opening.rs`: abre a pasta do registro em outra thread. Só a falha volta, como aviso.
 - `person_panel.rs`: as abas das pessoas, `Mensagens` e `Ajustes`, ampliar e fechar.
 - `person_messages.rs`: as mensagens de uma pessoa. Só as que aparecem são montadas.
 - `person_adjustments.rs`: agente, modelo e instruções de um papel. Durante a execução, só leitura.
@@ -124,6 +129,30 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - Um quadro lê até 128 eventos da execução. Se chegou ao limite, pede outro.
 - `request_repaint_after` do egui faz a janela desenhar sem parar até o tempo passar: só para esperas curtas.
 - Enquanto o programa espera para fechar, há um quadro por segundo, para a oferta de "Fechar mesmo assim" aparecer.
+
+### Resultado e correção
+- O painel só lê `OutcomeView` e `ShownEvidence`. As duas listas ficam logo abaixo do resultado, sempre abertas, antes das
+  abas. "Nada." só aparece com `ListsState::Complete`; nos outros casos, "Não dá para saber." ou só o aviso das listas.
+- As mensagens e as duas listas dividem uma parte fixa da altura (`shares`), e cada uma rola no próprio lugar. Essa conta não
+  olha a aba aberta: senão as abas mudariam de lugar debaixo do mouse. Com pouca altura (zoom grande), o painel todo rola.
+- Aprovado é verde e reprovado é vermelho, sempre com ícone e palavra. Sem revisão, parado e sem mudança ficam na cor do
+  texto comum. O âmbar não entra aqui.
+- Palavra do programa fica fora das caixas, e a de fora, dentro. O veredito de cada revisor é do programa e fica acima da
+  resposta. Um texto em que o programa pôs códigos tem uma linha que diz isso, porque um `\u{...}` digitado é igual.
+- Um texto comprido quebra e nunca rola para o lado: uma linha só pode ter 2 MiB, e nada pode ficar escondido à
+  direita. No diff, a quebra termina em `↩`. Em uma lista, cada nome começa em `•`, em uma coluna que só o programa usa.
+- `LongText` guarda onde cada linha quebra, por largura. Guardar o desenho pronto (`Galley`) entre quadros daria letras
+  erradas. As posições são `f64`: em `f32`, 2 milhões de linhas ficam umas sobre as outras.
+- O tipo de uma linha do diff vem da contagem do `@@`, e não de como ela começa: um arquivo pode ter `-- a/x`, que no diff
+  vira `--- a/x`.
+- Os textos prontos ficam na memória do egui (`ResultTexts`), e são soltos quando o resultado some (`forget_result`).
+- O painel muda sozinho só quando um resultado ou um pedido de permissão chega, e nunca tira o foco de um campo.
+- A correção: "Mandar corrigir" só enche a barra, e quem envia é "Começar". O pedido original aparece só para ler. Durante
+  a execução a barra é a de qualquer execução, para o cartão de permissão caber.
+- Uma `ScrollArea` tem no mínimo 64 pontos de altura, mesmo com `max_height` menor: em um lugar baixo ela passa por cima do
+  que vem depois. Use `min_scrolled_height`.
+- A pasta do registro é só a do estado (`record_folder`), nunca um caminho de um texto. Um teste troca quem abre
+  (`opens_with`): nenhum teste abre uma janela no computador.
 
 ### Pedidos de permissão
 - `follow_visibility` é o único lugar que chama `requests_hidden` e `requests_visible_again`, pelo foco, pela janela

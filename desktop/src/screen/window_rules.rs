@@ -18,10 +18,12 @@ use botbullpen::orchestration::{Role, RunFailure};
 use botbullpen::presentation::run_failure;
 
 use super::living_office::IsMinimized;
+use super::record_folder_opening::{RecordFolderOpening, tell_when_the_folder_did_not_open};
 use super::{AgentSource, Office};
 use crate::agent_factory::{FindAgents, real_agents};
 use crate::office_state::{
-    BridgeEvent, CancelRun, CloseAnswer, OfficeState, Panel, PersonTab, StartOrder, StartRefusal,
+    BridgeEvent, CancelRun, CloseAnswer, OfficeState, Panel, PersonTab, ResultTab, StartOrder,
+    StartRefusal,
 };
 use crate::run_bridge::RunHandle;
 
@@ -50,6 +52,13 @@ pub enum UserAction {
     /// The agent of this role has no usage left.
     ChooseAnotherAgent(Role),
     OpenTab(Role, PersonTab),
+    /// Also the way back to the last result after its panel was closed.
+    OpenResultTab(ResultTab),
+    /// Shows the folder with the record of the run in the file manager of the system.
+    OpenRecordFolder,
+    /// Puts what the reviewers rejected in the bar, for the user to edit. Only "Começar" starts the correction.
+    PrepareCorrection,
+    CancelCorrection,
     OpenSettings,
     /// Or back to its place beside the office.
     EnlargePanel(bool),
@@ -123,6 +132,7 @@ impl Runner {
 pub(super) fn add_office(app: &mut App, office: OfficeState, agents: AgentSource, wake: Wake) {
     app.insert_resource(Office(office))
         .init_resource::<OpenDialog>()
+        .insert_non_send(RecordFolderOpening::new(Arc::clone(&wake)))
         .insert_non_send(Runner {
             current: None,
             agents,
@@ -131,7 +141,13 @@ pub(super) fn add_office(app: &mut App, office: OfficeState, agents: AgentSource
         .add_message::<UserAction>()
         .add_systems(
             Update,
-            (receive_events, answer_close_request, follow_visibility).chain(),
+            (
+                receive_events,
+                tell_when_the_folder_did_not_open,
+                answer_close_request,
+                follow_visibility,
+            )
+                .chain(),
         )
         .add_systems(
             PostUpdate,
@@ -240,6 +256,7 @@ pub(super) fn apply_actions(
     mut actions: MessageReader<UserAction>,
     mut office: ResMut<Office>,
     mut runner: NonSendMut<Runner>,
+    mut folder_opening: NonSendMut<RecordFolderOpening>,
     mut dialog: ResMut<OpenDialog>,
     mut exit: MessageWriter<AppExit>,
     mut redraw: MessageWriter<RequestRedraw>,
@@ -274,6 +291,10 @@ pub(super) fn apply_actions(
             UserAction::OpenPerson(role) => office.open_person(role),
             UserAction::ChooseAnotherAgent(role) => office.choose_another_agent(role),
             UserAction::OpenTab(role, tab) => office.show_panel(Panel::Person { role, tab }),
+            UserAction::OpenResultTab(tab) => office.show_panel(Panel::Result(tab)),
+            UserAction::OpenRecordFolder => folder_opening.start(office.record_folder()),
+            UserAction::PrepareCorrection => office.prepare_correction(),
+            UserAction::CancelCorrection => office.cancel_correction(),
             UserAction::EnlargePanel(is_enlarged) => office.enlarge_panel(is_enlarged),
             UserAction::OpenSettings => office.show_panel(Panel::Settings),
             UserAction::ClosePanel => office.close_panel(),
