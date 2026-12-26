@@ -38,6 +38,8 @@ conferência dos programas e muda as configurações, e o que ele escolhe é gua
   disso entra no programa (tem o próprio `CLAUDE.md`).
 - `examples/demo_agents/`: projeto e agentes de demonstração, para experimentar a janela sem gastar a cota (tem o
   próprio `CLAUDE.md`).
+- `docs/testes/interface-roteiro.md`, na raiz: o roteiro para conferir a janela à mão, com o que já foi testado. Quem muda
+  algo que se vê na janela confere os passos dele.
 - `test_folder.rs`: pasta temporária dos testes. Nenhum teste toca a pasta do usuário.
 
 ## Por que existe
