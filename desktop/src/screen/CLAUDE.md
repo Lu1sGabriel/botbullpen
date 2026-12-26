@@ -38,7 +38,7 @@ textos.
   corrigir" e "Abrir a pasta do registro".
 - `long_text.rs`: o desenho de um texto de fora que pode ser enorme. Só as linhas visíveis são montadas.
 - `diff_view.rs`: de que tipo é cada linha de um diff. `wrapped_rows.rs`: onde cada linha de um texto quebra.
-- `folder_opening.rs`: abre em outra thread a pasta do registro ou a do registro de falhas. Só a falha volta, como aviso.
+- `folder_opening.rs`: abre em outra thread a pasta do registro, a do registro de falhas ou a das licenças, que só existe ao lado do programa instalado. Só a falha volta, como aviso.
 - `person_panel.rs`: as abas das pessoas, `Mensagens` e `Ajustes`, ampliar e fechar.
 - `person_messages.rs`: as mensagens de uma pessoa. Só as que aparecem são montadas.
 - `person_adjustments.rs`: agente, modelo e instruções de um papel. Durante a execução, só leitura.

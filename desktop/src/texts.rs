@@ -60,6 +60,11 @@ pub(crate) const DATA_FOLDER_DID_NOT_OPEN: &str =
     "Não deu para abrir a pasta do registro de falhas:";
 pub(crate) const NO_FAILURE_LOG: &str =
     "Não achei a sua pasta de dados, e por isso não há registro de falhas.";
+pub const LICENSES: &str = "Licenças";
+pub const LICENSES_EXPLAINED: &str = "O programa usa bibliotecas e fontes de outras pessoas. Os avisos de licença delas vêm junto com ele.";
+pub const OPEN_LICENSES_FOLDER: &str = "Abrir a pasta das licenças";
+pub(crate) const LICENSES_FOLDER_DID_NOT_OPEN: &str =
+    "Não deu para abrir a pasta das licenças. Ela só existe no programa instalado:";
 /// In a window of the system, because the one of the program is not there: it did not open, or it closed by itself.
 pub const PROGRAM_FAILED: &str = "O BotBullpen parou por causa de uma falha. Se havia agentes trabalhando, eles também pararam, e o que \
      já tinham mudado continua no projeto.";
