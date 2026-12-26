@@ -33,6 +33,7 @@ mod request_bar;
 mod request_rows;
 mod result_panel;
 mod scroll_keys;
+mod settings_saving;
 mod side_panel;
 #[cfg(test)]
 mod tests;
@@ -42,6 +43,7 @@ mod window_rules;
 mod wrapped_rows;
 mod zoom_that_fits_the_window;
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -68,7 +70,8 @@ use self::window_rules::{Dialog, OpenDialog, Wake, add_office};
 use crate::agent_factory::AgentFactory;
 use crate::office_life::Scene;
 use crate::office_state::OfficeState;
-use crate::user_settings::{ThemeChoice, UserSettings};
+use crate::settings_keeper::SettingsKeeper;
+use crate::user_settings::{LoadedSettings, ThemeChoice};
 
 const TITLE: &str = "BotBullpen";
 const FIRST_SIZE: (u32, u32) = (1280, 800);
@@ -88,26 +91,35 @@ pub struct Office(pub OfficeState);
 
 /// The whole window, with the plugins of Bevy that it needs. An application adds only this one.
 ///
-/// Building it looks at the disk, to know whether the folder of the last project still exists. That happens
-/// before the window opens, so a network drive that does not answer delays the start of the program and never
-/// freezes the window.
+/// Building it does not look at the disk: the caller read the settings before the window opens.
 pub struct ScreenPlugin {
-    pub settings: UserSettings,
+    /// Where the settings and the log of failures are. Without it, nothing that the user changes is kept.
+    pub data_folder: Option<PathBuf>,
+    pub settings: LoadedSettings,
     pub agents: AgentSource,
 }
 
 impl Plugin for ScreenPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((bevy_plugins(self.settings.theme), EguiPlugin::default()))
+        let settings = self.settings.usable();
+        app.add_plugins((bevy_plugins(settings.theme), EguiPlugin::default()))
             .insert_resource(only_when_something_happens())
-            .insert_resource(tokens(ActualTheme::Light, self.settings.reduce_motion))
+            .insert_resource(tokens(ActualTheme::Light, settings.reduce_motion))
             .add_systems(Startup, add_camera);
         add_drawing(app);
         add_pixel_scene(app);
         let wake = wake_of(app);
-        let office = OfficeState::new(self.settings.clone());
-        add_living_office(app, wake.clone());
-        add_office(app, office, self.agents.clone(), wake);
+        let (keeper, settings, trouble) = SettingsKeeper::new(
+            self.data_folder.clone(),
+            self.settings.clone(),
+            Arc::clone(&wake),
+        );
+        let mut office = OfficeState::new(settings);
+        if let Some(trouble) = trouble {
+            office.tell_about_settings(trouble);
+        }
+        add_living_office(app, Arc::clone(&wake));
+        add_office(app, office, self.agents.clone(), keeper, wake);
     }
 }
 

@@ -25,6 +25,9 @@ pub const STOPPING: &str = "Parando...";
 pub const MODE_EXPLAINED: &str = "Vale para os implementadores. No automático, o agente age sozinho e pergunta o que é arriscado. No \
      manual, ele pergunta antes de agir.";
 pub const DISMISS: &str = "Fechar aviso";
+pub const TRY_AGAIN: &str = "Tentar de novo";
+pub const TAKE_OUT_OF_THE_LIST: &str = "Tirar da lista";
+pub const ONLY_AFTER_THE_RUN: &str = "Só depois que a execução terminar.";
 
 pub const REQUEST: &str = "Pedido";
 pub const REQUEST_HINT: &str = "O que os agentes devem fazer?";

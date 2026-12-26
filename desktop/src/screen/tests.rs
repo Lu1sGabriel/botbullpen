@@ -5,6 +5,7 @@ mod correction;
 mod mouse_after_zoom;
 mod permission_card;
 mod result_panel;
+mod settings_saving;
 mod zoom;
 
 use std::path::Path;
@@ -102,6 +103,8 @@ struct TestWindow {
     app: App,
     wakes: Arc<AtomicUsize>,
     window: Entity,
+    /// Where the settings are.
+    data: TestFolder,
     _project: TestFolder,
 }
 
@@ -135,7 +138,11 @@ impl TestWindow {
             .add_message::<RequestRedraw>();
         add_living_office(&mut app, Arc::clone(&wake));
         app.insert_resource(TimeOfDay(Box::new(|| time(12, 0, 0, 0))));
-        add_office(&mut app, OfficeState::new(settings), agents, wake);
+        let data = TestFolder::new();
+        let folder = Some(data.path().to_owned());
+        let loaded = LoadedSettings::Found(settings);
+        let (keeper, settings, _) = SettingsKeeper::new(folder, loaded, Arc::clone(&wake));
+        add_office(&mut app, OfficeState::new(settings), agents, keeper, wake);
         let window = Window {
             focused: true,
             ..Window::default()
@@ -145,6 +152,7 @@ impl TestWindow {
             app,
             wakes,
             window,
+            data,
             _project: project,
         }
     }
@@ -227,6 +235,14 @@ impl TestWindow {
                 thread::sleep(Duration::from_millis(1));
             }
         }
+    }
+
+    /// Until no job of the window can wake it anymore. The run goes on.
+    fn settle(&mut self) {
+        self.run_until(|window| {
+            let world = window.app.world();
+            world.non_send::<SettingsKeeper>().is_at_rest()
+        });
     }
 
     fn wait_for_wakes(&self, count: usize) {
@@ -636,6 +652,7 @@ fn a_minimized_window_is_never_woken_by_the_scene() {
     let mut window = TestWindow::new(0);
     window.start();
     window.run_until(|window| window.office().status_of(Role::Orchestrator) == DeskStatus::Working);
+    window.settle();
     window.minimize(true);
     window.frame();
     assert_eq!(window.next_frame(), None);

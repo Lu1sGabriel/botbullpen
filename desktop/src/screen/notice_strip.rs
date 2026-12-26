@@ -8,7 +8,7 @@ use super::agent_text::clean_message;
 use super::pixel_frame::{PixelButton, border_of_a_bar};
 use super::theme::Tokens;
 use crate::clean_text::CleanText;
-use crate::office_state::OfficeState;
+use crate::office_state::{NoticeAction, OfficeState};
 use crate::texts;
 
 /// A longer notice scrolls, so that the office and the request always have their space.
@@ -44,6 +44,9 @@ pub(super) fn notice_strip(
             if ui.add(PixelButton::new(texts::DISMISS, tokens)).clicked() {
                 actions.push(UserAction::DismissNotice);
             }
+            if let Some(action) = office.notice_action() {
+                action_button(ui, office, action, tokens, actions);
+            }
             let others = office.waiting_notices().saturating_sub(1);
             if others > 0 {
                 let text = RichText::new(texts::more_notices(others));
@@ -63,6 +66,28 @@ pub(super) fn notice_strip(
         });
     });
     border_of_a_bar(ui.painter(), strip.response.rect, Align::Max, tokens);
+}
+
+fn action_button(
+    ui: &mut Ui,
+    office: &OfficeState,
+    action: &NoticeAction,
+    tokens: &Tokens,
+    actions: &mut Vec<UserAction>,
+) {
+    let text = match action {
+        NoticeAction::SaveAgain | NoticeAction::ReadSettingsAgain => texts::TRY_AGAIN,
+        NoticeAction::ForgetProject(_) => texts::TAKE_OUT_OF_THE_LIST,
+    };
+    // What a run uses never changes in the middle of it.
+    let is_free = *action != NoticeAction::ReadSettingsAgain || !office.is_running();
+    let button = PixelButton::new(text, tokens);
+    let response = ui
+        .add_enabled(is_free, button)
+        .on_disabled_hover_text(texts::ONLY_AFTER_THE_RUN);
+    if response.clicked() {
+        actions.push(UserAction::ActOnNotice(action.clone()));
+    }
 }
 
 #[cfg(test)]

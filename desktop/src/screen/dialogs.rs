@@ -189,7 +189,11 @@ mod tests {
 
             let button = drawn.place_of(button).unwrap().center();
             screen.click(button, draw(open, &mut actions));
-            assert_eq!(actions, [UserAction::DismissDialog; 2], "{open:?}");
+            assert_eq!(
+                actions,
+                [const { UserAction::DismissDialog }; 2],
+                "{open:?}"
+            );
         }
     }
 }

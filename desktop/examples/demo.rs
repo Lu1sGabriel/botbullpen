@@ -45,7 +45,7 @@ use botbullpen_desktop::agent_factory::AgentFactory;
 use botbullpen_desktop::failure_log::hide_text_of_panics;
 use botbullpen_desktop::office_state::Phase;
 use botbullpen_desktop::screen::{AgentSource, Office, ScreenPlugin, TimeOfDay, UserAction};
-use botbullpen_desktop::user_settings::{ThemeChoice, UserSettings};
+use botbullpen_desktop::user_settings::{LoadedSettings, ThemeChoice, UserSettings};
 use jiff::civil::Time as Hour;
 use jiff::{SignedDuration, ZonedDateTime};
 
@@ -159,7 +159,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         agents = demo_screenshots::slow_to_stop(agents);
     }
 
-    let exit = open_window(&options, settings(&project, &options), Arc::clone(&agents));
+    let exit = open_window(&options, &project, Arc::clone(&agents));
 
     // The window can close by force, and the project has to be there until the last agent leaves it.
     let closed = Instant::now();
@@ -186,10 +186,11 @@ fn settings(project: &DemoProject, options: &Options) -> UserSettings {
     settings
 }
 
-fn open_window(options: &Options, settings: UserSettings, agents: AgentFactory) -> AppExit {
+fn open_window(options: &Options, project: &DemoProject, agents: AgentFactory) -> AppExit {
     let mut app = App::new();
     app.add_plugins(ScreenPlugin {
-        settings,
+        data_folder: Some(project.data_folder().to_owned()),
+        settings: LoadedSettings::Found(settings(project, options)),
         agents: AgentSource::Fixed(agents),
     });
     if let Some(size) = options.size {

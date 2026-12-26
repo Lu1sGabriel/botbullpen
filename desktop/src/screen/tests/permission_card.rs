@@ -529,7 +529,7 @@ fn it_loses_the_time_when_the_user_may_not_see_it() {
 #[test]
 fn the_window_wakes_when_the_button_can_be_enabled() {
     let mut window = running();
-    window.window.frame();
+    window.window.settle();
     let scene = window.window.next_frame();
     assert!(
         scene.is_none_or(|next| next > DEADLINE),

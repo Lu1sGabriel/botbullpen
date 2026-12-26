@@ -34,6 +34,10 @@ use botbullpen_desktop::user_settings::UserSettings;
 )]
 #[path = "../../tests/common/mod.rs"]
 mod common;
+#[expect(
+    dead_code,
+    reason = "only the window of the demonstration keeps settings"
+)]
 #[path = "../examples/demo_agents/mod.rs"]
 mod demo_agents;
 

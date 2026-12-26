@@ -14,9 +14,11 @@ use jiff::{Timestamp, ZonedDateTime};
 
 use super::Office;
 use super::frame_alarm::FrameAlarm;
-use super::window_rules::{Wake, apply_actions, follow_visibility};
+use super::settings_saving::keep_the_settings;
+use super::window_rules::{Wake, follow_visibility};
 use crate::office_life::{Moment, OfficeFacts, OfficeLife, Scene};
 use crate::permission_queue::WhenToAllow;
+use crate::settings_keeper::SettingsKeeper;
 
 /// What the sky follows. The demonstration puts its own one, to show any hour in a minute.
 #[derive(Resource)]
@@ -58,7 +60,7 @@ pub(super) fn add_living_office(app: &mut App, wake: Wake) {
             ),
         )
         // What the user saw and did in this frame may be what the next one waits for.
-        .add_systems(PostUpdate, set_the_alarm.after(apply_actions));
+        .add_systems(PostUpdate, set_the_alarm.after(keep_the_settings));
     // Without another thread the window still changes with everything that happens, and only does not change alone.
     if let Ok(alarm) = FrameAlarm::start(wake) {
         app.insert_resource(alarm);
@@ -97,9 +99,14 @@ fn live(
     living.scene = Some(scene);
 }
 
-/// The first of the two things that change only because of the time: the scene, and a permission request that was on the
-/// screen for long enough.
-fn set_the_alarm(living: Res<LivingOffice>, office: Res<Office>, alarm: Option<Res<FrameAlarm>>) {
+/// The first of the things that change only because of the time: the scene, a permission request that was on the screen
+/// for long enough, and the settings that have to be saved after a pause.
+fn set_the_alarm(
+    living: Res<LivingOffice>,
+    office: Res<Office>,
+    keeper: NonSend<SettingsKeeper>,
+    alarm: Option<Res<FrameAlarm>>,
+) {
     let Some(alarm) = alarm else {
         return;
     };
@@ -109,5 +116,6 @@ fn set_the_alarm(living: Res<LivingOffice>, office: Res<Office>, alarm: Option<R
         Some(WhenToAllow::At(moment)) => Some(moment),
         _ => None,
     };
-    alarm.set(living.next_frame.into_iter().chain(can_allow_at).min());
+    let moments = [living.next_frame, can_allow_at, keeper.next_moment()];
+    alarm.set(moments.into_iter().flatten().min());
 }

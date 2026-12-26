@@ -280,6 +280,12 @@ impl SettingsKeeper {
         }
     }
 
+    /// Nothing is being written, and nothing waits for it.
+    #[cfg(test)]
+    pub(crate) fn is_at_rest(&self) -> bool {
+        self.writing.is_none() && self.change.is_none()
+    }
+
     #[cfg(test)]
     pub(crate) fn saves_with(
         &mut self,
@@ -301,16 +307,16 @@ fn opened(
     folder: PathBuf,
     loaded: LoadedSettings,
 ) -> (Place, UserSettings, Option<SettingsTrouble>) {
+    let settings = loaded.usable();
     let (place, trouble) = match loaded {
-        LoadedSettings::Found(settings) => return (Place::File(folder), settings, None),
-        LoadedSettings::Missing => (Place::File(folder), None),
+        LoadedSettings::Found(_) | LoadedSettings::Missing => (Place::File(folder), None),
         LoadedSettings::Broken { copy } => {
             (Place::File(folder), Some(SettingsTrouble::Broken { copy }))
         }
         LoadedSettings::NewerVersion => (Place::Nowhere, Some(SettingsTrouble::NewerVersion)),
         LoadedSettings::Unreadable(_) => (Place::Unread(folder), Some(SettingsTrouble::Unreadable)),
     };
-    (place, UserSettings::default(), trouble)
+    (place, settings, trouble)
 }
 
 #[cfg(test)]

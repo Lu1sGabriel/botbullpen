@@ -21,9 +21,11 @@ use botbullpen_desktop::user_settings::UserSettings;
 use self::conversation::Conversation;
 pub use self::conversation::Pace;
 
-/// A new Git repository in the temporary folder of the system, deleted when this value is dropped.
+/// A new Git repository in the temporary folder of the system, and a folder beside it in the place of the data of the
+/// user. Both are deleted when this value is dropped.
 pub struct DemoProject {
     folder: PathBuf,
+    data: PathBuf,
 }
 
 impl DemoProject {
@@ -36,10 +38,12 @@ impl DemoProject {
             .unwrap_or_default()
             .as_nanos();
         let name = format!("botbullpen demonstração {}-{time}", process::id());
-        let folder = env::temp_dir().join(name);
+        let folder = env::temp_dir().join(&name);
+        let data = env::temp_dir().join(format!("{name} dados"));
         fs::create_dir(&folder)?;
-        // From here on, a failure also deletes the folder.
-        let project = Self { folder };
+        // From here on, a failure also deletes the folders.
+        let project = Self { folder, data };
+        fs::create_dir(&project.data)?;
         for (name, content) in script::FIRST_FILES {
             fs::write(project.folder.join(name), content)?;
         }
@@ -63,6 +67,11 @@ impl DemoProject {
             recent_projects: vec![self.folder.clone()],
             ..UserSettings::default()
         }
+    }
+
+    /// Where the window of the demonstration keeps its settings.
+    pub fn data_folder(&self) -> &Path {
+        &self.data
     }
 
     /// The agents for every run in this project.
@@ -112,11 +121,13 @@ pub fn git_in(folder: &Path, arguments: &[&str]) -> io::Result<()> {
 
 impl Drop for DemoProject {
     fn drop(&mut self) {
-        if let Err(error) = fs::remove_dir_all(&self.folder) {
-            eprintln!(
-                "Não deu para apagar a pasta da demonstração, {}: {error}",
-                self.folder.display()
-            );
+        for folder in [&self.folder, &self.data] {
+            if let Err(error) = fs::remove_dir_all(folder) {
+                eprintln!(
+                    "Não deu para apagar a pasta da demonstração, {}: {error}",
+                    folder.display()
+                );
+            }
         }
     }
 }

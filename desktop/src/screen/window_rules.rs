@@ -19,13 +19,15 @@ use botbullpen::presentation::run_failure;
 
 use super::living_office::IsMinimized;
 use super::record_folder_opening::{RecordFolderOpening, tell_when_the_folder_did_not_open};
-use super::{AgentSource, Office};
+use super::settings_saving::{hear_from_the_keeper, keep_the_settings, tell};
+use super::{AgentSource, Office, only_when_something_happens};
 use crate::agent_factory::{FindAgents, real_agents};
 use crate::office_state::{
-    BridgeEvent, CancelRun, CloseAnswer, OfficeState, Panel, PersonTab, ResultTab, StartOrder,
-    StartRefusal,
+    BridgeEvent, CancelRun, CloseAnswer, NoticeAction, OfficeState, Panel, PersonTab, ResultTab,
+    StartOrder, StartRefusal,
 };
 use crate::run_bridge::RunHandle;
+use crate::settings_keeper::{Leaving, SettingsKeeper};
 
 /// The rest waits for the next frame, so that agents that write a lot do not hold the window.
 pub(super) const MOST_EVENTS_IN_A_FRAME: usize = 128;
@@ -36,7 +38,7 @@ const WAIT_WHILE_CLOSING: Duration = Duration::from_secs(1);
 
 /// What the user did in this frame. The screen only tells it, and [`apply_actions`] is the single place that
 /// changes the state because of it.
-#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Message, Debug, Clone, PartialEq, Eq)]
 pub enum UserAction {
     Start,
     /// Accepts the notice of the first run in a project, and starts.
@@ -48,6 +50,8 @@ pub enum UserAction {
     ForceClose,
     DismissDialog,
     DismissNotice,
+    /// The other button of a notice. It does nothing when that notice is not the one on the screen anymore.
+    ActOnNotice(NoticeAction),
     OpenPerson(Role),
     /// The agent of this role has no usage left.
     ChooseAnotherAgent(Role),
@@ -129,8 +133,15 @@ impl Runner {
 }
 
 /// Puts the state in the application, with everything that changes it.
-pub(super) fn add_office(app: &mut App, office: OfficeState, agents: AgentSource, wake: Wake) {
+pub(super) fn add_office(
+    app: &mut App,
+    office: OfficeState,
+    agents: AgentSource,
+    keeper: SettingsKeeper,
+    wake: Wake,
+) {
     app.insert_resource(Office(office))
+        .insert_non_send(keeper)
         .init_resource::<OpenDialog>()
         .insert_non_send(RecordFolderOpening::new(Arc::clone(&wake)))
         .insert_non_send(Runner {
@@ -144,6 +155,7 @@ pub(super) fn add_office(app: &mut App, office: OfficeState, agents: AgentSource
             (
                 receive_events,
                 tell_when_the_folder_did_not_open,
+                hear_from_the_keeper,
                 answer_close_request,
                 follow_visibility,
             )
@@ -151,7 +163,12 @@ pub(super) fn add_office(app: &mut App, office: OfficeState, agents: AgentSource
         )
         .add_systems(
             PostUpdate,
-            (apply_actions, close_when_ready, draw_while_closing)
+            (
+                apply_actions,
+                keep_the_settings,
+                close_when_ready,
+                draw_while_closing,
+            )
                 .chain()
                 // The user acts in the pass of egui, which ends there.
                 .after(EguiPostUpdateSet::EndPass),
@@ -182,18 +199,17 @@ fn receive_events(
 fn answer_close_request(
     mut requests: MessageReader<WindowCloseRequested>,
     window: Single<Entity, With<PrimaryWindow>>,
-    office: Res<Office>,
+    mut office: ResMut<Office>,
+    runner: NonSend<Runner>,
     mut dialog: ResMut<OpenDialog>,
-    mut exit: MessageWriter<AppExit>,
     _main_thread: NonSendMarker,
 ) {
     if requests.read().count() == 0 {
         return;
     }
     match office.0.close_requested() {
-        CloseAnswer::CloseNow => {
-            exit.write(AppExit::Success);
-        }
+        // As soon as the last change of the settings is saved.
+        CloseAnswer::CloseNow => runner.cancel(office.0.confirm_close(Instant::now())),
         CloseAnswer::AskFirst => {
             dialog.0 = Some(Dialog::CloseDuringRun);
             bring_to_front(*window);
@@ -256,7 +272,7 @@ pub(super) fn apply_actions(
     mut actions: MessageReader<UserAction>,
     mut office: ResMut<Office>,
     mut runner: NonSendMut<Runner>,
-    mut folder_opening: NonSendMut<RecordFolderOpening>,
+    (mut folder_opening, mut keeper): (NonSendMut<RecordFolderOpening>, NonSendMut<SettingsKeeper>),
     mut dialog: ResMut<OpenDialog>,
     mut exit: MessageWriter<AppExit>,
     mut redraw: MessageWriter<RequestRedraw>,
@@ -265,7 +281,7 @@ pub(super) fn apply_actions(
     for action in actions.read() {
         // This frame was drawn before the change.
         redraw.write(RequestRedraw);
-        match *action {
+        match action.clone() {
             UserAction::Start => start(office, &mut runner, &mut dialog),
             UserAction::AcceptNotice => {
                 if dialog
@@ -288,6 +304,7 @@ pub(super) fn apply_actions(
             UserAction::DismissDialog if office.is_closing() => {}
             UserAction::DismissDialog => dialog.0 = None,
             UserAction::DismissNotice => office.dismiss_notice(),
+            UserAction::ActOnNotice(action) => act_on_notice(action, office, &mut keeper),
             UserAction::OpenPerson(role) => office.open_person(role),
             UserAction::ChooseAnotherAgent(role) => office.choose_another_agent(role),
             UserAction::OpenTab(role, tab) => office.show_panel(Panel::Person { role, tab }),
@@ -345,13 +362,53 @@ fn start(office: &mut OfficeState, runner: &mut Runner, dialog: &mut OpenDialog)
     }
 }
 
+/// The notice leaves, and comes back if it did not work.
+fn act_on_notice(action: NoticeAction, office: &mut OfficeState, keeper: &mut SettingsKeeper) {
+    if office.notice_action() != Some(&action) {
+        return;
+    }
+    match action {
+        NoticeAction::SaveAgain => {
+            office.dismiss_notice();
+            keeper.save_again();
+        }
+        NoticeAction::ReadSettingsAgain => read_the_settings_again(office, keeper),
+        NoticeAction::ForgetProject(project) => {
+            office.dismiss_notice();
+            office.forget_recent_project(&project);
+        }
+    }
+}
+
+/// The notice stays until the file tells something, because until then nothing is saved.
+fn read_the_settings_again(office: &mut OfficeState, keeper: &mut SettingsKeeper) {
+    if let Some(event) = keeper.read_again() {
+        tell(office, event);
+    }
+}
+
 fn close_when_ready(
-    office: Res<Office>,
+    window: Single<Entity, With<PrimaryWindow>>,
+    mut office: ResMut<Office>,
+    mut keeper: NonSendMut<SettingsKeeper>,
     mut dialog: ResMut<OpenDialog>,
     mut exit: MessageWriter<AppExit>,
+    mut redraw: MessageWriter<RequestRedraw>,
+    _main_thread: NonSendMarker,
 ) {
     if office.0.should_close() {
-        exit.write(AppExit::Success);
+        match keeper.can_close(Instant::now()) {
+            Leaving::Now => {
+                exit.write(AppExit::Success);
+            }
+            Leaving::Wait => {}
+            Leaving::Stay => {
+                office.0.stay_open();
+                dialog.0 = None;
+                bring_to_front(*window);
+                redraw.write(RequestRedraw);
+            }
+        }
     } else if dialog.0 == Some(Dialog::CloseDuringRun) && !office.0.is_running() {
         // The run ended while the user was deciding, and its result is what matters now.
         dialog.0 = None;
@@ -362,9 +419,16 @@ fn draw_while_closing(office: Res<Office>, settings: Option<ResMut<WinitSettings
     let Some(mut settings) = settings else {
         return;
     };
-    if office.0.is_closing() && settings.focused_mode != closing_mode() {
-        settings.focused_mode = closing_mode();
-        settings.unfocused_mode = closing_mode();
+    let wanted = if office.0.is_closing() {
+        WinitSettings {
+            focused_mode: closing_mode(),
+            unfocused_mode: closing_mode(),
+        }
+    } else {
+        only_when_something_happens()
+    };
+    if settings.focused_mode != wanted.focused_mode {
+        *settings = wanted;
     }
 }
 

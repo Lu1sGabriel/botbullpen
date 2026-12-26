@@ -3,10 +3,11 @@
 use bevy::app::{App, AppExit};
 use botbullpen_desktop::failure_log::{hide_text_of_panics, start_failure_log};
 use botbullpen_desktop::screen::{AgentSource, ScreenPlugin};
-use botbullpen_desktop::user_settings::{self, LoadedSettings, UserSettings, data_folder};
+use botbullpen_desktop::user_settings::{self, LoadedSettings, data_folder};
 
 fn main() -> AppExit {
-    match data_folder().map(|folder| start_failure_log(&folder)) {
+    let folder = data_folder();
+    match folder.as_deref().map(start_failure_log) {
         Some(Ok(())) => {}
         Some(Err(error)) => eprintln!("Não deu para iniciar o registro de falhas: {error}"),
         None => {
@@ -18,26 +19,11 @@ fn main() -> AppExit {
     }
     App::new()
         .add_plugins(ScreenPlugin {
-            settings: load_settings(),
+            settings: folder
+                .as_deref()
+                .map_or(LoadedSettings::Missing, user_settings::load),
+            data_folder: folder,
             agents: AgentSource::Real,
         })
         .run()
-}
-
-/// The window opens with the default settings when the file does not serve. Nothing is saved yet, so the file
-/// stays as it is, except a broken one, which `load` puts aside.
-fn load_settings() -> UserSettings {
-    let Some(folder) = data_folder() else {
-        return UserSettings::default();
-    };
-    match user_settings::load(&folder) {
-        LoadedSettings::Found(settings) => settings,
-        LoadedSettings::Missing => UserSettings::default(),
-        LoadedSettings::Broken { .. }
-        | LoadedSettings::NewerVersion
-        | LoadedSettings::Unreadable(_) => {
-            eprintln!("Não deu para usar as suas configurações: a janela abriu com as padrão.");
-            UserSettings::default()
-        }
-    }
 }

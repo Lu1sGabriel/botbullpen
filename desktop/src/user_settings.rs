@@ -102,7 +102,7 @@ impl UserSettings {
 }
 
 /// What [`load`] found. The defaults apply to everything that is not [`Found`](Self::Found).
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LoadedSettings {
     Found(UserSettings),
     /// The program was never used here.
@@ -122,6 +122,19 @@ pub enum LoadedSettings {
     /// read. [`save`] cannot know about this failure: with the file free again, it would replace the
     /// choices of the user with the defaults.
     Unreadable(io::ErrorKind),
+}
+
+impl LoadedSettings {
+    /// The settings that the window opens with.
+    #[must_use]
+    pub fn usable(&self) -> UserSettings {
+        match self {
+            Self::Found(settings) => settings.clone(),
+            Self::Missing | Self::Broken { .. } | Self::NewerVersion | Self::Unreadable(_) => {
+                UserSettings::default()
+            }
+        }
+    }
 }
 
 /// Reads the settings in this folder.
