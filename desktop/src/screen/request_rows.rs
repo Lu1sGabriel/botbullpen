@@ -27,8 +27,7 @@ struct Row {
     goes_on: bool,
 }
 
-/// One row, to be drawn.
-#[derive(Debug, PartialEq, Eq)]
+/// One row, to be drawn. Without `Debug`, because it has words of the agent.
 pub(super) struct RowText<'a> {
     pub(super) text: &'a str,
     pub(super) goes_on: bool,
@@ -150,7 +149,7 @@ mod tests {
         let queue = queue_with(tool, details);
         let request = queue.current().unwrap();
         let rows = RequestRows::of(request, columns);
-        assert_eq!(rows.row(request, rows.count()), None);
+        assert!(rows.row(request, rows.count()).is_none());
         (0..rows.count())
             .map(|index| rows.row(request, index).unwrap())
             .map(|row| (row.text.to_owned(), row.goes_on))
