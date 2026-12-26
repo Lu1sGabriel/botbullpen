@@ -13,6 +13,7 @@ Cada função pública devolve uma imagem para algo que o `office_life` pede (`p
   quem usa o quê, e `mod.rs` monta tudo (tem o próprio `CLAUDE.md`).
 - `furniture.rs`, `computer.rs`, `rooms.rs`, `balloons.rs`: um arquivo por assunto.
 - `night_light.rs`: a luz do abajur e da tela, só para quando está escuro.
+- `program_icon.rs`: o ícone do programa, com uma grade para cada tamanho pequeno. Reduzir um grande borraria os olhos.
 - `sky_view.rs`: o céu em camadas e a cidade.
 - `composition.rs`: de uma `Scene` à lista ordenada de imagens (`sky_pictures` e `office_pictures`): qual, onde, com que
   luz. Não pinta nada: quem desenha pinta cada `Picture` na primeira vez e guarda.

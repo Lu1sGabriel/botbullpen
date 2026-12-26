@@ -16,6 +16,7 @@ mod isometric;
 mod night_light;
 mod palette;
 mod people;
+mod program_icon;
 mod rooms;
 mod sky_view;
 #[cfg(test)]
@@ -27,6 +28,7 @@ pub use composition::{Picture, PlacedPicture, office_pictures, place_on_the_scre
 pub use furniture::{ObjectPicture, object};
 pub use night_light::{lamp_light_on_floor, lamp_light_on_wall, screen_light_on_desk};
 pub use people::{height_of_head, person, screen_light_on_person};
+pub use program_icon::{PROGRAM_ICON_SIZES, program_icon};
 pub use rooms::{
     BackWallPart, DoorPicture, Ground, TILES_OF_THE_BOARDS, back_wall, building_site, door,
     floor_edge, floor_tile, highlighted_floor, low_wall, low_wall_corner, padlock_of_the_desk, rug,
