@@ -236,6 +236,11 @@ pub(super) fn is_certain(error: &SnapshotError) -> bool {
 /// Each check has a `begin`, whose order goes with the job to the other thread, and an end, which gets the
 /// order back with the result. The result of a cancelled check has no meaning: the caller drops it.
 impl OfficeState {
+    /// "Conferir de novo": whoever runs the checks begins what is not known.
+    pub fn check_everything_again(&mut self) {
+        self.checks.forget_all();
+    }
+
     #[must_use]
     pub fn begin_agent_check(&mut self, kind: AgentKind) -> CheckOrder {
         let number = self.checks.next_number();

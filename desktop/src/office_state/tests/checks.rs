@@ -131,9 +131,14 @@ fn a_check_of_an_older_path_or_project_is_dropped() {
 fn a_new_check_forgets_the_problem() {
     let mut office = ready_office();
     check_agent(&mut office, AgentKind::Claude, not_installed());
-    // The same project again is not another one: only its folder has to be checked again.
-    office.choose_project(PathBuf::from(PROJECT));
     assert!(refusal(&mut office).is_some());
+
+    // The user may have installed it since then, or taken it out of the project.
+    office.choose_project(PathBuf::from(PROJECT));
+    assert!(matches!(
+        office.agent_check(AgentKind::Claude),
+        CheckState::NotChecked
+    ));
 
     let _order = office.begin_agent_check(AgentKind::Claude);
     assert!(matches!(

@@ -14,6 +14,7 @@ use jiff::{Timestamp, ZonedDateTime};
 
 use super::Office;
 use super::frame_alarm::FrameAlarm;
+use super::program_checks::ProgramChecks;
 use super::settings_saving::keep_the_settings;
 use super::window_rules::{Wake, follow_visibility};
 use crate::office_life::{Moment, OfficeFacts, OfficeLife, Scene};
@@ -100,11 +101,12 @@ fn live(
 }
 
 /// The first of the things that change only because of the time: the scene, a permission request that was on the screen
-/// for long enough, and the settings that have to be saved after a pause.
+/// for long enough, and what begins after a pause: to save the settings and to check another path.
 fn set_the_alarm(
     living: Res<LivingOffice>,
     office: Res<Office>,
     keeper: NonSend<SettingsKeeper>,
+    checks: NonSend<ProgramChecks>,
     alarm: Option<Res<FrameAlarm>>,
 ) {
     let Some(alarm) = alarm else {
@@ -116,6 +118,11 @@ fn set_the_alarm(
         Some(WhenToAllow::At(moment)) => Some(moment),
         _ => None,
     };
-    let moments = [living.next_frame, can_allow_at, keeper.next_moment()];
+    let moments = [
+        living.next_frame,
+        can_allow_at,
+        keeper.next_moment(),
+        checks.next_moment(),
+    ];
     alarm.set(moments.into_iter().flatten().min());
 }

@@ -2,7 +2,7 @@
 
 use bevy::app::{App, AppExit};
 use botbullpen_desktop::failure_log::{hide_text_of_panics, start_failure_log};
-use botbullpen_desktop::screen::{AgentSource, ScreenPlugin};
+use botbullpen_desktop::screen::{AgentSource, CheckSource, ScreenPlugin};
 use botbullpen_desktop::user_settings::{self, LoadedSettings, data_folder};
 
 fn main() -> AppExit {
@@ -24,6 +24,7 @@ fn main() -> AppExit {
                 .map_or(LoadedSettings::Missing, user_settings::load),
             data_folder: folder,
             agents: AgentSource::Real,
+            checks: CheckSource::real(),
         })
         .run()
 }

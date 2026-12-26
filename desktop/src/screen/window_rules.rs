@@ -18,6 +18,9 @@ use botbullpen::orchestration::{Role, RunFailure};
 use botbullpen::presentation::run_failure;
 
 use super::living_office::IsMinimized;
+use super::program_checks::{
+    CheckSource, ProgramChecks, begin_what_is_not_checked, hear_from_the_checks,
+};
 use super::record_folder_opening::{RecordFolderOpening, tell_when_the_folder_did_not_open};
 use super::settings_saving::{hear_from_the_keeper, keep_the_settings, tell};
 use super::{AgentSource, Office, only_when_something_happens};
@@ -64,6 +67,9 @@ pub enum UserAction {
     PrepareCorrection,
     CancelCorrection,
     OpenSettings,
+    /// Opens the panel with what was found about the programs and the folder.
+    OpenCheck,
+    CheckAgain,
     /// Or back to its place beside the office.
     EnlargePanel(bool),
     ClosePanel,
@@ -138,9 +144,11 @@ pub(super) fn add_office(
     office: OfficeState,
     agents: AgentSource,
     keeper: SettingsKeeper,
+    checks: CheckSource,
     wake: Wake,
 ) {
-    app.insert_resource(Office(office))
+    app.insert_non_send(ProgramChecks::new(checks, &office, Arc::clone(&wake)))
+        .insert_resource(Office(office))
         .insert_non_send(keeper)
         .init_resource::<OpenDialog>()
         .insert_non_send(RecordFolderOpening::new(Arc::clone(&wake)))
@@ -156,6 +164,7 @@ pub(super) fn add_office(
                 receive_events,
                 tell_when_the_folder_did_not_open,
                 hear_from_the_keeper,
+                hear_from_the_checks,
                 answer_close_request,
                 follow_visibility,
             )
@@ -165,6 +174,7 @@ pub(super) fn add_office(
             PostUpdate,
             (
                 apply_actions,
+                begin_what_is_not_checked,
                 keep_the_settings,
                 close_when_ready,
                 draw_while_closing,
@@ -314,6 +324,8 @@ pub(super) fn apply_actions(
             UserAction::CancelCorrection => office.cancel_correction(),
             UserAction::EnlargePanel(is_enlarged) => office.enlarge_panel(is_enlarged),
             UserAction::OpenSettings => office.show_panel(Panel::Settings),
+            UserAction::OpenCheck => office.show_panel(Panel::Check),
+            UserAction::CheckAgain => office.check_everything_again(),
             UserAction::ClosePanel => office.close_panel(),
             UserAction::PressAllow(id) => office.allow_pressed(id, Instant::now()),
             // The state tells in the messages what became of the two answers.

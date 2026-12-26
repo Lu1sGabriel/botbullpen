@@ -14,8 +14,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use std::{env, fs, io};
 
 use botbullpen::agents::{Agent, AgentError, AgentEvent, AgentKind, AgentTask, CancelToken};
-use botbullpen::orchestration::{RoleAssignment, RunSettings};
+use botbullpen::orchestration::{RoleAssignment, RunSettings, check_project_folder};
+use botbullpen::program_check::{AgentCheck, CheckStatus, ProgramCheck, TESTED_GEMINI_VERSION};
 use botbullpen_desktop::agent_factory::AgentFactory;
+use botbullpen_desktop::screen::CheckSource;
 use botbullpen_desktop::user_settings::UserSettings;
 
 use self::conversation::Conversation;
@@ -88,6 +90,25 @@ impl DemoProject {
 
     fn git(&self, arguments: &[&str]) -> io::Result<()> {
         git_in(&self.folder, arguments)
+    }
+}
+
+/// Everything is ready, and no program of the user is started. Only the folder is looked at, as the window does.
+pub fn checks() -> CheckSource {
+    let ready = |version: &str| ProgramCheck {
+        version: Some(version.to_owned()),
+        status: CheckStatus::Ready,
+    };
+    CheckSource {
+        agent: Arc::new(move |kind, _, _| AgentCheck {
+            program: ready(match kind {
+                AgentKind::Claude => "2.1.281",
+                AgentKind::Gemini => TESTED_GEMINI_VERSION,
+            }),
+            quota: Vec::new(),
+        }),
+        git: Arc::new(move |_, _| ready("2.54.0")),
+        folder: Arc::new(check_project_folder),
     }
 }
 

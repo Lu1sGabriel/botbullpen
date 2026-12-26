@@ -28,6 +28,7 @@ mod person_messages;
 mod person_panel;
 mod pixel_frame;
 mod pixel_scene;
+mod program_checks;
 mod record_folder_opening;
 mod request_bar;
 mod request_rows;
@@ -61,6 +62,7 @@ use bevy_egui::{EguiContexts, EguiPlugin, EguiPrimaryContextPass};
 
 pub use agent_text::agent_text;
 pub use living_office::TimeOfDay;
+pub use program_checks::{CheckSource, CheckedPlaces};
 pub use theme::{ActualTheme, Tokens, tokens};
 pub use window_rules::UserAction;
 
@@ -69,7 +71,7 @@ use self::pixel_scene::{OfficeView, add_pixel_scene};
 use self::window_rules::{Dialog, OpenDialog, Wake, add_office};
 use crate::agent_factory::AgentFactory;
 use crate::office_life::Scene;
-use crate::office_state::OfficeState;
+use crate::office_state::{OfficeState, Panel};
 use crate::settings_keeper::SettingsKeeper;
 use crate::user_settings::{LoadedSettings, ThemeChoice};
 
@@ -97,6 +99,7 @@ pub struct ScreenPlugin {
     pub data_folder: Option<PathBuf>,
     pub settings: LoadedSettings,
     pub agents: AgentSource,
+    pub checks: CheckSource,
 }
 
 impl Plugin for ScreenPlugin {
@@ -118,8 +121,13 @@ impl Plugin for ScreenPlugin {
         if let Some(trouble) = trouble {
             office.tell_about_settings(trouble);
         }
+        // The first use ever: the user sees what is ready before the first request.
+        if self.data_folder.is_some() && self.settings == LoadedSettings::Missing {
+            office.show_panel(Panel::Check);
+        }
         add_living_office(app, Arc::clone(&wake));
-        add_office(app, office, self.agents.clone(), keeper, wake);
+        let checks = self.checks.clone();
+        add_office(app, office, self.agents.clone(), keeper, checks, wake);
     }
 }
 

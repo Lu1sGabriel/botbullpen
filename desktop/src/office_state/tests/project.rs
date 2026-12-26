@@ -196,7 +196,8 @@ fn a_project_with_rejected_work_stays_chosen_out_of_the_list() {
 
     office.forget_recent_project(Path::new(PROJECT));
 
-    assert!(recent_projects(&office).is_empty());
+    let nothing: [&Path; 0] = [];
+    assert_eq!(recent_projects(&office), nothing);
     assert_eq!(office.project(), Some(Path::new(PROJECT)));
 }
 

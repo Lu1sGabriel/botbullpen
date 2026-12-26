@@ -201,19 +201,18 @@ impl OfficeState {
 
     /// The caller already checked the folder. During a run it does nothing.
     ///
-    /// The check of the folder is dropped also when it is the same one, because the user may have repaired
-    /// it. Another project drops the other checks and the rejected work of the one before, too.
+    /// Every check is dropped also when it is the same one, because the user may have repaired something. Another
+    /// project drops the rejected work of the one before, too.
     pub fn choose_project(&mut self, project: PathBuf) {
         if self.is_running() {
             return;
         }
         self.settings.remember_project(project.clone());
-        self.checks.forget_project();
+        self.checks.forget_all();
         if self.project() == Some(&project) {
             return;
         }
         self.forget_rejected_work();
-        self.checks.forget_all();
         if let Some(ended) = &mut self.ended {
             ended.project_changed_to(&project);
         }

@@ -192,6 +192,7 @@ fn open_window(options: &Options, project: &DemoProject, agents: AgentFactory) -
         data_folder: Some(project.data_folder().to_owned()),
         settings: LoadedSettings::Found(settings(project, options)),
         agents: AgentSource::Fixed(agents),
+        checks: demo_agents::checks(),
     });
     if let Some(size) = options.size {
         app.add_systems(

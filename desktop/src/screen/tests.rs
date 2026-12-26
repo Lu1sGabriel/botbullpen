@@ -4,6 +4,7 @@
 mod correction;
 mod mouse_after_zoom;
 mod permission_card;
+mod program_checks;
 mod result_panel;
 mod settings_saving;
 mod zoom;
@@ -23,10 +24,12 @@ use botbullpen::agents::{
     PermissionRequest,
 };
 use botbullpen::orchestration::{Role, RunEvent};
+use botbullpen::program_check::{AgentCheck, CheckStatus, ProgramCheck};
 use jiff::civil::time;
 
 use super::drawn_screen::{Drawn, DrawnScreen};
 use super::living_office::{IsMinimized, LivingOffice};
+use super::program_checks::ProgramChecks;
 use super::window_rules::{
     Dialog, MOST_EVENTS_IN_A_FRAME, OpenDialog, Runner, UserAction, add_office,
 };
@@ -142,7 +145,8 @@ impl TestWindow {
         let folder = Some(data.path().to_owned());
         let loaded = LoadedSettings::Found(settings);
         let (keeper, settings, _) = SettingsKeeper::new(folder, loaded, Arc::clone(&wake));
-        add_office(&mut app, OfficeState::new(settings), agents, keeper, wake);
+        let office = OfficeState::new(settings);
+        add_office(&mut app, office, agents, keeper, everything_ready(), wake);
         let window = Window {
             focused: true,
             ..Window::default()
@@ -166,6 +170,12 @@ impl TestWindow {
     }
 
     fn frame(&mut self) {
+        // Bevy keeps the ones of the frames before for a while.
+        let mut asked = self
+            .app
+            .world_mut()
+            .resource_mut::<Messages<RequestRedraw>>();
+        asked.clear();
         self.app.update();
     }
 
@@ -242,6 +252,7 @@ impl TestWindow {
         self.run_until(|window| {
             let world = window.app.world();
             world.non_send::<SettingsKeeper>().is_at_rest()
+                && world.non_send::<ProgramChecks>().is_at_rest()
         });
     }
 
@@ -403,6 +414,22 @@ fn key_event(key: Key, pressed: bool) -> Event {
     }
 }
 
+/// Every check finds what it looks for, at once.
+fn everything_ready() -> CheckSource {
+    let ready = || ProgramCheck {
+        version: Some("1.2.3".to_owned()),
+        status: CheckStatus::Ready,
+    };
+    CheckSource {
+        agent: Arc::new(move |_, _, _| AgentCheck {
+            program: ready(),
+            quota: Vec::new(),
+        }),
+        git: Arc::new(move |_, _| ready()),
+        folder: Arc::new(|_, _| Ok(())),
+    }
+}
+
 fn make_repository(folder: &Path) {
     let output = std::process::Command::new("git")
         .args(["init", "--quiet"])
@@ -438,6 +465,7 @@ fn a_frame_reads_at_most_128_events_and_asks_for_another_frame() {
 fn a_window_at_rest_asks_for_no_frame() {
     let mut window = TestWindow::new(0);
     window.frame();
+    window.settle();
     window.frame();
     assert!(!window.asked_for_a_frame());
 }
