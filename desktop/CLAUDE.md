@@ -10,6 +10,12 @@ O programa que o usuário abre: a futura janela, com Bevy e egui. Ainda não há
   uso e os panics.
 - `permission_queue.rs`: a fila dos pedidos de permissão. Decide o que um clique permite ou nega, sem Bevy, egui
   nem relógio (quem chama passa a hora).
+- `office_state/`: o estado que a janela desenha: execução, mesas, painel, resultado, correção e verificações (tem
+  o próprio `CLAUDE.md`).
+- `clean_text.rs`: o único caminho de um texto de fora até a tela.
+- `messages.rs`: as mensagens de cada papel, no máximo 2.000.
+- `texts.rs`: os textos em português que são só da janela. Os do que o núcleo conta ficam em
+  `src/presentation`.
 - `main.rs`: só liga as peças.
 - `test_folder.rs`: pasta temporária dos testes. Nenhum teste toca a pasta do usuário.
 
@@ -44,6 +50,14 @@ Separado do núcleo para os testes dele não compilarem o Bevy (ADR 0003).
 - Em toda versão futura, `version` continua um número inteiro no primeiro nível, e o arquivo continua com até
   1 MiB. Sem isso, uma versão antiga trata um arquivo bom como estragado.
 - Nada de pedido, texto de agente, senha ou token no arquivo.
+
+### Textos de fora
+- Texto de agente, do git ou nome de arquivo só chega à tela como `CleanText`, que não existe sem limpeza. A limpeza
+  acontece uma vez, quando o texto chega, nunca a cada quadro.
+- Uma mensagem tem até 32 KiB, e cada texto do resultado, até 2 MiB. Quando algo é cortado, a tela avisa. Um pedido
+  de permissão nunca é cortado.
+- `CleanText`, `CleanMessage`, `Entry`, `BridgeEvent`, `StartOrder` e `CheckState` não têm `Debug`, para o texto não
+  ir parar em um registro. Não acrescente.
 
 ### Pedidos de permissão
 - Na dúvida, nada é permitido. Pedido que sai da fila sem resposta é negado, porque a resposta dele é solta ali

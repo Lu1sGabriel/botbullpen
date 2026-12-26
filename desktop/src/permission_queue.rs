@@ -12,6 +12,8 @@ use std::time::{Duration, Instant};
 use botbullpen::agents::{Decision, PermissionId, PermissionRequest};
 use botbullpen::orchestration::Role;
 
+use crate::clean_text::CleanText;
+
 /// How long a request has to be visible before it can be allowed, and how long "Negar" waits after another
 /// answer, so that the second click of a double click does not decide the next request.
 ///
@@ -26,8 +28,9 @@ pub const LEAST_TIME_ON_SCREEN: Duration = Duration::from_millis(500);
 pub struct PendingRequest {
     pub id: PermissionId,
     pub role: Role,
-    pub tool: String,
-    pub details: String,
+    pub tool: CleanText,
+    /// The whole text, whatever its size is.
+    pub details: CleanText,
 }
 
 /// What became of a click that decided a request.
@@ -82,6 +85,7 @@ pub struct PermissionQueue {
 }
 
 impl PermissionQueue {
+    /// The texts of the request are cleaned here, once.
     pub fn push(&mut self, role: Role, request: PermissionRequest) {
         let PermissionRequest {
             id,
@@ -93,8 +97,8 @@ impl PermissionQueue {
             shown: PendingRequest {
                 id,
                 role,
-                tool,
-                details,
+                tool: CleanText::whole_name(&tool),
+                details: CleanText::request_details(&details),
             },
             reply,
             visible_since: None,
@@ -339,8 +343,8 @@ mod tests {
         let current = queue.current().expect("there are two requests");
         assert_eq!(current.id, first.id);
         assert_eq!(current.role, IMPLEMENTER);
-        assert_eq!(current.tool, "Bash");
-        assert_eq!(current.details, "cargo test");
+        assert_eq!(current.tool.as_str(), "Bash");
+        assert_eq!(current.details.as_str(), "cargo test");
         assert_eq!(queue.len(), 2);
 
         queue.remove(first.id);

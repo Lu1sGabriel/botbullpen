@@ -135,7 +135,7 @@ pub fn review_failure(failure: &ReviewFailure) -> Vec<Message> {
         ReviewFailure::TextBecameBinary(files) => Message::quoting(
             "os arquivos listados abaixo, em \"Os arquivos\", eram texto e agora são binários, então o diff não mostra o \
              que mudou neles.\n\
-             - Se eles deviam ser texto, mande corrigir isso.\n\
+             - Se eles deviam ser texto, peça para voltarem a ser texto.\n\
              - Se um deles é mesmo uma imagem ou outro arquivo que não é texto, faça um pedido novo: \
              qualquer correção seria recusada de novo. No pedido novo, o que já está no projeto conta \
              como seu e não é revisado.\n\
@@ -691,7 +691,7 @@ mod tests {
         let Message { text, quote } = only_message(&failure);
 
         for expected in [
-            "Se eles deviam ser texto, mande corrigir",
+            "Se eles deviam ser texto, peça para voltarem a ser texto.",
             "Se um deles é mesmo uma imagem",
             "faça um pedido novo",
         ] {

@@ -1,0 +1,223 @@
+//! What the user chooses: the team, the project and the settings. Only this module changes the
+//! [`UserSettings`], and the caller saves them after each change.
+
+use std::path::{Path, PathBuf};
+
+use botbullpen::agents::{AgentKind, AgentMode};
+use botbullpen::orchestration::{Role, RoleAssignment, RunSettings};
+
+use super::{Folder, OfficeState, Panel};
+use crate::clean_text::CleanText;
+use crate::user_settings::{ThemeChoice, UserSettings};
+
+/// The functions that return `bool` tell whether the team changed. During a run it never does.
+impl OfficeState {
+    #[must_use]
+    pub fn settings(&self) -> &UserSettings {
+        &self.settings
+    }
+
+    /// Every role of the team, in the order of the desks.
+    #[must_use]
+    pub fn roles(&self) -> Vec<Role> {
+        let team = &self.settings.team;
+        let implementers = (1..=team.implementers.len()).map(Role::Implementer);
+        let reviewers = (1..=team.reviewers.len()).map(Role::Reviewer);
+        [Role::Orchestrator]
+            .into_iter()
+            .chain(implementers)
+            .chain(reviewers)
+            .collect()
+    }
+
+    /// `None` when the team does not have this role.
+    #[must_use]
+    pub fn assignment_of(&self, role: Role) -> Option<&RoleAssignment> {
+        let team = &self.settings.team;
+        match role {
+            Role::Orchestrator => Some(&team.orchestrator),
+            Role::Implementer(number) => team.implementers.get(number.checked_sub(1)?),
+            Role::Reviewer(number) => team.reviewers.get(number.checked_sub(1)?),
+        }
+    }
+
+    /// A model without a name is the default of the agent.
+    pub fn change_role(&mut self, role: Role, mut assignment: RoleAssignment) -> bool {
+        if self.is_running() {
+            return false;
+        }
+        let Some(current) = self.assignment_mut(role) else {
+            return false;
+        };
+        assignment.model = assignment.model.filter(|model| !model.trim().is_empty());
+        let is_another_agent = current.agent != assignment.agent;
+        *current = assignment;
+        if is_another_agent {
+            self.desks.forget_limit_of(role);
+        }
+        true
+    }
+
+    pub fn add_implementer(&mut self) -> bool {
+        self.change_team(|team| {
+            team.implementers
+                .extend(RunSettings::default().implementers);
+        })
+    }
+
+    pub fn add_reviewer(&mut self) -> bool {
+        self.change_team(|team| team.reviewers.extend(RunSettings::default().reviewers))
+    }
+
+    /// The last one of each kind stays, and the orchestrator too.
+    #[must_use]
+    pub fn can_remove(&self, role: Role) -> bool {
+        let team = &self.settings.team;
+        let is_one_of_many = match role {
+            Role::Orchestrator => false,
+            Role::Implementer(_) => team.implementers.len() > 1,
+            Role::Reviewer(_) => team.reviewers.len() > 1,
+        };
+        is_one_of_many && !self.is_running() && self.assignment_of(role).is_some()
+    }
+
+    /// The roles after it get another number, and their messages go with them.
+    pub fn remove_role(&mut self, role: Role) -> bool {
+        if !self.can_remove(role) {
+            return false;
+        }
+        let team = &mut self.settings.team;
+        match role {
+            Role::Orchestrator => return false,
+            Role::Implementer(number) => drop(team.implementers.remove(number - 1)),
+            Role::Reviewer(number) => drop(team.reviewers.remove(number - 1)),
+        }
+        self.desks.renumber(|old| number_after_removal(old, role));
+        if let Panel::Person { role: open, tab } = self.panel {
+            let panel = number_after_removal(open, role)
+                .map_or(Panel::Closed, |role| Panel::Person { role, tab });
+            self.set_panel(panel);
+        }
+        true
+    }
+
+    pub fn change_mode(&mut self, mode: AgentMode) -> bool {
+        self.change_team(|team| team.mode = mode)
+    }
+
+    /// Whether the implementers use the connectors of the user.
+    pub fn change_connectors(&mut self, are_used: bool) -> bool {
+        self.change_team(|team| team.implementers_use_mcp_servers = are_used)
+    }
+
+    pub fn change_theme(&mut self, theme: ThemeChoice) {
+        self.settings.theme = theme;
+    }
+
+    pub fn change_reduce_motion(&mut self, is_reduced: bool) {
+        self.settings.reduce_motion = is_reduced;
+    }
+
+    /// The path that the user configured. `None` searches for the program.
+    #[must_use]
+    pub fn program_path(&self, kind: AgentKind) -> Option<&Path> {
+        match kind {
+            AgentKind::Claude => self.settings.claude_path.as_deref(),
+            AgentKind::Gemini => self.settings.gemini_path.as_deref(),
+        }
+    }
+
+    /// The check of the other path does not count anymore, so the caller begins another one. A run that is
+    /// going on keeps the program that it started with.
+    pub fn change_program_path(&mut self, kind: AgentKind, path: Option<PathBuf>) {
+        match kind {
+            AgentKind::Claude => self.settings.claude_path = path,
+            AgentKind::Gemini => self.settings.gemini_path = path,
+        }
+        self.checks.forget_agent(kind);
+    }
+
+    /// The folder of the project, to open or to compare it.
+    #[must_use]
+    pub fn project(&self) -> Option<&Path> {
+        self.project.as_ref().map(|folder| folder.path.as_path())
+    }
+
+    /// The same folder, to draw.
+    #[must_use]
+    pub fn project_text(&self) -> Option<&CleanText> {
+        self.project.as_ref().map(|folder| &folder.shown)
+    }
+
+    /// The caller already checked the folder. During a run it does nothing.
+    ///
+    /// The check of the folder is dropped also when it is the same one, because the user may have repaired
+    /// it. Another project drops the other checks and the rejected work of the one before, too.
+    pub fn choose_project(&mut self, project: PathBuf) {
+        if self.is_running() {
+            return;
+        }
+        self.settings.remember_project(project.clone());
+        self.checks.forget_project();
+        if self.project() == Some(&project) {
+            return;
+        }
+        self.forget_rejected_work();
+        self.checks.forget_all();
+        if let Some(ended) = &mut self.ended {
+            ended.project_changed_to(&project);
+        }
+        self.project = Some(Folder::new(project));
+    }
+
+    /// The user knows that the request, the plan and the diff of this project go to the services of the
+    /// agents.
+    pub fn accept_notice(&mut self) {
+        let Some(project) = self.project().map(Path::to_owned) else {
+            return;
+        };
+        self.settings.remember_informed_project(project.clone());
+        // The settings leave out a path that is not Unicode, and it would ask for ever.
+        self.informed_now.insert(project);
+    }
+
+    pub(super) fn knows_the_notice(&self, project: &Path) -> bool {
+        self.informed_now.contains(project)
+            || self
+                .settings
+                .informed_projects
+                .iter()
+                .any(|informed| informed == project)
+    }
+
+    fn change_team(&mut self, change: impl FnOnce(&mut RunSettings)) -> bool {
+        let can_change = !self.is_running();
+        if can_change {
+            change(&mut self.settings.team);
+        }
+        can_change
+    }
+
+    fn assignment_mut(&mut self, role: Role) -> Option<&mut RoleAssignment> {
+        let team = &mut self.settings.team;
+        match role {
+            Role::Orchestrator => Some(&mut team.orchestrator),
+            Role::Implementer(number) => team.implementers.get_mut(number.checked_sub(1)?),
+            Role::Reviewer(number) => team.reviewers.get_mut(number.checked_sub(1)?),
+        }
+    }
+}
+
+/// The role that `role` becomes, or `None` when it is the removed one.
+fn number_after_removal(role: Role, removed: Role) -> Option<Role> {
+    match (role, removed) {
+        _ if role == removed => None,
+        (Role::Implementer(number), Role::Implementer(gone)) if number > gone => {
+            Some(Role::Implementer(number - 1))
+        }
+        (Role::Reviewer(number), Role::Reviewer(gone)) if number > gone => {
+            Some(Role::Reviewer(number - 1))
+        }
+        _ => Some(role),
+    }
+}
