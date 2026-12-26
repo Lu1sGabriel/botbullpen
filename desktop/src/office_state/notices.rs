@@ -29,8 +29,8 @@ struct Notice {
     is_about_the_settings: bool,
 }
 
-/// The oldest first. A new one never takes the place of another, so the one that the user is about to
-/// dismiss is always the one on the screen.
+/// The ones about the settings first, and then the others, each kind with the oldest first. Only one about the settings may
+/// take the place of what is on the screen, and what was there comes back after it.
 #[derive(Default)]
 pub(super) struct Notices {
     waiting: VecDeque<Notice>,
@@ -61,17 +61,22 @@ impl Notices {
         }
     }
 
-    /// Whatever else waits, this one is never left out.
+    /// Whatever else waits, this one is never left out nor behind: what the agents may do can be other than what the user
+    /// chose, or nothing is being saved.
     pub(super) fn tell_about_settings(
         &mut self,
         message: CleanMessage,
         action: Option<NoticeAction>,
     ) {
-        self.waiting.push_back(Notice {
+        let after_the_older_ones = self
+            .waiting
+            .partition_point(|notice| notice.is_about_the_settings);
+        let notice = Notice {
             message,
             action,
             is_about_the_settings: true,
-        });
+        };
+        self.waiting.insert(after_the_older_ones, notice);
     }
 
     pub(super) fn forget_action(&mut self, action: &NoticeAction) {
@@ -85,7 +90,7 @@ impl Notices {
 }
 
 impl OfficeState {
-    /// The oldest notice that the user did not dismiss. It stays until
+    /// The first notice that the user did not dismiss. It stays until
     /// [`dismiss_notice`](Self::dismiss_notice) or the next start, which are both acts of the user. The ones about the
     /// settings also stay after a start.
     #[must_use]

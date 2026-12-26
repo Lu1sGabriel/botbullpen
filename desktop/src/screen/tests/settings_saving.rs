@@ -3,7 +3,7 @@
 use std::io;
 
 use super::*;
-use crate::office_state::NoticeAction;
+use crate::office_state::{NoticeAction, SettingsTrouble};
 use crate::user_settings::{ThemeChoice, load};
 
 fn keeper(window: &mut TestWindow) -> &mut SettingsKeeper {
@@ -167,4 +167,25 @@ fn a_file_without_settings_changes_nothing_in_the_window() {
             window.run_until(is_saved);
         }
     }
+}
+
+/// It takes the place of another notice, maybe in the middle of a click that was for that one.
+#[test]
+fn a_click_that_began_on_another_notice_does_not_dismiss_it() {
+    let mut window = TestWindow::new(0);
+    let failure = botbullpen::orchestration::RunFailure::EmptyPlan;
+    let failure = botbullpen::presentation::run_failure(&failure);
+    window.office().start_failed(failure);
+    let mut window = DrawnWindow::new(window);
+    let button = window.place_of(texts::DISMISS);
+    window.frame(vec![Event::PointerMoved(button)]);
+    window.frame(vec![primary(button, true)]);
+
+    let not_saved = SettingsTrouble::NotSaved(io::ErrorKind::StorageFull);
+    window.window.office().tell_about_settings(not_saved);
+    window.frame(Vec::new());
+    window.frame(vec![primary(button, false)]);
+    window.frame(Vec::new());
+
+    assert_eq!(window.window.office().waiting_notices(), 2);
 }

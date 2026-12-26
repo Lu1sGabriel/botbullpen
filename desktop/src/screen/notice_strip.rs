@@ -40,30 +40,35 @@ pub(super) fn notice_strip(
     });
     let strip = Panel::top("notice").frame(frame).show_separator_line(false);
     let strip = strip.show(ui, |ui| {
-        ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-            if ui.add(PixelButton::new(texts::DISMISS, tokens)).clicked() {
-                actions.push(UserAction::DismissNotice);
-            }
-            if let Some(action) = office.notice_action() {
-                action_button(ui, office, action, tokens, actions);
-            }
-            let others = office.waiting_notices().saturating_sub(1);
-            if others > 0 {
-                let text = RichText::new(texts::more_notices(others));
-                ui.label(text.color(tokens.on_attention));
-            }
-            ui.with_layout(Layout::top_down(Align::Min), |ui| {
-                ui.visuals_mut().override_text_color = Some(tokens.on_attention);
-                ScrollArea::vertical()
-                    // Another notice starts from its first line.
-                    .id_salt((notice.text(), notice.quote().map(CleanText::as_str)))
-                    .max_height(most_height)
-                    // The bar has the height of what is in it, so by itself this would stay with only two lines.
-                    .min_scrolled_height(most_height)
-                    .auto_shrink([false, true])
-                    .show(ui, |ui| clean_message(ui, notice, tokens));
-            });
-        });
+        // Another notice starts from its first line, and does not get a click that began on the one before.
+        ui.push_id(
+            (notice.text(), notice.quote().map(CleanText::as_str)),
+            |ui| {
+                ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                    if ui.add(PixelButton::new(texts::DISMISS, tokens)).clicked() {
+                        actions.push(UserAction::DismissNotice);
+                    }
+                    if let Some(action) = office.notice_action() {
+                        action_button(ui, office, action, tokens, actions);
+                    }
+                    let others = office.waiting_notices().saturating_sub(1);
+                    if others > 0 {
+                        let text = RichText::new(texts::more_notices(others));
+                        ui.label(text.color(tokens.on_attention));
+                    }
+                    ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                        ui.visuals_mut().override_text_color = Some(tokens.on_attention);
+                        ScrollArea::vertical()
+                            .id_salt("words")
+                            .max_height(most_height)
+                            // The bar has the height of what is in it, so by itself this would stay with only two lines.
+                            .min_scrolled_height(most_height)
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| clean_message(ui, notice, tokens));
+                    });
+                });
+            },
+        );
     });
     border_of_a_bar(ui.painter(), strip.response.rect, Align::Max, tokens);
 }

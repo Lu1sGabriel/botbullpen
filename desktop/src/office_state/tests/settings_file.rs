@@ -81,6 +81,30 @@ fn a_notice_about_the_settings_stays_until_the_user_acts() {
     assert_eq!(office.waiting_notices(), 0);
 }
 
+/// It would stay behind the others, and the user would not know that the mode is automatic, or that nothing is saved.
+#[test]
+fn the_notices_about_the_settings_come_before_the_others() {
+    let mut office = ready_office();
+    office.start_failed(run_failure(&RunFailure::EmptyPlan));
+    let of_the_run = joined(office.notice().unwrap());
+
+    office.tell_about_settings(SettingsTrouble::Broken { copy: None });
+    let of_the_file = joined(office.notice().unwrap());
+    assert!(of_the_file.contains("estragado"), "{of_the_file}");
+
+    // The older one of the two is still the first.
+    office.tell_about_settings(SettingsTrouble::NotSaved(io::ErrorKind::StorageFull));
+    assert_eq!(joined(office.notice().unwrap()), of_the_file);
+    office.dismiss_notice();
+    assert_eq!(office.notice_action(), Some(&NoticeAction::SaveAgain));
+    office.dismiss_notice();
+    assert_eq!(
+        joined(office.notice().unwrap()),
+        of_the_run,
+        "it comes back"
+    );
+}
+
 #[test]
 fn what_the_file_says_takes_the_place_of_what_was_changed_meanwhile() {
     let mut office = ready_office();
