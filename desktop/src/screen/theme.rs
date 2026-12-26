@@ -32,6 +32,8 @@ pub struct Tokens {
     pub edge: Color32,
     /// Any button that is not one of the two below.
     pub common: ButtonColors,
+    /// Of what cannot be used now, on a bar. It is quiet, but the mode and the names still have to be read.
+    pub ink_disabled: Color32,
     /// Where the user writes.
     pub field: Color32,
     pub field_edge: Color32,
@@ -128,6 +130,7 @@ fn light(transition: Duration) -> Tokens {
         field_edge: color(0x7A_5A_46),
         ink,
         ink_muted: color(0x5E_48_3C),
+        ink_disabled: color(0x72_5E_4F),
         primary: ButtonColors {
             fill: color(0x2B_6E_4C),
             hovered: color(0x22_5A_3D),
@@ -163,6 +166,7 @@ fn dark(transition: Duration) -> Tokens {
         field_edge: color(0xA6_8A_74),
         ink,
         ink_muted: color(0xCD_BB_A7),
+        ink_disabled: color(0xA6_97_88),
         primary: ButtonColors {
             fill: color(0x86_CB_97),
             hovered: color(0xA0_DB_AE),
@@ -380,6 +384,7 @@ mod tests {
                 ("danger", tokens.danger.ink, tokens.danger.fill),
                 ("danger hovered", tokens.danger.ink, tokens.danger.hovered),
                 ("attention", tokens.on_attention, tokens.attention),
+                ("disabled on a bar", tokens.ink_disabled, tokens.panel),
                 ("plate", plate.ink, plate.fill),
                 ("plate muted", plate.ink_muted, plate.fill),
                 ("working", plate.working, plate.fill),

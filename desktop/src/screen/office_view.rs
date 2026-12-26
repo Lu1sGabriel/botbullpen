@@ -846,8 +846,8 @@ mod tests {
             (1, 2, IN_THE_SMALLEST_WINDOW),
         ] {
             // Also one pixel less than what an enlargement needs, where any growth counts.
-            for less in 0..60 {
-                let size = size - vec2(0.0, less as f32 * 4.0);
+            for less in 0..60_u8 {
+                let size = size - vec2(0.0, f32::from(less) * 4.0);
                 let mut office = TestOffice::new(implementers, reviewers, size);
                 office.start();
                 let before = office.view.pixel;

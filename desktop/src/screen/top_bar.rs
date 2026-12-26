@@ -19,7 +19,8 @@ use crate::texts;
 
 /// The project has two lines, and everything else is in the middle of them.
 const HEIGHT: f32 = 38.0;
-const WIDTH_OF_THE_MODE: f32 = 156.0;
+/// A little more than the longest name of a mode needs, or the list would be wider than this.
+const WIDTH_OF_THE_MODE: f32 = 164.0;
 const PADDING_OF_THE_SIGN: f32 = 8.0;
 
 pub(super) fn top_bar(
@@ -102,19 +103,25 @@ fn mode(ui: &mut Ui, office: &OfficeState, tokens: &Tokens, actions: &mut Vec<Us
     let current = office.settings().team.mode;
     let mut chosen = current;
     let modes = [AgentMode::Automatic, AgentMode::Manual];
-    ui.add_enabled_ui(!office.is_running(), |ui| {
-        let response = ComboBox::from_id_salt("mode")
-            .width(WIDTH_OF_THE_MODE)
-            .selected_text(format!("Modo {}", texts::mode_name(current).to_lowercase()))
-            .show_ui(ui, |ui| {
-                for mode in modes {
-                    ui.selectable_value(&mut chosen, mode, texts::mode_name(mode));
-                }
-            })
-            .response
-            .on_hover_text(texts::MODE_EXPLAINED);
-        cut_corners(ui.painter(), response.rect, tokens.panel);
-    });
+    let text = format!("Modo {}", texts::mode_name(current).to_lowercase());
+    if office.is_running() {
+        // It cannot change now, but it still tells what the agents may do. The one of egui would be translucent.
+        let button = PixelButton::new(&text, tokens).fills(vec2(WIDTH_OF_THE_MODE, 32.0));
+        ui.add_enabled(false, button)
+            .on_disabled_hover_text(texts::MODE_EXPLAINED);
+        return;
+    }
+    let response = ComboBox::from_id_salt("mode")
+        .width(WIDTH_OF_THE_MODE)
+        .selected_text(text)
+        .show_ui(ui, |ui| {
+            for mode in modes {
+                ui.selectable_value(&mut chosen, mode, texts::mode_name(mode));
+            }
+        })
+        .response
+        .on_hover_text(texts::MODE_EXPLAINED);
+    cut_corners(ui.painter(), response.rect, tokens.panel);
     if chosen != current {
         actions.push(UserAction::ChangeMode(chosen));
     }
@@ -256,6 +263,22 @@ mod tests {
     fn start(office: &mut OfficeState) {
         office.request_mut().unwrap().push_str("add a greeting");
         assert!(office.start().is_ok());
+    }
+
+    /// The list of the modes gives its place to a button that is off, and nothing beside it moves.
+    #[test]
+    fn the_bar_stays_still_when_a_run_starts() {
+        let screen = DrawnScreen::new();
+        let mut office = office_in("C:/Work/shop");
+        let place_of_the_limits = |office: &OfficeState| {
+            let drawn = screen.drawn(|ui: &mut Ui, tokens: &Tokens| {
+                top_bar(ui, office, tokens, &mut Vec::new());
+            });
+            drawn.place_of("Gemini").unwrap()
+        };
+        let before = place_of_the_limits(&office);
+        start(&mut office);
+        assert_eq!(place_of_the_limits(&office), before);
     }
 
     fn tell_limits(office: &mut OfficeState, role: Role, used_percent: u8) {

@@ -191,9 +191,12 @@ impl Widget for PixelButton<'_> {
             let mut shapes = Vec::from(without_corners(area, line, edge));
             shapes.push(filled(area.shrink(line), tokens.panel));
             painter.add(Shape::Vec(shapes));
-            let ink = tokens.ink_muted.lerp_to_gamma(tokens.panel, 0.3);
             let position = Align2::CENTER_CENTER.anchor_size(area.center(), text.size());
-            painter.galley_with_override_text_color(position.center_top(), text, ink);
+            painter.galley_with_override_text_color(
+                position.center_top(),
+                text,
+                tokens.ink_disabled,
+            );
             return response;
         }
         let is_down = response.is_pointer_button_down_on() || self.is_selected;

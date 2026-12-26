@@ -74,7 +74,8 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - Canto reto, linha grossa, sombra sem desfoque. Uma moldura é uma forma só (`Shape::Vec`), para o teste que procura uma
   coisa em cima de outra ver uma caixa.
 - Botão é sempre `PixelButton`: ele também dá o nome ao leitor de tela, o anel de foco e o modo desligado, que é opaco
-  porque atrás dele pode haver a cidade.
+  porque atrás dele pode haver a cidade. Desligado ainda se lê (`ink_disabled`, 4,5 de contraste): nunca use o
+  desligado do egui, que é translúcido. Na execução, o modo é um `PixelButton` desligado no lugar da lista.
 - O que pede uma decisão (diálogos e, depois, o cartão de permissão) usa a versão mais sóbria: `pixel_frame` com `outline`,
   `edge` e `panel`, texto comum, e nada que se mexa.
 - A barra de cima é montada da esquerda para a direita, que é a ordem do Tab. O projeto é o primeiro e fica com o que
