@@ -8,6 +8,8 @@ O passeio da demonstração pelas telas, que salva uma imagem de cada uma.
 fecha. `--panels <pasta>` faz o mesmo com o painel da pessoa e os pedidos de permissão (`panels.rs`), e no fim conta o
 tempo dos quadros de cada passo. `--light`, `--dark`, `--large-team` e `--size 1024x640` escolhem o que aparece.
 
+O passo `permissao-nao-cabe` usa zoom de 1,4: só em 1024x640 o cartão deixa de caber.
+
 ## Por que existe
 Para conferir o visual depois de cada mudança sem fotografar a tela do usuário: quem tira a foto é o próprio Bevy, e só
 a nossa janela aparece nela.

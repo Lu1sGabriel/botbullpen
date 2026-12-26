@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use bevy_egui::egui::{Event, Modifiers, MouseWheelUnit, TouchPhase, pos2, vec2};
-use bevy_egui::{EguiInput, PrimaryEguiContext};
+use bevy_egui::{EguiContext, EguiInput, PrimaryEguiContext};
 use botbullpen::agents::AgentKind;
 use botbullpen::orchestration::Role;
 use botbullpen_desktop::office_state::{OfficeState, PersonTab, Phase};
@@ -16,6 +16,8 @@ const IMPLEMENTER: Role = Role::Implementer(1);
 const REVIEWER_WITHOUT_USAGE: Role = Role::Reviewer(2);
 /// More than any text of the demonstration.
 const TO_THE_END: f32 = -1e9;
+/// As with Ctrl and "+". In the smallest window, the card of a request does not fit.
+const LARGE_ZOOM: f32 = 1.4;
 
 pub(super) fn steps() -> Vec<Step> {
     vec![
@@ -50,8 +52,14 @@ pub(super) fn steps() -> Vec<Step> {
             is_ready: |office| office.waiting_requests() == 2,
         },
         Step {
+            name: "permissao-nao-cabe",
+            begin: |world| zoom(world, LARGE_ZOOM),
+            is_ready: |_| true,
+        },
+        Step {
             name: "painel-mensagens-de-outra-pessoa",
             begin: |world| {
+                zoom(world, 1.0);
                 let tab = UserAction::OpenTab(Role::Orchestrator, PersonTab::Messages);
                 act(world, tab);
             },
@@ -108,6 +116,13 @@ pub(super) fn steps() -> Vec<Step> {
             is_ready: |_| true,
         },
     ]
+}
+
+fn zoom(world: &mut World, factor: f32) {
+    let mut contexts = world.query_filtered::<&mut EguiContext, With<PrimaryEguiContext>>();
+    if let Ok(mut context) = contexts.single_mut(world) {
+        context.get_mut().set_zoom_factor(factor);
+    }
 }
 
 fn deny(world: &mut World) {

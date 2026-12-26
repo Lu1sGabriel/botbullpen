@@ -115,8 +115,16 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - O clique é julgado contra o cartão do quadro anterior (`LastCard`), que é o que o usuário via quando apertou: o lugar,
   o pedido e se estava liberado. `request_shown` só vale a partir do segundo quadro seguido com o mesmo pedido.
 - O `id` do pedido entra no `id` de tudo que está no cartão: foco, rolagem e aperto nunca passam para o seguinte.
-- O texto rola por linhas inteiras, para "o fim apareceu" ser exato também com 1 MB. A linha partida termina em `¬`, em
-  uma coluna só do programa.
+- O texto rola por linhas inteiras, para "o fim apareceu" ser exato também com 1 MB. A linha partida termina em `↩`, em
+  uma coluna só do programa, e tem a própria legenda. O `¬` e o `\u{...}` são só dos códigos. Um agente não consegue
+  escrever `↩` nem `¬`: o `strict_text` troca os dois por código.
+- "Permitir" só com o cartão inteiro na área visível daquele quadro (`CardParts::fits_in`). Se não couber (zoom, janela,
+  aviso alto), entra o `ShortCard`: quem pede, o que fazer e os botões, com "Negar" funcionando e nada do pedido, porque
+  uma parte dele engana. O zoom do teclado continua ligado.
+- Enquanto um pedido espera, a faixa de avisos é mais baixa: um agente controla o tamanho de um aviso, e não pode tirar
+  o espaço do pedido.
+- A ferramenta e as linhas são pintadas, e `readable` as entrega ao leitor de tela como texto, sem ação. Só as linhas
+  visíveis, para 1 MB nunca ir para a árvore. Um programa de acessibilidade pode ler e negar, nunca permitir.
 - O texto do agente fica com a altura que sobra, no mínimo 3 linhas. Um texto novo do programa no cartão tira altura dele:
   o teste do pior caso em 1024x640 tem de continuar passando.
 - Nunca escreva "Permitido": a resposta foi enviada, e o agente ainda pode dizer que chegou tarde.
