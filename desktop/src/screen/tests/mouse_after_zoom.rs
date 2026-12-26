@@ -13,7 +13,7 @@ use bevy::input::mouse::{MouseButtonInput, MouseScrollUnit, MouseWheel};
 use bevy::input::{ButtonState, InputPlugin};
 use bevy::math::DVec2;
 use bevy::shader::Shader;
-use bevy::window::{CursorMoved, WindowEvent};
+use bevy::window::{CursorEntered, CursorLeft, CursorMoved, WindowEvent};
 use bevy_egui::{EguiContext, EguiFullOutput, EguiPostUpdateSet};
 
 use super::permission_card::Asked;
@@ -110,6 +110,21 @@ impl WindowWithAMouse {
             delta: None,
         };
         self.send(moved, WindowEvent::CursorMoved);
+    }
+
+    /// Something covers the window there, such as a notification of the system.
+    fn cover_the_mouse(&mut self) {
+        let window = self.window.window;
+        self.of_bevy().set_physical_cursor_position(None);
+        self.send(CursorLeft { window }, WindowEvent::CursorLeft);
+        self.frames(1);
+    }
+
+    /// `winit` only sends a movement if the place is not the last one, so there is none.
+    fn uncover_the_mouse(&mut self) {
+        let window = self.window.window;
+        self.send(CursorEntered { window }, WindowEvent::CursorEntered);
+        self.frames(1);
     }
 
     fn button(&mut self, state: ButtonState) {
@@ -339,6 +354,38 @@ fn after_another_scale_of_the_monitor_a_click_counts_where_the_mouse_is() {
                 1 => assert_eq!(asked.answer(), Some(Decision::Allow), "{case}"),
                 _ => assert_eq!(asked.answer(), None, "{case}"),
             }
+        }
+    }
+}
+
+/// The window does not know where the mouse is during the change, and nothing tells it later.
+#[test]
+fn a_mouse_that_was_covered_during_the_change_still_clicks_where_it_is() {
+    for (name, answer) in [
+        (texts::DENY, Decision::Deny),
+        (texts::ALLOW, Decision::Allow),
+    ] {
+        // The place has to be inside of the window before and after.
+        for (zoom, before) in [(1.2, 1.0), (1.0, 1.5)] {
+            let mut probe = WindowWithAMouse::new();
+            let _asked = probe.ask();
+            probe.zoom_to(zoom);
+            let place = probe.place_of(name).center();
+
+            let mut window = WindowWithAMouse::new();
+            window.resize(LEAST_WINDOW.x, LEAST_WINDOW.y, before);
+            window.frames(5);
+            let asked = window.ask();
+            window.move_to(place);
+            window.frames(1);
+            window.cover_the_mouse();
+            window.zoom_to(zoom);
+            window.resize(LEAST_WINDOW.x, LEAST_WINDOW.y, 1.0);
+            window.frames(5);
+            window.uncover_the_mouse();
+            window.wait();
+            window.click();
+            assert_eq!(asked.answer(), Some(answer), "{name}, {zoom}, {before}");
         }
     }
 }

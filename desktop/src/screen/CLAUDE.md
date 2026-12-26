@@ -106,8 +106,9 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   espaço "Parar tudo", "Negar" e a dica do cartão curto cabem inteiros: `tests/zoom.rs` confere em cada quadro. O que
   aumentar a barra de cima ou o cartão curto tem de continuar passando nele.
 - O `bevy_egui` só calcula o lugar do mouse quando ele se mexe, e um clique usa esse lugar. `follow_the_size_of_a_point` faz
-  a conta de novo quando um ponto muda de tamanho, para todos os botões. Um teste disso tem de passar pelas mensagens da
-  janela, como em `tests/mouse_after_zoom.rs`: um `egui::Event` pronto não mostra o defeito.
+  a conta de novo quando um ponto muda de tamanho, para todos os botões. Vale também com o mouse coberto por um aviso do
+  sistema: ele pode voltar ao mesmo lugar sem movimento nenhum. Um teste disso tem de passar pelas mensagens da janela,
+  como em `tests/mouse_after_zoom.rs`: um `egui::Event` pronto não mostra o defeito.
 - O egui conta em pontos, e os sprites do Bevy em pixels lógicos: com zoom os dois são diferentes. `pixel_scene.rs` faz a
   conta (`units_of_a_pixel`).
 

@@ -22,6 +22,14 @@ use super::Office;
 /// zoom and the scale. egui learns another scale one frame after the window.
 type SizeOfAPoint = (f32, f32);
 
+#[derive(Default)]
+pub(super) struct LastMouse {
+    size_of_a_point: Option<SizeOfAPoint>,
+    /// The window forgets it when something covers the mouse, such as a notification of the system. If the mouse is then
+    /// uncovered in the same place, `winit` sends no movement, and the next click counts in the place that is kept.
+    pixel: Option<Vec2>,
+}
+
 /// It runs in the pass of egui, which already has the new zoom, and before anything is drawn.
 pub(super) fn follow_the_size_of_a_point(
     context: Single<
@@ -29,7 +37,7 @@ pub(super) fn follow_the_size_of_a_point(
         With<PrimaryEguiContext>,
     >,
     window: Single<&Window, With<PrimaryWindow>>,
-    mut last: Local<Option<SizeOfAPoint>>,
+    mut last: Local<LastMouse>,
     mut office: ResMut<Office>,
     mut events: MessageWriter<EguiInputEvent>,
     mut redraw: MessageWriter<RequestRedraw>,
@@ -37,12 +45,13 @@ pub(super) fn follow_the_size_of_a_point(
     let (context, mut egui, mut pointer) = context.into_inner();
     let pixels_per_point = egui.get_mut().pixels_per_point();
     let size = (window.scale_factor(), pixels_per_point);
-    if last.replace(size) == Some(size) {
+    last.pixel = window.physical_cursor_position().or(last.pixel);
+    if last.size_of_a_point.replace(size) == Some(size) {
         return;
     }
     office.0.request_moved();
-    // Outside of the window there is nothing to click, and the mouse comes back with a movement.
-    let Some(pixel) = window.physical_cursor_position() else {
+    // The mouse was never in the window.
+    let Some(pixel) = last.pixel else {
         return;
     };
     let place = pixel / pixels_per_point;
