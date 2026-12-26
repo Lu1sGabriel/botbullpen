@@ -14,6 +14,9 @@ acompanha e confere tudo com o mouse. Há também um exemplo de console, usado p
   em cada tarefa: com uma mais antiga, ou que não dê para ler, a tarefa termina com erro. O Claude só
   informa a versão depois de receber o pedido, então o texto do pedido já foi enviado a ele.
 - Antigravity CLI (`agy`), instalado e com login feito (testado na 1.6.4).
+- Codex CLI (`codex`) 0.180.0 ou mais novo, só se você quiser usá-lo em algum papel. **Ainda não testado com uma conta de
+  verdade.** Precisa ser o `codex.exe` do instalador oficial; o do `npm` não é achado. Versões de teste (alpha e beta) são
+  recusadas. Quem tem conta pode testar com [este roteiro](docs/testes/codex-roteiro.md).
 - Git. A pasta do projeto precisa estar em um repositório Git.
 - Rust. A versão certa vem do `rust-toolchain.toml`.
 - Windows. Nos outros sistemas nada foi testado.
@@ -45,8 +48,8 @@ O que ela mostra e faz:
 
 - **Projeto:** você escolhe a pasta na barra de cima, e os últimos 8 ficam no menu. A pasta precisa estar em um
   repositório Git.
-- **Conferência:** se o Claude, o Gemini e o Git estão instalados, com versão que serve e com login. Com problema certo,
-  "Começar" não funciona e a tela diz o que fazer. O que não deu para conferir é só um aviso.
+- **Conferência:** se o Claude, o Gemini, o Codex e o Git estão instalados, com versão que serve e com login. Com problema certo,
+  "Começar" não funciona e a tela diz o que fazer. O problema de um agente que ninguém da equipe usa não impede nada. O que não deu para conferir é só um aviso.
 - **Equipe:** o orquestrador, os implementadores e os revisores. Clique em uma pessoa para ver as mensagens dela e mudar
   o agente, o modelo e as instruções. "+ Mais um" acrescenta alguém.
 - **Pedido:** escreva embaixo e clique em "Começar". No primeiro uso de cada projeto, a janela pergunta antes de enviar.
@@ -55,7 +58,7 @@ O que ela mostra e faz:
 - **Parar tudo:** para os agentes e mostra o resultado.
 - **Resultado:** aprovado, reprovado ou sem revisão, com o que nenhum revisor viu, o que mudou no Git, o diff, o plano, as
   revisões e o resumo do implementador.
-- **Configurações** (a engrenagem): tema, menos movimento, o caminho do `claude` e do `agy`, e os conectores.
+- **Configurações** (a engrenagem): tema, menos movimento, o caminho do `claude`, do `agy` e do `codex`, e os conectores.
 
 O teclado faz tudo, menos permitir: Tab, Shift+Tab, Enter e Espaço. Ctrl e `+`, `-` ou `0` mudam o zoom.
 
@@ -72,7 +75,8 @@ arquivos, mas não dá mais para corrigi-lo por ali, e ele fica fora da próxima
 
 Em `%APPDATA%\BotBullpen`:
 
-- `settings.json`: as suas escolhas. Nunca tem pedido, texto de agente nem senha. Um arquivo estragado é guardado como
+- `settings.json`: as suas escolhas. Uma versão do programa sem o Codex não abre o arquivo desta: ela avisa, usa o padrão e
+  não o muda. Nunca tem pedido, texto de agente nem senha. Um arquivo estragado é guardado como
   `settings.broken.json`, e a janela avisa quando abre.
 - `botbullpen.log`: quando o programa abriu e onde ele falhou, sem o texto da falha.
 
@@ -145,7 +149,7 @@ novo quando inicia.
   agente já liberam continua sem pergunta.
 
 O orquestrador e o revisor são sempre só leitura. O modo vale só para o implementador. Servidores MCP
-(conectores) ficam desligados no Claude. Na janela, você pode ligá-los para os implementadores: eles gastam mais cota e
+(conectores) ficam desligados no Claude e no Codex. Na janela, você pode ligá-los para os implementadores: eles gastam mais cota e
 chegam a serviços externos.
 
 ## Onde fica o registro
@@ -244,15 +248,28 @@ de regras, skills, workflows em `.md` e arquivos comuns como `README.md`. Nem qu
 cada início do `agy`. A mensagem diz qual é o arquivo, que pode ser inofensivo: tire-o dessas pastas, ou use
 o Claude no papel do Gemini.
 
-**Onde os programas são procurados:** `claude`, `agy` e `git`, no `PATH` (os dois primeiros, também na pasta
+**O Codex, ainda não testado com uma conta de verdade:**
+
+- No Windows, ele só roda com a proteção (sandbox) dele pronta. No Windows 11 atualizado, o programa liga a do próprio sistema
+  só para a tarefa. Nos outros, configure-a no Codex pela
+  [página oficial](https://learn.chatgpt.com/docs/windows/windows-sandbox).
+- Só leitura quer dizer que ele não escreve. Ele ainda pode **ler o disco inteiro**, também arquivos de segredo, e o que lê vai
+  para a OpenAI.
+- Ele não orquestra nem revisa se você tem regras próprias em `.codex\rules`: uma regra que libera um comando valeria também
+  na tarefa só de leitura.
+- Um projeto com uma pasta `.codex` ou `.agents\plugins`, a não ser com arquivos comuns como `README.md`, é recusado.
+- No modo manual, ele pergunta antes de cada mudança e de cada comando que escreve ou usa a rede. Pedido de rede é sempre
+  negado, porque a resposta valeria para mais de um.
+
+**Onde os programas são procurados:** `claude`, `agy`, `codex` e `git`, no `PATH` (os três primeiros, também na pasta
 do instalador), nunca dentro do repositório do projeto nem por um atalho que passe por ele. Vale o
 repositório mais externo: se a sua pasta pessoal inteira for um repositório Git, os programas instalados nela
-não são achados. Na janela, você pode informar o caminho do `claude` e do `agy` nas configurações, fora da pasta do
+não são achados. Na janela, você pode informar o caminho do `claude`, do `agy` e do `codex` nas configurações, fora da pasta do
 projeto. O do `git`, não. O exemplo de console não tem essa opção.
 
-**Variáveis de ambiente:** os agentes não recebem as que começam com `CLAUDE`, `ANTHROPIC`, `AI_AGENT` e
-`HERDR`, inclusive `ANTHROPIC_API_KEY`: use o login do próprio `claude`. As exceções são `CLAUDE_CONFIG_DIR` e
-`CLAUDE_CODE_GIT_BASH_PATH`.
+**Variáveis de ambiente:** os agentes não recebem as que começam com `CLAUDE`, `ANTHROPIC`, `CODEX`, `AI_AGENT` e
+`HERDR`, inclusive `ANTHROPIC_API_KEY`: use o login do próprio programa. As exceções são `CLAUDE_CONFIG_DIR`,
+`CLAUDE_CODE_GIT_BASH_PATH`, `CODEX_HOME`, `CODEX_SQLITE_HOME` e `CODEX_CA_CERTIFICATE`.
 
 **Outros:**
 

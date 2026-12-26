@@ -41,7 +41,7 @@ cargo run --release -p botbullpen-desktop --example demo
 - [ ] **2.4** Escreva um pedido e comece, nesse projeto. → Depois da confirmação, aparece "Falhou": os agentes da
   demonstração só trabalham na pasta da demonstração.
 - [ ] **2.5** Volte ao projeto da demonstração, pelo menu "Recentes". → O nome dele volta para a barra de cima.
-- [ ] **2.6** Clique na engrenagem e em "Ver a conferência". → Claude, Gemini, Git e a pasta do projeto, todos com
+- [ ] **2.6** Clique na engrenagem e em "Ver a conferência". → Claude, Gemini, Codex, Git e a pasta do projeto, todos com
   "Pronto". Na demonstração, as versões são inventadas.
 
 ### 3. Configurações e equipe
@@ -167,7 +167,9 @@ cargo run --release -p botbullpen-desktop
 Não feche esse terminal: a janela fecha junto.
 
 - [ ] **11.1** Na primeira vez que o programa abre, olhe o painel ao lado. → A conferência abre sozinha. Claude, Gemini e
-  Git dizem "Pronto", com a versão de cada um. Se algum tiver problema, o painel diz o que fazer.
+  Git dizem "Pronto", com a versão de cada um. Se algum tiver problema, o painel diz o que fazer. O Codex pode dizer
+  que não foi encontrado: ele só é preciso se alguém da equipe usar. O teste dele é o
+  [roteiro do Codex](codex-roteiro.md).
 - [ ] **11.2** Escolha a pasta `botbullpen-teste`. → O nome aparece na barra de cima, e a pasta do projeto fica "Pronto".
 - [ ] **11.3** Mude o tema, espere "Salvo", feche e abra de novo. → O tema e o projeto continuam os mesmos.
 

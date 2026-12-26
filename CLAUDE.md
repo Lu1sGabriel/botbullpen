@@ -11,7 +11,8 @@ de um agente.
 
 ## Situação
 O núcleo e a janela estão prontos. A parte do roteiro de teste com os agentes de verdade ainda não foi feita
-(`docs/testes/interface-roteiro.md`). São dois pacotes:
+(`docs/testes/interface-roteiro.md`). O Codex também pode ser escolhido, mas ainda não foi testado com uma conta de verdade
+(`docs/testes/codex-roteiro.md`; desenho em `docs/superpowers/specs/2026-12-26-botbullpen-codex-design.md`). São dois pacotes:
 
 | Pacote | O que é | Desenho (`docs/superpowers/specs/`) | Plano (`docs/superpowers/plans/`) |
 |---|---|---|---|

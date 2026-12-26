@@ -3,7 +3,8 @@
 Data: 26/12/2026. Completa a seção "Versão seguinte: Codex" de `2026-12-24-botbullpen-design.md`.
 
 **O adaptador ainda não foi testado com uma conta de verdade.** Ele foi escrito a partir das fontes oficiais e
-testado só com um `codex` de mentira.
+testado só com um `codex` de mentira. Tudo o que o adaptador envia, e a execução de exemplo dos testes, foi conferido com o
+esquema oficial da 0.180.0.
 
 ## Fontes
 
@@ -40,7 +41,7 @@ testado só com um `codex` de mentira.
    fica no histórico do Codex.
 2. **`cwd` nunca vai no `thread/start`**, para o Codex não marcar o projeto como confiável. O adaptador confere a pasta na
    resposta.
-3. **Confere tudo antes do pedido**: versão (0.180.0 ou mais nova), login, proteção do Windows e, na resposta do
+3. **Confere tudo antes do pedido**: versão (da 0.180.0 em diante; as de teste, como `-alpha`, e as que não dá para ler são recusadas), login, proteção do Windows e, na resposta do
    `thread/start`, pasta, política, revisor, proteção e rede. Diferença é erro, e o pedido não é enviado.
 4. **Modos:**
 
@@ -65,9 +66,13 @@ testado só com um `codex` de mentira.
    linguagem das regras para achar só as `allow` seria frágil. Nas tarefas que editam, elas valem, como as do Claude.
 10. **Conectores desligados por padrão**: o adaptador lê só os nomes em `config/read`, desliga cada um e desliga plugins e apps.
     Se um servidor mesmo assim começa, a execução termina com erro. Só um implementador pode usá-los.
-11. **Subagentes do Codex desligados**, porque os pedidos e o texto deles vêm de outra conversa.
+11. **Subagentes do Codex desligados**, porque os pedidos e o texto deles vêm de outra conversa. Também são desligados os pedidos
+    que só se explicam com campos experimentais (`exec_permission_approvals` e `request_permissions_tool`): sem esses
+    campos, o usuário aprovaria algo que não viu.
 12. **Conferência inicial**: `codex --version` e o próprio `app-server`, para login e limites, sem criar conversa.
-13. O Codex não entra na equipe padrão. A tela e o README dizem "ainda não testado com uma conta de verdade".
+13. **Nada espera para sempre.** Depois de 5 minutos sem mensagem e sem pedido na tela, o adaptador pergunta ao Codex se o turno
+    continua. Sem resposta em 60 segundos, ou com um fim que não entendemos, é erro.
+14. O Codex não entra na equipe padrão. A tela e o README dizem "ainda não testado com uma conta de verdade".
 
 Alternativas recusadas: `codex exec --json`, que não tem pedidos de permissão; e uma pasta `CODEX_HOME` só nossa, que evitaria as
 regras do usuário, mas pediria outro login e a cópia de um segredo.
@@ -93,19 +98,13 @@ usa a equipe e não o substitui.
 - A doc diz que o login do ChatGPT pelo `app-server` nunca foi permitido em serviço comercial ou hospedado. Um programa
   local, para uso próprio, não é esse caso. Isso precisa ser revisto antes de vender ou hospedar o BotBullpen.
 
-## Como testar com uma conta de verdade
+## O primeiro teste de verdade
 
-Gasta cota da conta. Use uma pasta de teste com Git, e não um projeto de trabalho.
+O dono do projeto não tem conta do Codex; quem testa é um amigo dele. Por isso há duas coisas:
 
-1. Instale o Codex 0.180.0 ou mais novo e entre: `codex login`. Confira com `codex login status`.
-2. Confira o programa sem gastar cota: `cargo test --test codex_real_account -- --ignored check_only --nocapture`.
-   Esperado: versão, `Ready` e os limites da conta.
-3. Rode os casos que usam o modelo, um por vez:
-   `cargo test --test codex_real_account -- --ignored --test-threads=1 --nocapture`. Eles criam a própria pasta temporária. O
-   começo de `tests/codex_real_account.rs` diz o que cada um confere.
-4. Na janela, escolha o Codex para um revisor e mande um pedido pequeno. Depois escolha-o para o implementador no modo manual:
-   permita um pedido, negue outro e use "Parar tudo" com um terceiro aberto. O arquivo negado não pode existir.
-5. Abra `%USERPROFILE%\.codex\config.toml` e confira que a pasta de teste **não** apareceu em `[projects]`.
+- `docs/testes/codex-roteiro.md`: os passos, para quem não conhece o código.
+- `examples/codex_diagnosis.rs`: um comando que confere sem gastar cota, roda as tarefas em uma pasta nova e grava um
+  diagnóstico. Nele só entram versões, tipos de mensagem, nomes do protocolo, tempos e o nome do erro. Texto, caminho, conta e
+  comando ficam só na tela.
 
-Se tudo passar, tire o aviso "ainda não testado" da tela, do README e deste arquivo, e grave as mensagens reais, sem dados
-pessoais, em `tests/fixtures/codex/`.
+Se tudo passar, tire o aviso "ainda não testado" da tela, do README, do módulo e deste arquivo.

@@ -77,6 +77,8 @@ Não há limite diário: a janela curta é de **5 horas**.
 
 ## Versão seguinte: Codex
 
+Feita em 26/12/2026, ainda sem teste com uma conta de verdade. O desenho está em `2026-12-26-botbullpen-codex-design.md`.
+
 O Codex entra logo depois da versão 1, como mais um agente disponível em qualquer papel.
 
 - Integração: `codex app-server`, com aprovação de comandos e de alterações de arquivo.
