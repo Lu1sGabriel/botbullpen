@@ -37,19 +37,25 @@ fn full_screen() -> DrawnWindow {
 
 impl DrawnWindow {
     fn press_with_control(&mut self, key: Key) {
+        self.press_together_with_control(&[key]);
+    }
+
+    /// In one frame, as after a slow one.
+    fn press_together_with_control(&mut self, keys: &[Key]) {
         let modifiers = Modifiers {
             ctrl: true,
             command: true,
             ..Modifiers::NONE
         };
         for pressed in [true, false] {
-            self.frame(vec![Event::Key {
-                key,
+            let events = keys.iter().map(|key| Event::Key {
+                key: *key,
                 physical_key: None,
                 pressed,
                 repeat: false,
                 modifiers,
-            }]);
+            });
+            self.frame(events.collect());
         }
     }
 
@@ -133,6 +139,18 @@ fn a_window_that_gets_smaller_takes_the_zoom_with_it() {
         screen.assert_the_way_out_is_whole(&format!("from {size}"));
         assert!(screen.screen.zoom_factor() <= before);
     }
+}
+
+/// egui would read the second key, and it knows no limit.
+#[test]
+fn two_shortcuts_in_one_frame_do_not_pass_the_limit() {
+    let mut screen = full_screen();
+    for _ in 0..MANY_TIMES {
+        screen.press_with_control(Key::Plus);
+    }
+    let largest = screen.screen.zoom_factor();
+    screen.press_together_with_control(&[Key::Num0, Key::Plus]);
+    assert!(screen.screen.zoom_factor() <= largest);
 }
 
 #[test]
