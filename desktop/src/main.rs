@@ -4,68 +4,52 @@
 // without waiting for the agents. A developer keeps it, for the text of a panic.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use bevy::app::{App, AppExit};
-use botbullpen_desktop::failure_log::{self, hide_text_of_panics, start_failure_log};
+use botbullpen_desktop::failure_log::{FailureLog, hide_text_of_panics, start_failure_log};
 use botbullpen_desktop::screen::{AgentSource, CheckSource, ScreenPlugin};
 use botbullpen_desktop::texts;
 use botbullpen_desktop::user_settings::{self, LoadedSettings, data_folder};
+use botbullpen_desktop::window_end::{log_failures_of_the_window, run_window};
 use rfd::{MessageDialog, MessageLevel};
 
 fn main() -> AppExit {
     let folder = data_folder();
-    let mut log_file = None;
-    if let Some(folder) = &folder {
-        match start_failure_log(folder) {
-            Ok(()) => log_file = Some(folder.join(failure_log::FILE_NAME)),
-            Err(error) => {
-                let text = format!("{}\n\n{error}", texts::FAILURE_LOG_DID_NOT_START);
-                show(MessageLevel::Warning, &text);
-            }
+    let log = folder
+        .as_deref()
+        .map(|folder| Arc::new(FailureLog::new(folder)));
+    if let Some(log) = &log {
+        if let Err(error) = start_failure_log(log) {
+            let text = format!("{}\n\n{error}", texts::FAILURE_LOG_DID_NOT_START);
+            show(MessageLevel::Warning, &text);
         }
     } else {
         // The window tells that there is no folder.
         hide_text_of_panics();
     }
-    exit_of(
-        || open_window(folder),
-        || {
-            let text = log_file.as_ref().map_or_else(
-                || texts::PROGRAM_FAILED.to_owned(),
-                |file| {
-                    let (what, place) = (texts::PROGRAM_FAILED, texts::WHERE_THE_FAILURE_IS);
-                    format!("{what}\n\n{place}\n{}", file.display())
-                },
-            );
-            show(MessageLevel::Error, &text);
-        },
+    run_window(
+        log.as_deref(),
+        || open_window(folder, log.clone()),
+        |text| show(MessageLevel::Error, text),
     )
 }
 
-fn open_window(data_folder: Option<PathBuf>) -> AppExit {
-    App::new()
-        .add_plugins(ScreenPlugin {
-            settings: data_folder
-                .as_deref()
-                .map_or(LoadedSettings::Missing, user_settings::load),
-            data_folder,
-            agents: AgentSource::Real,
-            checks: CheckSource::real(),
-        })
-        .run()
-}
-
-/// A window that ends by a failure just disappears, and there is no terminal to tell why. The text of a panic is never
-/// shown, because it may have data of the user.
-fn exit_of(open_window: impl FnOnce() -> AppExit, tell_failure: impl FnOnce()) -> AppExit {
-    // Nothing of the window is used after a panic.
-    let exit = catch_unwind(AssertUnwindSafe(open_window)).unwrap_or_else(|_| AppExit::error());
-    if exit.is_error() {
-        tell_failure();
+fn open_window(data_folder: Option<PathBuf>, log: Option<Arc<FailureLog>>) -> AppExit {
+    let mut app = App::new();
+    app.add_plugins(ScreenPlugin {
+        settings: data_folder
+            .as_deref()
+            .map_or(LoadedSettings::Missing, user_settings::load),
+        data_folder,
+        agents: AgentSource::Real,
+        checks: CheckSource::real(),
+    });
+    if let Some(log) = log {
+        log_failures_of_the_window(&mut app, log);
     }
-    exit
+    app.run()
 }
 
 /// In a small window of the system, which needs nothing of ours. It waits for the user.
@@ -75,28 +59,4 @@ fn show(level: MessageLevel, text: &str) {
         .set_title("BotBullpen")
         .set_description(text)
         .show();
-}
-
-#[cfg(test)]
-mod tests {
-    use std::cell::Cell;
-
-    use super::*;
-
-    fn end_of(open_window: impl FnOnce() -> AppExit) -> (AppExit, bool) {
-        let is_told = Cell::new(false);
-        let exit = exit_of(open_window, || is_told.set(true));
-        (exit, is_told.get())
-    }
-
-    #[test]
-    fn a_window_that_ends_by_a_failure_is_told() {
-        assert_eq!(end_of(AppExit::error), (AppExit::error(), true));
-        assert_eq!(end_of(|| panic!("no display")), (AppExit::error(), true));
-    }
-
-    #[test]
-    fn a_window_that_the_user_closed_is_not() {
-        assert_eq!(end_of(|| AppExit::Success), (AppExit::Success, false));
-    }
 }

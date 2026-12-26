@@ -19,3 +19,4 @@ pub mod settings_keeper;
 mod test_folder;
 pub mod texts;
 pub mod user_settings;
+pub mod window_end;

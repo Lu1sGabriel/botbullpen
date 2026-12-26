@@ -68,7 +68,8 @@ pub(crate) const LICENSES_FOLDER_DID_NOT_OPEN: &str =
 /// In a window of the system, because the one of the program is not there: it did not open, or it closed by itself.
 pub const PROGRAM_FAILED: &str = "O BotBullpen parou por causa de uma falha. Se havia agentes trabalhando, eles também pararam, e o que \
      já tinham mudado continua no projeto.";
-pub const WHERE_THE_FAILURE_IS: &str = "O lugar da falha está neste arquivo, sem nenhum texto seu:";
+pub const WHERE_THE_FAILURE_IS: &str =
+    "O registro da falha está neste arquivo, sem nenhum texto seu:";
 pub const FAILURE_LOG_DID_NOT_START: &str =
     "Não deu para começar o registro de falhas. O programa vai abrir assim mesmo. O motivo:";
 pub const SETTINGS_ARE_NOT_KEPT: &str = "O que você mudar vale só até fechar o programa.";
