@@ -529,6 +529,8 @@ fn it_loses_the_time_when_the_user_may_not_see_it() {
 #[test]
 fn the_window_wakes_when_the_button_can_be_enabled() {
     let mut window = running();
+    // Who waits has one now and then, and each one is a frame.
+    window.window.act(UserAction::ShowBalloons(false));
     window.window.settle();
     let scene = window.window.next_frame();
     assert!(

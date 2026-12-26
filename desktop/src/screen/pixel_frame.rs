@@ -3,8 +3,8 @@
 
 use bevy_egui::egui::text::{LayoutJob, TextFormat};
 use bevy_egui::egui::{
-    Align, Align2, Color32, CursorIcon, FontId, Painter, Rect, Response, Sense, Shape, Ui, Vec2,
-    Widget, WidgetInfo, WidgetType, vec2,
+    Align, Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, Response, Sense, Shape, Ui,
+    Vec2, Widget, WidgetInfo, WidgetType, vec2,
 };
 
 use super::theme::{ButtonColors, SMALL_TEXT_SIZE, TEXT_SIZE, Tokens};
@@ -29,6 +29,46 @@ pub(super) fn pixel_frame(painter: &Painter, area: Rect, colors: FrameColors) ->
     shapes.extend(without_corners(area.shrink(line), line, colors.edge));
     shapes.push(filled(area.shrink(2.0 * line), colors.fill));
     Shape::Vec(shapes)
+}
+
+/// The tail of a balloon that has this frame: steps that go down to `point`, below the frame and as near to its middle as
+/// the corners allow. The two lines of the frame go around it, so it is drawn after the frame.
+pub(super) fn tail_of_a_frame(
+    painter: &Painter,
+    area: Rect,
+    point: Pos2,
+    colors: FrameColors,
+) -> Shape {
+    /// Half of the width of each step with everything, in lines.
+    const STEPS: [f32; 4] = [4.0, 3.0, 2.0, 1.0];
+    let line = line_of(painter);
+    let farthest = 2.0 * line + STEPS[0] * line;
+    let x = point
+        .x
+        .clamp(area.left() + farthest, area.right() - farthest);
+    // Longer steps when the point is farther.
+    let height = ((point.y - area.bottom()) / 4.0).max(line);
+    let layer = |lines_around: f32, color| {
+        let mut top = area.bottom() - lines_around.max(1.0) * line;
+        let mut bottom = area.bottom();
+        STEPS.map(|step| {
+            bottom += height;
+            let half = (step - lines_around).max(0.0) * line;
+            let row = Rect::from_x_y_ranges(x - half..=x + half, top..=bottom);
+            top = bottom;
+            filled(row, color)
+        })
+    };
+    let layers = [
+        layer(0.0, colors.outline),
+        layer(1.0, colors.edge),
+        layer(2.0, colors.fill),
+    ];
+    let rows = layers.into_iter().flatten();
+    Shape::Vec(
+        rows.filter(|row| row.visual_bounding_rect().is_positive())
+            .collect(),
+    )
 }
 
 /// Makes the straight corners of something of egui into steps, with the color that is behind it.
