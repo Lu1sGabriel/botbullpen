@@ -675,6 +675,7 @@ fn a_dropped_background_cancels_its_job() {
 const FAST: Pace = Pace {
     before_each_message: Duration::ZERO,
     expiry: Duration::ZERO,
+    rounds_of_reading: 1,
 };
 
 /// The window of the demonstration, used by someone who allows everything that does not expire.
