@@ -51,7 +51,8 @@ impl RecordFolderOpening {
         self.current.is_some()
     }
 
-    /// The folder is the one that the state got from the run. A second click while the first one goes on does nothing.
+    /// The folder is the one that the state got from the run. A second click before the file manager started does nothing.
+    /// After it started, the button works again, whatever the file manager does.
     pub(super) fn start(&mut self, folder: Option<&Path>) {
         let Some(folder) = folder.filter(|_| self.current.is_none()) else {
             return;

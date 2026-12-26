@@ -6,9 +6,10 @@
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::thread;
 
-/// Opens a window of the file manager on this folder, and waits until the system took the order. That can take a
-/// moment, and so can looking at a folder of the network, so the thread of the window never calls it.
+/// Opens a window of the file manager on this folder. It does not wait for the file manager, but looking at a folder of
+/// the network can take a moment, and so can starting a program: the thread of the window never calls it.
 ///
 /// The path has to be one that the program made, never one that came from the text of an agent.
 ///
@@ -22,11 +23,16 @@ pub fn open_folder(folder: &Path) -> io::Result<()> {
 }
 
 fn start(mut command: Command) -> io::Result<()> {
-    command
+    let mut program = command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .status()?;
+        .spawn()?;
+    // Outside of Windows, a program that ended stays in the list of the system until someone waits for it. How it ends
+    // says nothing, and without the thread only that is lost.
+    let _ = thread::Builder::new()
+        .name("file manager".to_owned())
+        .spawn(move || program.wait());
     Ok(())
 }
 
@@ -81,6 +87,8 @@ fn command_of_the_system(folder: &Path) -> io::Result<Command> {
 #[cfg(test)]
 mod tests {
     use std::fs;
+    use std::sync::mpsc::channel;
+    use std::time::Duration;
 
     use super::*;
     use crate::test_folder::{TestFolder, link_folder};
@@ -120,6 +128,40 @@ mod tests {
 
         assert_eq!(refusal(&target), None);
         assert_eq!(refusal(&link), Some(ErrorKind::NotADirectory));
+    }
+
+    /// The file manager may stay open, or stop answering, and the button has to work again.
+    #[test]
+    fn it_does_not_wait_for_the_end_of_the_program() {
+        const GOES_ON_WHILE_THIS_EXISTS: &str = "BOTBULLPEN_TEST_GOES_ON_WHILE_THIS_EXISTS";
+        let folder = TestFolder::new();
+        let file = folder.path().join("go on");
+        fs::write(&file, "").unwrap();
+        let mut command = if cfg!(windows) {
+            let mut command = Command::new("powershell");
+            command.args(["-NoProfile", "-NonInteractive", "-Command"]);
+            command.arg(format!(
+                "while (Test-Path -LiteralPath $env:{GOES_ON_WHILE_THIS_EXISTS}) \
+                 {{ Start-Sleep -Milliseconds 20 }}"
+            ));
+            command
+        } else {
+            let mut command = Command::new("sh");
+            command.arg("-c");
+            command.arg(format!(
+                "while [ -e \"${GOES_ON_WHILE_THIS_EXISTS}\" ]; do sleep 0.02; done"
+            ));
+            command
+        };
+        command.env(GOES_ON_WHILE_THIS_EXISTS, &file);
+
+        let (sender, started) = channel();
+        let starting = thread::spawn(move || sender.send(start(command)));
+        let result = started.recv_timeout(Duration::from_secs(20));
+        // Also what lets the program end, whatever the result is.
+        fs::remove_file(&file).unwrap();
+        starting.join().unwrap().unwrap();
+        assert!(result.expect("it waited for the program").is_ok());
     }
 
     #[test]
