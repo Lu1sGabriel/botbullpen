@@ -18,6 +18,7 @@ pub(super) struct RequestRows {
     name: Vec<Row>,
     details: Vec<Row>,
     has_codes: bool,
+    has_broken_rows: bool,
 }
 
 struct Row {
@@ -37,17 +38,20 @@ impl RequestRows {
     pub(super) fn of(request: &PendingRequest, columns: usize) -> Self {
         let has_codes = |text: &str| text.contains(CUT_MARK) || text.contains("\\u{");
         let (name, details) = (request.tool.as_str(), request.details.as_str());
+        let has_codes = has_codes(name) || has_codes(details);
+        let (name, details) = (wrapped(name, columns), wrapped(details, columns));
         Self {
-            name: wrapped(name, columns),
-            details: wrapped(details, columns),
-            has_codes: has_codes(name) || has_codes(details),
+            has_codes,
+            has_broken_rows: name.iter().chain(&details).any(|row| row.goes_on),
+            name,
+            details,
         }
     }
 
     /// Whether some line goes on in the next row, wherever it is: what explains it cannot appear and disappear while the
     /// user scrolls.
     pub(super) fn has_broken_rows(&self) -> bool {
-        self.name.iter().chain(&self.details).any(|row| row.goes_on)
+        self.has_broken_rows
     }
 
     /// Whether the program shows a character as its code, or a count of them. The same letters typed by the agent also
