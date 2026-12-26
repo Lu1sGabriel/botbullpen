@@ -14,6 +14,7 @@ mod dialogs;
 mod diff_view;
 #[cfg(test)]
 mod drawn_screen;
+mod folder_opening;
 mod frame_alarm;
 mod living_office;
 mod long_text;
@@ -33,11 +34,11 @@ mod pixel_scene;
 mod program_checks;
 mod project_menu;
 mod project_picker;
-mod record_folder_opening;
 mod request_bar;
 mod request_rows;
 mod result_panel;
 mod scroll_keys;
+mod settings_panel;
 mod settings_saving;
 mod side_panel;
 #[cfg(test)]
@@ -71,6 +72,7 @@ pub use program_checks::{CheckSource, CheckedPlaces};
 pub use theme::{ActualTheme, Tokens, tokens};
 pub use window_rules::UserAction;
 
+use self::folder_opening::FolderOpening;
 use self::living_office::{LivingOffice, add_living_office};
 use self::pixel_scene::{OfficeView, add_pixel_scene};
 use self::settings_saving::open_office;
@@ -125,6 +127,8 @@ impl Plugin for ScreenPlugin {
         );
         add_living_office(app, Arc::clone(&wake));
         let checks = self.checks.clone();
+        let folders = FolderOpening::new(self.data_folder.clone(), Arc::clone(&wake));
+        app.insert_non_send(folders);
         add_office(app, office, self.agents.clone(), keeper, checks, wake);
     }
 }

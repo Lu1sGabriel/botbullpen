@@ -15,7 +15,6 @@ use super::*;
 use crate::clean_text::{CleanText, LONGEST_EVIDENCE_BYTES};
 use crate::office_state::ResultTab;
 use crate::screen::drawn_screen::LEAST_WINDOW;
-use crate::screen::record_folder_opening::RecordFolderOpening;
 
 pub(super) const REQUEST: &str = "Crie a página de contato.";
 const DIFF: &str = "diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n@@ -1,2 +1,2 @@\n one\n-old line\n+new line\n";
@@ -748,7 +747,7 @@ mod record_folder {
             .window
             .app
             .world_mut()
-            .non_send_mut::<RecordFolderOpening>()
+            .non_send_mut::<FolderOpening>()
             .opens_with(open);
         window.end(
             RunOutcome::Approved(Unreviewed::default()),
@@ -759,7 +758,7 @@ mod record_folder {
     }
 
     fn is_busy(window: &TestWindow) -> bool {
-        let opening = window.app.world().non_send::<RecordFolderOpening>();
+        let opening = window.app.world().non_send::<FolderOpening>();
         opening.is_busy()
     }
 

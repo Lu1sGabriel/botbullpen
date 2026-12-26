@@ -32,7 +32,37 @@ pub(crate) const FOLDER_DIALOG_DID_NOT_OPEN: &str =
 pub const CONNECTORS_ON: &str = "Conectores ligados";
 pub const CONNECTORS_EXPLAINED: &str = "Os implementadores que usam o Claude podem usar os conectores da sua conta, que chegam a serviços \
      externos.";
+/// The figure depends on the connectors of each account, so none is told.
+pub const CONNECTORS_COST: &str = "Eles gastam mais da sua cota, porque cada conector ocupa um pedaço de toda conversa do agente.";
+pub const CONNECTORS_TITLE: &str = "Ligar os conectores?";
+pub const TURN_CONNECTORS_ON: &str = "Ligar os conectores";
+pub const CONNECTORS: &str = "Conectores dos implementadores";
+pub const CONNECTORS_ARE_OFF: &str = "Desligados";
+pub const CONNECTORS_ARE_ON: &str = "Ligados";
+pub const CONNECTORS_OF_THE_TEAM: &str = "Vale para quem implementa com o Claude. Ligados, eles gastam mais da cota e chegam a serviços externos.";
 pub const SETTINGS: &str = "Configurações";
+pub const THEME: &str = "Tema";
+pub const THEME_OF_THE_SYSTEM: &str = "Do sistema";
+pub const LIGHT_THEME: &str = "Claro";
+pub const DARK_THEME: &str = "Escuro";
+pub const MOVEMENT: &str = "Movimento";
+pub const WHOLE_MOVEMENT: &str = "Normal";
+pub const LESS_MOVEMENT: &str = "Menos movimento";
+pub const SEARCH_FOR_THE_PROGRAM: &str = "Procurar sozinho";
+pub const PROGRAMS_EXPLAINED: &str = "Vazio procura sozinho. Para usar outro, escreva o caminho completo do arquivo do programa, fora da pasta do \
+     projeto.";
+pub const PROGRAMS_ARE_LOCKED: &str = "Os caminhos ficam travados durante a execução.";
+pub const SEE_THE_CHECK: &str = "Ver a conferência";
+pub const FAILURE_LOG: &str = "Registro de falhas";
+pub const FAILURE_LOG_EXPLAINED: &str = "Guarda só quando e onde o programa falhou. Não tem pedidos, textos dos agentes nem dados das contas.";
+pub const OPEN_FAILURE_LOG_FOLDER: &str = "Abrir a pasta do registro de falhas";
+pub(crate) const DATA_FOLDER_DID_NOT_OPEN: &str =
+    "Não deu para abrir a pasta do registro de falhas:";
+pub(crate) const NO_FAILURE_LOG: &str =
+    "Não achei a sua pasta de dados, e por isso não há registro de falhas.";
+pub const SETTINGS_ARE_NOT_KEPT: &str = "O que você mudar vale só até fechar o programa.";
+pub const SETTINGS_WAIT_FOR_THE_FILE: &str =
+    "O arquivo das configurações não pôde ser lido. Até lá, o que você mudar não é guardado.";
 pub const STOP_ALL: &str = "Parar tudo";
 pub const STOPPING: &str = "Parando...";
 pub const MODE_EXPLAINED: &str = "Vale para os implementadores. No automático, o agente age sozinho e pergunta o que é arriscado. No \
@@ -123,6 +153,11 @@ pub fn how_to_repair_agent(kind: AgentKind, what: WhatToDo) -> HowToRepair {
         (AgentKind::Gemini, WhatToDo::SignIn) => (OPEN_A_TERMINAL, "agy login"),
     };
     HowToRepair { what, to_copy }
+}
+
+#[must_use]
+pub fn program_of(agent: &str) -> String {
+    format!("Programa do {agent}")
 }
 
 #[must_use]

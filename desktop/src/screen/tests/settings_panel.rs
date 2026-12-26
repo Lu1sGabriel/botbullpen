@@ -1,0 +1,208 @@
+//! The panel of the settings, with the mouse and the keyboard.
+
+use std::sync::mpsc::channel;
+
+use bevy_egui::egui::vec2;
+use botbullpen::agents::AgentKind;
+
+use super::*;
+use crate::office_state::{NoticeAction, SettingsTrouble};
+use crate::user_settings::ThemeChoice;
+
+fn panel() -> DrawnWindow {
+    let mut window = TestWindow::new(0);
+    window.act(UserAction::OpenSettings);
+    window.settle();
+    DrawnWindow::new(window)
+}
+
+/// In a window where all of it can be seen without scrolling.
+fn whole_panel() -> DrawnWindow {
+    let mut window = panel();
+    window.screen.window = vec2(1280.0, 1200.0);
+    window.frame(Vec::new());
+    window.frame(Vec::new());
+    window
+}
+
+fn sees(window: &DrawnWindow, words: &str) -> bool {
+    window.drawn.place_of(words).is_some()
+}
+
+fn are_connectors_on(window: &mut DrawnWindow) -> bool {
+    let settings = window.window.office().settings();
+    settings.team.implementers_use_mcp_servers
+}
+
+/// The button with exactly these words, which other texts may have too.
+fn click_button(window: &mut DrawnWindow, words: &str) {
+    let mut texts = window.drawn.texts.iter();
+    let found = texts.find(|(text, area)| text == words && area.is_positive());
+    let place = found.unwrap_or_else(|| panic!("no {words}")).1.center();
+    for event in [
+        Event::PointerMoved(place),
+        primary(place, true),
+        primary(place, false),
+    ] {
+        window.frame(vec![event]);
+    }
+    for _ in 0..3 {
+        window.frame(Vec::new());
+    }
+}
+
+#[test]
+fn the_appearance_changes_with_one_click() {
+    let mut window = panel();
+    click_button(&mut window, texts::DARK_THEME);
+    click_button(&mut window, texts::LESS_MOVEMENT);
+    let settings = window.window.office().settings();
+    assert_eq!(settings.theme, ThemeChoice::Dark);
+    assert!(settings.reduce_motion);
+    click_button(&mut window, texts::THEME_OF_THE_SYSTEM);
+    click_button(&mut window, texts::WHOLE_MOVEMENT);
+    let settings = window.window.office().settings();
+    assert_eq!(settings.theme, ThemeChoice::System);
+    assert!(!settings.reduce_motion);
+}
+
+#[test]
+fn the_connectors_count_only_after_the_user_accepts_what_they_cost() {
+    let mut window = whole_panel();
+    window.window.act(UserAction::TurnConnectorsOn);
+    assert!(!are_connectors_on(&mut window), "without the notice");
+
+    click_button(&mut window, texts::CONNECTORS_ARE_ON);
+    assert!(sees(&window, texts::CONNECTORS_COST));
+    assert!(!are_connectors_on(&mut window));
+    click_button(&mut window, texts::CANCEL);
+    assert!(!are_connectors_on(&mut window));
+
+    click_button(&mut window, texts::CONNECTORS_ARE_ON);
+    click_button(&mut window, texts::TURN_CONNECTORS_ON);
+    assert!(are_connectors_on(&mut window));
+    assert!(sees(&window, texts::CONNECTORS_ON), "the sign of the bar");
+    // The harmless way needs no question.
+    click_button(&mut window, texts::CONNECTORS_ARE_OFF);
+    assert!(!are_connectors_on(&mut window));
+}
+
+#[test]
+fn gemini_as_implementer_has_its_own_warning() {
+    let mut window = whole_panel();
+    assert!(!sees(&window, "O Gemini sempre carrega"));
+    let implementer = Role::Implementer(1);
+    window
+        .window
+        .act(UserAction::ChangeAgent(implementer, AgentKind::Gemini));
+    window.frame(Vec::new());
+    assert!(sees(&window, "O Gemini sempre carrega"));
+}
+
+/// What Windows gives as the path of a file has quotes, and an empty field searches for the program.
+#[test]
+fn a_path_is_typed_in_place_and_tidied_when_the_user_leaves() {
+    let mut window = panel();
+    let path = |window: &mut DrawnWindow| {
+        let path = window.window.office().program_path(AgentKind::Claude);
+        path.map(Path::to_owned)
+    };
+    window.click(texts::SEARCH_FOR_THE_PROGRAM);
+    window.frame(vec![Event::Text(" \"C:/my tools/claude.exe\" ".to_owned())]);
+    window.press(Key::Tab);
+    window.frame(Vec::new());
+    assert_eq!(path(&mut window), Some("C:/my tools/claude.exe".into()));
+
+    window.click("C:/my tools");
+    for _ in 0..40 {
+        window.press(Key::Backspace);
+        window.press(Key::Delete);
+    }
+    assert_eq!(path(&mut window), None);
+}
+
+#[test]
+fn during_a_run_the_paths_and_the_connectors_are_only_to_read() {
+    let mut window = panel();
+    window.window.start();
+    window.window.act(UserAction::OpenSettings);
+    window.frame(Vec::new());
+    window.frame(Vec::new());
+    window.click(texts::SEARCH_FOR_THE_PROGRAM);
+    window.frame(vec![Event::Text("C:/other.exe".to_owned())]);
+    let office = window.window.office();
+    assert_eq!(office.program_path(AgentKind::Claude), None);
+    window.window.act(UserAction::AskForConnectors);
+    assert_eq!(window.window.dialog(), None);
+    assert!(sees(&window, texts::PROGRAMS_ARE_LOCKED));
+}
+
+#[test]
+fn the_folder_of_the_log_opens_and_a_failure_is_told() {
+    let mut window = panel();
+    let (tell, opened) = channel();
+    let tell = Mutex::new(tell);
+    let mut folders = window
+        .window
+        .app
+        .world_mut()
+        .non_send_mut::<FolderOpening>();
+    folders.opens_with(move |folder| {
+        let _ = tell.lock().unwrap().send(folder.to_owned());
+        Err(std::io::ErrorKind::NotFound.into())
+    });
+    window.window.act(UserAction::OpenDataFolder);
+    let folder = opened.recv_timeout(DEADLINE).unwrap();
+    assert_eq!(folder, window.window.data.path());
+    window
+        .window
+        .run_until(|window| window.office().notice().is_some());
+    window.frame(Vec::new());
+    window.frame(Vec::new());
+    assert!(sees(&window, texts::DATA_FOLDER_DID_NOT_OPEN));
+}
+
+/// The notice at the top can be dismissed, and what it told is still true.
+#[test]
+fn the_panel_says_when_nothing_is_kept() {
+    let mut window = panel();
+    let office = window.window.office();
+    office.tell_about_settings(SettingsTrouble::NewerVersion);
+    office.dismiss_notice();
+    window.frame(Vec::new());
+    window.frame(Vec::new());
+    assert!(sees(&window, texts::SETTINGS_ARE_NOT_KEPT));
+
+    let office = window.window.office();
+    office.tell_about_settings(SettingsTrouble::Unreadable);
+    assert_eq!(
+        office.notice_action(),
+        Some(&NoticeAction::ReadSettingsAgain)
+    );
+    office.dismiss_notice();
+    window.frame(Vec::new());
+    window.frame(Vec::new());
+    assert!(sees(&window, texts::SETTINGS_WAIT_FOR_THE_FILE) && sees(&window, texts::TRY_AGAIN));
+}
+
+/// Everything of the panel is reached by the Tab key, in both the smallest window and the largest zoom.
+#[test]
+fn the_last_button_is_reached_with_the_keyboard() {
+    for zoom in [1.0, 1.4] {
+        let mut window = panel();
+        window.screen.zoom(zoom);
+        window.frame(Vec::new());
+        let mut is_reached = false;
+        for _ in 0..40 {
+            window.press(Key::Tab);
+            window.frame(Vec::new());
+            let focus = window.screen.place_of_the_focus();
+            let button = window.drawn.place_of(texts::OPEN_FAILURE_LOG_FOLDER);
+            is_reached |= matches!(
+                (focus, button),
+                (Some(focus), Some(button)) if focus.contains_rect(button)
+            );
+        }
+        assert!(is_reached, "{zoom}");
+    }
+}

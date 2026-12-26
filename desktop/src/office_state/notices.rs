@@ -1,10 +1,10 @@
 //! What the user has to see even with every panel closed.
 
 use std::collections::VecDeque;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use super::OfficeState;
-use crate::clean_text::CleanMessage;
+use crate::clean_text::{CleanMessage, CleanText};
 use crate::texts;
 
 /// Nobody reads more than this one by one. What does not fit is still in the messages of its role.
@@ -114,6 +114,17 @@ impl OfficeState {
             let notice = CleanMessage::quoting(texts::RECORD_FOLDER_DID_NOT_OPEN, folder.clone());
             self.notices.add(notice);
         }
+    }
+
+    /// The button of the settings did nothing. There is no folder when the system did not tell where it is.
+    pub fn data_folder_did_not_open(&mut self, folder: Option<&Path>) {
+        let notice = match folder {
+            Some(folder) => {
+                CleanMessage::quoting(texts::DATA_FOLDER_DID_NOT_OPEN, CleanText::of_path(folder))
+            }
+            None => CleanMessage::program(texts::NO_FAILURE_LOG),
+        };
+        self.notices.add_once(notice, None);
     }
 
     /// Takes the notice on the screen away, and the next one appears.

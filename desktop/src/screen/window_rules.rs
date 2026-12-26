@@ -18,12 +18,12 @@ use botbullpen::agents::{AgentKind, AgentMode, PermissionId};
 use botbullpen::orchestration::{Role, RunFailure};
 use botbullpen::presentation::run_failure;
 
+use super::folder_opening::{FolderOpening, tell_when_the_folder_did_not_open};
 use super::living_office::IsMinimized;
 use super::program_checks::{
     CheckSource, ProgramChecks, begin_what_is_not_checked, hear_from_the_checks,
 };
 use super::project_picker::{ProjectPicker, hear_from_the_picker};
-use super::record_folder_opening::{RecordFolderOpening, tell_when_the_folder_did_not_open};
 use super::settings_saving::{hear_from_the_keeper, keep_the_settings, tell};
 use super::toasts::{Toast, Toasts};
 use super::{AgentSource, Office, only_when_something_happens};
@@ -34,6 +34,7 @@ use crate::office_state::{
 };
 use crate::run_bridge::RunHandle;
 use crate::settings_keeper::{Leaving, SettingsKeeper};
+use crate::user_settings::ThemeChoice;
 
 /// The rest waits for the next frame, so that agents that write a lot do not hold the window.
 pub(super) const MOST_EVENTS_IN_A_FRAME: usize = 128;
@@ -73,6 +74,16 @@ pub enum UserAction {
     /// Opens the panel with what was found about the programs and the folder.
     OpenCheck,
     CheckAgain,
+    ChangeTheme(ThemeChoice),
+    ReduceMotion(bool),
+    /// Opens the notice of what they cost and reach. Only its answer turns them on.
+    AskForConnectors,
+    TurnConnectorsOn,
+    TurnConnectorsOff,
+    /// After the file of the settings could not be read.
+    ReadSettingsAgain,
+    /// Shows the folder of the log of failures.
+    OpenDataFolder,
     /// Or back to its place beside the office.
     EnlargePanel(bool),
     ClosePanel,
@@ -108,10 +119,19 @@ pub(super) enum Dialog {
     CloseDuringRun,
     /// Another project was chosen, and the rejected work of this one could not be corrected anymore.
     LeaveRejectedWork,
+    /// The user wants to turn them on.
+    Connectors,
 }
 
 #[derive(Resource, Default)]
 pub(super) struct OpenDialog(pub(super) Option<Dialog>);
+
+impl OpenDialog {
+    /// An answer only counts while its question is on the screen.
+    fn close_for_its_answer(&mut self, dialog: Dialog) -> bool {
+        self.0.take_if(|open| *open == dialog).is_some()
+    }
+}
 
 /// Makes the window draw a frame. It is called in the threads of the run.
 pub(super) type Wake = Arc<dyn Fn() + Send + Sync>;
@@ -169,7 +189,6 @@ pub(super) fn add_office(
         .insert_non_send(keeper)
         .init_resource::<OpenDialog>()
         .init_resource::<Toasts>()
-        .insert_non_send(RecordFolderOpening::new(Arc::clone(&wake)))
         .insert_non_send(Runner {
             current: None,
             agents,
@@ -304,7 +323,7 @@ pub(super) fn apply_actions(
     mut office: ResMut<Office>,
     mut runner: NonSendMut<Runner>,
     (mut folder_opening, mut keeper, mut picker): (
-        NonSendMut<RecordFolderOpening>,
+        NonSendMut<FolderOpening>,
         NonSendMut<SettingsKeeper>,
         NonSendMut<ProjectPicker>,
     ),
@@ -319,11 +338,7 @@ pub(super) fn apply_actions(
         match action.clone() {
             UserAction::Start => start(office, &mut runner, &mut dialog),
             UserAction::AcceptNotice => {
-                if dialog
-                    .0
-                    .take_if(|open| *open == Dialog::FirstRunNotice)
-                    .is_some()
-                {
+                if dialog.close_for_its_answer(Dialog::FirstRunNotice) {
                     office.accept_notice();
                     start(office, &mut runner, &mut dialog);
                 }
@@ -348,13 +363,27 @@ pub(super) fn apply_actions(
             UserAction::ChooseAnotherAgent(role) => office.choose_another_agent(role),
             UserAction::OpenTab(role, tab) => office.show_panel(Panel::Person { role, tab }),
             UserAction::OpenResultTab(tab) => office.show_panel(Panel::Result(tab)),
-            UserAction::OpenRecordFolder => folder_opening.start(office.record_folder()),
+            UserAction::OpenRecordFolder => folder_opening.open_record(office.record_folder()),
             UserAction::PrepareCorrection => office.prepare_correction(),
             UserAction::CancelCorrection => office.cancel_correction(),
             UserAction::EnlargePanel(is_enlarged) => office.enlarge_panel(is_enlarged),
             UserAction::OpenSettings => office.show_panel(Panel::Settings),
             UserAction::OpenCheck => office.show_panel(Panel::Check),
             UserAction::CheckAgain => office.check_everything_again(),
+            UserAction::ChangeTheme(theme) => office.change_theme(theme),
+            UserAction::ReduceMotion(is_reduced) => office.change_reduce_motion(is_reduced),
+            UserAction::AskForConnectors if office.is_running() => {}
+            UserAction::AskForConnectors => dialog.0 = Some(Dialog::Connectors),
+            UserAction::TurnConnectorsOn => {
+                if dialog.close_for_its_answer(Dialog::Connectors) {
+                    office.change_connectors(true);
+                }
+            }
+            UserAction::TurnConnectorsOff => {
+                office.change_connectors(false);
+            }
+            UserAction::ReadSettingsAgain => read_the_settings_again(office, &mut keeper),
+            UserAction::OpenDataFolder => folder_opening.open_data_folder(),
             UserAction::ClosePanel => office.close_panel(),
             UserAction::PressAllow(id) => office.allow_pressed(id, Instant::now()),
             // The state tells in the messages what became of the two answers.
@@ -388,11 +417,7 @@ pub(super) fn apply_actions(
             UserAction::ChooseProject(folder) => picker.choose(folder, office),
             UserAction::GiveUpChoice => picker.give_up(office),
             UserAction::ConfirmChoice => {
-                if dialog
-                    .0
-                    .take_if(|open| *open == Dialog::LeaveRejectedWork)
-                    .is_some()
-                {
+                if dialog.close_for_its_answer(Dialog::LeaveRejectedWork) {
                     office.confirm_choice();
                 }
             }
@@ -434,8 +459,12 @@ fn act_on_notice(action: NoticeAction, office: &mut OfficeState, keeper: &mut Se
     }
 }
 
-/// The notice stays until the file tells something, because until then nothing is saved.
+/// The notice stays until the file tells something, because until then nothing is saved. What a run uses never changes in the
+/// middle of it.
 fn read_the_settings_again(office: &mut OfficeState, keeper: &mut SettingsKeeper) {
+    if office.is_running() {
+        return;
+    }
     if let Some(event) = keeper.read_again() {
         tell(office, event);
     }

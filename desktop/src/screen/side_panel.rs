@@ -8,6 +8,7 @@ use super::check_panel::check_panel;
 use super::person_panel::person_panel;
 use super::pixel_frame::{PixelButton, border_of_a_panel};
 use super::result_panel::{forget_result, result_panel};
+use super::settings_panel::settings_panel;
 use super::theme::Tokens;
 use crate::office_state::{OfficeState, Panel as OpenPanel};
 use crate::texts;
@@ -53,8 +54,11 @@ pub(super) fn side_panel(
 
 fn is_drawn(office: &OfficeState) -> bool {
     match office.panel() {
-        OpenPanel::Person { .. } | OpenPanel::Result(_) | OpenPanel::Check => true,
-        OpenPanel::Closed | OpenPanel::Settings => false,
+        OpenPanel::Person { .. }
+        | OpenPanel::Result(_)
+        | OpenPanel::Check
+        | OpenPanel::Settings => true,
+        OpenPanel::Closed => false,
     }
 }
 
@@ -68,7 +72,8 @@ fn open_panel(
         OpenPanel::Person { role, tab } => person_panel(ui, office, role, tab, tokens, actions),
         OpenPanel::Result(tab) => result_panel(ui, office, tab, tokens, actions),
         OpenPanel::Check => check_panel(ui, office, tokens, actions),
-        OpenPanel::Closed | OpenPanel::Settings => {}
+        OpenPanel::Settings => settings_panel(ui, office, tokens, actions),
+        OpenPanel::Closed => {}
     }
 }
 

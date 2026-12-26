@@ -41,6 +41,7 @@ pub(super) fn dialog(
             Dialog::FirstRunNotice => first_run(ui, office, tokens, is_new, actions),
             Dialog::CloseDuringRun if office.is_closing() => closing(ui, office, tokens, actions),
             Dialog::CloseDuringRun => close_question(ui, tokens, is_new, actions),
+            Dialog::Connectors => connectors(ui, tokens, is_new, actions),
             Dialog::LeaveRejectedWork => leave_rejected_work(ui, tokens, is_new, actions),
         }
         let colors = FrameColors {
@@ -98,6 +99,19 @@ fn close_question(ui: &mut Ui, tokens: &Tokens, is_new: bool, actions: &mut Vec<
             actions.push(UserAction::ConfirmClose);
         }
         harmless_button(ui, texts::KEEP_RUNNING, tokens, is_new, actions);
+    });
+}
+
+fn connectors(ui: &mut Ui, tokens: &Tokens, is_new: bool, actions: &mut Vec<UserAction>) {
+    title(ui, texts::CONNECTORS_TITLE);
+    paragraph(ui, texts::CONNECTORS_EXPLAINED);
+    paragraph(ui, texts::CONNECTORS_COST);
+    buttons(ui, |ui| {
+        let accept = PixelButton::new(texts::TURN_CONNECTORS_ON, tokens).colors(tokens.primary);
+        if ui.add(accept).clicked() {
+            actions.push(UserAction::TurnConnectorsOn);
+        }
+        harmless_button(ui, texts::CANCEL, tokens, is_new, actions);
     });
 }
 
@@ -169,10 +183,11 @@ mod tests {
     use crate::screen::drawn_screen::DrawnScreen;
     use crate::user_settings::UserSettings;
 
-    const DIALOGS: [(Dialog, &str); 3] = [
+    const DIALOGS: [(Dialog, &str); 4] = [
         (Dialog::FirstRunNotice, texts::CANCEL),
         (Dialog::CloseDuringRun, texts::KEEP_RUNNING),
         (Dialog::LeaveRejectedWork, texts::KEEP_PROJECT),
+        (Dialog::Connectors, texts::CANCEL),
     ];
 
     fn draw(open: Dialog, actions: &mut Vec<UserAction>) -> impl FnMut(&mut Ui, &Tokens) {

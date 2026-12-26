@@ -8,6 +8,7 @@ mod permission_card;
 mod program_checks;
 mod project;
 mod result_panel;
+mod settings_panel;
 mod settings_saving;
 mod toasts;
 mod zoom;
@@ -149,6 +150,8 @@ impl TestWindow {
         let data = TestFolder::new();
         let folder = Some(data.path().to_owned());
         let loaded = LoadedSettings::Found(settings);
+        let folders = FolderOpening::new(folder.clone(), Arc::clone(&wake));
+        app.insert_non_send(folders);
         let (office, keeper) = open_office(folder, loaded, Arc::clone(&wake));
         add_office(&mut app, office, agents, keeper, everything_ready(), wake);
         let window = Window {

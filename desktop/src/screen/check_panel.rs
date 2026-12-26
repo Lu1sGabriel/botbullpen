@@ -95,6 +95,28 @@ impl<'a> Status<'a> {
     }
 }
 
+/// One line of the result of a check, as the settings also show it.
+pub(super) fn result_of_agent(ui: &mut Ui, office: &OfficeState, kind: AgentKind, tokens: &Tokens) {
+    let state = office.agent_check(kind);
+    let (icon, words, color) = Status::of(state, |found| &found.status).mark(tokens);
+    let version = match state {
+        CheckState::Done(found) => version_of(ui, found),
+        CheckState::NotChecked | CheckState::Checking => String::new(),
+    };
+    let text = format!("{icon} {words}{version}");
+    ui.label(RichText::new(text).color(color));
+    if let CheckState::Done(found) = state {
+        reason(ui, &found.status, tokens);
+    }
+}
+
+fn version_of(ui: &Ui, found: &ShownProgram) -> String {
+    let version = found.version.as_ref().map(CleanText::as_str);
+    version.map_or_else(String::new, |version| {
+        format!(", {} {}", texts::VERSION, drawable(ui.ctx(), version))
+    })
+}
+
 fn reason(ui: &mut Ui, status: &ShownStatus, tokens: &Tokens) {
     match status {
         ShownStatus::Ready => {}
