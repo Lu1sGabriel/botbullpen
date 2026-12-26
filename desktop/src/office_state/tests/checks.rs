@@ -315,6 +315,19 @@ fn a_problem_comes_with_what_to_do() {
     }
 }
 
+/// The program may be installed in another place, so installing it again would change nothing.
+#[test]
+fn a_path_of_the_settings_without_a_program_has_to_be_corrected() {
+    let mut office = ready_office();
+    office.change_program_path(AgentKind::Claude, Some("C:/gone/claude.exe".into()));
+    check_agent(&mut office, AgentKind::Claude, not_installed());
+
+    let CheckState::Done(found) = office.agent_check(AgentKind::Claude) else {
+        panic!("the check ended");
+    };
+    assert_eq!(found.what_to_do, Some(WhatToDo::CorrectThePath));
+}
+
 /// Git is not an agent, and its problem has its own words.
 #[test]
 fn a_git_that_is_missing_is_called_by_its_name() {

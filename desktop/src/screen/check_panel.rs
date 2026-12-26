@@ -213,10 +213,26 @@ fn how_to_repair(
     tokens: &Tokens,
     actions: &mut Vec<UserAction>,
 ) {
-    paragraph(ui, help.what);
+    match help {
+        texts::HowToRepair::ByCopying { what, to_copy } => {
+            paragraph(ui, what);
+            something_to_copy(ui, to_copy, tokens, actions);
+            explanation(ui, texts::THEN_CHECK_AGAIN, tokens);
+        }
+        texts::HowToRepair::InTheSettings => {
+            paragraph(ui, texts::CORRECT_THE_PATH);
+            let open = PixelButton::new(texts::OPEN_THE_SETTINGS, tokens).small();
+            if add_button(ui, open).clicked() {
+                actions.push(UserAction::OpenSettings);
+            }
+        }
+    }
+}
+
+fn something_to_copy(ui: &mut Ui, to_copy: &str, tokens: &Tokens, actions: &mut Vec<UserAction>) {
     ui.horizontal(|ui| {
         let copy = PixelButton::new(texts::COPY, tokens).small();
-        let name = format!("{}: {}", texts::COPY, help.to_copy);
+        let name = format!("{}: {}", texts::COPY, to_copy);
         let width = ui.available_width() - copy.width(ui) - ui.spacing().item_spacing.x - 24.0;
         Frame::new()
             .fill(tokens.field)
@@ -224,12 +240,11 @@ fn how_to_repair(
             .inner_margin(Margin::symmetric(8, 5))
             .show(ui, |ui| {
                 ui.set_max_width(width);
-                ui.add(Label::new(RichText::new(help.to_copy).monospace()).wrap());
+                ui.add(Label::new(RichText::new(to_copy).monospace()).wrap());
             });
         if add_button(ui, copy.name(&name)).clicked() {
-            ui.ctx().copy_text(help.to_copy.to_owned());
+            ui.ctx().copy_text(to_copy.to_owned());
             actions.push(UserAction::Copied);
         }
     });
-    explanation(ui, texts::THEN_CHECK_AGAIN, tokens);
 }

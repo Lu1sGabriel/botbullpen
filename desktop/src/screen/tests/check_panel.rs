@@ -27,7 +27,11 @@ fn answer(kind: AgentKind, status: &CheckStatus) -> CheckSource {
 }
 
 fn panel_with(source: CheckSource) -> DrawnWindow {
-    let mut window = TestWindow::new(0);
+    let window = TestWindow::new(0);
+    panel_of(window, source)
+}
+
+fn panel_of(mut window: TestWindow, source: CheckSource) -> DrawnWindow {
     let wakes = Arc::clone(&window.wakes);
     let wake: Wake = Arc::new(move || {
         wakes.fetch_add(1, Ordering::SeqCst);
@@ -90,6 +94,20 @@ fn each_problem_says_what_to_do_and_the_command_is_only_copied() {
         window.frame(Vec::new());
         assert!(sees(&window, texts::COPIED));
     }
+}
+
+#[test]
+fn a_path_without_a_program_leads_to_the_settings() {
+    let missing = CheckStatus::Problem(AgentError::ProgramNotFound);
+    let mut window = TestWindow::new(0);
+    let gone = Some(PathBuf::from("C:/gone/claude.exe"));
+    window.office().change_program_path(AgentKind::Claude, gone);
+    let mut window = panel_of(window, answer(AgentKind::Claude, &missing));
+    assert!(sees(&window, texts::CORRECT_THE_PATH));
+    assert!(!sees(&window, PAGE_OF_CLAUDE) && !sees(&window, texts::COPY));
+
+    window.click(texts::OPEN_THE_SETTINGS);
+    assert_eq!(window.window.office().panel(), Panel::Settings);
 }
 
 #[test]

@@ -119,19 +119,27 @@ pub const COULD_NOT_CHECK: &str = "Não deu para conferir";
 pub const UNKNOWN_STOPS_NOTHING: &str = "Isso não impede uma execução.";
 pub const THEN_CHECK_AGAIN: &str = "Depois, clique em “Conferir de novo”.";
 
-/// What the user does about a problem, outside of the program.
+/// What the user does about a problem.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct HowToRepair {
-    pub what: &'static str,
-    /// A command or the address of a page. The program never opens nor runs it.
-    pub to_copy: &'static str,
+pub enum HowToRepair {
+    /// Outside of the program.
+    ByCopying {
+        what: &'static str,
+        /// A command or the address of a page. The program never opens nor runs it.
+        to_copy: &'static str,
+    },
+    InTheSettings,
 }
+
+pub const CORRECT_THE_PATH: &str = "Não há programa no caminho que está nas configurações. Corrija o caminho, ou deixe o campo vazio para o \
+     BotBullpen procurar sozinho.";
+pub const OPEN_THE_SETTINGS: &str = "Abrir as configurações";
 
 const OPEN_A_TERMINAL: &str = "Abra um terminal e rode:";
 const INSTALL_BY_THE_PAGE: &str =
     "Instale pela página oficial. O endereço, para abrir no navegador:";
 
-pub const HOW_TO_INSTALL_GIT: HowToRepair = HowToRepair {
+pub const HOW_TO_INSTALL_GIT: HowToRepair = HowToRepair::ByCopying {
     what: INSTALL_BY_THE_PAGE,
     to_copy: "https://git-scm.com/downloads",
 };
@@ -140,6 +148,7 @@ pub const HOW_TO_INSTALL_GIT: HowToRepair = HowToRepair {
 #[must_use]
 pub fn how_to_repair_agent(kind: AgentKind, what: WhatToDo) -> HowToRepair {
     let (what, to_copy) = match (kind, what) {
+        (_, WhatToDo::CorrectThePath) => return HowToRepair::InTheSettings,
         (AgentKind::Claude, WhatToDo::Install) => {
             (INSTALL_BY_THE_PAGE, "https://code.claude.com/docs/en/setup")
         }
@@ -152,7 +161,7 @@ pub fn how_to_repair_agent(kind: AgentKind, what: WhatToDo) -> HowToRepair {
         ),
         (AgentKind::Gemini, WhatToDo::SignIn) => (OPEN_A_TERMINAL, "agy login"),
     };
-    HowToRepair { what, to_copy }
+    HowToRepair::ByCopying { what, to_copy }
 }
 
 #[must_use]

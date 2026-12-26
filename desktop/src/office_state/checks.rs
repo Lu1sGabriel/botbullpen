@@ -53,6 +53,8 @@ impl ShownStatus {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WhatToDo {
     Install,
+    /// The user told where the program is, and it is not there.
+    CorrectThePath,
     Update,
     SignIn,
 }
@@ -84,6 +86,15 @@ impl ShownProgram {
             what_to_do: WhatToDo::about(&status),
             status: ShownStatus::of_program(status),
         }
+    }
+
+    /// `order` tells whether the user chose where the program is.
+    fn of_agent(check: ProgramCheck, order: &CheckOrder) -> Self {
+        let mut program = Self::new(check);
+        if order.program.is_some() && program.what_to_do == Some(WhatToDo::Install) {
+            program.what_to_do = Some(WhatToDo::CorrectThePath);
+        }
+        program
     }
 
     /// The core tells the problems of Git with the errors of an agent. The one of a missing program has other words.
@@ -259,7 +270,7 @@ impl OfficeState {
             .checks
             .agents
             .of_mut(kind)
-            .end(order, ShownProgram::new(program));
+            .end(order, ShownProgram::of_agent(program, order));
         if counts && !quota.is_empty() {
             *self.limits.of_mut(kind) = quota;
         }
