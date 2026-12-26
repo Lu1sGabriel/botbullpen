@@ -127,7 +127,10 @@ impl ResultTexts {
 
 fn messages_of(context: &Context, messages: &[CleanMessage]) -> LongText {
     let blocks = messages.iter().map(|message| match message.quote() {
-        Some(quote) => Block::text(context, quote.as_str()).below(message.text(), Tone::Common),
+        Some(quote) => {
+            let block = Block::text(context, quote.as_str()).with_codes(quote.has_codes());
+            block.below(message.text(), Tone::Common)
+        }
         None => Block::title(message.text(), Tone::Common),
     });
     LongText::new(blocks.collect(), Marks::None)
@@ -135,27 +138,36 @@ fn messages_of(context: &Context, messages: &[CleanMessage]) -> LongText {
 
 /// The names with the same reason are together, in the order in which the first one of each reason came.
 fn list_of(context: &Context, items: &[CleanMessage]) -> LongText {
-    let mut names_of: Vec<(&str, String)> = Vec::new();
+    #[derive(Default)]
+    struct Names {
+        lines: String,
+        have_codes: bool,
+    }
+
+    let mut names_of: Vec<(&str, Names)> = Vec::new();
     for item in items {
         let reason = item.text();
         // There are few reasons, whatever the number of names is.
         let place = names_of.iter().position(|(other, _)| *other == reason);
         let place = place.unwrap_or_else(|| {
-            names_of.push((reason, String::new()));
+            names_of.push((reason, Names::default()));
             names_of.len() - 1
         });
         if let Some(name) = item.quote() {
             let (_, names) = &mut names_of[place];
-            names.push_str(name.as_str());
-            names.push('\n');
+            names.lines.push_str(name.as_str());
+            names.lines.push('\n');
+            names.have_codes |= name.has_codes();
         }
     }
     let blocks = names_of.into_iter().map(|(reason, names)| {
-        if names.is_empty() {
+        if names.lines.is_empty() {
             Block::title(format!("{}.", texts::capitalized(reason)), Tone::Common)
         } else {
             let reason = texts::capitalized(reason.trim_end_matches(':'));
-            Block::text(context, &names).below(format!("{reason}:"), Tone::Common)
+            Block::text(context, &names.lines)
+                .with_codes(names.have_codes)
+                .below(format!("{reason}:"), Tone::Common)
         }
     });
     LongText::new(blocks.collect(), Marks::Bullets).with_small_titles()
@@ -170,7 +182,7 @@ fn text_of_the_tab(
     let (blocks, marks) = match tab {
         ResultTab::Diff => {
             let diff = evidence.diff.as_ref()?;
-            let block = Block::diff(context, diff.as_str());
+            let block = Block::diff(context, diff.as_str()).with_codes(diff.has_codes());
             (with_its_end(block, diff), Marks::BrokenRows)
         }
         ResultTab::Plan => (answer(context, None, evidence.plan.as_ref()?), Marks::None),
@@ -215,7 +227,7 @@ fn answer(context: &Context, title: Option<(String, Tone)>, text: &CleanText) ->
             .chain([Block::title(texts::ANSWER_WITHOUT_TEXT, Tone::Muted)])
             .collect();
     }
-    let block = Block::text(context, text.as_str());
+    let block = Block::text(context, text.as_str()).with_codes(text.has_codes());
     let block = match title {
         Some((title, tone)) => block.below(title, tone),
         None => block,
@@ -339,6 +351,21 @@ impl ResultPanel<'_> {
             || !self.view.not_shown.is_empty()
             || !self.view.git_changes.is_empty();
         let height_of_a_line = ui.text_style_height(&TextStyle::Small) + SPACE_BETWEEN;
+        let has_codes = [
+            &self.texts.messages,
+            &self.texts.not_shown,
+            &self.texts.git_changes,
+        ]
+        .into_iter()
+        .any(LongText::has_codes);
+        let note = has_codes.then(|| {
+            let mut note = notes_about(ui, false, has_codes, self.tokens);
+            note.wrap.max_width = width;
+            ui.painter().layout_job(note)
+        });
+        let height_of_the_note = note
+            .as_ref()
+            .map_or(0.0, |note| note.size().y + SPACE_BETWEEN);
         let left = self.bottom
             - ui.cursor().top()
             - 2.0 * (HEIGHT_OF_A_BUTTON + SPACE_BETWEEN)
@@ -350,7 +377,9 @@ impl ResultPanel<'_> {
             &mut self.texts.git_changes,
         ]
         .map(|text| text.height(ui, width));
-        let [of_the_messages, of_not_shown, of_git] = shares(wanted, left * PART_ABOVE_THE_TABS);
+        // The note is of the texts here, so it takes nothing from the tab.
+        let of_all = left * PART_ABOVE_THE_TABS - height_of_the_note;
+        let [of_the_messages, of_not_shown, of_git] = shares(wanted, of_all);
 
         let messages = Id::new(("messages of the result", self.texts.number));
         let area = place_with(ui, of_the_messages);
@@ -360,6 +389,9 @@ impl ResultPanel<'_> {
 
         if let Some(warning) = warning {
             ui.add(warning);
+        }
+        if let Some(note) = note {
+            ui.add(Label::new(note));
         }
         if !are_drawn {
             return;
@@ -474,11 +506,7 @@ impl ResultPanel<'_> {
         };
         // The rows are broken before anything is drawn, because the notes above depend on them.
         text.height(ui, ui.available_width());
-        let has_codes = text.has_codes()
-            || sources_of(self.tab, self.evidence)
-                .into_iter()
-                .any(CleanText::has_codes);
-        let notes = notes_about(ui, text.has_broken_rows(), has_codes, self.tokens);
+        let notes = notes_about(ui, text.has_broken_rows(), text.has_codes(), self.tokens);
         if !notes.is_empty() {
             ui.add(Label::new(notes).wrap());
         }

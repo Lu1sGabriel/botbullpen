@@ -29,11 +29,17 @@ pub(super) fn review(reviewer: usize, text: &str, verdict: Verdict) -> Review {
 }
 
 pub(super) fn unreviewed(count: usize) -> Unreviewed {
+    unreviewed_ending_in(count, "")
+}
+
+/// `end` is the end of each name.
+fn unreviewed_ending_in(count: usize, end: &str) -> Unreviewed {
     let not_shown = (0..count).map(|number| NotShown {
-        path: format!("images/picture {number:04}.png"),
+        path: format!("images/picture {number:04}.png{end}"),
         reason: NotShownReason::Binary,
     });
-    let staged = (0..count).map(|number| GitChange::Staged(format!("src/file {number:04}.rs")));
+    let staged =
+        (0..count).map(|number| GitChange::Staged(format!("src/file {number:04}.rs{end}")));
     Unreviewed {
         not_shown: not_shown.collect(),
         git_changes: staged.collect(),
@@ -256,7 +262,11 @@ fn a_git_setting_asks_for_care_before_using_git() {
 /// Not even with thousands of names, several messages, the smallest window or any zoom.
 #[test]
 fn long_lists_never_push_anything_out_of_the_window() {
-    for size in [LEAST_WINDOW, vec2(1280.0, 800.0)] {
+    for (size, end) in [
+        (LEAST_WINDOW, ""),
+        (LEAST_WINDOW, "—"),
+        (vec2(1280.0, 800.0), "—"),
+    ] {
         for zoom in [0.8, 1.0, 1.2] {
             let mut window = started();
             window.screen.window = size;
@@ -266,7 +276,7 @@ fn long_lists_never_push_anything_out_of_the_window() {
                     .map(|number| format!("staged {number}.rs"))
                     .collect(),
             );
-            let outcome = RunOutcome::ReviewDidNotHappen(failure, unreviewed(3000));
+            let outcome = RunOutcome::ReviewDidNotHappen(failure, unreviewed_ending_in(3000, end));
             window.end(outcome, evidence(), None);
             let zoom = window.screen.zoom_factor();
             for words in [
@@ -281,8 +291,10 @@ fn long_lists_never_push_anything_out_of_the_window() {
                 texts::COPY,
                 "diff --git",
             ] {
-                assert!(window.sees_text(words), "{size:?} {zoom}: {words}");
+                assert!(window.sees_text(words), "{size:?} {zoom} {end}: {words}");
             }
+            let lines_about_codes = usize::from(!end.is_empty());
+            assert_eq!(window.count_of(texts::TEXT_HAS_CODES), lines_about_codes);
             // Only what is seen was laid out.
             assert!(window.drawn.texts.len() < 200);
         }
@@ -360,10 +372,11 @@ fn the_whole_panel_does_not_scroll_without_zoom() {
         ..evidence()
     };
     let setting = GitChange::Setting("core.hooksPath".to_owned());
-    let mut items = unreviewed(300);
+    let mut items = unreviewed_ending_in(300, "—");
     items.git_changes.insert(setting);
     let mut window = ended(RunOutcome::Approved(items), codes);
-    assert!(window.sees_text(texts::TEXT_HAS_CODES));
+    // For the names and for the diff.
+    assert_eq!(window.count_of(texts::TEXT_HAS_CODES), 2);
     let before = window.place_of(texts::NOT_SHOWN_TITLE);
     window.scroll_the_panel(-500.0);
     assert_eq!(window.place_of(texts::NOT_SHOWN_TITLE), before);
@@ -502,6 +515,39 @@ fn codes_in_a_text_are_explained_by_the_program() {
         assert_eq!(window.sees_text(texts::TEXT_HAS_CODES), has_codes);
         window.click(texts::PLAN);
         assert!(!window.sees_text(texts::TEXT_HAS_CODES));
+    }
+}
+
+/// The same for the names, which follow a stricter rule: also a common dash has its code. One line serves all of them.
+#[test]
+fn codes_in_the_names_are_explained_once_beside_them() {
+    let picture = NotShown {
+        path: "relatório—final.png".to_owned(),
+        reason: NotShownReason::Binary,
+    };
+    let in_a_list = Unreviewed {
+        not_shown: BTreeSet::from([picture]),
+        ..Unreviewed::default()
+    };
+    let in_the_other_list = Unreviewed {
+        git_changes: BTreeSet::from([GitChange::Staged("relatório—final.rs".to_owned())]),
+        ..Unreviewed::default()
+    };
+    let in_a_message = RunOutcome::ReviewDidNotHappen(
+        ReviewFailure::UnreviewedStagedContent(vec!["relatório—final.rs".to_owned()]),
+        Unreviewed::default(),
+    );
+    for (outcome, lines) in [
+        (RunOutcome::Approved(in_a_list), 1),
+        (RunOutcome::Approved(in_the_other_list), 1),
+        (in_a_message, 1),
+        (RunOutcome::Approved(unreviewed(2)), 0),
+    ] {
+        let window = ended(outcome, evidence());
+        assert_eq!(window.count_of(texts::TEXT_HAS_CODES), lines);
+        let place = window.drawn.place_of(texts::TEXT_HAS_CODES);
+        let tabs = window.place_of(texts::DIFF);
+        assert!(place.is_none_or(|place| place.bottom() < tabs.y));
     }
 }
 

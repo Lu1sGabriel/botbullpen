@@ -138,7 +138,9 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - Aprovado é verde e reprovado é vermelho, sempre com ícone e palavra. Sem revisão, parado e sem mudança ficam na cor do
   texto comum. O âmbar não entra aqui.
 - Palavra do programa fica fora das caixas, e a de fora, dentro. O veredito de cada revisor é do programa e fica acima da
-  resposta. Um texto em que o programa pôs códigos tem uma linha que diz isso, porque um `\u{...}` digitado é igual.
+  resposta. Um texto em que o programa pôs códigos tem uma linha que diz isso, porque um `\u{...}` digitado é igual. Os
+  nomes das mensagens e das duas listas têm uma linha só, acima das listas. Ela é curta de propósito: cabe em uma linha
+  na menor janela e conta na altura.
 - Um texto comprido quebra e nunca rola para o lado: uma linha só pode ter 2 MiB, e nada pode ficar escondido à
   direita. No diff, a quebra termina em `↩`. Em uma lista, cada nome começa em `•`, em uma coluna que só o programa usa.
 - `LongText` guarda onde cada linha quebra, por largura. Guardar o desenho pronto (`Galley`) entre quadros daria letras

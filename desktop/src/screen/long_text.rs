@@ -67,7 +67,8 @@ pub(super) struct Block {
     text: Option<String>,
     /// One for each line of the text, and empty when it is not a diff.
     lines: Vec<DiffLine>,
-    /// Some character of the text has no picture in the fonts of the window, and its code is in its place.
+    /// The code of some character is in its place, because it could deceive or because the fonts of the window do not
+    /// have it.
     has_codes: bool,
 }
 
@@ -82,7 +83,7 @@ impl Block {
         }
     }
 
-    /// `text` is already clean.
+    /// `text` is already clean. Only [`with_codes`](Self::with_codes) tells whether the cleaning put codes in it.
     pub(super) fn text(context: &Context, text: &str) -> Self {
         // The last line break ends the last line, and does not begin another one.
         let text = text.strip_suffix('\n').unwrap_or(text);
@@ -101,6 +102,14 @@ impl Block {
         Self {
             lines: block.text.as_deref().map_or_default(lines_of),
             ..block
+        }
+    }
+
+    /// Whether the text already had codes when it came.
+    pub(super) fn with_codes(self, had_codes: bool) -> Self {
+        Self {
+            has_codes: self.has_codes || had_codes,
+            ..self
         }
     }
 
@@ -168,7 +177,7 @@ impl LongText {
         self.blocks.is_empty()
     }
 
-    /// Whether the fonts of the window did not have some character. The state knows about the other codes.
+    /// Whether the program put some code in the texts from outside, for the screen to tell it.
     pub(super) fn has_codes(&self) -> bool {
         self.blocks.iter().any(|block| block.has_codes)
     }

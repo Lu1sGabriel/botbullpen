@@ -98,8 +98,7 @@ pub const OPEN_RECORD_FOLDER: &str = "Abrir a pasta do registro";
 pub const SEE_RESULT: &str = "Ver resultado";
 pub const WHAT_HAPPENED: &str = "O que aconteceu";
 /// Told about a text of the result where the program put a code. The same letters may also be of the text itself.
-pub const TEXT_HAS_CODES: &str =
-    "Neste texto, o programa pôs \\u{...} no lugar do que não se vê ou engana.";
+pub const TEXT_HAS_CODES: &str = "O programa pôs \\u{...} no lugar do que não se vê ou engana.";
 pub const ANSWER_WITHOUT_TEXT: &str = "A resposta veio sem texto.";
 pub(crate) const RECORD_FOLDER_DID_NOT_OPEN: &str =
     "Não deu para abrir a pasta do registro. Ela pode ter sido apagada, movida ou trocada:";
