@@ -10,9 +10,11 @@
 //! - `--less-movement`: as the user can choose in the settings;
 //! - `--run`: starts a run by itself, with agents that work for minutes;
 //! - `--with-panel`: with `--run`, opens the panel of the first agent;
+//! - `--with-result`: opens the panel of an invented result with the largest diff, and stays at rest;
 //! - `--minimized`: minimizes the window after it opens;
 //! - `--screenshots <folder>`: goes through the screens by itself, saves an image of each one and closes;
 //! - `--panels <folder>`: the same for the panel of a person and the permission requests, and it never allows one;
+//! - `--results <folder>`: the same for the panel of the result and the correction, and it denies every request;
 //! - `--film <folder>`: plays a whole run by itself, then a larger team and "Parar tudo", saves 8 images for
 //!   each second and closes;
 //! - `--measure`: tells how many frames were drawn in 60 seconds, and closes.
@@ -77,9 +79,11 @@ struct Options {
     has_less_movement: bool,
     is_run: bool,
     has_panel: bool,
+    has_result: bool,
     is_minimized: bool,
     screenshots: Option<PathBuf>,
     panels: Option<PathBuf>,
+    results: Option<PathBuf>,
     film: Option<PathBuf>,
     is_measure: bool,
 }
@@ -95,6 +99,7 @@ impl Options {
                 "--less-movement" => options.has_less_movement = true,
                 "--run" => options.is_run = true,
                 "--with-panel" => options.has_panel = true,
+                "--with-result" => options.has_result = true,
                 "--minimized" => options.is_minimized = true,
                 "--measure" => options.is_measure = true,
                 "--hour" => {
@@ -113,6 +118,10 @@ impl Options {
                 "--panels" => {
                     let folder = arguments.next().ok_or("--panels precisa de uma pasta")?;
                     options.panels = Some(folder.into());
+                }
+                "--results" => {
+                    let folder = arguments.next().ok_or("--results precisa de uma pasta")?;
+                    options.results = Some(folder.into());
                 }
                 "--size" => {
                     let size = arguments.next().and_then(|size| parse_size(&size));
@@ -198,6 +207,9 @@ fn open_window(options: &Options, settings: UserSettings, agents: AgentFactory) 
     if options.has_panel {
         app.add_systems(Update, open_a_panel);
     }
+    if options.has_result {
+        app.add_systems(PostStartup, demo_screenshots::show_the_largest_diff);
+    }
     if options.is_minimized {
         app.add_systems(Update, minimize);
     }
@@ -209,6 +221,9 @@ fn open_window(options: &Options, settings: UserSettings, agents: AgentFactory) 
     }
     if let Some(folder) = &options.panels {
         demo_screenshots::play_panels(&mut app, folder.clone());
+    }
+    if let Some(folder) = &options.results {
+        demo_screenshots::play_results(&mut app, folder.clone());
     }
     if options.is_measure {
         app.add_systems(Last, count_frames);

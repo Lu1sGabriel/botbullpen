@@ -19,7 +19,7 @@ const REVIEWER_WITHOUT_USAGE: Role = Role::Reviewer(2);
 /// More than any text of the demonstration.
 const TO_THE_END: f32 = -1e9;
 /// As with Ctrl and "+". In the smallest window, the card of a request does not fit.
-const LARGE_ZOOM: f32 = 1.4;
+pub(super) const LARGE_ZOOM: f32 = 1.4;
 
 pub(super) fn steps() -> Vec<Step> {
     let mut steps = steps_until_the_requests();
@@ -101,7 +101,7 @@ fn steps_of_the_requests() -> Vec<Step> {
         },
         Step {
             name: "permissao-1mb-depois-do-fim",
-            begin: scroll_to_the_end,
+            begin: scroll_the_panel,
             is_ready: |_| true,
         },
         Step {
@@ -115,8 +115,7 @@ fn steps_of_the_requests() -> Vec<Step> {
 fn steps_after_the_run() -> Vec<Step> {
     vec![
         Step {
-            // The result has no panel yet, so the office is alone.
-            name: "painel-nenhum-no-fim",
+            name: "painel-resultado-no-fim",
             begin: |world| {
                 act(world, UserAction::DismissNotice);
                 deny(world);
@@ -145,14 +144,14 @@ fn steps_after_the_run() -> Vec<Step> {
     ]
 }
 
-fn zoom(world: &mut World, factor: f32) {
+pub(super) fn zoom(world: &mut World, factor: f32) {
     let mut contexts = world.query_filtered::<&mut EguiContext, With<PrimaryEguiContext>>();
     if let Ok(mut context) = contexts.single_mut(world) {
         context.get_mut().set_zoom_factor(factor);
     }
 }
 
-fn deny(world: &mut World) {
+pub(super) fn deny(world: &mut World) {
     let office = &world.resource::<Office>().0;
     if let Some(request) = office.current_request().map(|request| request.id) {
         act(world, UserAction::Deny(request));
@@ -195,8 +194,8 @@ fn has_a_long_request(office: &OfficeState) -> bool {
         .is_some_and(|request| request.details.as_str().len() > 100_000)
 }
 
-/// With the wheel of the mouse over the text, as the user does.
-fn scroll_to_the_end(world: &mut World) {
+/// To the end of the text at the bottom of the panel, with the wheel of the mouse over it, as the user does.
+pub(super) fn scroll_the_panel(world: &mut World) {
     let mut windows = world.query_filtered::<&Window, With<PrimaryWindow>>();
     let Ok(size) = windows.single(world).map(Window::size) else {
         return;
@@ -206,7 +205,7 @@ fn scroll_to_the_end(world: &mut World) {
         return;
     };
     input.events.extend([
-        Event::PointerMoved(pos2(size.x - 200.0, size.y * 0.5)),
+        Event::PointerMoved(pos2(size.x - 200.0, size.y * 0.7)),
         Event::MouseWheel {
             unit: MouseWheelUnit::Point,
             delta: vec2(0.0, TO_THE_END),

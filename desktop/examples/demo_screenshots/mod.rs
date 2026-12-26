@@ -2,6 +2,9 @@
 //! window is in it, and never the rest of the screen of the user.
 
 mod panels;
+mod results;
+
+pub use results::show_the_largest_diff;
 
 use std::collections::VecDeque;
 use std::fs::{self, File};
@@ -66,6 +69,12 @@ pub fn play(app: &mut App, folder: PathBuf) {
 /// The panel of a person and the permission requests.
 pub fn play_panels(app: &mut App, folder: PathBuf) {
     play_steps(app, folder, panels::steps());
+}
+
+/// The panel of the result and the correction.
+pub fn play_results(app: &mut App, folder: PathBuf) {
+    play_steps(app, folder, results::steps());
+    app.add_systems(Update, results::deny_every_request);
 }
 
 fn play_steps(app: &mut App, folder: PathBuf, steps: Vec<Step>) {
