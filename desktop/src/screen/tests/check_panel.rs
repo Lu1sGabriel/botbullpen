@@ -120,20 +120,24 @@ fn the_reason_that_stops_a_run_is_one_click_away() {
 fn only_the_first_use_ever_opens_with_the_check() {
     let folder = TestFolder::new();
     let wake: Wake = Arc::new(|| {});
-    let panel_of = |loaded| {
-        let folder = Some(folder.path().to_owned());
+    let panel_of = |folder: Option<&TestFolder>, loaded| {
+        let folder = folder.map(|folder| folder.path().to_owned());
         let (office, _) = open_office(folder, loaded, Arc::clone(&wake));
         office.panel()
     };
-    assert_eq!(panel_of(LoadedSettings::Missing), Panel::Check);
+    let first = panel_of(Some(&folder), LoadedSettings::Missing);
+    assert_eq!(first, Panel::Check);
     for later in [
         LoadedSettings::Found(UserSettings::default()),
         LoadedSettings::Broken { copy: None },
         LoadedSettings::NewerVersion,
         LoadedSettings::Unreadable(std::io::ErrorKind::PermissionDenied),
     ] {
-        assert_eq!(panel_of(later), Panel::Closed);
+        assert_eq!(panel_of(Some(&folder), later), Panel::Closed);
     }
+    // Nothing is ever kept there, so nobody knows which use this is.
+    let without_a_folder = panel_of(None, LoadedSettings::Missing);
+    assert_eq!(without_a_folder, Panel::Closed);
 }
 
 /// With the largest zoom there is no place for all of it, and the keyboard goes through it.

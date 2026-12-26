@@ -20,7 +20,8 @@ pub(super) fn open_office(
     settings: LoadedSettings,
     wake: Wake,
 ) -> (OfficeState, SettingsKeeper) {
-    let is_the_first_use = settings == LoadedSettings::Missing;
+    // Without a folder the file is always missing, and the panel would open at every start.
+    let is_the_first_use = data_folder.is_some() && settings == LoadedSettings::Missing;
     let (keeper, settings, trouble) = SettingsKeeper::new(data_folder, settings, wake);
     let mut office = OfficeState::new(settings);
     if let Some(trouble) = trouble {
