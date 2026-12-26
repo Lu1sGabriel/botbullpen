@@ -20,7 +20,7 @@ use botbullpen::presentation::run_failure;
 use super::{AgentSource, Office};
 use crate::agent_factory::{FindAgents, real_agents};
 use crate::office_state::{
-    BridgeEvent, CancelRun, CloseAnswer, OfficeState, Panel, StartOrder, StartRefusal,
+    BridgeEvent, CancelRun, CloseAnswer, OfficeState, Panel, PersonTab, StartOrder, StartRefusal,
 };
 use crate::run_bridge::RunHandle;
 
@@ -48,7 +48,10 @@ pub enum UserAction {
     OpenPerson(Role),
     /// The agent of this role has no usage left.
     ChooseAnotherAgent(Role),
+    OpenTab(Role, PersonTab),
     OpenSettings,
+    /// Or back to its place beside the office.
+    EnlargePanel(bool),
     ClosePanel,
     AddImplementer,
     AddReviewer,
@@ -259,6 +262,8 @@ fn apply_actions(
             UserAction::DismissNotice => office.dismiss_notice(),
             UserAction::OpenPerson(role) => office.open_person(role),
             UserAction::ChooseAnotherAgent(role) => office.choose_another_agent(role),
+            UserAction::OpenTab(role, tab) => office.show_panel(Panel::Person { role, tab }),
+            UserAction::EnlargePanel(is_enlarged) => office.enlarge_panel(is_enlarged),
             UserAction::OpenSettings => office.show_panel(Panel::Settings),
             UserAction::ClosePanel => office.close_panel(),
             // During a run these three change nothing, and the screen does not offer them.

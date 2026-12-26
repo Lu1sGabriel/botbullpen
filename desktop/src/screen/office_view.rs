@@ -86,7 +86,7 @@ pub(super) fn office(
                 move_with_the_arrows(ui);
                 start_at_the_orchestrator(ui, &map);
                 show_who_is_new(ui, &plates, &map);
-                show_who_needs_the_user(ui, &plates, &map);
+                show_who_matters_now(ui, &plates, &map);
                 for plate in &plates {
                     plate_and_desk(ui, plate, &map, pixel, tokens, actions);
                 }
@@ -185,17 +185,18 @@ fn show_who_is_new(ui: &Ui, plates: &[Plate], map: &OfficeMap) {
     }
 }
 
-/// Once for each time that somebody starts to need the user, and again when the space changes, as when a panel opens.
-/// After that the user looks wherever they want.
-fn show_who_needs_the_user(ui: &Ui, plates: &[Plate], map: &OfficeMap) {
-    let needs_the_user = |plate: &&Plate| plate.person.status == DeskStatus::NeedsYou;
+/// Who needs the user, or else who is open in the panel, which may have covered them. Once for each one, and again when
+/// a panel takes a part of the space. After that the user looks wherever they want.
+fn show_who_matters_now(ui: &Ui, plates: &[Plate], map: &OfficeMap) {
+    let needs_the_user = |plate: &Plate| plate.person.status == DeskStatus::NeedsYou;
     let who = plates
         .iter()
-        .filter(needs_the_user)
-        .max_by_key(|plate| plate.person.is_open)
-        .map(|plate| (plate.person.role, ui.clip_rect().size()));
+        .filter(|plate| needs_the_user(plate) || plate.person.is_open)
+        .max_by_key(|plate| (needs_the_user(plate), plate.person.is_open))
+        // Only the width: a notice that comes and goes would pull the view each time.
+        .map(|plate| (plate.person.role, ui.clip_rect().width()));
     let is_new = ui.data_mut(|data| {
-        let shown = data.get_temp_mut_or_default::<Option<(Role, Vec2)>>(Id::new("needs the user"));
+        let shown = data.get_temp_mut_or_default::<Option<(Role, f32)>>(Id::new("matters now"));
         std::mem::replace(shown, who) != who
     });
     if let Some((role, _)) = who.filter(|_| is_new)
@@ -248,11 +249,7 @@ impl Plate {
         let agent = if let Some(model) = person.chosen_model() {
             vec![small(person.agent), small(model)]
         } else {
-            vec![small(&format!(
-                "{} {}",
-                person.agent,
-                texts::WITH_DEFAULT_MODEL
-            ))]
+            vec![small(&person.agent_and_model())]
         };
         let limit = person.renewal_lines.as_ref().map(|lines| Limit {
             renewal: lines.iter().map(|line| small(line)).collect(),
@@ -427,7 +424,7 @@ fn status_color(status: &DeskStatus, tokens: &Tokens) -> Color32 {
     }
 }
 
-fn status_icon(status: &DeskStatus) -> char {
+pub(super) fn status_icon(status: &DeskStatus) -> char {
     match status {
         DeskStatus::Waiting => '⏸',
         DeskStatus::Working => '▶',
@@ -1048,6 +1045,35 @@ mod tests {
                 assert!(office.state.deny(request, answered).is_some());
             }
         }
+    }
+
+    /// The panel takes the right side, where the clicked person may be. Afterwards the view is of the user: a notice that
+    /// appears does not take it away.
+    #[test]
+    fn who_was_opened_is_seen_beside_the_panel_and_then_the_view_stays() {
+        let mut office = TestOffice::new(1, 6, SPACES[0]);
+        let role = Role::Reviewer(6);
+        office.state.open_person(role);
+        office.size = SPACES[1];
+        office.frame(Vec::new());
+        office.frame(Vec::new());
+        assert!(office.sees(role));
+
+        let middle = office.space().center();
+        for _ in 0..12 {
+            office.drag(middle, middle - vec2(200.0, 0.0));
+        }
+        assert!(!office.sees(role));
+        office.size.y -= 90.0;
+        office.frame(Vec::new());
+        office.frame(Vec::new());
+        assert!(!office.sees(role));
+        // Now somebody needs the user, whoever is open.
+        office.start();
+        office.ask_for_permission(Role::Reviewer(5));
+        office.frame(Vec::new());
+        office.frame(Vec::new());
+        assert!(office.sees(Role::Reviewer(5)));
     }
 
     #[test]

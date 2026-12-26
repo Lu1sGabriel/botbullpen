@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use bevy::ecs::message::Messages;
 use bevy::window::{PrimaryWindow, RequestRedraw, WindowCloseRequested, WindowFocused};
+use bevy_egui::egui::{Event, Key, Modifiers, PointerButton, Pos2};
 use botbullpen::agents::{
     Agent, AgentError, AgentEvent, AgentMode, AgentTask, CancelToken, Decision, PermissionId,
     PermissionRequest,
@@ -17,6 +18,7 @@ use botbullpen::agents::{
 use botbullpen::orchestration::{Role, RunEvent};
 use jiff::civil::time;
 
+use super::drawn_screen::{Drawn, DrawnScreen};
 use super::living_office::{IsMinimized, LivingOffice};
 use super::window_rules::{
     Dialog, MOST_EVENTS_IN_A_FRAME, OpenDialog, Runner, UserAction, add_office,
@@ -24,8 +26,11 @@ use super::window_rules::{
 use super::*;
 use crate::messages::Entry;
 use crate::office_life::FRAME;
-use crate::office_state::{BridgeEvent, DeskStatus, ListsState, OutcomeKind, Panel, Phase};
+use crate::office_state::{
+    BridgeEvent, DeskStatus, ListsState, OutcomeKind, Panel, PersonTab, Phase,
+};
 use crate::test_folder::TestFolder;
+use crate::texts;
 use crate::user_settings::UserSettings;
 
 /// Only stops a test that would hang.
@@ -269,6 +274,97 @@ impl TestWindow {
 
     fn can_allow(&mut self) -> bool {
         self.office().can_allow(Instant::now())
+    }
+}
+
+/// The whole screen, with the systems of the window behind it: what is drawn is what the user acts on.
+struct DrawnWindow {
+    window: TestWindow,
+    screen: DrawnScreen,
+    view: OfficeView,
+    /// Of the last frame.
+    drawn: Drawn,
+}
+
+impl DrawnWindow {
+    fn new(window: TestWindow) -> Self {
+        let mut drawn = Self {
+            window,
+            screen: DrawnScreen::new(),
+            view: OfficeView::default(),
+            drawn: Drawn::default(),
+        };
+        drawn.window.frame();
+        drawn.frame(Vec::new());
+        drawn.frame(Vec::new());
+        drawn
+    }
+
+    /// One frame with these inputs, and what they change.
+    fn frame(&mut self, events: Vec<Event>) {
+        let dialog = self.window.dialog();
+        let scene = self
+            .window
+            .app
+            .world()
+            .resource::<LivingOffice>()
+            .scene
+            .clone();
+        let office = self.window.office();
+        let mut actions = Vec::new();
+        self.drawn = self.screen.frame(events, |ui, tokens| {
+            everything(
+                ui,
+                office,
+                scene.as_ref(),
+                dialog,
+                tokens,
+                &mut self.view,
+                &mut actions,
+            );
+        });
+        self.window.app.world_mut().write_message_batch(actions);
+        self.window.frame();
+    }
+
+    fn place_of(&self, words: &str) -> Pos2 {
+        let place = self.drawn.place_of(words);
+        place
+            .unwrap_or_else(|| panic!("{words} is not on the screen"))
+            .center()
+    }
+
+    /// Each part of the click in its own frame, and then one to see what it did.
+    fn click(&mut self, words: &str) {
+        let place = self.place_of(words);
+        self.frame(vec![Event::PointerMoved(place)]);
+        self.frame(vec![primary(place, true)]);
+        self.frame(vec![primary(place, false)]);
+        self.frame(Vec::new());
+    }
+
+    fn press(&mut self, key: Key) {
+        self.frame(vec![key_event(key, true)]);
+        self.frame(vec![key_event(key, false)]);
+    }
+}
+
+fn primary(pos: Pos2, pressed: bool) -> Event {
+    Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    }
+}
+
+fn key_event(key: Key, pressed: bool) -> Event {
+    Event::Key {
+        key,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers: Modifiers::NONE,
     }
 }
 
@@ -553,4 +649,80 @@ fn the_movement_of_the_office_does_not_touch_a_request() {
     window.frame();
     window.show_request(id);
     assert!(window.can_allow());
+}
+
+/// Goes with the Tab key until the focus is on the button with these words.
+fn tab_until(window: &mut DrawnWindow, words: &str) {
+    for _ in 0..40 {
+        window.press(Key::Tab);
+        let focus = window.screen.place_of_the_focus();
+        let place = window.drawn.place_of(words);
+        if focus
+            .zip(place)
+            .is_some_and(|(focus, place)| focus.contains_rect(place) && focus.width() < 300.0)
+        {
+            return;
+        }
+    }
+    panic!("the Tab key never gets to {words}");
+}
+
+#[test]
+fn the_panel_and_its_tabs_open_with_the_keyboard() {
+    let mut window = DrawnWindow::new(TestWindow::new(0));
+    let person = |role, tab| Panel::Person { role, tab };
+    window
+        .window
+        .act(UserAction::OpenPerson(Role::Orchestrator));
+    window.frame(Vec::new());
+    window.frame(Vec::new());
+    let adjustments = PersonTab::Adjustments;
+    assert_eq!(
+        window.window.office().panel(),
+        person(Role::Orchestrator, adjustments)
+    );
+
+    // The same words are on the plate of the office, which comes after the panel.
+    tab_until(&mut window, "Implementador 1");
+    window.press(Key::Enter);
+    assert_eq!(
+        window.window.office().panel(),
+        person(Role::Implementer(1), adjustments)
+    );
+    window.frame(Vec::new());
+    tab_until(&mut window, texts::MESSAGES);
+    window.press(Key::Space);
+    assert_eq!(
+        window.window.office().panel(),
+        person(Role::Implementer(1), PersonTab::Messages)
+    );
+    window.frame(Vec::new());
+    tab_until(&mut window, texts::CLOSE);
+    window.press(Key::Enter);
+    assert_eq!(window.window.office().panel(), Panel::Closed);
+}
+
+#[test]
+fn the_panel_takes_the_place_of_the_office_and_gives_it_back() {
+    let mut window = DrawnWindow::new(TestWindow::new(0));
+    assert!(window.drawn.place_of(texts::MESSAGES).is_none());
+    window
+        .window
+        .act(UserAction::OpenPerson(Role::Orchestrator));
+    window.frame(Vec::new());
+    window.frame(Vec::new());
+    let space = window.view.space.width();
+    assert!(space > 550.0, "{space}");
+
+    window.click(texts::ENLARGE);
+    let middle = 0.4 * LEAST_SIZE.x;
+    assert!(window.drawn.place_of(texts::MESSAGES).unwrap().left() < middle);
+    assert!(window.drawn.place_of(texts::ADD_REVIEWER).is_none());
+    assert!(window.drawn.place_of(texts::STOP_ALL).is_some());
+
+    window.click(texts::REDUCE);
+    assert!(window.drawn.place_of(texts::MESSAGES).unwrap().left() > middle);
+    window.click(texts::CLOSE);
+    assert!(window.drawn.place_of(texts::MESSAGES).is_none());
+    assert!((window.view.space.width() - LEAST_SIZE.x).abs() < 1.0);
 }

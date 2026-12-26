@@ -44,6 +44,15 @@ pub(super) fn cut_corners(painter: &Painter, area: Rect, behind: Color32) {
     painter.add(Shape::Vec(corners.into()));
 }
 
+/// The same as [`border_of_a_bar`], at the left of a panel.
+pub(super) fn border_of_a_panel(painter: &Painter, panel: Rect, tokens: &Tokens) {
+    let line = line_of(painter);
+    let dark = panel.with_max_x(panel.left() + line);
+    painter.add(filled(dark, tokens.outline));
+    let material = dark.translate(vec2(line, 0.0));
+    painter.add(filled(material, tokens.edge));
+}
+
 /// The border between a bar and the office: a line of the material and a dark one, on the side of the office.
 pub(super) fn border_of_a_bar(painter: &Painter, bar: Rect, side: Align, tokens: &Tokens) {
     let line = line_of(painter);

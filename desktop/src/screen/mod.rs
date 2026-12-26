@@ -17,10 +17,14 @@ mod notice_strip;
 mod office_map;
 mod office_people;
 mod office_view;
+mod person_messages;
+mod person_panel;
 mod pixel_frame;
 mod pixel_scene;
 mod request_bar;
 mod scene_alarm;
+mod scroll_keys;
+mod side_panel;
 #[cfg(test)]
 mod tests;
 mod theme;
@@ -49,8 +53,9 @@ pub use window_rules::UserAction;
 
 use self::living_office::{LivingOffice, add_living_office};
 use self::pixel_scene::{OfficeView, add_pixel_scene};
-use self::window_rules::{OpenDialog, Wake, add_office};
+use self::window_rules::{Dialog, OpenDialog, Wake, add_office};
 use crate::agent_factory::AgentFactory;
+use crate::office_life::Scene;
 use crate::office_state::OfficeState;
 use crate::user_settings::{ThemeChoice, UserSettings};
 
@@ -227,13 +232,37 @@ fn draw_screen(
         .layer_id(LayerId::background())
         .max_rect(context.viewport_rect());
     let mut ui = Ui::new(context.clone(), "window".into(), whole_window);
-    top_bar::top_bar(&mut ui, office, &tokens, &mut actions);
-    notice_strip::notice_strip(&mut ui, office, &tokens, &mut actions);
-    request_bar::request_bar(&mut ui, office, &tokens, &mut actions);
-    if let Some(scene) = &living.scene {
-        office_view::office(&mut ui, office, scene, &tokens, &mut view, &mut actions);
-    }
-    dialogs::dialog(context, dialog.0, office, &tokens, &mut actions);
+    everything(
+        &mut ui,
+        office,
+        living.scene.as_ref(),
+        dialog.0,
+        &tokens,
+        &mut view,
+        &mut actions,
+    );
     writer.write_batch(actions);
     Ok(())
+}
+
+/// The office is the last one of what is not a dialog: it gets the space that the others leave.
+fn everything(
+    ui: &mut Ui,
+    office: &mut OfficeState,
+    scene: Option<&Scene>,
+    dialog: Option<Dialog>,
+    tokens: &Tokens,
+    view: &mut OfficeView,
+    actions: &mut Vec<UserAction>,
+) {
+    top_bar::top_bar(ui, office, tokens, actions);
+    notice_strip::notice_strip(ui, office, tokens, actions);
+    request_bar::request_bar(ui, office, tokens, actions);
+    side_panel::side_panel(ui, office, tokens, actions);
+    if let Some(scene) = scene
+        && !side_panel::is_the_whole_space(office)
+    {
+        office_view::office(ui, office, scene, tokens, view, actions);
+    }
+    dialogs::dialog(ui.ctx(), dialog, office, tokens, actions);
 }

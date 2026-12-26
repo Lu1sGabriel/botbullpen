@@ -74,6 +74,12 @@ impl Person {
         self.model.as_ref().map(CleanText::as_str)
     }
 
+    /// In one line.
+    pub(super) fn agent_and_model(&self) -> String {
+        let model = self.chosen_model().unwrap_or(texts::WITH_DEFAULT_MODEL);
+        format!("{} {model}", self.agent)
+    }
+
     fn model(&self) -> &str {
         self.chosen_model().unwrap_or(texts::DEFAULT_MODEL)
     }

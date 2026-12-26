@@ -183,6 +183,8 @@ pub struct OfficeState {
     /// When the user confirmed to close during a run.
     closing_since: Option<Instant>,
     panel: Panel,
+    /// The panel takes the place of the office.
+    is_panel_enlarged: bool,
     requests: PermissionQueue,
     /// The tools of the approvals that were delivered in this run. The end of one of them can still come,
     /// and then nothing was allowed.
@@ -222,6 +224,7 @@ impl OfficeState {
             phase: Phase::Idle,
             closing_since: None,
             panel: Panel::Closed,
+            is_panel_enlarged: false,
             requests: PermissionQueue::default(),
             approvals: HashMap::new(),
             desks: Desks::default(),
@@ -527,6 +530,16 @@ impl OfficeState {
         }
     }
 
+    #[must_use]
+    pub fn is_panel_enlarged(&self) -> bool {
+        self.is_panel_enlarged
+    }
+
+    /// It stays until the panel closes, whatever is open in it.
+    pub fn enlarge_panel(&mut self, is_enlarged: bool) {
+        self.is_panel_enlarged = is_enlarged && self.panel != Panel::Closed;
+    }
+
     pub fn close_panel(&mut self) {
         self.set_panel(Panel::Closed);
     }
@@ -558,6 +571,9 @@ impl OfficeState {
     /// The only place that changes the panel. A request that is not on it cannot be allowed.
     fn set_panel(&mut self, panel: Panel) {
         self.panel = panel;
+        if panel == Panel::Closed {
+            self.is_panel_enlarged = false;
+        }
         if !self.panel_shows_current_request() {
             self.requests.hidden();
         }

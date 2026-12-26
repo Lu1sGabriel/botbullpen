@@ -38,6 +38,15 @@ pub const ADD_REVIEWER: &str = "Mais um revisor";
 pub const CHANGE: &str = "Trocar";
 pub const RENEWAL: &str = "Renovação";
 
+pub const MESSAGES: &str = "Mensagens";
+pub const ADJUSTMENTS: &str = "Ajustes";
+pub const ENLARGE: &str = "Ampliar";
+pub const REDUCE: &str = "Reduzir";
+pub const CLOSE: &str = "Fechar";
+pub const NO_MESSAGES: &str =
+    "Ainda não há mensagens. O que este agente disser e fizer aparece aqui.";
+pub const USED_A_TOOL: &str = "Usou uma ferramenta:";
+
 pub const FIRST_RUN_TITLE: &str = "Enviar este projeto aos agentes?";
 pub const ACCEPT_AND_START: &str = "Enviar e começar";
 pub const CANCEL: &str = "Cancelar";
@@ -235,6 +244,15 @@ pub fn renewals_text(windows: &[QuotaWindow], zone: &TimeZone, now: Timestamp) -
 #[must_use]
 pub fn choose_another_agent(role: Role) -> String {
     format!("Escolher outro agente para o {}", role_name(role))
+}
+
+/// The first line of the messages, when the oldest ones are not there anymore.
+#[must_use]
+pub fn older_messages_left_out(count: usize) -> String {
+    match count {
+        1 => "A mensagem mais antiga saiu desta lista.".to_owned(),
+        _ => format!("As {count} mensagens mais antigas saíram desta lista."),
+    }
 }
 
 /// The question before the first run in a project. It names the services, which are the ones of the team.
