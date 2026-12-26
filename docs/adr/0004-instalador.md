@@ -1,7 +1,7 @@
 # ADR 0004: ícone e instalador
 
 Data: 26/12/2026. Situação: **o Inno Setup foi pedido no plano e instalado com a aprovação do usuário em 26/12/2026.**
-O instalador não põe nada no programa: nenhuma biblioteca nova, nem no núcleo nem na janela.
+O instalador não põe nada no programa. O ícone da janela usa o `winit`, que o Bevy já trazia (ADR 0003).
 
 ## O que se queria
 Entregar o programa a um amigo que não tem Rust: um arquivo só, em português, sem pedir senha de administrador, com atalho,
@@ -51,16 +51,17 @@ ao ligador do Visual Studio, que já o entende. São cerca de 280 linhas nossas,
 
 Fora do Windows, ou com outro ligador, o `build.rs` não faz nada e o programa compila sem ícone.
 
-Visto na janela da demonstração, com o ícone no `.exe`:
+O Windows usa esse ícone no arquivo e nos atalhos. O da janela aberta é entregue pelo programa, com o `winit` (ADR 0003), em
+dois tamanhos que seguem a escala da tela. Visto na janela da demonstração, com a tela em 100 %:
 
 | Lugar | O que aparece |
 |---|---|
-| Barra de tarefas, instalador e o ícone que o Windows lê do arquivo | O nosso ícone |
-| Canto da barra de título | O ícone genérico do Windows |
+| Barra de título | O desenho de 16 pixels, exato |
+| Barra de tarefas | O desenho de 24 pixels, exato. Só com o da barra de título, o Windows o ampliaria, borrado |
+| Alt+Tab | O mesmo de 24, reduzido para 16 pelo Windows: um pouco menos nítido |
 
-A barra de título só muda se o programa entregar o ícone à janela, e o tipo que o `winit` pede (`winit::window::Icon`) não é repassado pelo
-Bevy 0.20.1. **Fica para o usuário decidir:** pôr o `winit` 0.30.13 como dependência direta do pacote `desktop/`. Ele já está no `Cargo.lock`, por
-causa do Bevy: nenhum pacote a mais, e uma versão a mais para manter igual à do Bevy.
+A barra de tarefas e o Alt+Tab usam o mesmo ícone da janela, em tamanhos diferentes. Só um pode ser exato, e a barra de tarefas
+está sempre à vista. Entregar o ícone que está dentro do `.exe`, que tem todos os tamanhos, deu o mesmo resultado.
 
 ## Avisos de licença
 O ADR 0003 dizia que faltava este arquivo. O exemplo `package_files` lê `cargo metadata` e junta os textos que cada pacote

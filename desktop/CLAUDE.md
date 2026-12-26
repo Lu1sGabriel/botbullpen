@@ -57,7 +57,7 @@ Separado do núcleo para os testes dele não compilarem o Bevy (ADR 0003).
 - O núcleo nunca depende deste pacote, nem do Bevy, egui, `rfd` ou `jiff`.
 - `cargo test`, `cargo clippy` e `cargo deny check` na raiz deixam este pacote de fora, sem avisar. Para
   incluí-lo: `cargo test --workspace`, `cargo clippy --workspace` e `cargo deny --workspace check`.
-- As quatro bibliotecas e as features são as do ADR 0003. Outra, só com aprovação do usuário.
+- As cinco bibliotecas e as features são as do ADR 0003. O `winit` tem sempre a versão que o Bevy usa. Outra, só com aprovação do usuário.
 
 ### Configurações
 - O arquivo é entrada de fora. O que não serve nunca dá a um agente mais do que o modo padrão, com os conectores

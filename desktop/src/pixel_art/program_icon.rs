@@ -10,29 +10,31 @@ use super::palette::{Ink, Material};
 /// taskbar, with the display at 100 %, 125 %, 150 % and more.
 pub const PROGRAM_ICON_SIZES: [u32; 9] = [16, 20, 24, 32, 40, 48, 64, 128, 256];
 
-/// The icon as a square of `size` pixels, which is a multiple of the size of one of the grids. In any other size a part
-/// of the square stays empty.
+/// The icon as a square of `size` pixels. The pixels of a drawing are never cut nor mixed: in a size between two of
+/// them, the smaller one is in the middle of the square.
 #[must_use]
 pub fn program_icon(size: u32) -> PixelImage {
     let size = size.cast_signed();
     let grid = grid_for(size);
     let scale = size / side_of(grid);
+    let margin = (size - side_of(grid) * scale) / 2;
     let mut icon = Canvas::new(size, size, (0, 0));
     for (y, row) in (0..).zip(grid) {
         for (x, letter) in (0..).zip(row.chars()) {
             if let Some(ink) = ink_of(letter) {
-                icon.fill(x * scale, y * scale, scale, scale, ink);
+                icon.fill(margin + x * scale, margin + y * scale, scale, scale, ink);
             }
         }
     }
     icon.into_image()
 }
 
-/// The one with the most details that fits a whole number of times.
+/// The one that fills the most of the square, enlarged by a whole number. From equal ones, the one with the most
+/// details, which `max_by_key` finds because it is the last.
 fn grid_for(size: i32) -> &'static [&'static str] {
-    [AT_64, AT_32, AT_24, AT_20]
+    [AT_16, AT_20, AT_24, AT_32, AT_64]
         .into_iter()
-        .find(|grid| size % side_of(grid) == 0)
+        .max_by_key(|grid| size - size % side_of(grid))
         .unwrap_or(AT_16)
 }
 
@@ -300,6 +302,29 @@ mod tests {
             assert!((0..size).any(|y| is_seen(0, y)), "{size}: left");
             assert!((0..size).any(|y| is_seen(size - 1, y)), "{size}: right");
         }
+    }
+
+    /// Windows asks for 28 pixels with the display at 175 %.
+    #[test]
+    fn a_size_between_two_has_the_smaller_one_whole_in_the_middle() {
+        for (size, drawn) in [(28, 24), (36, 32), (56, 48), (72, 72)] {
+            let (icon, inside) = (program_icon(size), program_icon(drawn));
+            let margin = (size - drawn) / 2;
+            assert_eq!((icon.width, icon.height), (size, size));
+            for (y, x) in (0..size).flat_map(|y| (0..size).map(move |x| (y, x))) {
+                let place = (x.checked_sub(margin), y.checked_sub(margin));
+                let expected = match place {
+                    (Some(x), Some(y)) if x < drawn && y < drawn => pixel(&inside, x, y),
+                    _ => [0; 4],
+                };
+                assert_eq!(pixel(&icon, x, y), expected, "{size}: {x}, {y}");
+            }
+        }
+    }
+
+    fn pixel(icon: &PixelImage, x: u32, y: u32) -> [u8; 4] {
+        let (pixels, _) = icon.rgba.as_chunks::<4>();
+        pixels[(y * icon.width + x) as usize]
     }
 
     #[test]

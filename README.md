@@ -323,7 +323,7 @@ Configurações, "Abrir a pasta das licenças".
 
 O motivo de cada uma, o que ela traz junto e as alternativas estão em
 [docs/adr/0002-dependencias.md](docs/adr/0002-dependencias.md). As da janela, no pacote `desktop/`
-(Bevy, `bevy_egui`, `rfd` e `jiff`), estão em
+(Bevy, `bevy_egui`, `rfd`, `jiff` e `winit`), estão em
 [docs/adr/0003-dependencias-da-interface.md](docs/adr/0003-dependencias-da-interface.md). As do núcleo são:
 
 - `serde`, `serde_json`: o JSON dos protocolos dos agentes.

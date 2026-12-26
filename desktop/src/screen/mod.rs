@@ -46,6 +46,7 @@ mod tests;
 mod theme;
 mod toasts;
 mod top_bar;
+mod window_icon;
 mod window_rules;
 mod wrapped_rows;
 mod zoom_that_fits_the_window;
@@ -116,7 +117,8 @@ impl Plugin for ScreenPlugin {
         app.add_plugins((bevy_plugins(settings.theme), EguiPlugin::default()))
             .insert_resource(only_when_something_happens())
             .insert_resource(tokens(ActualTheme::Light, settings.reduce_motion))
-            .add_systems(Startup, add_camera);
+            .add_systems(Startup, add_camera)
+            .add_systems(Update, window_icon::follow_the_scale);
         add_drawing(app);
         add_pixel_scene(app);
         let wake = wake_of(app);
