@@ -216,7 +216,9 @@ não são achados, e este exemplo não tem opção para informar o caminho.
 ## Dependências
 
 O motivo de cada uma, o que ela traz junto e as alternativas estão em
-[docs/adr/0002-dependencias.md](docs/adr/0002-dependencias.md).
+[docs/adr/0002-dependencias.md](docs/adr/0002-dependencias.md). As da janela, que ainda está em construção no pacote
+`desktop/` (Bevy, `bevy_egui`, `rfd` e `jiff`), estão em
+[docs/adr/0003-dependencias-da-interface.md](docs/adr/0003-dependencias-da-interface.md). As do núcleo são:
 
 - `serde`, `serde_json`: o JSON dos protocolos dos agentes.
 - `thiserror`: a declaração dos erros.

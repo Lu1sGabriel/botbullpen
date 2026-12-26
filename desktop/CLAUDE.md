@@ -1,0 +1,62 @@
+# Pacote `desktop` (`botbullpen-desktop`)
+
+## O que é
+O programa que o usuário abre: a futura janela, com Bevy e egui. Ainda não há janela.
+
+## O que faz
+- `user_settings.rs`: lê e grava as escolhas do usuário em `settings.json`, e diz onde fica a pasta de dados dele
+  (`%APPDATA%\BotBullpen` no Windows).
+- `failure_log.rs`: o registro de falhas, `botbullpen.log`, na mesma pasta. Por enquanto só tem o começo de cada
+  uso e os panics.
+- `main.rs`: só liga as peças.
+- `test_folder.rs`: pasta temporária dos testes. Nenhum teste toca a pasta do usuário.
+
+## Por que existe
+Separado do núcleo para os testes dele não compilarem o Bevy (ADR 0003).
+
+## Regras
+- O núcleo nunca depende deste pacote, nem do Bevy, egui, `rfd` ou `jiff`.
+- `cargo test`, `cargo clippy` e `cargo deny check` na raiz deixam este pacote de fora, sem avisar. Para
+  incluí-lo: `cargo test --workspace`, `cargo clippy --workspace` e `cargo deny --workspace check`.
+- As quatro bibliotecas e as features são as do ADR 0003. Outra, só com aprovação do usuário. Enquanto não
+  forem usadas, o Cargo avisa `unused dependency`: o aviso some quando a janela existir.
+
+### Configurações
+- O arquivo é entrada de fora. O que não serve nunca dá a um agente mais do que o modo padrão, com os conectores
+  desligados. Campo que falta vale o padrão; dentro de `team`, o do papel (a regra está no núcleo, em
+  `RunSettings`).
+- `load` não confere se a equipe pode rodar nem se um caminho existe: o núcleo confere antes de cada execução.
+- Arquivo estragado (JSON inválido, valor que não existe, mais de 1 MiB) é renomeado para
+  `settings.broken.json`, ou `settings.broken.2.json` e assim por diante: um antigo nunca é substituído.
+- Arquivo de versão mais nova (`NewerVersion`) fica onde está, e `save` se recusa a substituí-lo. O aviso deve dizer
+  que nada será guardado.
+- Arquivo que não dá para ler (`Unreadable`) pode estar bom, só em uso por um antivírus ou backup. Depois disso,
+  ninguém chama `save` antes de um `load` que funcione, e então só a mudança do usuário é aplicada sobre o que
+  foi lido. `save` não tem como saber que o `load` falhou: com o arquivo livre de novo, ele trocaria as escolhas
+  do usuário pelo padrão.
+- Projetos entram só por `remember_project` e `remember_informed_project`, que deixam de fora um caminho que não é
+  Unicode: ele impediria toda gravação. Quem pergunta pelo aviso guarda a resposta também em memória, ou esse
+  projeto perguntaria sem parar.
+- Ao mudar o formato de um jeito que a versão anterior perderia dados, aumente `CURRENT_VERSION`. Um campo novo já
+  é um desses casos: a versão anterior o ignora ao ler e o apaga ao gravar.
+- Em toda versão futura, `version` continua um número inteiro no primeiro nível, e o arquivo continua com até
+  1 MiB. Sem isso, uma versão antiga trata um arquivo bom como estragado.
+- Nada de pedido, texto de agente, senha ou token no arquivo.
+
+### Registro de falhas
+- Em inglês, uma linha por falha. Nunca tem o texto de um panic, pedido, texto de agente, conteúdo de arquivo ou
+  dado de conta. De um panic, só a hora, a thread e o lugar no código. Por isso, nome de thread é fixo no código,
+  nunca um texto do usuário.
+- Acima de 1 MiB, o arquivo vira `botbullpen.old.log`, no lugar do anterior, e começa outro. Se não der para
+  renomear (o antigo está em uso), continua no mesmo até 2 MiB.
+- O texto do panic só vai para a saída de erro na compilação de desenvolvimento (`debug_assertions`). No programa
+  final essa saída pode acabar em um arquivo do sistema. Vale também sem pasta de dados (`hide_text_of_panics`) ou
+  quando o registro não pôde começar.
+- `start_failure_log`, ou `hide_text_of_panics` se não há pasta, vem antes do Bevy, uma vez só.
+- Com o Bevy (Tarefa 12), lido no código do 0.20.1:
+  - O `LogPlugin` fica à parte. Ele não troca o hook de panic (só trocaria com a feature `trace`, desligada) e
+    manda as mensagens das bibliotecas para a saída de erro. Elas podem ter dados do usuário: não o ligue ao
+    nosso arquivo (`custom_layer`, `fmt_layer`), e decida o nível dele no programa final.
+  - O `PanicHandlerPlugin`, que vem no `DefaultPlugins`, tem de ser desligado
+    (`DefaultPlugins.build().disable::<PanicHandlerPlugin>()`). Ele põe outro hook na frente do nosso: um erro do
+    Bevy que já mostrou o rastro (`BevyError`) não chegaria ao registro, e o texto dele iria para a saída.

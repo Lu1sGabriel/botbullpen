@@ -12,7 +12,8 @@ de um agente.
 ## Situação
 O núcleo está pronto (plano em `docs/superpowers/plans/2026-12-24-botbullpen-core.md`, desenho em
 `docs/superpowers/specs/2026-12-24-botbullpen-design.md`), com um exemplo de console para testá-lo
-(`examples/run_in_console.rs`, ver o README). Ainda não há tela.
+(`examples/run_in_console.rs`, ver o README). A interface está em construção no pacote `desktop/` (tem o próprio
+CLAUDE.md), pelo plano `docs/superpowers/plans/2026-12-25-botbullpen-interface.md`. Ainda não há janela.
 
 ## Regras do projeto
 - Código em inglês; documentação e textos da tela em pt-BR.
@@ -22,3 +23,6 @@ O núcleo está pronto (plano em `docs/superpowers/plans/2026-12-24-botbullpen-c
 - Sem veredito do revisor, a revisão não aconteceu.
 - Arte original: não copiar personagens, cenários ou marca de outros jogos.
 - Biblioteca nova só com aprovação do usuário.
+- Antes de concluir: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`,
+  `cargo test --workspace --locked` e `cargo deny --workspace check`. Sem `--workspace`, o pacote `desktop/` fica de
+  fora sem aviso.

@@ -2,7 +2,7 @@
 
 Data: 25/12/2026. Situação: **aprovado pelo usuário em 25/12/2026**, as quatro bibliotecas, sem `bevy_text`, com as licenças novas abaixo.
 
-Nada foi compilado para esta conferência, feita antes da aprovação: os `build.rs` e as macros não rodaram. As features foram conferidas pela leitura dos manifestos e do código das versões exatas.
+A conferência abaixo foi feita antes da aprovação, sem compilar nada: os `build.rs` e as macros não rodaram. As features foram conferidas pela leitura dos manifestos e do código das versões exatas. O que se mediu depois está em "Compilação".
 
 ## Motivo de cada uma
 | Biblioteca | Versão | Para quê | Por que não fazer à mão | Recomendação |
@@ -142,8 +142,23 @@ cargo-deny 0.22.3, base de avisos de 24/12/2026.
 - Com a mudança proposta: `advisories ok, bans ok, licenses ok, sources ok`.
 - Nenhum aviso de vulnerabilidade, abandono, `unsound` ou versão retirada, também com `unsound = "all"`.
 
+- Depois da aprovação, com o pacote `desktop/` e o `deny.toml` novo, `cargo deny --workspace check`:
+  `advisories ok, bans ok, licenses ok, sources ok`. Sem `--workspace`, o Bevy fica fora da conferência, sem aviso.
+
 Evitado pela escolha de features: a feature `2d` completa liga `wayland`, que traz o `ttf-parser` 0.25.1, sem manutenção
 (RUSTSEC-2026-0192, sem correção). Só entra no Linux, mas reprovaria o `cargo deny`.
+
+## Compilação
+Medida em 25/12/2026, no Windows, com 28 threads, 32 GB de memória e os pacotes já baixados. Uma medição só.
+
+| | Pacotes compilados | Tempo | Pasta `target` |
+|---|---|---|---|
+| `cargo build -p botbullpen-desktop`, do zero, perfil de desenvolvimento | 323 | 70 s | 4,5 GB |
+| `cargo test --no-run` na raiz (só o núcleo), do zero | 34 | 15 s | não medida |
+
+- O conjunto de features compila no Windows, com `unsafe_code = "forbid"` no nosso pacote.
+- Os 486 pacotes do `Cargo.lock` são os previstos, e nenhum dos 39 que já havia mudou de versão.
+- A medição é de um pacote que ainda não usa o Bevy nem o egui: a ligação do programa final vai demorar mais.
 
 ## Alternativas deixadas de fora
 | | Esforço | Risco |
@@ -154,7 +169,7 @@ Evitado pela escolha de features: a feature `2d` completa liga `wayland`, que tr
 As duas são viáveis se alguma biblioteca for recusada. Pelo que economizam, não compensam.
 
 ## Não verificado
-- Se este conjunto de features compila e abre a janela: só a compilação mostra.
-- Tempo de compilação e tamanho do programa: medidos depois da aprovação.
+- Se este conjunto de features abre a janela: ainda não há janela.
+- Tempo de compilação e tamanho do programa final (`--release`).
 - Manutenção das indiretas, uma a uma. O `cargo deny` só mostra as que têm aviso registrado.
 - Linux e macOS: só a resolução dos pacotes foi conferida.

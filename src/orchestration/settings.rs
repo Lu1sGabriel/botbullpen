@@ -34,6 +34,7 @@ impl RoleAssignment {
 
 /// The choices the user makes before starting a run.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "StoredRunSettings")]
 pub struct RunSettings {
     pub orchestrator: RoleAssignment,
     pub implementers: Vec<RoleAssignment>,
@@ -46,20 +47,76 @@ pub struct RunSettings {
     pub implementers_use_mcp_servers: bool,
 }
 
+fn default_orchestrator() -> RoleAssignment {
+    RoleAssignment::new(AgentKind::Claude, ORCHESTRATOR_INSTRUCTIONS)
+}
+
+fn default_implementer() -> RoleAssignment {
+    RoleAssignment::new(AgentKind::Claude, IMPLEMENTER_INSTRUCTIONS)
+}
+
+fn default_reviewer() -> RoleAssignment {
+    RoleAssignment::new(AgentKind::Gemini, REVIEWER_INSTRUCTIONS)
+}
+
 impl Default for RunSettings {
     fn default() -> Self {
         Self {
-            orchestrator: RoleAssignment::new(AgentKind::Claude, ORCHESTRATOR_INSTRUCTIONS),
-            implementers: vec![RoleAssignment::new(
-                AgentKind::Claude,
-                IMPLEMENTER_INSTRUCTIONS,
-            )],
-            reviewers: vec![RoleAssignment::new(
-                AgentKind::Gemini,
-                REVIEWER_INSTRUCTIONS,
-            )],
+            orchestrator: default_orchestrator(),
+            implementers: vec![default_implementer()],
+            reviewers: vec![default_reviewer()],
             mode: AgentMode::default(),
             implementers_use_mcp_servers: false,
+        }
+    }
+}
+
+/// [`RunSettings`] as they were written, maybe by an older version of the program or by hand. What is
+/// missing gets the default, which for an agent and its instructions depends on the role.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct StoredRunSettings {
+    orchestrator: StoredRole,
+    /// `None` when they are missing. An empty list was written like this, and stays empty.
+    implementers: Option<Vec<StoredRole>>,
+    reviewers: Option<Vec<StoredRole>>,
+    mode: AgentMode,
+    implementers_use_mcp_servers: bool,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct StoredRole {
+    agent: Option<AgentKind>,
+    model: Option<String>,
+    instructions: Option<String>,
+}
+
+impl StoredRole {
+    fn or(self, default: RoleAssignment) -> RoleAssignment {
+        RoleAssignment {
+            agent: self.agent.unwrap_or(default.agent),
+            model: self.model,
+            instructions: self.instructions.unwrap_or(default.instructions),
+        }
+    }
+}
+
+impl From<StoredRunSettings> for RunSettings {
+    fn from(stored: StoredRunSettings) -> Self {
+        let complete = |roles: Option<Vec<StoredRole>>, default: fn() -> RoleAssignment| {
+            roles
+                .unwrap_or_else(|| vec![StoredRole::default()])
+                .into_iter()
+                .map(|role| role.or(default()))
+                .collect()
+        };
+        Self {
+            orchestrator: stored.orchestrator.or(default_orchestrator()),
+            implementers: complete(stored.implementers, default_implementer),
+            reviewers: complete(stored.reviewers, default_reviewer),
+            mode: stored.mode,
+            implementers_use_mcp_servers: stored.implementers_use_mcp_servers,
         }
     }
 }
@@ -192,6 +249,43 @@ mod tests {
         let restored: RunSettings = serde_json::from_str(&json).unwrap();
 
         assert_eq!(restored, settings);
+    }
+
+    #[test]
+    fn a_missing_field_has_the_default_of_its_role() {
+        let restored: RunSettings = serde_json::from_str("{}").unwrap();
+        assert_eq!(restored, RunSettings::default());
+
+        let restored: RunSettings = serde_json::from_str(
+            r#"{"orchestrator": {}, "implementers": [{}, {}], "reviewers": [{"model": "pro"}]}"#,
+        )
+        .unwrap();
+
+        let default = RunSettings::default();
+        assert_eq!(restored.orchestrator, default.orchestrator);
+        let implementer = &default.implementers[0];
+        assert_eq!(
+            restored.implementers,
+            [implementer.clone(), implementer.clone()]
+        );
+        let reviewer = RoleAssignment {
+            model: Some("pro".to_owned()),
+            ..default.reviewers[0].clone()
+        };
+        assert_eq!(restored.reviewers, [reviewer]);
+    }
+
+    #[test]
+    fn an_empty_team_or_an_unknown_name_is_not_replaced_by_the_default() {
+        let restored: RunSettings = serde_json::from_str(r#"{"reviewers": []}"#).unwrap();
+        assert_eq!(restored.validate(), Err(SettingsError::NoReviewer));
+
+        for unknown in [
+            r#"{"orchestrator": {"agent": "Codex"}}"#,
+            r#"{"mode": "BypassPermissions"}"#,
+        ] {
+            assert!(serde_json::from_str::<RunSettings>(unknown).is_err());
+        }
     }
 
     fn agents_of(roles: &[RoleAssignment]) -> Vec<AgentKind> {

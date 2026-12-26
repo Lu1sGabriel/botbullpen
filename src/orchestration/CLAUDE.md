@@ -18,6 +18,7 @@ A sequência fixa do programa (orquestrar, implementar, revisar) e o que o usuá
 - `settings.rs`: agente, modelo e instruções de cada papel, o modo automático ou manual, e se os
   implementadores usam os servidores MCP do usuário (desligado por padrão). O padrão é Claude orquestra e
   implementa e Gemini revisa. As instruções padrão vão para os agentes em pt-BR.
+  Lido de um JSON, o que falta vale o padrão do papel; um agente ou modo que não existe é erro.
 - `verdict.rs`: lê o veredito na última linha não vazia da revisão (`APROVADO` ou `REPROVADO`,
   ignorando espaços e `*`) e junta os vereditos de todos os revisores: uma reprovação reprova, e
   aprovar exige todos. Revisão que também tem o veredito oposto sozinho em outra linha é sem veredito.

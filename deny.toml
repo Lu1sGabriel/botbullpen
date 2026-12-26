@@ -11,7 +11,16 @@ unmaintained = "all"
 allow = [
     "Apache-2.0",
     "MIT",
+    "MIT-0",
     "Unicode-3.0",
+    "Zlib",
+]
+# Accepted only in the crate that brings each one (ADR 0003).
+exceptions = [
+    { crate = "clipboard-win", allow = ["BSL-1.0"] },
+    { crate = "epaint_default_fonts", allow = ["OFL-1.1", "Ubuntu-font-1.0"] },
+    { crate = "error-code", allow = ["BSL-1.0"] },
+    { crate = "libloading", allow = ["ISC"] },
 ]
 
 # The licenses of our own unpublished crate are not decided yet.
