@@ -1,12 +1,14 @@
 //! The steps of `--panels`: the panel of a person and the card of a permission request, which is always denied here.
 
+use std::sync::mpsc::sync_channel;
+
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use bevy_egui::egui::{Event, Modifiers, MouseWheelUnit, TouchPhase, pos2, vec2};
 use bevy_egui::{EguiContext, EguiInput, PrimaryEguiContext};
-use botbullpen::agents::AgentKind;
-use botbullpen::orchestration::Role;
-use botbullpen_desktop::office_state::{OfficeState, PersonTab, Phase};
+use botbullpen::agents::{AgentEvent, AgentKind, PermissionId, PermissionRequest};
+use botbullpen::orchestration::{Role, RunEvent};
+use botbullpen_desktop::office_state::{BridgeEvent, OfficeState, PersonTab, Phase};
 use botbullpen_desktop::screen::{Office, UserAction};
 
 use super::{REQUEST, Step, act};
@@ -20,6 +22,13 @@ const TO_THE_END: f32 = -1e9;
 const LARGE_ZOOM: f32 = 1.4;
 
 pub(super) fn steps() -> Vec<Step> {
+    let mut steps = steps_until_the_requests();
+    steps.extend(steps_of_the_requests());
+    steps.extend(steps_after_the_run());
+    steps
+}
+
+fn steps_until_the_requests() -> Vec<Step> {
     vec![
         Step {
             name: "painel-ajustes",
@@ -51,6 +60,11 @@ pub(super) fn steps() -> Vec<Step> {
             },
             is_ready: |office| office.waiting_requests() == 2,
         },
+    ]
+}
+
+fn steps_of_the_requests() -> Vec<Step> {
+    vec![
         Step {
             name: "permissao-nao-cabe",
             begin: |world| zoom(world, LARGE_ZOOM),
@@ -91,9 +105,22 @@ pub(super) fn steps() -> Vec<Step> {
             is_ready: |_| true,
         },
         Step {
+            name: "permissao-caso-mais-cheio",
+            begin: ask_with_everything_that_takes_height,
+            is_ready: |_| true,
+        },
+    ]
+}
+
+fn steps_after_the_run() -> Vec<Step> {
+    vec![
+        Step {
             // The result has no panel yet, so the office is alone.
             name: "painel-nenhum-no-fim",
-            begin: deny,
+            begin: |world| {
+                act(world, UserAction::DismissNotice);
+                deny(world);
+            },
             is_ready: |office| *office.phase() == Phase::Ended,
         },
         Step {
@@ -130,6 +157,36 @@ fn deny(world: &mut World) {
     if let Some(request) = office.current_request().map(|request| request.id) {
         act(world, UserAction::Deny(request));
     }
+}
+
+/// The card that needs the most height, below the highest notice. The request comes from this example, and the one of the
+/// implementer ends here, which denies it.
+fn ask_with_everything_that_takes_height(world: &mut World) {
+    let office = &mut world.resource_mut::<Office>().0;
+    let open = office.current_request().map(|request| request.id);
+    // The first notice is the one on the screen.
+    let of_the_notice = "ferramenta_com_um_nome_muito_longo_".repeat(12);
+    let gone = ask(office, IMPLEMENTER, &of_the_notice, "x");
+    tell(office, IMPLEMENTER, AgentEvent::PermissionEnded(gone));
+    if let Some(open) = open {
+        tell(office, IMPLEMENTER, AgentEvent::PermissionEnded(open));
+    }
+    let tool = "mcp__servidor_com_um_nome__e_uma_ferramenta_com_nome_longo";
+    let details = format!("echo \u{202e}{}", "\nmais uma linha do pedido".repeat(30));
+    ask(office, Role::Reviewer(1), tool, &details);
+}
+
+/// Nobody waits for the answer.
+fn ask(office: &mut OfficeState, role: Role, tool: &str, details: &str) -> PermissionId {
+    let (reply, _) = sync_channel(1);
+    let request = PermissionRequest::new(tool.to_owned(), details.to_owned(), reply);
+    let id = request.id;
+    tell(office, role, AgentEvent::Permission(request));
+    id
+}
+
+fn tell(office: &mut OfficeState, role: Role, event: AgentEvent) {
+    office.receive(BridgeEvent::Run(RunEvent::Agent { role, event }));
 }
 
 fn has_a_long_request(office: &OfficeState) -> bool {
