@@ -4,9 +4,12 @@
 //! outcome, so an approval is never seen without them. Everything that may be long has its own place that scrolls, with a
 //! part of the height: neither the outcome nor the tabs leave the window because of a long list.
 
+use std::sync::Arc;
+
 use bevy_egui::egui::text::{LayoutJob, TextFormat};
 use bevy_egui::egui::{
-    Context, FontId, Id, Label, Rect, Response, RichText, ScrollArea, Sense, TextStyle, Ui, vec2,
+    Context, FontId, Galley, Id, Label, Rect, Response, RichText, ScrollArea, Sense, TextStyle, Ui,
+    vec2,
 };
 use botbullpen::orchestration::{Role, Verdict};
 
@@ -29,6 +32,10 @@ const LEAST_HEIGHT_OF_A_TAB: f32 = 60.0;
 const PART_ABOVE_THE_TABS: f32 = 0.65;
 const SPACE_BETWEEN: f32 = 6.0;
 const HEIGHT_OF_A_BUTTON: f32 = 32.0;
+/// "Mandar corrigir" with "Abrir a pasta do registro", and the tabs.
+const ROWS_OF_BUTTONS: f32 = 2.0;
+/// Of the two lists together: in a narrow panel, the title of each one takes two.
+const LINES_OF_THE_TITLES: f32 = 4.0;
 
 const TABS: [(ResultTab, &str); 4] = [
     (ResultTab::Diff, texts::DIFF),
@@ -331,46 +338,36 @@ impl ResultPanel<'_> {
         });
     }
 
-    /// Each one gets what it needs, until its part of the height. It does not depend on the open tab, or the tabs would move
-    /// under the mouse.
     fn messages_and_lists(&mut self, ui: &mut Ui) {
-        let width = ui.available_width();
-        let warning = texts::lists_warning(self.view.lists).map(|warning| {
-            let warning = RichText::new(format!("⚠ {warning}")).small();
-            Label::new(warning.color(self.tokens.ink)).wrap()
-        });
-        let titles = [
-            self.title_of_the_list(texts::NOT_SHOWN_TITLE, &self.view.not_shown, false),
-            self.title_of_the_list(
-                texts::GIT_CHANGES_TITLE,
-                &self.view.git_changes,
-                self.view.is_git_unsafe,
-            ),
-        ];
-        let are_drawn = self.view.lists != ListsState::NotMade
-            || !self.view.not_shown.is_empty()
-            || !self.view.git_changes.is_empty();
-        let height_of_a_line = ui.text_style_height(&TextStyle::Small) + SPACE_BETWEEN;
-        let has_codes = [
-            &self.texts.messages,
-            &self.texts.not_shown,
-            &self.texts.git_changes,
-        ]
-        .into_iter()
-        .any(LongText::has_codes);
-        let note = has_codes.then(|| {
-            let mut note = notes_about(ui, false, has_codes, self.tokens);
-            note.wrap.max_width = width;
-            ui.painter().layout_job(note)
-        });
+        let note = self.note_about_the_names(ui);
         let height_of_the_note = note
             .as_ref()
             .map_or(0.0, |note| note.size().y + SPACE_BETWEEN);
+        let [of_the_messages, of_not_shown, of_git] =
+            self.heights_above_the_tabs(ui, height_of_the_note);
+
+        self.messages(ui, of_the_messages);
+        if let Some(warning) = texts::lists_warning(self.view.lists) {
+            let warning = RichText::new(format!("⚠ {warning}")).small();
+            ui.add(Label::new(warning.color(self.tokens.ink)).wrap());
+        }
+        if let Some(note) = note {
+            ui.add(Label::new(note));
+        }
+        if self.has_lists() {
+            self.lists(ui, [of_not_shown, of_git]);
+        }
+    }
+
+    /// Of the messages, of what nobody reviewed and of the changes in Git. Each one gets what it needs, until its part of
+    /// the height. It does not depend on the open tab, or the tabs would move under the mouse.
+    fn heights_above_the_tabs(&mut self, ui: &Ui, height_of_the_note: f32) -> [f32; 3] {
+        let width = ui.available_width();
+        let height_of_a_line = ui.text_style_height(&TextStyle::Small) + SPACE_BETWEEN;
         let left = self.bottom
             - ui.cursor().top()
-            - 2.0 * (HEIGHT_OF_A_BUTTON + SPACE_BETWEEN)
-            - 4.0 * height_of_a_line;
-
+            - ROWS_OF_BUTTONS * (HEIGHT_OF_A_BUTTON + SPACE_BETWEEN)
+            - LINES_OF_THE_TITLES * height_of_a_line;
         let wanted = [
             &mut self.texts.messages,
             &mut self.texts.not_shown,
@@ -378,28 +375,58 @@ impl ResultPanel<'_> {
         ]
         .map(|text| text.height(ui, width));
         // The note is of the texts here, so it takes nothing from the tab.
-        let of_all = left * PART_ABOVE_THE_TABS - height_of_the_note;
-        let [of_the_messages, of_not_shown, of_git] = shares(wanted, of_all);
+        shares(wanted, left * PART_ABOVE_THE_TABS - height_of_the_note)
+    }
 
-        let messages = Id::new(("messages of the result", self.texts.number));
-        let area = place_with(ui, of_the_messages);
-        self.texts
-            .messages
-            .show(ui, area, messages, texts::WHAT_HAPPENED, self.tokens);
+    /// One for the messages and the two lists, when a name in any of them has codes.
+    fn note_about_the_names(&self, ui: &Ui) -> Option<Arc<Galley>> {
+        let texts = &self.texts;
+        let has_codes = [&texts.messages, &texts.not_shown, &texts.git_changes]
+            .into_iter()
+            .any(LongText::has_codes);
+        has_codes.then(|| {
+            let mut note = notes_about(ui, false, true, self.tokens);
+            note.wrap.max_width = ui.available_width();
+            ui.painter().layout_job(note)
+        })
+    }
 
-        if let Some(warning) = warning {
-            ui.add(warning);
-        }
-        if let Some(note) = note {
-            ui.add(Label::new(note));
-        }
-        if !are_drawn {
-            return;
-        }
-        let lists = [&mut self.texts.not_shown, &mut self.texts.git_changes];
-        let names = [texts::NOT_SHOWN_TITLE, texts::GIT_CHANGES_TITLE];
-        let places = names.into_iter().zip([of_not_shown, of_git]);
-        for ((list, title), (name, height)) in lists.into_iter().zip(titles).zip(places) {
+    fn messages(&mut self, ui: &mut Ui, height: f32) {
+        let area = place_with(ui, height);
+        let id = Id::new(("messages of the result", self.texts.number));
+        let messages = &mut self.texts.messages;
+        messages.show(ui, area, id, texts::WHAT_HAPPENED, self.tokens);
+    }
+
+    /// Without them, the warning already tells that they were not made.
+    fn has_lists(&self) -> bool {
+        self.view.lists != ListsState::NotMade
+            || !self.view.not_shown.is_empty()
+            || !self.view.git_changes.is_empty()
+    }
+
+    fn lists(&mut self, ui: &mut Ui, [of_not_shown, of_git]: [f32; 2]) {
+        let view = self.view;
+        let not_shown = self.title_of_the_list(texts::NOT_SHOWN_TITLE, &view.not_shown, false);
+        let git_changes = self.title_of_the_list(
+            texts::GIT_CHANGES_TITLE,
+            &view.git_changes,
+            view.is_git_unsafe,
+        );
+        for (name, title, list, height) in [
+            (
+                texts::NOT_SHOWN_TITLE,
+                not_shown,
+                &mut self.texts.not_shown,
+                of_not_shown,
+            ),
+            (
+                texts::GIT_CHANGES_TITLE,
+                git_changes,
+                &mut self.texts.git_changes,
+                of_git,
+            ),
+        ] {
             ui.add(Label::new(title).wrap());
             if list.is_empty() {
                 continue;

@@ -11,8 +11,8 @@ use std::borrow::Cow;
 use std::ops::Range;
 
 use bevy_egui::egui::{
-    Align2, Color32, Context, FontId, Id, Rect, ScrollArea, Sense, Stroke, StrokeKind, TextStyle,
-    Ui, UiBuilder, WidgetInfo, WidgetType, pos2, vec2,
+    Align2, Color32, Context, FontId, Id, Pos2, Rect, ScrollArea, Sense, Stroke, StrokeKind,
+    TextStyle, Ui, UiBuilder, WidgetInfo, WidgetType, pos2, vec2,
 };
 
 use super::agent_text::drawable;
@@ -20,6 +20,7 @@ use super::diff_view::{DiffLine, lines_of};
 use super::scroll_keys::keyboard_scroll;
 use super::theme::Tokens;
 use super::wrapped_rows::{Row, wrapped};
+use crate::clean_text::has_new_codes;
 use crate::texts;
 
 const MARGIN_OF_A_BOX: f32 = 5.0;
@@ -88,10 +89,9 @@ impl Block {
         // The last line break ends the last line, and does not begin another one.
         let text = text.strip_suffix('\n').unwrap_or(text);
         let shown = drawable(context, text);
-        let codes_in = |text: &str| text.matches("\\u{").count();
         Self {
             title: None,
-            has_codes: matches!(shown, Cow::Owned(_)) && codes_in(&shown) > codes_in(text),
+            has_codes: matches!(shown, Cow::Owned(_)) && has_new_codes(text, &shown),
             text: Some(shown.into_owned()),
             lines: Vec::new(),
         }
@@ -392,63 +392,76 @@ impl View<'_> {
     }
 
     fn draw_text(&self, ui: &Ui, text: &str, placed: &PlacedBlock, tokens: &Tokens) {
-        let margin = f64::from(MARGIN_OF_A_BOX);
-        // Not farther than what is seen: a box of millions of points would not be exact.
-        let on_the_screen =
-            |place: f64| self.on_the_screen(place.clamp(self.top - margin, self.bottom + margin));
-        let area = Rect::from_x_y_ranges(
-            self.screen.left()..=self.screen.left() + width_of_the_text(ui, self.layout.width),
-            on_the_screen(placed.top_of_the_rows - margin)..=on_the_screen(placed.bottom),
-        );
+        let area = self.visible_box(ui, placed);
         let edge = Stroke::new(1.0, tokens.outside_edge);
-        let painter = ui.painter();
-        painter.rect(area, 0, tokens.outside, edge, StrokeKind::Inside);
-
-        let layout = self.layout;
-        let left = area.left() + MARGIN_OF_A_BOX;
+        ui.painter()
+            .rect(area, 0, tokens.outside, edge, StrokeKind::Inside);
         for index in self.visible_rows(placed) {
             let Some(row) = placed.rows.get(index) else {
                 break;
             };
-            let top = placed.top_of_the_rows + height_of_rows(index, layout.row_height);
-            let position = pos2(left, self.on_the_screen(top));
+            let top = placed.top_of_the_rows + height_of_rows(index, self.layout.row_height);
+            let place = pos2(area.left() + MARGIN_OF_A_BOX, self.on_the_screen(top));
             let (ink, fill) = placed
                 .kinds
                 .get(index)
                 .map_or((tokens.ink, None), |kind| colors_of(*kind, tokens));
             if let Some(fill) = fill {
-                let band = Rect::from_min_size(position, vec2(area.width(), layout.row_height))
-                    .with_min_x(area.left() + 1.0)
-                    .with_max_x(area.right() - 1.0);
-                painter.rect_filled(band, 0, fill);
+                self.draw_band(ui, area, place.y, fill);
             }
-            let write = |column: usize, words: &str, color: Color32| {
-                let position = position + vec2(width_of_columns(column, layout.letter), 0.0);
-                painter.text(
-                    position,
-                    Align2::LEFT_TOP,
-                    words,
-                    layout.font.clone(),
-                    color,
-                );
-            };
             let words = text.get(row.place.clone()).unwrap_or_default();
-            match self.text.marks {
-                Marks::None => write(0, words, ink),
-                Marks::Bullets => {
-                    if index == 0 || !placed.rows[index - 1].goes_on {
-                        write(0, texts::BULLET, tokens.ink_muted);
-                    }
-                    write(COLUMNS_OF_A_BULLET, words, ink);
-                }
-                Marks::BrokenRows => {
-                    write(0, words, ink);
-                    if row.goes_on {
-                        // In a column where the agent never writes, and in the color of what is not from it.
-                        write(layout.columns, texts::BROKEN_ROW, tokens.ink_muted);
-                    }
-                }
+            self.write(ui, place, self.column_of_the_words(), words, ink);
+            if let Some((column, mark)) = self.mark_of(placed, index) {
+                self.write(ui, place, column, mark, tokens.ink_muted);
             }
+        }
+    }
+
+    /// Around the text, and not farther than what is seen: a box of millions of points would not be exact.
+    fn visible_box(&self, ui: &Ui, placed: &PlacedBlock) -> Rect {
+        let margin = f64::from(MARGIN_OF_A_BOX);
+        let on_the_screen =
+            |place: f64| self.on_the_screen(place.clamp(self.top - margin, self.bottom + margin));
+        let left = self.screen.left();
+        Rect::from_x_y_ranges(
+            left..=left + width_of_the_text(ui, self.layout.width),
+            on_the_screen(placed.top_of_the_rows - margin)..=on_the_screen(placed.bottom),
+        )
+    }
+
+    /// Behind one row, inside the edges of the box.
+    fn draw_band(&self, ui: &Ui, area: Rect, top: f32, fill: Color32) {
+        let band = Rect::from_x_y_ranges(
+            area.left() + 1.0..=area.right() - 1.0,
+            top..=top + self.layout.row_height,
+        );
+        ui.painter().rect_filled(band, 0, fill);
+    }
+
+    fn write(&self, ui: &Ui, row: Pos2, column: usize, words: &str, color: Color32) {
+        let position = row + vec2(width_of_columns(column, self.layout.letter), 0.0);
+        let font = self.layout.font.clone();
+        ui.painter()
+            .text(position, Align2::LEFT_TOP, words, font, color);
+    }
+
+    fn column_of_the_words(&self) -> usize {
+        match self.text.marks {
+            Marks::Bullets => COLUMNS_OF_A_BULLET,
+            Marks::None | Marks::BrokenRows => 0,
+        }
+    }
+
+    /// What the program writes in this row, and its column, which is one where the text from outside never is.
+    fn mark_of(&self, placed: &PlacedBlock, index: usize) -> Option<(usize, &'static str)> {
+        let goes_on = |index: usize| placed.rows.get(index).is_some_and(|row| row.goes_on);
+        match self.text.marks {
+            Marks::None => None,
+            Marks::Bullets => {
+                let is_rest_of_a_name = index.checked_sub(1).is_some_and(goes_on);
+                (!is_rest_of_a_name).then_some((0, texts::BULLET))
+            }
+            Marks::BrokenRows => goes_on(index).then_some((self.layout.columns, texts::BROKEN_ROW)),
         }
     }
 

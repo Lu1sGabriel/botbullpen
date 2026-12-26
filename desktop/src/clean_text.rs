@@ -77,11 +77,9 @@ impl CleanText {
     /// The cut comes first, so that a huge text does not cost the time to clean it.
     fn cleaned(text: &str, most_bytes: usize, clean: impl Fn(&str) -> String) -> Self {
         let start = &text[..text.floor_char_boundary(most_bytes)];
-        let codes_in = |text: &str| text.matches("\\u{").count();
         let clean = clean(start);
         Self {
-            // The cleaning only adds them, so what is more than before is from the program.
-            has_codes: codes_in(&clean) > codes_in(start),
+            has_codes: has_new_codes(start, &clean),
             was_cut: start.len() < text.len(),
             text: clean,
         }
@@ -104,6 +102,12 @@ impl CleanText {
     pub fn has_codes(&self) -> bool {
         self.has_codes
     }
+}
+
+/// Whether the text has codes that it did not have before. The ones of before are letters that someone wrote.
+pub(crate) fn has_new_codes(before: &str, after: &str) -> bool {
+    let codes_in = |text: &str| text.matches("\\u{").count();
+    codes_in(after) > codes_in(before)
 }
 
 /// [`strict_text`] for each line. Only `\n` ends a line: a `\r` could hide what comes before it, and it
