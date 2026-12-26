@@ -4,6 +4,8 @@
 //! Options, all of them for this example only:
 //! - `--light` or `--dark`: the theme, instead of the one of the system;
 //! - `--large-team`: three implementers and three reviewers;
+//! - `--team 5x4`: that many implementers and reviewers;
+//! - `--style corporate`: how the office looks: `startup`, `corporate` or `gamer`;
 //! - `--size 1024x640`: the size of the window;
 //! - `--hour 21:30`: the hour in the office, instead of the one of the computer;
 //! - `--day-in 60`: a whole day passes in that many seconds, from that hour;
@@ -45,6 +47,7 @@ use botbullpen::orchestration::Role;
 use botbullpen_desktop::agent_factory::AgentFactory;
 use botbullpen_desktop::failure_log::hide_text_of_panics;
 use botbullpen_desktop::office_state::Phase;
+use botbullpen_desktop::office_style::OfficeStyle;
 use botbullpen_desktop::screen::{AgentSource, Office, ScreenPlugin, TimeOfDay, UserAction};
 use botbullpen_desktop::user_settings::{LoadedSettings, ThemeChoice, UserSettings};
 use jiff::civil::Time as Hour;
@@ -73,6 +76,9 @@ const LONGEST_END: Duration = Duration::from_secs(20);
 struct Options {
     theme: ThemeChoice,
     has_large_team: bool,
+    /// How many implementers and reviewers.
+    team: Option<(usize, usize)>,
+    style: OfficeStyle,
     size: Option<Vec2>,
     hour: Option<Hour>,
     /// In how many seconds a day passes.
@@ -98,6 +104,15 @@ impl Options {
                 "--light" => options.theme = ThemeChoice::Light,
                 "--dark" => options.theme = ThemeChoice::Dark,
                 "--large-team" => options.has_large_team = true,
+                "--team" => {
+                    let team = arguments.next().and_then(|team| parse_team(&team));
+                    options.team = Some(team.ok_or("--team precisa de algo como 5x4")?);
+                }
+                "--style" => {
+                    let style = arguments.next().and_then(|style| parse_style(&style));
+                    options.style =
+                        style.ok_or("--style precisa de startup, corporate ou gamer")?;
+                }
                 "--less-movement" => options.has_less_movement = true,
                 "--run" => options.is_run = true,
                 "--with-panel" => options.has_panel = true,
@@ -146,6 +161,21 @@ impl Options {
     }
 }
 
+fn parse_team(team: &str) -> Option<(usize, usize)> {
+    let (implementers, reviewers) = team.split_once('x')?;
+    let count = |text: &str| text.parse().ok().filter(|count| *count > 0);
+    Some((count(implementers)?, count(reviewers)?))
+}
+
+fn parse_style(style: &str) -> Option<OfficeStyle> {
+    match style {
+        "startup" => Some(OfficeStyle::Startup),
+        "corporate" => Some(OfficeStyle::Corporate),
+        "gamer" => Some(OfficeStyle::GamerStudio),
+        _ => None,
+    }
+}
+
 fn parse_size(size: &str) -> Option<Vec2> {
     let (width, height) = size.split_once('x')?;
     Some(Vec2::new(width.parse().ok()?, height.parse().ok()?))
@@ -183,6 +213,12 @@ fn settings(project: &DemoProject, options: &Options) -> UserSettings {
     let mut settings = project.settings();
     settings.theme = options.theme;
     settings.reduce_motion = options.has_less_movement;
+    settings.office_style = options.style;
+    if let Some((implementers, reviewers)) = options.team {
+        let team = &mut settings.team;
+        team.implementers = vec![team.implementers[0].clone(); implementers];
+        team.reviewers = vec![team.reviewers[0].clone(); reviewers];
+    }
     if options.has_large_team {
         let team = &mut settings.team;
         team.implementers = vec![team.implementers[0].clone(); 3];
