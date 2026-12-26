@@ -23,7 +23,8 @@ pub use hidden_items::{NotShown, NotShownReason};
 pub use run_record::RecordError;
 pub use sequence::{
     AgentFailure, Baseline, Evidence, LARGEST_DIFF_BYTES, LARGEST_PROMPT_BYTES, Review,
-    ReviewFailure, Role, RunEvent, RunFailure, RunOutcome, RunReport, Unreviewed, run_sequence,
+    ReviewFailure, Role, RunEvent, RunFailure, RunOutcome, RunReport, Unreviewed, WorkOrder,
+    run_sequence,
 };
 pub use settings::{RoleAssignment, RunSettings, SettingsError};
 pub use snapshot_changes::{Changes, changes_between};

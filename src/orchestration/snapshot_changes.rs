@@ -17,8 +17,8 @@ pub struct Changes {
     pub diff: String,
     /// The files whose changes are not in the diff, or not all of them.
     pub not_shown: BTreeSet<NotShown>,
-    /// The files that had text before and that are binary now: one NUL byte is enough to take a source
-    /// file out of the diff.
+    /// The files that had text before, or in a snapshot between the two, and that are binary now: one NUL
+    /// byte is enough to take a source file out of the diff.
     pub text_became_binary: Vec<String>,
 }
 
@@ -36,8 +36,8 @@ pub fn changes_between(
     for path in after.changed_files_since(before) {
         let (old, new) = (before.files.get(&path), after.files.get(&path));
         let became_binary =
-            |old: &SnapshotFile| !old.is_binary && new.is_some_and(|new| new.is_binary);
-        if old.is_some_and(became_binary) {
+            |old: &SnapshotFile| old.has_text() && new.is_some_and(|new| new.is_binary);
+        if old.is_some_and(became_binary) || after.text_became_binary.contains(&path) {
             changes.text_became_binary.push(path.clone());
         }
         let is_binary = [old, new].iter().flatten().any(|file| file.is_binary);

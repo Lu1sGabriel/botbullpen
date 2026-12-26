@@ -33,7 +33,7 @@ use botbullpen::agents::{
 use botbullpen::orchestration::{
     AgentFailure, GitChange, LARGEST_DIFF_BYTES, LARGEST_PROMPT_BYTES, NotShownReason, RecordError,
     ReviewFailure, Role, RunEvent, RunFailure, RunOutcome, RunSettings, SettingsError,
-    SnapshotError, Unreviewed, run_sequence,
+    SnapshotError, Unreviewed, WorkOrder, run_sequence,
 };
 use serde_json::Value;
 
@@ -169,10 +169,12 @@ fn run(screen: &mut impl Write, options: &Options) -> Result<RunOutcome, String>
     let (outcome, record) = thread::scope(|scope| {
         let cancel = &cancel;
         let project = &project;
-        let request = &options.request;
+        let order = WorkOrder::New {
+            request: options.request.clone(),
+        };
         let run = thread::Builder::new()
             .spawn_scoped(scope, move || {
-                run_sequence(request, project, &settings, &agents, &event_sender, cancel)
+                run_sequence(&order, project, &settings, &agents, &event_sender, cancel)
             })
             .map_err(|_| "Não foi possível iniciar a execução.")?;
         let keyboard = Keyboard {
@@ -671,7 +673,11 @@ fn outcome_text(outcome: &RunOutcome) -> String {
                 }
                 ReviewFailure::TextBecameBinary(files) => format!(
                     "estes arquivos eram texto e agora são binários, então o diff não mostra o que \
-                     mudou neles:\n{}",
+                     mudou neles:\n{}\n\
+                     - Se eles deviam ser texto, mande corrigir isso.\n\
+                     - Se um deles é mesmo uma imagem ou outro arquivo que não é texto, faça um \
+                     pedido novo: qualquer correção seria recusada de novo. No pedido novo, o que já \
+                     está no projeto conta como seu e não é revisado.",
                     marked(&files.join("\n"))
                 ),
                 ReviewFailure::UnreviewedStagedContent(files) => format!(
@@ -775,6 +781,21 @@ fn run_failure_text(failure: &RunFailure) -> String {
         RunFailure::RelativeProjectPath => {
             "o caminho da pasta do projeto precisa ser completo.".to_owned()
         }
+        RunFailure::BaselineOfAnotherProject => {
+            "o trabalho a corrigir é de outro projeto.".to_owned()
+        }
+        RunFailure::StagedBeforeCorrection(files) => format!(
+            "estes arquivos têm, no próximo commit, um conteúdo que ninguém aprovou:\n{}\n\
+             Antes de mandar corrigir:\n\
+             - Se ele só está preparado, tire-o de lá com `git restore --staged`.\n\
+             - Se ele já está em um commit, faça outro commit com a versão certa do arquivo. Só \
+             preparar com `git add` não basta, e o `git restore --staged` traz o conteúdo de volta.\n\
+             - Se o arquivo certo é uma imagem ou outro que não é texto, isso pode não bastar, e a \
+             correção seria recusada de novo. Nesse caso, faça um pedido novo.\n\
+             Um pedido novo também serve nos outros casos. Nele, o que já está no projeto conta como \
+             seu e não é revisado.",
+            marked(&files.join("\n"))
+        ),
         RunFailure::PromptTooLarge(role) => format!(
             "o pedido e o plano passam de {} KB, o máximo que um agente recebe ({}).",
             LARGEST_PROMPT_BYTES / 1024,
@@ -1495,6 +1516,11 @@ mod tests {
             (RunFailure::PromptTooLarge(Role::Orchestrator), "500 KB"),
             (RecordError::AnotherRun.into(), "outra execução"),
             (RunFailure::EmptyPlan, "sem um plano"),
+            (RunFailure::BaselineOfAnotherProject, "outro projeto"),
+            (
+                RunFailure::StagedBeforeCorrection(vec![item()]),
+                "ninguém aprovou",
+            ),
             (
                 record(RecordError::Replaced { item: item() }),
                 "não é do tipo esperado",
@@ -1555,6 +1581,42 @@ mod tests {
             Unreviewed::default(),
         ));
         assert!(agent.contains("revisor 1"), "{agent}");
+    }
+
+    /// Each case has its own way out: `git restore --staged` brings a content that is in a commit back.
+    #[test]
+    fn tells_every_way_out_of_a_refused_correction() {
+        let failure = RunFailure::StagedBeforeCorrection(vec!["a.rs".to_owned()]);
+        let text = outcome_text(&RunOutcome::Failed(failure, Unreviewed::default()));
+
+        for expected in [
+            "Se ele só está preparado, tire-o de lá com `git restore --staged`",
+            "Se ele já está em um commit, faça outro commit",
+            "Se o arquivo certo é uma imagem",
+            "faça um pedido novo",
+            "| a.rs",
+        ] {
+            assert!(text.contains(expected), "{expected}: {text}");
+        }
+    }
+
+    /// Another correction would be refused again while the file is an image.
+    #[test]
+    fn tells_every_way_out_of_a_text_that_became_binary() {
+        let failure = ReviewFailure::TextBecameBinary(vec!["logo.png".to_owned()]);
+        let text = outcome_text(&RunOutcome::ReviewDidNotHappen(
+            failure,
+            Unreviewed::default(),
+        ));
+
+        for expected in [
+            "Se eles deviam ser texto, mande corrigir",
+            "Se um deles é mesmo uma imagem",
+            "faça um pedido novo",
+            "| logo.png",
+        ] {
+            assert!(text.contains(expected), "{expected}: {text}");
+        }
     }
 
     #[test]

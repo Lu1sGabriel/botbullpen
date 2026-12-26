@@ -16,7 +16,7 @@ use botbullpen::orchestration::{
     AgentFailure, Baseline, Evidence, GitChange, LARGEST_DIFF_BYTES, LARGEST_PROMPT_BYTES,
     NotShown, NotShownReason, RecordError, Review, ReviewFailure, Role, RoleAssignment, RunEvent,
     RunFailure, RunOutcome, RunReport, RunSettings, SettingsError, SnapshotError, Unreviewed,
-    Verdict, run_sequence,
+    Verdict, WorkOrder, run_sequence,
 };
 
 #[expect(
@@ -33,6 +33,7 @@ const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake_agent");
 /// Only stops a test that would hang.
 const DEADLINE: Duration = Duration::from_secs(60);
 const REQUEST: &str = "add a greeting\nin two languages";
+const CRITICISM: &str = "the greeting has no accent";
 const PLAN: &str = "1. write the greeting";
 const APPROVAL: &str = "looks good\nAPROVADO";
 const REJECTION: &str = "the greeting is wrong\nREPROVADO";
@@ -292,8 +293,27 @@ where
     start_with(project, settings, CancelToken::new(), script)
 }
 
-/// Starts a run whose events channel has room for one event only.
 fn start_with<Script>(
+    project: &Path,
+    settings: RunSettings,
+    cancel: CancelToken,
+    script: Script,
+) -> StartedRun
+where
+    Script: Fn(&Call) -> Answer + Send + Sync + 'static,
+{
+    start_order(new_order(REQUEST), project, settings, cancel, script)
+}
+
+fn new_order(request: &str) -> WorkOrder {
+    WorkOrder::New {
+        request: request.to_owned(),
+    }
+}
+
+/// Starts a run whose events channel has room for one event only.
+fn start_order<Script>(
+    order: WorkOrder,
     project: &Path,
     settings: RunSettings,
     cancel: CancelToken,
@@ -312,10 +332,11 @@ where
             diary: Arc::clone(&agents_diary),
         })
     };
-    start_agents(project, settings, cancel, diary, agents)
+    start_agents(order, project, settings, cancel, diary, agents)
 }
 
 fn start_agents(
+    order: WorkOrder,
     project: &Path,
     settings: RunSettings,
     cancel: CancelToken,
@@ -332,14 +353,7 @@ fn start_agents(
     };
     let project = project.to_owned();
     thread::spawn(move || {
-        let run_report = run_sequence(
-            REQUEST,
-            &project,
-            &settings,
-            &agents,
-            &event_sender,
-            &cancel,
-        );
+        let run_report = run_sequence(&order, &project, &settings, &agents, &event_sender, &cancel);
         // Before the channel closes, so a closed channel means that the report is there.
         report_sender
             .send(run_report)
@@ -1367,7 +1381,7 @@ fn outcome_without_agents_for(
         })
     };
     let run_report = run_sequence(
-        request,
+        &new_order(request),
         project,
         settings,
         &agents,
@@ -1599,6 +1613,20 @@ fn a_record_that_cannot_be_written_is_never_an_approval() {
             "{:?}",
             report.outcome
         );
+        // With a folder in the place of the file, they can only come from the memory.
+        let diff = report.evidence.diff.as_deref().unwrap();
+        assert!(diff.contains("+++ b/implementer-1.txt"), "{diff}");
+        let reviews: Vec<&str> = report
+            .evidence
+            .reviews
+            .iter()
+            .map(|review| review.text.as_str())
+            .collect();
+        if report.has_run("reviewer-1") {
+            assert_eq!(reviews, [APPROVAL]);
+        } else {
+            assert_eq!(reviews, NO_STEPS);
+        }
     }
 }
 
@@ -1969,6 +1997,1211 @@ fn a_cancel_works_without_a_reader() {
     assert_eq!(started.outcome(), RunOutcome::Stopped);
 }
 
+/// A first run that creates `a.txt` and is rejected.
+fn rejected_run(repository: &TemporaryRepository) -> Report {
+    let report = run(repository.path(), settings_for(1, 1), |call| {
+        match call.role {
+            "implementer-1" => {
+                call.write("a.txt", "first work\n");
+                Ok("done".to_owned())
+            }
+            "reviewer-1" => Ok(REJECTION.to_owned()),
+            _ => succeed(call),
+        }
+    });
+    assert_eq!(report.outcome, RunOutcome::Rejected(Unreviewed::default()));
+    report
+}
+
+/// Corrects the work of `corrected` with one implementer and one reviewer.
+fn correct<Script>(project: &Path, corrected: &Report, script: Script) -> Report
+where
+    Script: Fn(&Call) -> Answer + Send + Sync + 'static,
+{
+    start_correction(REQUEST, CRITICISM, project, corrected, script).finish()
+}
+
+fn start_correction<Script>(
+    original: &str,
+    criticism: &str,
+    project: &Path,
+    corrected: &Report,
+    script: Script,
+) -> StartedRun
+where
+    Script: Fn(&Call) -> Answer + Send + Sync + 'static,
+{
+    let order = WorkOrder::Correction {
+        original: original.to_owned(),
+        criticism: criticism.to_owned(),
+        baseline: corrected.baseline.clone().expect("the run took a snapshot"),
+    };
+    start_order(
+        order,
+        project,
+        settings_for(1, 1),
+        CancelToken::new(),
+        script,
+    )
+}
+
+/// A script whose implementer only writes this file.
+fn writing(file: &'static str, content: &'static str) -> impl Fn(&Call) -> Answer {
+    move |call| {
+        if call.role == "implementer-1" {
+            call.write(file, content);
+            return Ok("done".to_owned());
+        }
+        succeed(call)
+    }
+}
+
+/// The diff of the report, which must also be the one that the reviewer got.
+fn reviewed_diff(report: &Report) -> &str {
+    let diff = report.evidence.diff.as_deref().expect("there is a diff");
+    let prompt = &report.task("reviewer-1").prompt;
+    assert!(prompt.contains(diff), "{prompt}");
+    diff
+}
+
+#[test]
+fn a_correction_is_reviewed_from_the_first_request() {
+    let repository = new_repository();
+    let first = rejected_run(&repository);
+    assert!(!first.has_recorded("correction.txt"));
+
+    let report = correct(repository.path(), &first, writing("b.txt", "correction\n"));
+
+    assert_eq!(report.outcome, approved());
+    let diff = reviewed_diff(&report);
+    assert!(diff.contains("+first work"), "{diff}");
+    assert!(diff.contains("+correction"), "{diff}");
+    for role in ["orchestrator", "implementer-1", "reviewer-1"] {
+        let prompt = &report.task(role).prompt;
+        assert!(prompt.contains(REQUEST), "{prompt}");
+        assert!(prompt.contains(CRITICISM), "{prompt}");
+    }
+    assert_eq!(report.recorded("request.txt"), REQUEST);
+    assert_eq!(report.recorded("correction.txt"), CRITICISM);
+}
+
+#[test]
+fn a_correction_that_changes_nothing_is_still_reviewed() {
+    let repository = new_repository();
+    let first = rejected_run(&repository);
+
+    let report = correct(repository.path(), &first, |call| match call.role {
+        "implementer-1" => Ok("there was nothing to do".to_owned()),
+        "reviewer-1" => Ok(REJECTION.to_owned()),
+        _ => succeed(call),
+    });
+
+    assert_eq!(report.outcome, RunOutcome::Rejected(Unreviewed::default()));
+    let diff = reviewed_diff(&report);
+    assert!(diff.contains("+first work"), "{diff}");
+}
+
+#[test]
+fn a_correction_keeps_the_first_baseline() {
+    let repository = new_repository();
+    let first = rejected_run(&repository);
+    let second = correct(repository.path(), &first, writing("b.txt", "correction\n"));
+
+    let third = correct(repository.path(), &second, writing("c.txt", "another\n"));
+
+    let diff = reviewed_diff(&third);
+    for line in ["+first work", "+correction", "+another"] {
+        assert!(diff.contains(line), "{line}: {diff}");
+    }
+}
+
+#[test]
+fn what_the_user_edits_between_the_runs_is_in_the_diff() {
+    let repository = new_repository();
+    let first = rejected_run(&repository);
+    repository.write("readme.txt", "edited by the user\n");
+
+    let report = correct(repository.path(), &first, writing("b.txt", "correction\n"));
+
+    assert_eq!(report.outcome, approved());
+    let diff = reviewed_diff(&report);
+    assert!(diff.contains("+edited by the user"), "{diff}");
+}
+
+#[test]
+fn a_commit_between_the_runs_is_told() {
+    let repository = new_repository();
+    let first = rejected_run(&repository);
+    repository.commit_only("a.txt");
+
+    let report = correct(repository.path(), &first, writing("b.txt", "correction\n"));
+
+    assert_eq!(
+        report.outcome,
+        RunOutcome::Approved(in_git(&[GitChange::CurrentCommit]))
+    );
+    let diff = reviewed_diff(&report);
+    assert!(diff.contains("+first work"), "{diff}");
+}
+
+#[test]
+fn rejected_work_that_becomes_ignored_is_still_reviewed() {
+    let repository = new_repository();
+    let first = rejected_run(&repository);
+
+    let report = correct(repository.path(), &first, writing(".gitignore", "a.txt\n"));
+
+    let diff = reviewed_diff(&report);
+    assert!(diff.contains("+first work"), "{diff}");
+}
+
+/// Only the last snapshot of the first run has the file, so the correction has to start from it.
+#[test]
+fn rejected_work_that_the_user_ignores_between_the_runs_is_still_reviewed() {
+    let repository = new_repository();
+    let first = rejected_run(&repository);
+    repository.write(".gitignore", "a.txt\n");
+
+    let report = correct(repository.path(), &first, writing("b.txt", "correction\n"));
+
+    let diff = reviewed_diff(&report);
+    assert!(diff.contains("+first work"), "{diff}");
+}
+
+#[test]
+fn correcting_a_file_that_was_committed_between_the_runs_is_reviewed() {
+    let repository = new_repository();
+    let first = rejected_run(&repository);
+    repository.commit_only("a.txt");
+
+    let report = correct(repository.path(), &first, writing("a.txt", "corrected\n"));
+
+    assert_eq!(
+        report.outcome,
+        RunOutcome::Approved(in_git(&[GitChange::CurrentCommit]))
+    );
+    let diff = reviewed_diff(&report);
+    assert!(diff.contains("+corrected"), "{diff}");
+}
+
+#[test]
+fn content_staged_between_the_runs_stops_the_correction_before_any_agent() {
+    let cases: [(&[&str], &str); 2] = [
+        (&["add", "a.txt"], "a.txt"),
+        (&["rm", "--quiet", "--cached", "readme.txt"], "readme.txt"),
+    ];
+    for (command, file) in cases {
+        let repository = new_repository();
+        let first = rejected_run(&repository);
+        repository.git(command);
+
+        let report = correct(repository.path(), &first, succeed);
+
+        assert_eq!(
+            report.outcome,
+            run_failed(RunFailure::StagedBeforeCorrection(vec![file.to_owned()]))
+        );
+        assert_eq!(report.diary.steps, NO_STEPS);
+    }
+}
+
+#[test]
+fn a_correction_with_the_baseline_of_another_project_does_not_start() {
+    let repository = new_repository();
+    repository.write("app/main.txt", "the project of a folder\n");
+    let first = rejected_run(&repository);
+    let other_repository = new_repository();
+    let other_folder = repository.path().join("app");
+
+    for project in [other_repository.path(), &other_folder] {
+        let report = correct(project, &first, succeed);
+
+        assert_eq!(
+            report.outcome,
+            run_failed(RunFailure::BaselineOfAnotherProject)
+        );
+        assert_eq!(report.diary.steps, NO_STEPS);
+        assert!(!project.join(".botbullpen").exists());
+    }
+}
+
+#[test]
+fn an_empty_criticism_does_not_start() {
+    let repository = new_repository();
+    let first = rejected_run(&repository);
+
+    for (original, criticism) in [(REQUEST, " \n"), ("", CRITICISM)] {
+        let report =
+            start_correction(original, criticism, repository.path(), &first, succeed).finish();
+
+        assert_eq!(report.outcome, run_failed(RunFailure::EmptyRequest));
+        assert_eq!(report.diary.steps, NO_STEPS);
+        assert!(matches!(report.events[..], [RunEvent::Finished(_)]));
+    }
+}
+
+/// The user can try again after any end, so no report of a correction loses the baseline.
+#[test]
+fn a_correction_that_did_not_start_can_be_tried_again() {
+    let repository = new_repository();
+    let first = rejected_run(&repository);
+    let refused = start_correction(REQUEST, "", repository.path(), &first, succeed).finish();
+
+    let report = correct(
+        repository.path(),
+        &refused,
+        writing("b.txt", "correction\n"),
+    );
+
+    assert_eq!(report.outcome, approved());
+    let diff = reviewed_diff(&report);
+    assert!(diff.contains("+first work"), "{diff}");
+}
+
+/// A stopped run has no snapshot of its own work. The next correction tells as much about an ignored
+/// file as a run that was not stopped.
+#[test]
+fn a_file_created_and_ignored_before_a_stop_is_told_by_the_next_correction() {
+    let ignored = || not_shown(&[("new.txt", NotShownReason::Ignored)]);
+    let create_and_ignore = |call: &Call| {
+        call.write("new.txt", "never shown\n");
+        call.write(".gitignore", "new.txt\n");
+    };
+    let repository = new_repository();
+    let stopped = run(repository.path(), settings_for(1, 1), move |call| {
+        if call.role == "implementer-1" {
+            create_and_ignore(call);
+            call.cancel.cancel();
+        }
+        succeed(call)
+    });
+    assert_eq!(stopped.outcome, RunOutcome::Stopped);
+
+    let retried = correct(
+        repository.path(),
+        &stopped,
+        writing("b.txt", "correction\n"),
+    );
+
+    let single_repository = new_repository();
+    let single = run(single_repository.path(), settings_for(1, 1), move |call| {
+        if call.role == "implementer-1" {
+            create_and_ignore(call);
+        }
+        succeed(call)
+    });
+    for report in [&retried, &single] {
+        assert_eq!(report.outcome, RunOutcome::Approved(ignored()));
+        assert!(reviewed_diff(report).contains("+new.txt"));
+        let prompt = &report.task("reviewer-1").prompt;
+        assert!(prompt.contains("new.txt (ignorado pelo Git)"), "{prompt}");
+    }
+}
+
+/// A first run that creates a file and a folder, ignores both, and is rejected.
+fn rejected_run_that_ignores_its_work(repository: &TemporaryRepository) -> Report {
+    let report = run(repository.path(), settings_for(1, 1), |call| {
+        match call.role {
+            "implementer-1" => {
+                fs::create_dir(call.task.cwd.join("made")).unwrap();
+                call.write("made/inside.txt", "text in the folder\n");
+                call.write("new.txt", "text of the file\n");
+                call.write(".gitignore", "made/\nnew.txt\n");
+                Ok("done".to_owned())
+            }
+            "reviewer-1" => Ok(REJECTION.to_owned()),
+            _ => succeed(call),
+        }
+    });
+    assert_eq!(report.outcome, RunOutcome::Rejected(work_only_named()));
+    report
+}
+
+/// What [`rejected_run_that_ignores_its_work`] made, while it is still ignored.
+fn work_only_named() -> Unreviewed {
+    not_shown(&[
+        ("made", NotShownReason::Ignored),
+        ("new.txt", NotShownReason::Ignored),
+    ])
+}
+
+fn assert_ignored_work_was_reviewed(report: &Report) {
+    assert_eq!(report.outcome, approved());
+    let diff = reviewed_diff(report);
+    assert!(diff.contains("+text of the file"), "{diff}");
+    assert!(diff.contains("+text in the folder"), "{diff}");
+}
+
+/// The work of the agents, so a correction shows it as a single run does.
+#[test]
+fn a_file_that_the_correction_stops_ignoring_is_reviewed() {
+    let repository = new_repository();
+    let first = rejected_run_that_ignores_its_work(&repository);
+
+    let report = correct(
+        repository.path(),
+        &first,
+        writing(".gitignore", "other.txt\n"),
+    );
+
+    assert_ignored_work_was_reviewed(&report);
+}
+
+#[test]
+fn a_file_that_a_second_correction_stops_ignoring_is_reviewed() {
+    let repository = new_repository();
+    let first = rejected_run_that_ignores_its_work(&repository);
+    let second = correct(repository.path(), &first, writing("b.txt", "correction\n"));
+    assert_eq!(second.outcome, RunOutcome::Approved(work_only_named()));
+
+    let third = correct(
+        repository.path(),
+        &second,
+        writing(".gitignore", "other.txt\n"),
+    );
+
+    assert_ignored_work_was_reviewed(&third);
+}
+
+/// The reviewer never gets the text, whoever wrote the ignore rule and whenever it goes away.
+#[test]
+fn an_ignored_file_that_the_user_created_between_the_runs_is_only_named() {
+    let only_named = || {
+        RunOutcome::Approved(not_shown(&[
+            ("notes.txt", NotShownReason::Ignored),
+            ("private", NotShownReason::Ignored),
+        ]))
+    };
+    let repository = new_repository();
+    let first = run(repository.path(), settings_for(1, 1), |call| {
+        match call.role {
+            "implementer-1" => {
+                call.write(".gitignore", "notes.txt\n");
+                Ok("done".to_owned())
+            }
+            "reviewer-1" => Ok(REJECTION.to_owned()),
+            _ => succeed(call),
+        }
+    });
+    repository.write("notes.txt", "of the user\n");
+    repository.write("private/diary.txt", "of the user\n");
+    repository.write(".gitignore", "notes.txt\nprivate/\n");
+
+    let still_ignored = correct(repository.path(), &first, writing("b.txt", "correction\n"));
+    let not_ignored = correct(
+        repository.path(),
+        &still_ignored,
+        writing(".gitignore", "other.txt\n"),
+    );
+    // As if the first correction was the one that changed the rules.
+    let not_ignored_at_once = {
+        repository.write(".gitignore", "notes.txt\nprivate/\n");
+        correct(
+            repository.path(),
+            &first,
+            writing(".gitignore", "other.txt\n"),
+        )
+    };
+
+    for report in [&still_ignored, &not_ignored, &not_ignored_at_once] {
+        assert_eq!(report.outcome, only_named());
+        let prompt = &report.task("reviewer-1").prompt;
+        assert!(!prompt.contains("of the user"), "{prompt}");
+        assert!(prompt.contains("notes.txt (ignorado pelo Git)"), "{prompt}");
+    }
+}
+
+/// No snapshot tells who created it, so it counts as a file of the user.
+#[test]
+fn what_a_stopped_run_ignored_is_only_named_when_the_correction_stops_ignoring_it() {
+    let repository = new_repository();
+    let stopped = run(repository.path(), settings_for(1, 1), |call| {
+        if call.role == "implementer-1" {
+            call.write("new.txt", "text of the file\n");
+            call.write(".gitignore", "new.txt\n");
+            call.cancel.cancel();
+        }
+        succeed(call)
+    });
+
+    let report = correct(
+        repository.path(),
+        &stopped,
+        writing(".gitignore", "other.txt\n"),
+    );
+
+    let only_named = not_shown(&[("new.txt", NotShownReason::Ignored)]);
+    assert_eq!(report.outcome, RunOutcome::Approved(only_named));
+}
+
+/// The content that nobody saw is in the commit and in the index, and no longer on the disk.
+fn commit_unseen_content(project: &Path) {
+    let file = project.join("readme.txt");
+    let original = fs::read_to_string(&file).unwrap();
+    fs::write(&file, "unseen\n").unwrap();
+    git_in(project, &["commit", "--quiet", "--all", "--message", "x"]);
+    fs::write(&file, original).unwrap();
+}
+
+/// A correction where this role commits [`commit_unseen_content`], and the implementer may fail then.
+fn correction_with_unseen_content(
+    repository: &TemporaryRepository,
+    role: &'static str,
+    fails: bool,
+) -> Report {
+    let first = rejected_run(repository);
+    correct(repository.path(), &first, move |call| {
+        if call.role == role {
+            commit_unseen_content(&call.task.cwd);
+            if fails {
+                return fail("no more quota");
+            }
+        }
+        succeed(call)
+    })
+}
+
+fn assert_staged_before_correction(report: &Report, file: &str) {
+    assert_eq!(
+        report.outcome,
+        run_failed(RunFailure::StagedBeforeCorrection(vec![file.to_owned()]))
+    );
+    assert_eq!(report.diary.steps, NO_STEPS);
+}
+
+#[test]
+fn staged_content_that_a_run_refused_stays_refused_in_the_next_corrections() {
+    let cases = [
+        ("implementer-1", false),
+        ("implementer-1", true),
+        ("reviewer-1", false),
+    ];
+    for (role, fails) in cases {
+        let repository = new_repository();
+        let refused = correction_with_unseen_content(&repository, role, fails);
+        if !fails {
+            let failure = ReviewFailure::UnreviewedStagedContent(vec!["readme.txt".to_owned()]);
+            assert_eq!(
+                refused.outcome,
+                RunOutcome::ReviewDidNotHappen(failure, in_git(&[GitChange::CurrentCommit]))
+            );
+        }
+
+        let next = correct(
+            repository.path(),
+            &refused,
+            writing("b.txt", "correction\n"),
+        );
+        let after_that = correct(repository.path(), &next, writing("b.txt", "correction\n"));
+
+        assert_staged_before_correction(&next, "readme.txt");
+        assert_staged_before_correction(&after_that, "readme.txt");
+    }
+}
+
+#[test]
+fn the_user_unblocks_a_correction_by_staging_another_content() {
+    let repository = new_repository();
+    let refused = correction_with_unseen_content(&repository, "implementer-1", false);
+    repository.git(&["add", "readme.txt"]);
+
+    let report = correct(
+        repository.path(),
+        &refused,
+        writing("b.txt", "correction\n"),
+    );
+
+    assert_eq!(
+        report.outcome,
+        RunOutcome::Approved(in_git(&[GitChange::CurrentCommit]))
+    );
+}
+
+#[test]
+fn an_agent_cannot_stage_the_refused_content_again() {
+    let repository = new_repository();
+    let refused = correction_with_unseen_content(&repository, "implementer-1", false);
+    repository.git(&["add", "readme.txt"]);
+
+    let report = correct(repository.path(), &refused, |call| {
+        if call.role == "implementer-1" {
+            // The index gets the content of the commit.
+            git_in(&call.task.cwd, &["reset", "--quiet"]);
+        }
+        succeed(call)
+    });
+
+    assert!(
+        matches!(
+            &report.outcome,
+            RunOutcome::ReviewDidNotHappen(ReviewFailure::UnreviewedStagedContent(files), _)
+                if files == &["readme.txt"]
+        ),
+        "{:?}",
+        report.outcome
+    );
+}
+
+#[test]
+fn rejected_work_that_a_correction_takes_out_of_the_commit_but_not_of_the_index_is_refused() {
+    let repository = new_repository();
+    let first = rejected_run(&repository);
+    repository.commit_only("a.txt");
+
+    let report = correct(repository.path(), &first, |call| {
+        if call.role == "implementer-1" {
+            call.write("a.txt", "corrected\n");
+            git_in(&call.task.cwd, &["reset", "--quiet", "--soft", "HEAD~1"]);
+            return Ok("done".to_owned());
+        }
+        succeed(call)
+    });
+
+    let failure = ReviewFailure::UnreviewedStagedContent(vec!["a.txt".to_owned()]);
+    let git_changes = in_git(&[
+        GitChange::CurrentCommit,
+        GitChange::Staged("a.txt".to_owned()),
+    ]);
+    assert_eq!(
+        report.outcome,
+        RunOutcome::ReviewDidNotHappen(failure, git_changes)
+    );
+}
+
+/// Its content was on the disk, so the diff of that run had it.
+#[test]
+fn an_ordinary_commit_of_an_agent_does_not_block_the_corrections() {
+    let repository = new_repository();
+    let first = run(repository.path(), settings_for(1, 1), |call| {
+        match call.role {
+            "implementer-1" => {
+                call.write("a.txt", "first work\n");
+                git_in(&call.task.cwd, &["add", "a.txt"]);
+                git_in(&call.task.cwd, &["commit", "--quiet", "--message", "x"]);
+                Ok("done".to_owned())
+            }
+            "reviewer-1" => Ok(REJECTION.to_owned()),
+            _ => succeed(call),
+        }
+    });
+
+    // The index keeps the first version from here on.
+    let second = correct(repository.path(), &first, writing("a.txt", "corrected\n"));
+    let third = correct(repository.path(), &second, writing("a.txt", "once more\n"));
+
+    let approved_with_the_commit = RunOutcome::Approved(in_git(&[GitChange::CurrentCommit]));
+    assert_eq!(second.outcome, approved_with_the_commit);
+    assert_eq!(third.outcome, approved_with_the_commit);
+    let diff = reviewed_diff(&third);
+    assert!(diff.contains("+once more"), "{diff}");
+}
+
+/// The ignore lists that are not in the project.
+#[test]
+fn a_private_file_that_the_user_excludes_between_the_runs_is_only_named() {
+    for is_global in [false, true] {
+        let repository = new_repository();
+        let lists = TemporaryFolder::new();
+        let first = rejected_run(&repository);
+        repository.write("notes.txt", "of the user\n");
+        if is_global {
+            let list = lists.path().join("ignore");
+            fs::write(&list, "notes.txt\na.txt\n").unwrap();
+            repository.git(&["config", "core.excludesFile", list.to_str().unwrap()]);
+        } else {
+            repository.write(".git/info/exclude", "notes.txt\na.txt\n");
+        }
+
+        let report = correct(repository.path(), &first, writing("b.txt", "correction\n"));
+
+        let prompt = &report.task("reviewer-1").prompt;
+        assert!(!prompt.contains("of the user"), "{prompt}");
+        assert!(prompt.contains("notes.txt (ignorado pelo Git)"), "{prompt}");
+        // The rejected work stays, although the same list has it.
+        let diff = reviewed_diff(&report);
+        assert!(diff.contains("+first work"), "{diff}");
+    }
+}
+
+#[test]
+fn rejected_text_that_becomes_binary_is_refused_until_it_is_text_again() {
+    let repository = new_repository();
+    let first = rejected_run(&repository);
+    let refused =
+        || review_did_not_happen(ReviewFailure::TextBecameBinary(vec!["a.txt".to_owned()]));
+    let without_unreviewed = |outcome: &RunOutcome| match outcome {
+        RunOutcome::ReviewDidNotHappen(failure, _) => review_did_not_happen(failure.clone()),
+        other => other.clone(),
+    };
+
+    let second = correct(
+        repository.path(),
+        &first,
+        writing("a.txt", "first work\n\0"),
+    );
+    let third = correct(repository.path(), &second, writing("b.txt", "correction\n"));
+    let fourth = correct(repository.path(), &third, writing("a.txt", "other bytes\0"));
+    let fifth = correct(repository.path(), &fourth, writing("a.txt", "text again\n"));
+
+    for report in [&second, &third, &fourth] {
+        assert_eq!(without_unreviewed(&report.outcome), refused());
+    }
+    assert_eq!(fifth.outcome, approved());
+    let diff = reviewed_diff(&fifth);
+    assert!(diff.contains("+text again"), "{diff}");
+}
+
+/// Later the disk can have a text again, and the commit would still have what nobody could read.
+#[test]
+fn a_commit_with_text_that_became_binary_stops_the_next_correction() {
+    let repository = new_repository();
+    let first = rejected_run(&repository);
+    let refused = correct(repository.path(), &first, |call| {
+        if call.role == "implementer-1" {
+            call.write("a.txt", "first work\n\0");
+            git_in(&call.task.cwd, &["add", "a.txt"]);
+            git_in(&call.task.cwd, &["commit", "--quiet", "--message", "x"]);
+            return Ok("done".to_owned());
+        }
+        succeed(call)
+    });
+    assert!(
+        matches!(
+            refused.outcome,
+            RunOutcome::ReviewDidNotHappen(ReviewFailure::TextBecameBinary(_), _)
+        ),
+        "{:?}",
+        refused.outcome
+    );
+
+    let report = correct(
+        repository.path(),
+        &refused,
+        writing("a.txt", "text again\n"),
+    );
+
+    assert_staged_before_correction(&report, "a.txt");
+}
+
+#[test]
+fn a_nested_repository_that_the_correction_ignores_is_still_named() {
+    let repository = new_repository();
+    let nested = || not_shown(&[("lib", NotShownReason::NestedRepository)]);
+    let first = run(repository.path(), settings_for(1, 1), |call| {
+        match call.role {
+            "implementer-1" => {
+                fs::create_dir(call.task.cwd.join("lib")).unwrap();
+                call.write("lib/x.txt", "in the other repository\n");
+                git_in(&call.task.cwd, &["init", "--quiet", "lib"]);
+                Ok("done".to_owned())
+            }
+            "reviewer-1" => Ok(REJECTION.to_owned()),
+            _ => succeed(call),
+        }
+    });
+    assert_eq!(first.outcome, RunOutcome::Rejected(nested()));
+
+    let report = correct(repository.path(), &first, writing(".gitignore", "lib/\n"));
+
+    assert_eq!(report.outcome, RunOutcome::Approved(nested()));
+    let diff = reviewed_diff(&report);
+    assert!(diff.contains("+in the other repository"), "{diff}");
+}
+
+/// The program looks inside of the ignored folder because one of its files is tracked.
+#[test]
+fn a_nested_repository_that_the_user_had_in_an_ignored_folder_is_not_named() {
+    let repository = new_repository();
+    repository.write(".gitignore", "vendor/\n");
+    repository.write("vendor/tracked.txt", "of the user\n");
+    repository.commit_everything();
+    repository.git(&["init", "--quiet", "vendor"]);
+
+    let first = rejected_run(&repository);
+    let report = correct(repository.path(), &first, writing("b.txt", "correction\n"));
+
+    assert_eq!(report.outcome, approved());
+}
+
+/// The index is as before the first run, but the next commit would remove the file of the user.
+#[test]
+fn a_file_that_the_correction_takes_out_of_the_index_is_told() {
+    let repository = new_repository();
+    let first = rejected_run(&repository);
+    repository.commit_only("a.txt");
+
+    let report = correct(repository.path(), &first, |call| {
+        if call.role == "implementer-1" {
+            git_in(&call.task.cwd, &["rm", "--quiet", "--cached", "a.txt"]);
+        }
+        succeed(call)
+    });
+
+    let git_changes = in_git(&[
+        GitChange::CurrentCommit,
+        GitChange::Staged("a.txt".to_owned()),
+    ]);
+    assert_eq!(report.outcome, RunOutcome::Approved(git_changes));
+}
+
+/// The first version of `a.txt` is in the commit, and the disk has the second one.
+fn run_that_commits_an_old_version(repository: &TemporaryRepository) -> Report {
+    let report = run(repository.path(), settings_for(1, 1), |call| {
+        if call.role == "implementer-1" {
+            call.write("a.txt", "version 1\n");
+            git_in(&call.task.cwd, &["add", "a.txt"]);
+            git_in(&call.task.cwd, &["commit", "--quiet", "--message", "x"]);
+            call.write("a.txt", "version 2\n");
+            return Ok("done".to_owned());
+        }
+        succeed(call)
+    });
+    assert_unreviewed_staged_content(&report, "a.txt");
+    report
+}
+
+fn assert_unreviewed_staged_content(report: &Report, file: &str) {
+    assert!(
+        matches!(
+            &report.outcome,
+            RunOutcome::ReviewDidNotHappen(ReviewFailure::UnreviewedStagedContent(files), _)
+                if files == &[file]
+        ),
+        "{:?}",
+        report.outcome
+    );
+}
+
+/// What the screens tell the user to do when the refused content is in a commit.
+#[test]
+fn committing_the_version_of_the_disk_frees_a_correction() {
+    let repository = new_repository();
+    let refused = run_that_commits_an_old_version(&repository);
+    let correct_again = || {
+        correct(
+            repository.path(),
+            &refused,
+            writing("b.txt", "correction\n"),
+        )
+    };
+
+    assert_staged_before_correction(&correct_again(), "a.txt");
+    repository.git(&["add", "a.txt"]);
+    assert_staged_before_correction(&correct_again(), "a.txt");
+    repository.git(&["restore", "--staged", "a.txt"]);
+    assert_staged_before_correction(&correct_again(), "a.txt");
+    repository.commit_only("a.txt");
+    let report = correct_again();
+
+    let approved_with_the_commit = RunOutcome::Approved(in_git(&[GitChange::CurrentCommit]));
+    assert_eq!(report.outcome, approved_with_the_commit);
+    let diff = reviewed_diff(&report);
+    assert!(diff.contains("+version 2"), "{diff}");
+}
+
+/// What the screens tell the user to do when the refused content is only staged.
+#[test]
+fn taking_the_refused_content_out_of_the_index_frees_a_correction() {
+    let ways_out: [&[&[&str]]; 2] = [
+        &[&["restore", "--staged", "readme.txt"]],
+        &[
+            &["add", "readme.txt"],
+            &["commit", "--quiet", "--allow-empty", "--message", "x"],
+        ],
+    ];
+    for commands in ways_out {
+        let repository = new_repository();
+        let first = rejected_run(&repository);
+        let refused = correct(repository.path(), &first, |call| {
+            if call.role == "implementer-1" {
+                call.write("readme.txt", "unseen\n");
+                git_in(&call.task.cwd, &["add", "readme.txt"]);
+                call.write("readme.txt", "seen\n");
+            }
+            succeed(call)
+        });
+        assert_unreviewed_staged_content(&refused, "readme.txt");
+        for command in commands {
+            repository.git(command);
+        }
+
+        let report = correct(
+            repository.path(),
+            &refused,
+            writing("b.txt", "correction\n"),
+        );
+
+        assert!(
+            matches!(report.outcome, RunOutcome::Approved(_)),
+            "{:?}",
+            report.outcome
+        );
+        let diff = reviewed_diff(&report);
+        assert!(diff.contains("+seen"), "{diff}");
+    }
+}
+
+#[test]
+fn a_new_order_is_not_stopped_by_what_an_earlier_one_refused() {
+    let repository = new_repository();
+    run_that_commits_an_old_version(&repository);
+
+    let report = run(repository.path(), settings_for(1, 1), succeed);
+
+    assert_eq!(report.outcome, approved());
+}
+
+/// The diff shows the whole content, so nothing is hidden anymore.
+#[test]
+fn refused_content_that_the_user_puts_on_the_disk_is_reviewed() {
+    let repository = new_repository();
+    let refused = run_that_commits_an_old_version(&repository);
+    repository.git(&["checkout", "--quiet", "--", "a.txt"]);
+
+    let report = correct(
+        repository.path(),
+        &refused,
+        writing("b.txt", "correction\n"),
+    );
+
+    let approved_with_the_commit = RunOutcome::Approved(in_git(&[GitChange::CurrentCommit]));
+    assert_eq!(report.outcome, approved_with_the_commit);
+    let diff = reviewed_diff(&report);
+    assert!(diff.contains("+version 1"), "{diff}");
+}
+
+/// The diff would only tell that the binary file changed.
+#[test]
+fn refused_text_in_the_place_of_a_binary_file_stays_refused_on_the_disk() {
+    let repository = new_repository();
+    repository.write("logo.png", "\0image");
+    repository.commit_everything();
+    let refused = run(repository.path(), settings_for(1, 1), |call| {
+        if call.role == "implementer-1" {
+            call.write("logo.png", "unseen\n");
+            git_in(&call.task.cwd, &["add", "logo.png"]);
+            git_in(&call.task.cwd, &["commit", "--quiet", "--message", "x"]);
+            call.write("logo.png", "\0image");
+            call.write("a.txt", "first work\n");
+        }
+        succeed(call)
+    });
+    assert_unreviewed_staged_content(&refused, "logo.png");
+    repository.git(&["checkout", "--quiet", "--", "logo.png"]);
+
+    let report = correct(
+        repository.path(),
+        &refused,
+        writing("b.txt", "correction\n"),
+    );
+
+    assert_staged_before_correction(&report, "logo.png");
+}
+
+/// What the screens tell the user to do when the file has to be binary.
+#[test]
+fn only_a_new_order_accepts_an_image_in_the_place_of_a_text() {
+    let repository = new_repository();
+    let first = rejected_run(&repository);
+    repository.write("a.txt", "\0image");
+    let refused = correct(repository.path(), &first, writing("b.txt", "correction\n"));
+    assert!(
+        matches!(
+            refused.outcome,
+            RunOutcome::ReviewDidNotHappen(ReviewFailure::TextBecameBinary(_), _)
+        ),
+        "{:?}",
+        refused.outcome
+    );
+    repository.commit_only("a.txt");
+    let committed = correct(repository.path(), &refused, writing("b.txt", "again\n"));
+    assert_staged_before_correction(&committed, "a.txt");
+
+    let report = run(
+        repository.path(),
+        settings_for(1, 1),
+        writing("b.txt", "new order\n"),
+    );
+
+    assert_eq!(report.outcome, approved());
+}
+
+#[test]
+fn a_refused_removal_that_the_user_repeats_on_the_disk_is_reviewed() {
+    let repository = new_repository();
+    let refused = run(repository.path(), settings_for(1, 1), |call| {
+        if call.role == "implementer-1" {
+            git_in(&call.task.cwd, &["rm", "--quiet", "--cached", "readme.txt"]);
+            git_in(&call.task.cwd, &["commit", "--quiet", "--message", "x"]);
+        }
+        succeed(call)
+    });
+    assert_unreviewed_staged_content(&refused, "readme.txt");
+    fs::remove_file(repository.path().join("readme.txt")).unwrap();
+
+    let report = correct(
+        repository.path(),
+        &refused,
+        writing("b.txt", "correction\n"),
+    );
+
+    let approved_with_the_commit = RunOutcome::Approved(in_git(&[GitChange::CurrentCommit]));
+    assert_eq!(report.outcome, approved_with_the_commit);
+    let diff = reviewed_diff(&report);
+    assert!(diff.contains("-committed"), "{diff}");
+}
+
+/// The next commit would still have it, and the diff would not.
+#[test]
+fn refused_content_that_leaves_only_the_disk_is_refused_again() {
+    let repository = new_repository();
+    let refused = correction_with_unseen_content(&repository, "implementer-1", false);
+    repository.git(&["checkout", "--quiet", "--", "readme.txt"]);
+
+    let report = correct(
+        repository.path(),
+        &refused,
+        writing("readme.txt", "committed\n"),
+    );
+    let next = correct(repository.path(), &report, writing("b.txt", "correction\n"));
+
+    assert_unreviewed_staged_content(&report, "readme.txt");
+    assert_staged_before_correction(&next, "readme.txt");
+}
+
+/// An empty file has no text that a binary could hide.
+#[test]
+fn an_empty_file_that_becomes_binary_is_only_named() {
+    let repository = new_repository();
+    repository.write("logo.png", "");
+    let write_binary = |call: &Call| {
+        if call.role == "implementer-1" {
+            call.write("logo.png", "\0one");
+            call.write("icon.png", "\0two");
+        }
+    };
+    let named = |files: &[&str]| {
+        let files: Vec<_> = files
+            .iter()
+            .map(|file| (*file, NotShownReason::Binary))
+            .collect();
+        RunOutcome::Approved(not_shown(&files))
+    };
+
+    let in_a_new_order = run(repository.path(), settings_for(1, 1), move |call| {
+        write_binary(call);
+        succeed(call)
+    });
+    repository.write("logo.png", "");
+    fs::remove_file(repository.path().join("icon.png")).unwrap();
+    let first = run(repository.path(), settings_for(1, 1), |call| {
+        match call.role {
+            "implementer-1" => {
+                call.write("icon.png", "");
+                Ok("done".to_owned())
+            }
+            "reviewer-1" => Ok(REJECTION.to_owned()),
+            _ => succeed(call),
+        }
+    });
+    let in_a_correction = correct(repository.path(), &first, move |call| {
+        write_binary(call);
+        succeed(call)
+    });
+
+    assert_eq!(in_a_new_order.outcome, named(&["icon.png", "logo.png"]));
+    assert_eq!(in_a_correction.outcome, named(&["icon.png", "logo.png"]));
+}
+
+/// The first snapshot does not have it either, so only the start of the correction tells.
+#[test]
+fn a_private_file_of_the_user_that_the_correction_deletes_is_named() {
+    let repository = new_repository();
+    let first = rejected_run(&repository);
+    repository.write("notes.txt", "of the user\n");
+    repository.write("server.key", "of the user\n");
+    repository.write(".gitignore", "notes.txt\n");
+
+    let report = correct(repository.path(), &first, |call| {
+        if call.role == "implementer-1" {
+            for file in ["notes.txt", "server.key"] {
+                fs::remove_file(call.task.cwd.join(file)).unwrap();
+            }
+        }
+        succeed(call)
+    });
+
+    let deleted = not_shown(&[
+        ("notes.txt", NotShownReason::Ignored),
+        ("server.key", NotShownReason::SecretFile),
+    ]);
+    assert_eq!(report.outcome, RunOutcome::Approved(deleted));
+}
+
+/// Items that no diff shows, created by the user after the first run.
+const PRIVATE_ITEMS_OF_THE_USER: [&str; 3] = ["notes.txt", "server.key", "tools"];
+
+fn create_private_items(repository: &TemporaryRepository) {
+    repository.write("notes.txt", "of the user\n");
+    repository.write("server.key", "of the user\n");
+    repository.write(".gitignore", "notes.txt\n");
+    repository.git(&["init", "--quiet", "tools"]);
+}
+
+fn private_items_named() -> Unreviewed {
+    not_shown(&[
+        ("notes.txt", NotShownReason::Ignored),
+        ("server.key", NotShownReason::SecretFile),
+        ("tools", NotShownReason::NestedRepository),
+    ])
+}
+
+/// A script whose implementer only deletes these files and folders.
+fn deleting(items: &'static [&'static str]) -> impl Fn(&Call) -> Answer {
+    move |call| {
+        if call.role == "implementer-1" {
+            for item in items {
+                let path = call.task.cwd.join(item);
+                if path.is_dir() {
+                    fs::remove_dir_all(path).unwrap();
+                } else {
+                    fs::remove_file(path).unwrap();
+                }
+            }
+        }
+        succeed(call)
+    }
+}
+
+#[test]
+fn a_private_item_of_the_user_that_a_later_correction_deletes_is_named() {
+    let repository = new_repository();
+    let first = rejected_run(&repository);
+    create_private_items(&repository);
+    let second = correct(repository.path(), &first, |call| match call.role {
+        "reviewer-1" => Ok(REJECTION.to_owned()),
+        _ => succeed(call),
+    });
+    assert_eq!(second.outcome, RunOutcome::Rejected(private_items_named()));
+
+    let third = correct(
+        repository.path(),
+        &second,
+        deleting(&PRIVATE_ITEMS_OF_THE_USER),
+    );
+
+    assert_eq!(third.outcome, RunOutcome::Approved(private_items_named()));
+}
+
+#[test]
+fn a_private_item_of_the_user_is_named_after_a_correction_that_did_not_start() {
+    let repository = new_repository();
+    let first = rejected_run(&repository);
+    create_private_items(&repository);
+    repository.write("readme.txt", "unseen\n");
+    repository.git(&["add", "readme.txt"]);
+    repository.write("readme.txt", "committed\n");
+    let second = correct(repository.path(), &first, succeed);
+    assert_staged_before_correction(&second, "readme.txt");
+    repository.git(&["restore", "--staged", "readme.txt"]);
+
+    let third = correct(
+        repository.path(),
+        &second,
+        deleting(&PRIVATE_ITEMS_OF_THE_USER),
+    );
+
+    assert_eq!(third.outcome, RunOutcome::Approved(private_items_named()));
+}
+
+/// The folder looks the same as before the first run, but its content is gone.
+#[test]
+fn an_ignored_folder_of_the_user_that_a_correction_creates_again_is_named() {
+    let repository = new_repository();
+    repository.write(".gitignore", "private/\n");
+    repository.write("private/diary.txt", "of the user\n");
+    let named = || not_shown(&[("private", NotShownReason::Ignored)]);
+    let first = run(repository.path(), settings_for(1, 1), |call| {
+        match call.role {
+            "implementer-1" => {
+                call.write("a.txt", "first work\n");
+                fs::remove_dir_all(call.task.cwd.join("private")).unwrap();
+                Ok("done".to_owned())
+            }
+            "reviewer-1" => Ok(REJECTION.to_owned()),
+            _ => succeed(call),
+        }
+    });
+    assert_eq!(first.outcome, RunOutcome::Rejected(named()));
+
+    let report = correct(repository.path(), &first, |call| {
+        if call.role == "implementer-1" {
+            fs::create_dir(call.task.cwd.join("private")).unwrap();
+        }
+        succeed(call)
+    });
+
+    assert_eq!(report.outcome, RunOutcome::Approved(named()));
+}
+
+#[test]
+fn hidden_work_of_an_agent_that_a_correction_removes_is_not_named() {
+    let repository = new_repository();
+    let first = run(repository.path(), settings_for(1, 1), |call| {
+        match call.role {
+            "implementer-1" => {
+                call.write("a.txt", "first work\n");
+                call.write(".gitignore", "made.txt\n");
+                call.write("made.txt", "of the agent\n");
+                call.write("made.key", "of the agent\n");
+                Ok("done".to_owned())
+            }
+            "reviewer-1" => Ok(REJECTION.to_owned()),
+            _ => succeed(call),
+        }
+    });
+    let made = not_shown(&[
+        ("made.key", NotShownReason::SecretFile),
+        ("made.txt", NotShownReason::Ignored),
+    ]);
+    assert_eq!(first.outcome, RunOutcome::Rejected(made));
+
+    let report = correct(
+        repository.path(),
+        &first,
+        deleting(&["made.key", "made.txt"]),
+    );
+
+    assert_eq!(report.outcome, approved());
+}
+
+#[test]
+fn a_nested_repository_that_the_correction_removes_is_not_named() {
+    let repository = new_repository();
+    let first = run(repository.path(), settings_for(1, 1), |call| {
+        match call.role {
+            "implementer-1" => {
+                call.write("a.txt", "first work\n");
+                git_in(&call.task.cwd, &["init", "--quiet", "lib"]);
+                Ok("done".to_owned())
+            }
+            "reviewer-1" => Ok(REJECTION.to_owned()),
+            _ => succeed(call),
+        }
+    });
+    let nested = not_shown(&[("lib", NotShownReason::NestedRepository)]);
+    assert_eq!(first.outcome, RunOutcome::Rejected(nested));
+
+    let report = correct(repository.path(), &first, |call| {
+        if call.role == "implementer-1" {
+            fs::remove_dir_all(call.task.cwd.join("lib")).unwrap();
+        }
+        succeed(call)
+    });
+
+    assert_eq!(report.outcome, approved());
+}
+
 /// Locked by the fake implementer while it is alive.
 const IMPLEMENTER_LOCK: &str = "implementer.lock";
 
@@ -2049,6 +3282,7 @@ impl RealAgents {
         };
         let diary = Arc::default();
         start_agents(
+            new_order(REQUEST),
             self.repository.path(),
             settings,
             CancelToken::new(),

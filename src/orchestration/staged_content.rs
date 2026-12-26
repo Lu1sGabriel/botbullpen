@@ -1,27 +1,63 @@
 //! Whether the next commit would have a content that no reviewer saw.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 
 use super::git_command::GitRunner;
 use super::git_state::{GitObject, Staged};
 use super::private_repository::PrivateRepository;
 use super::repository::{name_without_case, texts};
-use super::snapshot_files::SnapshotFile;
+use super::snapshot_files::{EMPTY_FILE_IDS, SnapshotFile};
 use super::{Snapshot, SnapshotError};
 use crate::agents::CancelToken;
-
-/// What `git add --intent-to-add` stages: an empty file that no commit gets (SHA-1 and SHA-256).
-const INTENT_TO_ADD: &[&str] = &[
-    "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
-    "473a0f4c3be8a93681a267e3b1e9a7dcda1185436fe141f7749120a303721813",
-];
 
 /// How the files that Git LFS stages in the place of the real ones start.
 const LFS_POINTER_START: &[u8] = b"version https://git-lfs.github.com/spec/v1\n";
 
 /// A larger object is not a pointer of Git LFS.
 const LARGEST_LFS_POINTER_BYTES: usize = 1024;
+
+/// What the runs refused, by path and object. In the next corrections, the commit that has it does not
+/// make it known: nobody saw it, and only the program knows that.
+#[derive(Debug, Clone, Default)]
+pub(super) struct RefusedContents(HashSet<(String, Option<String>)>);
+
+impl RefusedContents {
+    /// Adds the staged content of these files, which is `None` for one that is out of the index, and the
+    /// files that had text and that no diff can show anymore.
+    pub(super) fn add(&mut self, unreviewed_staged: &[String], now: &Snapshot) {
+        let staged = unreviewed_staged
+            .iter()
+            .map(|path| (path.clone(), staged_id(now, path)));
+        let became_binary = now.text_became_binary.iter().filter_map(|path| {
+            let file = now.files.get(path)?;
+            Some((path.clone(), Some(file.id.clone())))
+        });
+        self.0.extend(staged.chain(became_binary));
+    }
+
+    fn has_staged(&self, path: &str, now: &Snapshot) -> bool {
+        self.0.contains(&(path.to_owned(), staged_id(now, path)))
+    }
+}
+
+fn staged_id(snapshot: &Snapshot, path: &str) -> Option<String> {
+    match snapshot.git.staged(path) {
+        Some(Staged::Object(object)) => Some(object.id.clone()),
+        Some(Staged::Conflict) | None => None,
+    }
+}
+
+/// Where the work of a run comes from.
+#[derive(Clone, Copy)]
+pub(super) struct RunOrigin<'a> {
+    /// From before any agent worked on the request.
+    pub(super) first: &'a Snapshot,
+    /// From before the agents of this run. In a new order it is the first one.
+    pub(super) start: &'a Snapshot,
+    /// `None` in a new order.
+    pub(super) refused: Option<&'a RefusedContents>,
+}
 
 /// The files whose staged content is not what a reviewer saw in the changes from `before` to `after`,
 /// nor what the user had staged or committed when `before` was taken. The next commit would have it.
@@ -40,6 +76,29 @@ pub fn unreviewed_staged_files(
     now: &Snapshot,
     cancel: &CancelToken,
 ) -> Result<Vec<String>, SnapshotError> {
+    let origin = RunOrigin {
+        first: before,
+        start: before,
+        refused: None,
+    };
+    unreviewed_staged_files_of_run(origin, after, now, cancel)
+}
+
+/// The same for any run. In a correction, what was committed when it started also counts as known: a
+/// diff had it, or the user committed it. There are two exceptions: what an earlier run refused, unless
+/// the disk has it now and the diff shows it, and what the next commit would bring back because the
+/// current one does not have it anymore.
+pub(super) fn unreviewed_staged_files_of_run(
+    origin: RunOrigin,
+    after: &Snapshot,
+    now: &Snapshot,
+    cancel: &CancelToken,
+) -> Result<Vec<String>, SnapshotError> {
+    let RunOrigin {
+        first: before,
+        start,
+        refused,
+    } = origin;
     let mut unknown = now
         .git
         .staged_since(&before.git)
@@ -52,6 +111,13 @@ pub fn unreviewed_staged_files(
     let runner = GitRunner::new(&before.repository.root, cancel)?;
     // To take a file out of the next commit, git stages the content of the last commit again.
     let committed = committed_objects(before, &runner)?;
+    let committed_at_the_start = committed_objects(start, &runner)?;
+    let is_from_the_commit_of_the_start = |path: &str, object: Option<&GitObject>| {
+        committed_at_the_start.get(path) == object
+            && !now.git.is_uncommitted(path)
+            && (is_shown_by_the_disk(path, before, now)
+                || !refused.is_some_and(|refused| refused.has_staged(path, now)))
+    };
     let files_by_name = [before, after].map(|snapshot| {
         let files = snapshot.files.iter();
         files
@@ -68,13 +134,15 @@ pub fn unreviewed_staged_files(
     for path in unknown {
         let is_known = if let Some(Staged::Object(object)) = now.git.staged(path) {
             committed.get(path) == Some(object)
+                || is_from_the_commit_of_the_start(path, Some(object))
                 || is_reviewed_with_another_case(path, object)
                 || is_pointer_of(object, path, [before, after, now], &runner)?
         } else {
-            // A removal, which changes nothing when the last commit does not have the file.
+            // A removal, which changes nothing when the commit already does not have the file.
             let name = name_without_case(path);
             let [files_before, files_after] = &files_by_name;
             !committed.contains_key(path)
+                || is_from_the_commit_of_the_start(path, None)
                 || files_before.contains_key(&name) && !files_after.contains_key(&name)
         };
         if !is_known {
@@ -93,12 +161,26 @@ fn is_reviewed(path: &str, now: &Snapshot, before: &Snapshot, after: &Snapshot) 
         Some(Staged::Conflict) => true,
         Some(Staged::Object(object)) => {
             let is_new = files.contains(&None);
-            is_new && INTENT_TO_ADD.contains(&object.id.as_str())
+            // What `git add --intent-to-add` stages, and no commit gets.
+            is_new && EMPTY_FILE_IDS.contains(&object.id.as_str())
                 || files.iter().flatten().any(|file| has_content(file, object))
                 || [before, after]
                     .iter()
                     .any(|snapshot| snapshot.hidden.nested_commit(path) == Some(&object.id))
         }
+    }
+}
+
+/// Whether the disk has the staged content, or neither has the file, so the diff since `first` tells
+/// everything about it. A diff shows no text when the file is binary on one of its two sides.
+fn is_shown_by_the_disk(path: &str, first: &Snapshot, now: &Snapshot) -> bool {
+    let was_binary = first.files.get(path).is_some_and(|file| file.is_binary);
+    match (now.git.staged(path), now.files.get(path)) {
+        (Some(Staged::Object(object)), Some(file)) => {
+            !was_binary && !file.is_binary && has_content(file, object)
+        }
+        (None, None) => !now.hidden.contains(path),
+        _ => false,
     }
 }
 

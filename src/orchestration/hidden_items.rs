@@ -82,11 +82,17 @@ pub(super) struct HiddenItems(BTreeMap<String, (NotShownReason, DiskState)>);
 
 impl HiddenItems {
     /// The same items, as they are on disk now. Whoever looks for nested repositories and links finds
-    /// them again: until then a repository is missing, and the diff shows that a link is gone.
-    pub(super) fn read_again(&self, root: &Path) -> Result<Self, SnapshotError> {
+    /// them again: until then a repository is missing, and the diff shows that a link is gone. The same
+    /// goes for what the agents ignored, because without the ignore rule it is a file as the others.
+    pub(super) fn read_again(
+        &self,
+        root: &Path,
+        ignored_by_the_user: &BTreeSet<String>,
+    ) -> Result<Self, SnapshotError> {
         let mut now = Self::default();
         for (path, (reason, _)) in &self.0 {
             match reason {
+                NotShownReason::Ignored if !covers(ignored_by_the_user, path) => {}
                 NotShownReason::NestedRepository => now.add(path, *reason, DiskState::Missing),
                 NotShownReason::Link => {}
                 _ => now.add_from_disk(root, path, *reason)?,
@@ -121,6 +127,18 @@ impl HiddenItems {
             .any(|path| matches!(self.0.get(path), Some((NotShownReason::Ignored, _))))
     }
 
+    pub(super) fn paths(&self) -> impl Iterator<Item = &String> {
+        self.0.keys()
+    }
+
+    /// The items that an ignore rule covers.
+    pub(super) fn ignored(&self) -> impl Iterator<Item = &String> {
+        self.0
+            .iter()
+            .filter(|(_, (reason, _))| *reason == NotShownReason::Ignored)
+            .map(|(path, _)| path)
+    }
+
     /// The commit of a nested repository.
     pub(super) fn nested_commit(&self, path: &str) -> Option<&str> {
         match self.0.get(path) {
@@ -146,6 +164,11 @@ impl HiddenItems {
             })
             .collect()
     }
+}
+
+/// Whether the path or a folder above it is one of the items.
+pub(super) fn covers(items: &BTreeSet<String>, path: &str) -> bool {
+    with_folders_above(path).any(|path| items.contains(path))
 }
 
 /// The path, and then each folder that contains it.

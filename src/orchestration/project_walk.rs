@@ -9,7 +9,7 @@ use std::fs;
 use std::path::Path;
 
 use super::git_command::GitRunner;
-use super::hidden_items::{DiskState, HiddenItems, NotShownReason};
+use super::hidden_items::{DiskState, HiddenItems, NotShownReason, covers};
 use super::private_repository::PrivateRepository;
 use super::repository::{Repository, name_without_case};
 use super::snapshot_files::FileKind;
@@ -70,7 +70,9 @@ impl ProjectWalk<'_> {
     pub(super) fn run(&self) -> Result<FoundFiles, SnapshotError> {
         let mut found = FoundFiles::default();
         if let Some(before) = self.before {
-            found.hidden = before.hidden.read_again(&self.repository.root)?;
+            found.hidden = before
+                .hidden
+                .read_again(&self.repository.root, &before.ignored_by_the_user)?;
         }
         let mut folders = vec![Folder {
             prefix: String::new(),
@@ -122,9 +124,7 @@ impl ProjectWalk<'_> {
                 return Err(SnapshotError::NotReadable { path });
             }
             if entry.file_name().eq_ignore_ascii_case(".git") {
-                if let Some(nested) = prefix.strip_suffix('/')
-                    && *ignored != Ignored::All
-                {
+                if let Some(nested) = prefix.strip_suffix('/') {
                     let commit = self.commit_of_nested(prefix)?;
                     let state = DiskState::Repository(commit);
                     hidden.add(nested, NotShownReason::NestedRepository, state);
@@ -225,11 +225,11 @@ impl ProjectWalk<'_> {
         Ok(None)
     }
 
-    /// What was ignored in the snapshot before belongs to the user, also when an agent changes the rules
-    /// or uses `git add --force`.
+    /// What the user had ignored stays out, also when an agent changes the rules or uses
+    /// `git add --force`.
     fn was_ignored(&self, path: &str) -> bool {
         self.before
-            .is_some_and(|before| before.hidden.ignores(path))
+            .is_some_and(|before| covers(&before.ignored_by_the_user, path))
     }
 
     /// Whether the file, or the submodule, is in the snapshot although an ignore rule covers it: it is

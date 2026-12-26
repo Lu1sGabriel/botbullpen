@@ -4,7 +4,8 @@
 A sequência fixa do programa (orquestrar, implementar, revisar) e o que o usuário configura nela.
 
 ## O que faz
-- `sequence.rs`: `run_sequence`, a execução inteira. A ordem é: conferir escolhas, pedido, caminho e Git,
+- `sequence.rs`: `run_sequence`, a execução inteira de uma ordem (`WorkOrder`): um pedido novo ou a correção
+  de um trabalho que já está no projeto. A ordem dos passos é: conferir escolhas, pedido, caminho e Git,
   criar a pasta do registro, primeira foto, orquestrador, implementadores um por vez, segunda foto, diff,
   revisores em paralelo, terceira foto, resultado. Também define os eventos (`RunEvent`) e o que a execução
   devolve à tela (`RunReport`): o resultado (`RunOutcome`), as provas (`Evidence`) e de onde uma correção
@@ -12,8 +13,8 @@ A sequência fixa do programa (orquestrar, implementar, revisar) e o que o usuá
 - `prompts.rs`: o texto que cada papel recebe, em pt-BR. Começa com as instruções escolhidas pelo
   usuário; as frases fixas são do programa.
 - `run_record.rs`: as provas de cada execução, em `.botbullpen/runs/<segundos-unix>/` no projeto:
-  `request.txt`, `plan.md`, `changes.diff`, `review-<n>.md` (a partir de 1) e `verdict.txt`. Também
-  segura a trava do projeto, `.botbullpen/lock`.
+  `request.txt`, `plan.md`, `changes.diff`, `review-<n>.md` (a partir de 1) e `verdict.txt`. Em uma correção,
+  `request.txt` tem o pedido original e `correction.txt` o que deve mudar. Também segura a trava do projeto, `.botbullpen/lock`.
 - `settings.rs`: agente, modelo e instruções de cada papel, o modo automático ou manual, e se os
   implementadores usam os servidores MCP do usuário (desligado por padrão). O padrão é Claude orquestra e
   implementa e Gemini revisa. As instruções padrão vão para os agentes em pt-BR.
@@ -32,7 +33,8 @@ A sequência fixa do programa (orquestrar, implementar, revisar) e o que o usuá
 - `repository.rs`: o repositório do usuário, de onde só saem listas: raiz, regras de ignorados,
   referências e configurações.
 - `git_state.rs`: o que mudou no Git (`GitChange`): commit, referências, índice, configurações e hooks.
-- `staged_content.rs`: `unreviewed_staged_files`, o que iria para o próximo commit sem ninguém ter visto.
+- `staged_content.rs`: `unreviewed_staged_files` (e `unreviewed_staged_files_of_run`, que conta também o
+  commit do começo de uma correção), o que iria para o próximo commit sem ninguém ter visto.
 - `snapshot_changes.rs`: `changes_between`, o diff e o que ele não mostra.
 - `git_command.rs`: como todo `git` deste módulo roda: opções fixas, sem janela, encerrado no
   cancelamento. O `git` usado nunca vem do repositório do projeto (`GitNotFound` se só houver esse), com a
@@ -99,8 +101,71 @@ Quem garante a ordem dos papéis é o programa, não a memória de um agente.
 - `Evidence` tem o plano, o diff, as respostas dos implementadores e as revisões até onde a execução chegou,
   também quando ela falha ou é cancelada. Vem da memória, nunca da pasta do registro, onde os agentes podem
   escrever: a tela não deve ler o registro para mostrar as provas.
-- `Baseline` existe sempre que houve uma foto: a primeira e a mais recente da execução. Enquanto alguém
-  guarda uma, os arquivos dessas fotos continuam na pasta temporária do sistema.
+- `Baseline` existe sempre que houve uma foto: a de antes do primeiro pedido e a mais recente. O relatório de
+  uma correção sempre tem uma, mesmo que ela não comece, para o usuário poder tentar de novo. Enquanto
+  alguém guarda uma, os arquivos dessas fotos continuam na pasta temporária do sistema.
+- Uma correção é revista desde o primeiro pedido: o diff, `not_shown`, `git_changes` e as instruções para
+  agentes que mudaram partem sempre da primeira foto. O revisor recebe de novo todo o texto que está no
+  disco, também o reprovado e o que o usuário editou entre as execuções. O que só está em um commit não entra
+  no diff: `git_changes` avisa que há um commit (`CurrentCommit`), sem dizer o conteúdo. `git_changes` conta
+  também desde o começo da correção: ela pode desfazer um commit do usuário, e aí nada seria diferente da
+  primeira foto. Por isso, desfazer uma mudança no Git também é avisado.
+- As fotos formam uma corrente: a do começo de uma correção vem depois da mais recente da execução anterior,
+  porque um arquivo que passou a ser ignorado só continua no diff se a foto anterior o tinha.
+- Uma correção não roda nenhum agente se a `Baseline` for de outro projeto (outra raiz ou outra subpasta:
+  `BaselineOfAnotherProject`, sem registro), ou se houver no índice um conteúdo que não vem de antes do
+  primeiro pedido nem de um commit (`StagedBeforeCorrection`): o próximo commit levaria o trabalho reprovado.
+- O que está no commit do começo de uma correção conta como conhecido, porque estava no diff de uma execução
+  ou porque o usuário fez o commit. Há duas exceções: o que uma execução recusou, e o que o próximo commit
+  traria de volta porque o atual já não tem.
+- O que uma execução recusou no índice (`UnreviewedStagedContent`), ou por ter virado binário
+  (`TextBecameBinary`), vai na `Baseline` (`RefusedContents`: caminho e objeto), também quando um
+  implementador falha. Enquanto o índice tiver esse conteúdo, a próxima correção não começa
+  (`StagedBeforeCorrection`), a não ser que ele esteja no commit e o disco tenha o mesmo texto (ou também não
+  tenha o arquivo): aí o diff mostra tudo. Se ele sair só do disco durante a correção, é recusado de novo.
+  Essa exceção não vale para um arquivo binário, nem para um que era binário na primeira foto.
+- Como o usuário libera uma correção recusada por `StagedBeforeCorrection` (a tela tem de dizer os casos):
+  - o conteúdo só está preparado: tirar do índice (`git restore --staged`) ou fazer o commit da versão do disco;
+    em um repositório sem nenhum commit, esse comando falha, e a saída é um pedido novo;
+  - o conteúdo já está em um commit: fazer outro commit, com a versão certa do arquivo. Só `git add` não
+    basta (o novo conteúdo só está preparado), e `git restore --staged` traz de volta o que está no commit;
+  - o arquivo certo é binário, como uma imagem: fazer um pedido novo (ver o limite abaixo). O texto de
+    `TextBecameBinary` também tem de dizer isso;
+  - em todos os casos, um pedido novo também sai: ele parte do projeto como está, e o que já foi feito conta
+    como do usuário, sem revisão.
+- Um arquivo que tinha texto em qualquer foto da corrente e virou binário é recusado enquanto for binário
+  (`text_became_binary`), mesmo que não existisse na primeira foto. Um arquivo vazio não conta como texto:
+  não há o que esconder.
+- Limite: um binário de verdade posto no lugar de um arquivo com um texto provisório é recusado em toda
+  correção. A saída é fazer um pedido novo.
+- Limite: se o usuário aceita que um agente tirou um arquivo do Git e quer continuar com ele no disco, sem ser
+  rastreado, a correção não começa, porque o diff não mostra a remoção. A saída é fazer um pedido novo.
+- Limite: uma mudança que uma correção fez no índice, e que o deixou como na primeira foto, só é avisada
+  naquela correção. O próximo commit ainda a leva: nem a correção seguinte nem um pedido novo avisam.
+- Limite: um commit feito por um agente em uma execução parada, ou que terminou antes da foto de depois do
+  trabalho (o orquestrador falhou, por exemplo), conta como do usuário. A correção só avisa `CurrentCommit`.
+- Limite: um arquivo binário que uma execução commitou e a correção tirou só do disco deixa de ser listado pelo
+  nome, e continua no commit. Só `CurrentCommit` avisa.
+- Limite: um arquivo que uma correção apagou ou esvaziou, e que outra criou de novo, já binário, conta como um
+  binário novo: é listado pelo nome, não recusado (se não tinha texto na primeira foto).
+- `not_shown` parte da primeira foto e conta também, desde o começo da correção, os itens escondidos do usuário
+  (`hidden_items_of_the_user`): os que existiam na primeira foto ou mudaram entre duas execuções. Assim, um
+  arquivo ignorado que o usuário criou entre as execuções é avisado na correção que o apaga, fora os limites
+  abaixo. O que um agente criou e a correção tirou, como um repositório aninhado, não é avisado.
+- Limite: a correção não avisa que apagou: um arquivo que um agente criou e ignorou e que o usuário editou entre
+  as execuções; o que o usuário pôs em uma pasta que um agente criou e ignorou; e um arquivo comum, não
+  ignorado, que o usuário criou entre as execuções, porque ele não está nem na primeira foto nem no fim.
+- De quem é um item ignorado (`ignored_by_the_user`): o que já estava ignorado na primeira foto, ou passou a
+  estar entre duas execuções, é do usuário, e só o nome dele é contado, mesmo que um agente o tire do
+  `.gitignore`. O que passou a ser ignorado durante uma execução é trabalho dos agentes: quando deixa de ser
+  ignorado, o texto entra no diff. Arquivos de segredo ficam sempre de fora, pelo nome.
+- Limite: depois de uma execução parada, ou em que a foto de depois do trabalho falhou, a foto mais recente é a
+  de antes do trabalho dela. O que ela criou e ignorou conta como do usuário: a correção só diz o nome.
+  O que ela apagou parece apagado pelo usuário: a correção não avisa.
+- Limite: de uma pasta ignorada só se guarda o nome dela. O que o usuário puser, entre as execuções, em uma
+  pasta que um agente criou e ignorou entra no diff se a correção deixar de ignorar a pasta. E, se o usuário
+  ampliar entre as execuções uma regra que cobria só o arquivo de um agente (de `made/x.txt` para `made/`), a
+  pasta passa a contar como do usuário, e o arquivo do agente só é avisado por ela.
 - O registro nunca segue um link (link simbólico ou junção do Windows): `.botbullpen`, `runs` e a pasta da
   execução têm de ser pastas de verdade, conferidas na criação e antes de cada gravação. Um repositório
   clonado pode trazer um link, e um agente pode criar um. No começo, isso impede a execução sem rodar
@@ -135,8 +200,9 @@ mudança. Por isso:
 - Um arquivo é binário pelo conteúdo (um byte nulo no começo, como no Git) ou por passar de 16 MB. O conteúdo
   dos grandes não é guardado, só o nome do objeto.
 - Do que é ignorado, vale a regra da primeira foto: o que já estava na foto continua nela, mesmo que passe a
-  ser ignorado, e o que estava ignorado é do usuário e nunca entra. `info/exclude` e a lista global são lidos
-  uma vez, no começo. Um `.gitignore` do projeto vale como está em cada foto: o que um agente esconder nele
+  ser ignorado, e o que estava ignorado é do usuário e nunca entra (em uma correção, também o que ele passou a
+  ignorar antes dela). `info/exclude` e a lista global são lidos
+  uma vez, no começo de cada execução. Um `.gitignore` do projeto vale como está em cada foto: o que um agente esconder nele
   aparece em `not_shown`. Uma pasta ou um link que estava ignorado e que nenhuma regra cobre mais
   fica sempre em `not_shown`: o próximo `git add` pode levar o que há ali, e ninguém sabe o que mudou dentro.
 - No Windows e no macOS, os nomes do índice são comparados com os do disco sem olhar maiúsculas: o Git guarda

@@ -39,6 +39,12 @@ impl FileKind {
     }
 }
 
+/// The object of an empty file (SHA-1 and SHA-256).
+pub(super) const EMPTY_FILE_IDS: &[&str] = &[
+    "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+    "473a0f4c3be8a93681a267e3b1e9a7dcda1185436fe141f7749120a303721813",
+];
+
 /// A file of a snapshot.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct SnapshotFile {
@@ -50,6 +56,13 @@ pub(super) struct SnapshotFile {
     /// Some lines end in CRLF and others in LF.
     pub(super) has_mixed_lines: bool,
     pub(super) is_binary: bool,
+}
+
+impl SnapshotFile {
+    /// Whether it has a text that a binary file could hide. An empty file has none.
+    pub(super) fn has_text(&self) -> bool {
+        !self.is_binary && !EMPTY_FILE_IDS.contains(&self.id.as_str())
+    }
 }
 
 /// By the path from the root, with `/`.

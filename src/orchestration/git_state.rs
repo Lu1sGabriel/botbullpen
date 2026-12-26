@@ -151,6 +151,11 @@ impl GitState {
         different_keys(&before.staged, &self.staged)
     }
 
+    /// Whether the next commit would change the file.
+    pub(super) fn is_uncommitted(&self, path: &str) -> bool {
+        self.uncommitted.contains(path)
+    }
+
     pub(super) fn tracked_files(&self) -> impl Iterator<Item = &str> {
         self.staged.keys().map(String::as_str)
     }

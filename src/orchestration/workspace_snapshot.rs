@@ -15,7 +15,7 @@ use super::private_repository::PrivateRepository;
 use super::project_walk::ProjectWalk;
 use super::repository::{IgnoreLists, Repository, name_without_case};
 use super::run_record::RECORDS_FOLDER;
-use super::snapshot_files::{SnapshotFiles, store_files};
+use super::snapshot_files::{SnapshotFile, SnapshotFiles, store_files};
 use super::temporary_folder::{TemporaryFolder, remove_abandoned_folders};
 use crate::agents::CancelToken;
 
@@ -28,9 +28,18 @@ pub struct Snapshot {
     /// The files, with Unix line endings.
     pub(super) tree_id: String,
     pub(super) files: SnapshotFiles,
-    /// What the tree does not have. An item stays here in the next snapshots, also when an agent
-    /// changes the ignore rules: what was ignored belongs to the user.
+    /// What the tree does not have.
     pub(super) hidden: HiddenItems,
+    /// The items that were already ignored in the first snapshot, or that became ignored between two
+    /// runs. They stay hidden in the next snapshots, also when an agent changes the ignore rules. What
+    /// became ignored during a run is not here: it is work of the agents.
+    pub(super) ignored_by_the_user: BTreeSet<String>,
+    /// The hidden items that existed in the first snapshot, or that changed between two runs. A correction
+    /// tells what it did to them, also when nothing is different from the first snapshot.
+    hidden_items_of_the_user: BTreeSet<String>,
+    /// The binary files that had text in a snapshot before this one. They stay here while they are
+    /// binary, so a correction cannot approve what the run before refused.
+    pub(super) text_became_binary: BTreeSet<String>,
     pub(super) git: GitState,
     /// Where the content of the files is, in the format of git.
     pub(super) packs: Vec<PathBuf>,
@@ -39,9 +48,20 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
+    /// Whether it is of the project that `repository` was found for.
+    pub(super) fn is_of(&self, repository: &Repository) -> bool {
+        self.repository.root == repository.root
+            && self.repository.project_prefix == repository.project_prefix
+    }
+
     /// Whether nothing changed between them, except what no snapshot has.
     pub(super) fn has_the_same_files(&self, other: &Self) -> bool {
         self.files == other.files
+    }
+
+    fn had_text(&self, path: &str) -> bool {
+        self.files.get(path).is_some_and(SnapshotFile::has_text)
+            || self.text_became_binary.contains(path)
     }
 
     /// The paths of the files whose content is not the one of `before`, also the new and the removed
@@ -66,6 +86,13 @@ impl Snapshot {
     #[must_use]
     pub fn hidden_changes_since(&self, before: &Self) -> BTreeSet<NotShown> {
         self.hidden.changes_since(&before.hidden)
+    }
+
+    /// The same, only for the items of the user.
+    pub(super) fn hidden_changes_of_the_user_since(&self, before: &Self) -> BTreeSet<NotShown> {
+        let mut changes = self.hidden_changes_since(before);
+        changes.retain(|item| self.hidden_items_of_the_user.contains(&item.path));
+        changes
     }
 
     /// What moved in Git since `before`.
@@ -119,11 +146,14 @@ impl SnapshotError {
     }
 }
 
-/// Checks that `project` is in a Git repository, without reading its files. Before that, it deletes
-/// what the runs that were killed left in the temp directory.
-pub(super) fn check_repository(project: &Path, cancel: &CancelToken) -> Result<(), SnapshotError> {
+/// Finds the Git repository of `project`, without reading its files. Before that, it deletes what the
+/// runs that were killed left in the temp directory.
+pub(super) fn find_repository(
+    project: &Path,
+    cancel: &CancelToken,
+) -> Result<Repository, SnapshotError> {
     remove_abandoned_folders();
-    Repository::find(project, &GitRunner::new(project, cancel)?).map(drop)
+    Repository::find(project, &GitRunner::new(project, cancel)?)
 }
 
 /// Records the current content of the whole repository that contains `project`, before the agents work.
@@ -160,6 +190,31 @@ pub fn take_snapshot_since(
     )
 }
 
+/// The snapshot at the start of a correction. What became ignored since `last`, the most recent one of
+/// the run before, belongs to the user, and so does each hidden item that changed: no agent was working.
+/// For the same reason, the ignore rules outside of the project are read again.
+///
+/// # Errors
+///
+/// As in [`take_snapshot_since`].
+pub(super) fn take_snapshot_between_runs(
+    last: &Snapshot,
+    cancel: &CancelToken,
+) -> Result<Snapshot, SnapshotError> {
+    let runner = GitRunner::new(&last.repository.root, cancel)?;
+    let ignore_lists = last.repository.ignore_lists(&runner)?;
+    let mut now = record_project(last.repository.clone(), ignore_lists, Some(last), runner)?;
+    let became_ignored = now
+        .hidden
+        .ignored()
+        .filter(|path| !last.hidden.ignores(path));
+    now.ignored_by_the_user.extend(became_ignored.cloned());
+    let changed = now.hidden_changes_since(last);
+    now.hidden_items_of_the_user
+        .extend(changed.into_iter().map(|item| item.path));
+    Ok(now)
+}
+
 fn record_project(
     repository: Repository,
     ignore_lists: IgnoreLists,
@@ -185,6 +240,19 @@ fn record_project(
         return Err(SnapshotError::ProjectIgnored);
     }
     let (tree_id, files) = store_files(&found.files, &repository.root, &private, &runner)?;
+    let ignored_by_the_user = before.map_or_else(
+        || found.hidden.ignored().cloned().collect(),
+        |before| before.ignored_by_the_user.clone(),
+    );
+    let hidden_items_of_the_user = before.map_or_else(
+        || found.hidden.paths().cloned().collect(),
+        |before| before.hidden_items_of_the_user.clone(),
+    );
+    let text_became_binary = files
+        .iter()
+        .filter(|(path, file)| file.is_binary && before.is_some_and(|before| before.had_text(path)))
+        .map(|(path, _)| path.clone())
+        .collect();
     Ok(Snapshot {
         packs: private.packs()?,
         repository,
@@ -192,6 +260,9 @@ fn record_project(
         tree_id,
         files,
         hidden: found.hidden,
+        ignored_by_the_user,
+        hidden_items_of_the_user,
+        text_became_binary,
         git,
         _folder: Arc::new(runner.into_folder()),
     })

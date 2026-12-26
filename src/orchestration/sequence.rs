@@ -13,14 +13,16 @@ use std::time::{Duration, Instant};
 use std::{fmt, io, iter};
 
 use super::prompts::{
-    MAIN_CONVENTION_FILE, QueuePosition, ReviewMaterial, gives_instructions_to_agents,
+    MAIN_CONVENTION_FILE, QueuePosition, Request, ReviewMaterial, gives_instructions_to_agents,
     implementer_prompt, is_convention_file, orchestrator_prompt, reviewer_prompt,
 };
 use super::run_record::{RecordError, RunRecord};
+use super::staged_content::{RefusedContents, RunOrigin, unreviewed_staged_files_of_run};
+use super::workspace_snapshot::{find_repository, take_snapshot_between_runs};
 use super::{
     Changes, GitChange, NotShown, RoleAssignment, RunSettings, SettingsError, Snapshot,
     SnapshotError, Verdict, changes_between, combine_verdicts, parse_verdict, take_snapshot,
-    take_snapshot_since, unreviewed_staged_files, workspace_snapshot::check_repository,
+    take_snapshot_since,
 };
 use crate::agents::{
     Agent, AgentAccess, AgentError, AgentEvent, AgentKind, AgentTask, CancelToken, Delivery,
@@ -78,13 +80,63 @@ pub enum RunEvent {
     Finished(RunOutcome),
 }
 
+/// What a run has to do.
+#[expect(
+    clippy::large_enum_variant,
+    reason = "each run has only one order, so its size does not matter"
+)]
+#[derive(Debug, Clone)]
+pub enum WorkOrder {
+    New {
+        request: String,
+    },
+    /// Changes the work of an earlier run on the same request. The reviewers get all the work since the
+    /// first run, so what was rejected cannot be approved unseen.
+    Correction {
+        /// The first request, also in a second correction.
+        original: String,
+        /// What has to change, usually the reasons of the rejection.
+        criticism: String,
+        /// The one of the report of the run that is corrected. In a second correction, that report
+        /// still has the first snapshot of all.
+        baseline: Baseline,
+    },
+}
+
+impl WorkOrder {
+    fn request(&self) -> Request<'_> {
+        match self {
+            Self::New { request } => Request {
+                original: request,
+                correction: None,
+            },
+            Self::Correction {
+                original,
+                criticism,
+                ..
+            } => Request {
+                original,
+                correction: Some(criticism),
+            },
+        }
+    }
+
+    fn baseline(&self) -> Option<&Baseline> {
+        match self {
+            Self::New { .. } => None,
+            Self::Correction { baseline, .. } => Some(baseline),
+        }
+    }
+}
+
 /// What a run gives back: how it ended, and what a screen shows to prove it.
 #[derive(Debug)]
 pub struct RunReport {
     pub outcome: RunOutcome,
-    /// What is known until the run ended, whatever the outcome is.
+    /// What was known when the run ended, whatever the outcome is.
     pub evidence: Evidence,
-    /// It exists whenever a snapshot of the project was taken.
+    /// It exists whenever a snapshot of the project was taken. A correction always has one, because it
+    /// starts with the one of its order: the user can try it again after any outcome.
     pub baseline: Option<Baseline>,
 }
 
@@ -113,16 +165,15 @@ pub struct Review {
 /// What a correction starts from. Its fields are private: only a run makes one.
 ///
 /// The files of its snapshots stay in the temp directory of the system until it is dropped.
-#[expect(
-    dead_code,
-    reason = "a run already fills it, and correction runs, the next step of the plan, will read it"
-)]
 #[derive(Debug, Clone)]
 pub struct Baseline {
-    /// The one from before the agents worked.
+    /// The one from before any agent worked on the request. The diff and the lists start from it.
     first: Snapshot,
-    /// The most recent one of the run.
+    /// The most recent one. The next snapshot comes after it, because a file that is ignored now only
+    /// stays in the diff when the snapshot before had it.
     last: Snapshot,
+    /// What all the runs until now refused, and that a commit does not make known.
+    refused: RefusedContents,
 }
 
 /// How a run ended.
@@ -138,7 +189,7 @@ pub enum RunOutcome {
     NothingChanged(Unreviewed),
     /// The user cancelled before the outcome was known.
     Stopped,
-    /// The second value is empty when no implementer worked.
+    /// The second value is empty when no implementer worked in this run.
     Failed(RunFailure, Unreviewed),
 }
 
@@ -151,10 +202,17 @@ pub struct Unreviewed {
 
 impl Unreviewed {
     /// `changes` is what the diff between the snapshots of the work cannot show.
-    fn between(before: &Snapshot, now: &Snapshot, changes: &Changes) -> Self {
+    ///
+    /// Git also counts from the start of the run: a correction can take a commit of the user back, and
+    /// then nothing is different from before the first run. For the same reason, a hidden item of the
+    /// user also counts from there.
+    fn since(origin: RunOrigin, now: &Snapshot, changes: &Changes) -> Self {
+        let RunOrigin { first, start, .. } = origin;
+        let hidden =
+            &now.hidden_changes_since(first) | &now.hidden_changes_of_the_user_since(start);
         Self {
-            not_shown: &now.hidden_changes_since(before) | &changes.not_shown,
-            git_changes: now.git_changes_since(before),
+            not_shown: &hidden | &changes.not_shown,
+            git_changes: &now.git_changes_since(first) | &now.git_changes_since(start),
         }
     }
 
@@ -173,11 +231,19 @@ pub enum RunFailure {
     Record(#[from] RecordError),
     #[error(transparent)]
     Snapshot(#[from] SnapshotError),
+    /// Also when what a correction has to change is empty.
     #[error("the request is empty")]
     EmptyRequest,
     /// Each agent would find a relative path from its own folder.
     #[error("the path of the project is not absolute")]
     RelativeProjectPath,
+    /// The run that the order corrects worked in another folder.
+    #[error("the work to correct is in another project")]
+    BaselineOfAnotherProject,
+    /// The files with staged content that comes neither from before the first run nor from a commit, or
+    /// that an earlier run refused. The next commit would have it, whatever the correction does.
+    #[error("content was staged before the correction:\n{}", .0.join("\n"))]
+    StagedBeforeCorrection(Vec<String>),
     /// The prompt of this role has more than [`LARGEST_PROMPT_BYTES`].
     #[error("the prompt of the {0} is too large")]
     PromptTooLarge(Role),
@@ -331,14 +397,15 @@ impl Findings {
                 self.baseline = Some(Baseline {
                     first: snapshot.clone(),
                     last: snapshot.clone(),
+                    refused: RefusedContents::default(),
                 });
             }
         }
     }
 }
 
-/// Runs the whole sequence in `project` and returns how it ended, which is also the last event, with
-/// the evidence.
+/// Runs the whole sequence for `order` in `project` and returns how it ended, which is also the last
+/// event, with the evidence.
 ///
 /// It blocks until every agent has ended, also after a cancel, which can take some seconds. A copy of
 /// the evidence goes to a new folder in `.botbullpen/runs/` of the project.
@@ -351,18 +418,21 @@ impl Findings {
 /// Dropping the receiver is the same as a cancel, noticed at the next event. Every permission request is
 /// denied then.
 pub fn run_sequence(
-    request: &str,
+    order: &WorkOrder,
     project: &Path,
     settings: &RunSettings,
     agents: &dyn Fn(AgentKind) -> Arc<dyn Agent>,
     events: &SyncSender<RunEvent>,
     cancel: &CancelToken,
 ) -> RunReport {
-    let mut findings = Findings::default();
-    let outcome = match open_record(request, project, settings, agents, cancel) {
+    let mut findings = Findings {
+        baseline: order.baseline().cloned(),
+        ..Findings::default()
+    };
+    let outcome = match open_record(order, project, settings, agents, cancel) {
         Ok(record) => {
             let run = Run {
-                request,
+                order,
                 project,
                 settings,
                 events,
@@ -385,20 +455,31 @@ pub fn run_sequence(
 /// The record is the first thing that the program writes in the folder, so a run that cannot start
 /// leaves nothing there.
 fn open_record(
-    request: &str,
+    order: &WorkOrder,
     project: &Path,
     settings: &RunSettings,
     agents: Agents,
     cancel: &CancelToken,
 ) -> Result<RunRecord, StepError> {
     settings.validate()?;
-    if request.trim().is_empty() {
+    let Request {
+        original,
+        correction,
+    } = order.request();
+    let is_empty = |text: &str| text.trim().is_empty();
+    if is_empty(original) || correction.is_some_and(is_empty) {
         return Err(RunFailure::EmptyRequest.into());
     }
     if !project.is_absolute() {
         return Err(RunFailure::RelativeProjectPath.into());
     }
-    check_repository(project, cancel)?;
+    let repository = find_repository(project, cancel)?;
+    if order
+        .baseline()
+        .is_some_and(|baseline| !baseline.first.is_of(&repository))
+    {
+        return Err(RunFailure::BaselineOfAnotherProject.into());
+    }
     check_agents(project, settings, agents)?;
     Ok(RunRecord::create(project)?)
 }
@@ -476,7 +557,7 @@ struct Job {
 
 /// What the steps of one run share.
 struct Run<'a> {
-    request: &'a str,
+    order: &'a WorkOrder,
     project: &'a Path,
     settings: &'a RunSettings,
     events: &'a SyncSender<RunEvent>,
@@ -485,16 +566,33 @@ struct Run<'a> {
 }
 
 impl Run<'_> {
-    /// The first snapshot comes before the orchestrator: being read-only is a rule for the agents,
-    /// and what one of them changes against it must reach the diff.
+    /// The snapshot of the start comes before the orchestrator: being read-only is a rule for the
+    /// agents, and what one of them changes against it must reach the diff.
+    ///
+    /// What changed is always counted from `first`. In a new order it is the snapshot of the start, and
+    /// in a correction the one from before the first run.
     ///
     /// `findings` always has what is known until then, also when a step fails.
     fn execute(&self, agents: Agents, findings: &mut Findings) -> Result<Conclusion, StepError> {
         self.tell(RunEvent::RecordCreated(self.record.folder().to_owned()));
-        self.record.write("request.txt", self.request)?;
-        let before = take_snapshot(self.project, self.cancel)?;
-        findings.keep_snapshot(&before);
-        let conventions = self.convention_files(&before);
+        let request = self.order.request();
+        self.record.write("request.txt", request.original)?;
+        if let Some(correction) = request.correction {
+            self.record.write("correction.txt", correction)?;
+        }
+        let baseline = self.order.baseline();
+        let start = match baseline {
+            None => take_snapshot(self.project, self.cancel)?,
+            Some(baseline) => take_snapshot_between_runs(&baseline.last, self.cancel)?,
+        };
+        findings.keep_snapshot(&start);
+        let origin = RunOrigin {
+            first: baseline.map_or(&start, |baseline| &baseline.first),
+            start: &start,
+            refused: baseline.map(|baseline| &baseline.refused),
+        };
+        self.refuse_content_staged_before_the_start(origin)?;
+        let conventions = self.convention_files(&start);
 
         let plan = self.orchestrate(agents, &conventions)?;
         findings.evidence.plan = Some(plan.clone());
@@ -504,12 +602,11 @@ impl Run<'_> {
         let implemented = self.implement(agents, &plan, &conventions, answers);
         if implemented.is_err() {
             // The failure of the agent tells more than one of here.
-            let _ = self.look_at_the_work(&before, findings);
+            let _ = self.look_at_the_work(origin, findings);
         }
         implemented?;
 
-        let (after, changes) = self.look_at_the_work(&before, findings)?;
-        self.refuse_unreviewed_staged_files(&before, &after, &after)?;
+        let (after, changes) = self.look_at_the_work(origin, findings)?;
         if changes.diff.is_empty() {
             return Ok(Conclusion::NothingChanged);
         }
@@ -527,7 +624,7 @@ impl Run<'_> {
             not_shown: &findings.unreviewed.not_shown,
             git_changes: &findings.unreviewed.git_changes,
             changed_instructions: &after
-                .changed_files_since(&before)
+                .changed_files_since(origin.first)
                 .into_iter()
                 .filter(|path| gives_instructions_to_agents(path))
                 .collect(),
@@ -537,28 +634,29 @@ impl Run<'_> {
         let verdicts = keep_reviews(reviews, &mut findings.evidence.reviews);
 
         let after_review = self.snapshot_since(&after)?;
-        findings.keep_snapshot(&after_review);
-        findings.unreviewed = Unreviewed::between(&before, &after_review, &changes);
-        self.refuse_unreviewed_staged_files(&before, &after, &after_review)?;
+        findings.unreviewed = Unreviewed::since(origin, &after_review, &changes);
+        self.keep_work(origin, &after, &after_review, findings)?;
         combine_reviews(verdicts, !after.has_the_same_files(&after_review))
     }
 
-    /// The second snapshot, and what changed since the first one. The diff is saved here, so the work of
-    /// an implementer that failed also leaves one.
+    /// The snapshot after the start, and what changed since the first one. The diff is saved here, so
+    /// the work of an implementer that failed also leaves one.
     fn look_at_the_work(
         &self,
-        before: &Snapshot,
+        origin: RunOrigin,
         findings: &mut Findings,
     ) -> Result<(Snapshot, Changes), StepError> {
-        let after = self.snapshot_since(before)?;
-        findings.keep_snapshot(&after);
-        findings.unreviewed = Unreviewed::between(before, &after, &Changes::default());
-        let changes = changes_between(before, &after, self.cancel).map_err(not_reviewed)?;
-        findings.unreviewed = Unreviewed::between(before, &after, &changes);
+        let after = self.snapshot_since(origin.start)?;
+        findings.unreviewed = Unreviewed::since(origin, &after, &Changes::default());
+        let kept = self.keep_work(origin, &after, &after, findings);
+        let changes = changes_between(origin.first, &after, self.cancel).map_err(not_reviewed)?;
+        findings.unreviewed = Unreviewed::since(origin, &after, &changes);
         if !changes.diff.is_empty() {
             findings.evidence.diff = Some(changes.diff.clone());
             self.record.write("changes.diff", &changes.diff)?;
         }
+        // The user gets the diff also when the staged content is refused.
+        kept?;
         Ok((after, changes))
     }
 
@@ -581,14 +679,37 @@ impl Run<'_> {
         take_snapshot_since(before, self.cancel).map_err(not_reviewed)
     }
 
-    fn refuse_unreviewed_staged_files(
+    /// Before any agent works, so nothing of the earlier runs counts as reviewed. A new order never has
+    /// such content: its first snapshot is the one of the start.
+    fn refuse_content_staged_before_the_start(&self, origin: RunOrigin) -> Result<(), StepError> {
+        let RunOrigin { first, start, .. } = origin;
+        let files = unreviewed_staged_files_of_run(origin, first, start, self.cancel)?;
+        if files.is_empty() {
+            return Ok(());
+        }
+        Err(RunFailure::StagedBeforeCorrection(files).into())
+    }
+
+    /// Keeps a snapshot of the work for the next correction, always together with what this run refuses
+    /// in it: without that, the next one would take a commit with it for known.
+    ///
+    /// # Errors
+    ///
+    /// [`ReviewFailure::UnreviewedStagedContent`] when the next commit would have a content that is not
+    /// in `reviewed`.
+    fn keep_work(
         &self,
-        before: &Snapshot,
+        origin: RunOrigin,
         reviewed: &Snapshot,
         now: &Snapshot,
+        findings: &mut Findings,
     ) -> Result<(), StepError> {
-        let files =
-            unreviewed_staged_files(before, reviewed, now, self.cancel).map_err(not_reviewed)?;
+        let files = unreviewed_staged_files_of_run(origin, reviewed, now, self.cancel)
+            .map_err(not_reviewed)?;
+        findings.keep_snapshot(now);
+        if let Some(baseline) = &mut findings.baseline {
+            baseline.refused.add(&files, now);
+        }
         if files.is_empty() {
             return Ok(());
         }
@@ -603,7 +724,8 @@ impl Run<'_> {
         conventions: &BTreeSet<String>,
     ) -> Result<String, StepError> {
         let assignment = &self.settings.orchestrator;
-        let prompt = orchestrator_prompt(&assignment.instructions, self.request, conventions)?;
+        let prompt =
+            orchestrator_prompt(&assignment.instructions, self.order.request(), conventions)?;
         let plan = self.run_agent(&Job {
             role: Role::Orchestrator,
             agent: agents(assignment.agent),
@@ -629,7 +751,7 @@ impl Run<'_> {
             let position = QueuePosition { number, total };
             let prompt = implementer_prompt(
                 &assignment.instructions,
-                self.request,
+                self.order.request(),
                 plan,
                 position,
                 conventions,
@@ -652,7 +774,7 @@ impl Run<'_> {
     ) -> Result<Vec<Result<Review, StepError>>, StepError> {
         let mut jobs = Vec::with_capacity(self.settings.reviewers.len());
         for (number, assignment) in (1..).zip(&self.settings.reviewers) {
-            let prompt = reviewer_prompt(&assignment.instructions, self.request, material)?;
+            let prompt = reviewer_prompt(&assignment.instructions, self.order.request(), material)?;
             if prompt.len() > LARGEST_PROMPT_BYTES {
                 return Err(StepError::NotReviewed(ReviewFailure::PromptTooLarge));
             }
