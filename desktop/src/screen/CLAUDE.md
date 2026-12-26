@@ -123,12 +123,16 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - "Permitir" só com o cartão inteiro na área visível daquele quadro (`CardParts::fits_in`). Se não couber (zoom, janela,
   aviso alto), entra o `ShortCard`: quem pede, o que fazer e os botões, com "Negar" funcionando e nada do pedido, porque
   uma parte dele engana. O zoom do teclado continua ligado.
+- Em 1024x640 sem zoom o cartão inteiro sempre cabe, com qualquer equipe, aviso, pedido do usuário e ferramenta. O teste
+  `every_card_is_whole_in_the_smallest_window_without_zoom` percorre as combinações e exige 14 pontos de folga.
+- Durante a execução a barra do pedido tem duas linhas, o resto rola, e "O pedido fica travado" fica no lugar do
+  "Começar". Vale para a execução toda, e não só com um pedido de permissão: assim nada se mexe quando um chega.
 - Enquanto um pedido espera, a faixa de avisos é mais baixa: um agente controla o tamanho de um aviso, e não pode tirar
   o espaço do pedido.
 - A ferramenta e as linhas são pintadas, e `readable` as entrega ao leitor de tela como texto, sem ação. Só as linhas
   visíveis, para 1 MB nunca ir para a árvore. Um programa de acessibilidade pode ler e negar, nunca permitir.
 - O texto do agente fica com a altura que sobra, no mínimo 3 linhas. Um texto novo do programa no cartão tira altura dele:
-  o teste do pior caso em 1024x640 tem de continuar passando.
+  os testes do pior caso em 1024x640 têm de continuar passando.
 - Nunca escreva "Permitido": a resposta foi enviada, e o agente ainda pode dizer que chegou tarde.
 - Uma perda de foco conta mesmo que a janela já esteja em foco de novo no mesmo quadro: sem foco ela pode não
   desenhar nenhum.

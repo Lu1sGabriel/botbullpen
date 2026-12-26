@@ -4,7 +4,7 @@
 use std::sync::mpsc::TryRecvError;
 
 use bevy_egui::egui::accesskit::{Action, ActionRequest, TreeId};
-use bevy_egui::egui::{MouseWheelUnit, Rect, TouchDeviceId, TouchId, TouchPhase, vec2};
+use bevy_egui::egui::{MouseWheelUnit, Rect, TouchDeviceId, TouchId, TouchPhase, pos2, vec2};
 
 use super::*;
 use crate::permission_queue::{LEAST_TIME_ON_SCREEN, WhenToAllow};
@@ -566,12 +566,18 @@ fn a_request_of_one_megabyte_is_whole_and_only_a_part_is_drawn() {
 }
 
 fn with_a_large_team() -> DrawnWindow {
+    running_with(8, "")
+}
+
+/// With so many more of each role than at the start, and more words of the user in the request.
+fn running_with(more_people: usize, more_words: &str) -> DrawnWindow {
     let mut window = TestWindow::new(0);
     window.office().change_reduce_motion(true);
-    for _ in 0..8 {
+    for _ in 0..more_people {
         assert!(window.office().add_reviewer());
         assert!(window.office().add_implementer());
     }
+    window.office().request_mut().unwrap().push_str(more_words);
     window.start();
     DrawnWindow::new(window)
 }
@@ -600,7 +606,8 @@ fn the_buttons_and_the_text_are_always_in_the_window() {
     assert!(window.sees(texts::REQUEST_HAS_CODES));
     assert!(window.sees("Nome comprido"));
     let whole = Rect::from_min_size(Pos2::ZERO, LEAST_WINDOW);
-    let request_bar = window.drawn.place_of(texts::START).unwrap().top();
+    let request_bar = window.drawn.place_of(texts::REQUEST_IS_LOCKED);
+    let request_bar = request_bar.unwrap().top();
     for button in [texts::ALLOW, texts::DENY] {
         let place = window.drawn.place_of(button).unwrap();
         assert!(whole.contains_rect(place) && place.height() > 10.0);
@@ -641,14 +648,23 @@ const PARTS_OF_THE_CARD: [&str; 9] = [
     texts::DENY,
 ];
 
+/// Almost one row of the text of an agent.
+const LEAST_SLACK: f32 = 14.0;
+
 /// The card of [`crowded`] fits, and with a notice it does not.
 const ZOOM_WITHOUT_SPACE_FOR_A_NOTICE: f32 = 1.15;
 
 impl DrawnWindow {
     /// Nobody saw it, and a notice tells that.
-    fn end_a_request_of_another_agent(&mut self) {
-        let gone = self.ask(WHO, "Bash", "x");
+    fn end_a_request_of_another_agent(&mut self, tool: &str) {
+        let gone = self.ask(WHO, tool, "x");
         self.receive(WHO, AgentEvent::PermissionEnded(gone.id));
+    }
+
+    fn dismiss_every_notice(&mut self) {
+        while self.window.office().notice().is_some() {
+            self.window.act(UserAction::DismissNotice);
+        }
     }
 
     fn zoom(&mut self, factor: f32) {
@@ -658,9 +674,17 @@ impl DrawnWindow {
 
     /// The part of the card that is missing or not whole.
     fn cut_part(&self) -> Option<&'static str> {
+        self.cut_part_of(&PARTS_OF_THE_CARD)
+    }
+
+    fn cut_part_of(&self, parts: &[&'static str]) -> Option<&'static str> {
         let tabs = self.drawn.place_of(texts::MESSAGES).unwrap();
-        PARTS_OF_THE_CARD.into_iter().find(|part| {
-            let is_cut = self.drawn.cut_texts.iter().any(|text| text.contains(part));
+        parts.iter().copied().find(|part| {
+            let is_cut = self
+                .drawn
+                .cut_texts
+                .iter()
+                .any(|(text, _)| text.contains(part));
             let place = self.drawn.place_of(part);
             is_cut || place.is_none_or(|place| place.top() < tabs.bottom())
         })
@@ -676,6 +700,78 @@ fn the_most_crowded_card_is_whole_in_the_smallest_window() {
     let allow = window.place_of(texts::ALLOW);
     window.click_at(allow);
     asked.assert_received(Decision::Allow);
+}
+
+/// An agent, or a long request of the user, could otherwise make a request that can only be denied.
+#[test]
+fn every_card_is_whole_in_the_smallest_window_without_zoom() {
+    let long_request = "One more thing to do.\n".repeat(40);
+    let long_name = "mcp__a_server_with_a_name__and_a_tool_with_a_long_name";
+    let who = Role::Reviewer(1);
+    let mut failures = Vec::new();
+    for (people, request) in [
+        (0, ""),
+        (0, long_request.as_str()),
+        (8, ""),
+        (8, &long_request),
+    ] {
+        let mut window = running_with(people, request);
+        // The card has some space left.
+        window.screen.window.y = LEAST_WINDOW.y - LEAST_SLACK;
+        for notice in ["", "Bash", &"tool_of_the_notice_".repeat(60)] {
+            for tool in ["Bash", long_name, &long_name.repeat(3)] {
+                for lines in [2, 3, 60] {
+                    let details = format!("echo \u{202e}{}", "\nline".repeat(lines - 1));
+                    if !notice.is_empty() {
+                        window.end_a_request_of_another_agent(notice);
+                    }
+                    let asked = window.ask(who, tool, &details);
+                    window.show();
+                    let case = format!(
+                        "{people} more, {} letters of request, {} of notice, {} of tool, {lines} lines",
+                        request.len(),
+                        notice.len(),
+                        tool.len()
+                    );
+                    if window.sees("O pedido não cabe") {
+                        failures.push(case);
+                    } else {
+                        let cut = window.cut_part_of(&[
+                            "Revisor 1 pede permissão",
+                            "O Gemini quer usar:",
+                            texts::REQUEST_HAS_CODES,
+                            texts::GEMINI_STOPS_AT_A_DENIAL,
+                            texts::ALLOW,
+                            texts::DENY,
+                        ]);
+                        assert_eq!(cut, None, "{case}");
+                    }
+                    window.receive(who, AgentEvent::PermissionEnded(asked.id));
+                    window.dismiss_every_notice();
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// The bar at the bottom gives its height to the card for the whole run, so nothing moves when an agent asks.
+#[test]
+fn a_long_request_of_the_user_can_still_be_read_during_a_run() {
+    let short = running();
+    let place = short.drawn.place_of(texts::REQUEST_IS_LOCKED).unwrap();
+    let mut long = running_with(0, &"One more thing to do.\n".repeat(40));
+    assert_eq!(long.drawn.place_of(texts::REQUEST_IS_LOCKED), Some(place));
+
+    let _asked = long.ask(WHO, "Bash", "rm a.txt");
+    long.show();
+    assert_eq!(long.drawn.place_of(texts::REQUEST_IS_LOCKED), Some(place));
+    let field = |window: &DrawnWindow| window.drawn.whole_place_of("One more thing").unwrap();
+    let before = field(&long);
+    long.wheel_at(pos2(200.0, place.center().y), -9_000.0);
+    let after = field(&long);
+    assert!(after.top() < before.top());
+    assert!(after.bottom() <= LEAST_WINDOW.y, "{after}");
 }
 
 /// Without the title nobody knows who asks, and without the name of the tool, what for.
@@ -733,7 +829,7 @@ fn a_card_that_stops_fitting_loses_its_time_and_the_click() {
                 window.window.act(UserAction::DismissNotice);
                 window.zoom(ZOOM_WITHOUT_SPACE_FOR_A_NOTICE);
             },
-            DrawnWindow::end_a_request_of_another_agent,
+            |window| window.end_a_request_of_another_agent("Bash"),
             |window| window.window.act(UserAction::DismissNotice),
         ),
         (
@@ -804,7 +900,7 @@ fn the_focus_and_a_click_on_deny_cross_the_two_cards() {
             if to_whole {
                 window.window.act(UserAction::DismissNotice);
             } else {
-                window.end_a_request_of_another_agent();
+                window.end_a_request_of_another_agent("Bash");
             }
             window.show();
             assert_eq!(window.sees("O pedido não cabe"), !to_whole);

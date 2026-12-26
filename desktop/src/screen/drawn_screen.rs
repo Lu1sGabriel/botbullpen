@@ -23,8 +23,8 @@ pub(super) struct DrawnScreen {
 pub(super) struct Drawn {
     /// Each text, with the part of it that can be seen.
     pub(super) texts: Vec<(String, Rect)>,
-    /// The texts of which some part cannot be seen.
-    pub(super) cut_texts: Vec<String>,
+    /// The texts of which some part cannot be seen, with that part.
+    pub(super) cut_texts: Vec<(String, Rect)>,
     /// Each rectangle, such as a button or a panel.
     pub(super) boxes: Vec<Rect>,
     /// Everything that an accessibility tool finds, by its name, or by its words when it is only text.
@@ -148,7 +148,7 @@ impl Drawn {
                 let whole = text.visual_bounding_rect();
                 let area = whole.intersect(visible);
                 if !visible.expand(0.5).contains_rect(whole) {
-                    self.cut_texts.push(text.galley.text().to_owned());
+                    self.cut_texts.push((text.galley.text().to_owned(), whole));
                 }
                 let cut = if text.galley.elided { "…" } else { "" };
                 self.texts
@@ -163,6 +163,12 @@ impl Drawn {
     pub(super) fn node(&self, name: &str) -> Option<(NodeId, &Node)> {
         let found = self.nodes.iter().find(|(label, _, _)| label == name);
         found.map(|(_, id, node)| (*id, node))
+    }
+
+    /// The same, with what cannot be seen of it.
+    pub(super) fn whole_place_of(&self, words: &str) -> Option<Rect> {
+        let found = self.cut_texts.iter().find(|(text, _)| text.contains(words));
+        found.map(|(_, area)| *area).or(self.place_of(words))
     }
 
     /// Where the first text with these words is.

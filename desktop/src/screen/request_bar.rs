@@ -1,8 +1,11 @@
 //! The bar at the bottom: the request and the button that starts the run.
+//!
+//! During a run nothing here can be changed, so the bar is as low as it can be: a permission request needs the height, and
+//! the user may have written a long text. It is low for the whole run, so that nothing moves when an agent asks.
 
 use bevy_egui::egui::{
-    Align, Frame, Id, Layout, Margin, Panel, RichText, ScrollArea, TextBuffer, TextEdit, Ui,
-    WidgetInfo, WidgetType, vec2,
+    Align, Frame, Id, Label, Layout, Margin, Panel, RichText, ScrollArea, TextBuffer, TextEdit,
+    TextStyle, Ui, WidgetInfo, WidgetType, vec2,
 };
 
 use super::UserAction;
@@ -13,6 +16,9 @@ use crate::office_state::{OfficeState, StartRefusal};
 use crate::texts;
 
 const LINES: usize = 2;
+const MARGIN_OF_THE_FIELD: i8 = 8;
+/// For its sentence to have two lines.
+const WIDTH_OF_THE_LOCK: f32 = 150.0;
 /// A longer request scrolls, so that the office always has its space.
 const MOST_HEIGHT: f32 = 132.0;
 
@@ -32,36 +38,56 @@ pub(super) fn request_bar(
         .frame(frame)
         .show_separator_line(false)
         .show(ui, |ui| {
+            let is_running = office.is_running();
             ui.with_layout(Layout::left_to_right(Align::Min), |ui| {
                 // The button has its place before the field, and comes after it, also for the Tab key.
                 let space = ui.spacing().item_spacing.x;
-                let width = ui.available_width() - start(tokens).width(ui).ceil() - 2.0 * space;
+                let beside = if is_running {
+                    WIDTH_OF_THE_LOCK
+                } else {
+                    start(tokens).width(ui).ceil()
+                };
+                let width = ui.available_width() - beside - 2.0 * space;
                 let size = vec2(width, 0.0);
                 ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
                     ui.set_width(width);
                     ui.spacing_mut().item_spacing.y = 4.0;
                     request_field(ui, office, tokens);
-                    what_to_know(ui, office, tokens);
+                    if !is_running {
+                        what_to_know(ui, office, tokens);
+                    }
                 });
                 ui.add_space(space);
-                start_button(ui, office, tokens, actions);
+                if is_running {
+                    // In the place of a button that could do nothing.
+                    let text = RichText::new(texts::REQUEST_IS_LOCKED).small();
+                    ui.add(Label::new(text.color(tokens.ink_muted)).wrap());
+                } else {
+                    start_button(ui, office, tokens, actions);
+                }
             });
         });
     border_of_a_bar(ui.painter(), bar.response.rect, Align::Min, tokens);
 }
 
 fn request_field(ui: &mut Ui, office: &mut OfficeState, tokens: &Tokens) {
-    let field = ScrollArea::vertical()
+    let mut area = ScrollArea::vertical()
         .id_salt("request")
-        .max_height(MOST_HEIGHT)
-        .show(ui, |ui| {
-            if let Some(request) = office.request_mut() {
-                show_request(ui, request, false);
-            } else {
-                // Locked, and it can still be selected and copied.
-                show_request(ui, &mut office.request(), true);
-            }
-        });
+        .max_height(MOST_HEIGHT);
+    if office.is_running() {
+        let row = ui.text_style_height(&TextStyle::Body);
+        #[expect(clippy::cast_precision_loss, reason = "they are two")]
+        let height = LINES as f32 * row + 2.0 * f32::from(MARGIN_OF_THE_FIELD);
+        area = area.max_height(height).min_scrolled_height(height);
+    }
+    let field = area.show(ui, |ui| {
+        if let Some(request) = office.request_mut() {
+            show_request(ui, request, false);
+        } else {
+            // Locked, and it can still be selected and copied.
+            show_request(ui, &mut office.request(), true);
+        }
+    });
     cut_corners(ui.painter(), field.inner_rect, tokens.panel);
 }
 
@@ -76,7 +102,7 @@ fn show_request(ui: &mut Ui, request: &mut dyn TextBuffer, is_locked: bool) {
         .hint_text(texts::REQUEST_HINT)
         .desired_rows(LINES)
         .desired_width(f32::INFINITY)
-        .margin(Margin::symmetric(10, 8));
+        .margin(Margin::symmetric(10, MARGIN_OF_THE_FIELD));
     let response = ui.add(field);
     if is_the_first_time(ui) {
         response.request_focus();
@@ -94,9 +120,7 @@ fn is_the_first_time(ui: &Ui) -> bool {
 fn what_to_know(ui: &mut Ui, office: &OfficeState, tokens: &Tokens) {
     ui.scope(|ui| {
         ui.visuals_mut().override_text_color = Some(tokens.ink_muted);
-        if office.is_running() {
-            ui.label(RichText::new(texts::REQUEST_IS_LOCKED).small());
-        } else if let Some(refusal) = blocking_refusal(office) {
+        if let Some(refusal) = blocking_refusal(office) {
             clean_message(ui, &texts::start_refusal(&refusal), tokens);
         } else if let Some(warning) = office.start_warning() {
             ui.label(warning);
