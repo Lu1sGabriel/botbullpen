@@ -15,6 +15,7 @@
 //! - `--screenshots <folder>`: goes through the screens by itself, saves an image of each one and closes;
 //! - `--panels <folder>`: the same for the panel of a person and the permission requests, and it never allows one;
 //! - `--results <folder>`: the same for the panel of the result and the correction, and it denies every request;
+//! - `--settings <folder>`: the same for the project, the check of the programs and the settings;
 //! - `--film <folder>`: plays a whole run by itself, then a larger team and "Parar tudo", saves 8 images for
 //!   each second and closes;
 //! - `--measure`: tells how many frames were drawn in 60 seconds, and closes.
@@ -84,6 +85,7 @@ struct Options {
     screenshots: Option<PathBuf>,
     panels: Option<PathBuf>,
     results: Option<PathBuf>,
+    settings: Option<PathBuf>,
     film: Option<PathBuf>,
     is_measure: bool,
 }
@@ -122,6 +124,10 @@ impl Options {
                 "--results" => {
                     let folder = arguments.next().ok_or("--results precisa de uma pasta")?;
                     options.results = Some(folder.into());
+                }
+                "--settings" => {
+                    let folder = arguments.next().ok_or("--settings precisa de uma pasta")?;
+                    options.settings = Some(folder.into());
                 }
                 "--size" => {
                     let size = arguments.next().and_then(|size| parse_size(&size));
@@ -192,7 +198,11 @@ fn open_window(options: &Options, project: &DemoProject, agents: AgentFactory) -
         data_folder: Some(project.data_folder().to_owned()),
         settings: LoadedSettings::Found(settings(project, options)),
         agents: AgentSource::Fixed(agents),
-        checks: demo_agents::checks(),
+        checks: if options.settings.is_some() {
+            demo_screenshots::checks()
+        } else {
+            demo_agents::checks()
+        },
     });
     if let Some(size) = options.size {
         app.add_systems(
@@ -226,6 +236,9 @@ fn open_window(options: &Options, project: &DemoProject, agents: AgentFactory) -
     }
     if let Some(folder) = &options.results {
         demo_screenshots::play_results(&mut app, folder.clone());
+    }
+    if let Some(folder) = &options.settings {
+        demo_screenshots::play_settings(&mut app, folder.clone());
     }
     if options.is_measure {
         app.add_systems(Last, count_frames);

@@ -3,8 +3,10 @@
 
 mod panels;
 mod results;
+mod settings;
 
 pub use results::show_the_largest_diff;
+pub use settings::checks;
 
 use std::collections::VecDeque;
 use std::fs::{self, File};
@@ -75,6 +77,18 @@ pub fn play_panels(app: &mut App, folder: PathBuf) {
 pub fn play_results(app: &mut App, folder: PathBuf) {
     play_steps(app, folder, results::steps());
     app.add_systems(Update, results::deny_every_request);
+}
+
+/// The project, the check of the programs and the settings.
+pub fn play_settings(app: &mut App, folder: PathBuf) {
+    play_steps(app, folder, settings::steps());
+    app.add_systems(
+        Update,
+        (
+            results::deny_every_request,
+            settings::forget_the_project.run_if(resource_exists::<settings::ForgetTheProject>),
+        ),
+    );
 }
 
 fn play_steps(app: &mut App, folder: PathBuf, steps: Vec<Step>) {
