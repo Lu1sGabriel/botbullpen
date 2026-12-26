@@ -13,7 +13,7 @@ use serde::Deserialize;
 
 use crate::agents::{
     AgentError, AgentKind, CLAUDE_MINIMUM_VERSION, CancelToken, QuotaWindow,
-    is_claude_older_than_minimum, is_inside_the_project, locate_outside_project, locate_program,
+    is_claude_older_than_minimum, is_inside_the_project, locate_git, locate_program,
     read_claude_usage, read_gemini_usage, read_program_output,
 };
 
@@ -123,7 +123,7 @@ pub fn find_agent_program(
 /// check has no meaning: drop it.
 #[must_use]
 pub fn check_git(project: Option<&Path>, cancel: &CancelToken) -> ProgramCheck {
-    let version = locate_outside_project("git", None, project)
+    let version = locate_git(project)
         .ok_or_else(|| not_found(project))
         .and_then(|program| read_version(&program, cancel));
     match version {
@@ -185,7 +185,8 @@ fn check_gemini(program: &Path, cancel: &CancelToken) -> Result<Vec<QuotaWindow>
     Ok(quota)
 }
 
-fn read_version(program: &Path, cancel: &CancelToken) -> Result<String, AgentError> {
+/// What `--version` says.
+pub(crate) fn read_version(program: &Path, cancel: &CancelToken) -> Result<String, AgentError> {
     let output = read_program_output(program, &["--version"], cancel)?;
     String::from_utf8_lossy(&output)
         .lines()
@@ -194,11 +195,14 @@ fn read_version(program: &Path, cancel: &CancelToken) -> Result<String, AgentErr
         .ok_or_else(|| AgentError::Protocol("the version cannot be read".to_owned()))
 }
 
-/// The version in `2.1.358 (Claude Code)`, `1.6.4` or `git version 2.56.1.windows.2`: alone in the line, or
+/// The version in `2.1.358 (Claude Code)`, `1.6.4`, `codex-cli 0.98.0` or `git version 2.56.1.windows.2`: alone in the line, or
 /// with a remark in parentheses. Any other line may have the version of something else.
 fn version_in_line(line: &str) -> Option<&str> {
     let line = line.trim();
-    let line = line.strip_prefix("git version ").unwrap_or(line);
+    let line = ["git version ", "codex-cli "]
+        .into_iter()
+        .find_map(|name| line.strip_prefix(name))
+        .unwrap_or(line);
     let (word, remark) = line.split_once(' ').unwrap_or((line, ""));
     let is_alone = remark.is_empty() || remark.starts_with('(');
     (is_alone && is_version(word)).then_some(word)
@@ -246,6 +250,7 @@ mod tests {
         for (line, version) in [
             ("2.1.358 (Claude Code)", "2.1.358"),
             ("1.6.4", "1.6.4"),
+            ("codex-cli 0.98.0", "0.98.0"),
             ("  1.7.0-rc.1\r", "1.7.0-rc.1"),
             ("git version 2.56.1.windows.2", "2.56.1.windows.2"),
             ("git version 2.39.5 (Apple Git-154)", "2.39.5"),
