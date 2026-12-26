@@ -50,6 +50,7 @@ pub fn agent_name(kind: AgentKind) -> &'static str {
     match kind {
         AgentKind::Claude => "Claude",
         AgentKind::Gemini => "Gemini",
+        AgentKind::Codex => "Codex",
     }
 }
 
@@ -306,14 +307,23 @@ pub fn agent_error(error: &AgentError) -> Message {
         ),
         AgentError::FolderNotFound => Message::new("a pasta do projeto não existe mais."),
         AgentError::UnsafeProjectFile { path } => Message::quoting(
-            "o projeto tem um arquivo que pode fazer o `agy` rodar comandos sem perguntar.\nTire o \
-             arquivo das pastas do `agy`, ou use o Claude neste papel:",
+            "o projeto tem um arquivo que pode fazer o agente rodar comandos sem perguntar.\nTire o \
+             arquivo do projeto, ou use o Claude neste papel:",
             path.to_string_lossy(),
         ),
         AgentError::ProjectFolderNotReadable { path } => Message::quoting(
-            "não foi possível ler uma pasta onde o `agy` procura arquivos do projeto.\nEla pode ter um \
+            "não foi possível ler uma pasta onde o agente procura arquivos do projeto.\nEla pode ter um \
              que rode comandos. Libere a leitura, ou use o Claude neste papel:",
             path.to_string_lossy(),
+        ),
+        AgentError::UnsafeUserRules { path } => Message::quoting(
+            "o Codex tem regras suas que podem rodar comandos sem perguntar, e este papel é só leitura.\nTire \
+             as regras deste arquivo, ou use o Claude neste papel:",
+            path.to_string_lossy(),
+        ),
+        AgentError::SandboxNotReady => Message::new(
+            "o Codex ainda não tem a proteção (sandbox) do Windows para os comandos que ele roda.\nConfigure a \
+             proteção no próprio Codex.",
         ),
         AgentError::UnsupportedVersion { found, minimum } => {
             let needed = format!(
@@ -416,6 +426,9 @@ mod tests {
                 path: OUTSIDE.into(),
             },
             AgentError::ProjectFolderNotReadable {
+                path: OUTSIDE.into(),
+            },
+            AgentError::UnsafeUserRules {
                 path: OUTSIDE.into(),
             },
             old_version(OUTSIDE),

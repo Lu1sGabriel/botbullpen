@@ -12,6 +12,12 @@ use serde::{Deserialize, Serialize};
 pub enum AgentKind {
     Claude,
     Gemini,
+    Codex,
+}
+
+impl AgentKind {
+    /// Every agent, in the order in which a screen shows them.
+    pub const ALL: [Self; 3] = [Self::Claude, Self::Gemini, Self::Codex];
 }
 
 /// How much the agent may do without a click of the user.
@@ -56,6 +62,13 @@ pub enum AgentError {
     /// [`UnsafeProjectFile`](Self::UnsafeProjectFile), and nobody can tell.
     #[error("a folder of the project cannot be read: {}", path.display())]
     ProjectFolderNotReadable { path: PathBuf },
+    /// The user, or who manages the computer, has rules that may make the agent run a command without a request,
+    /// even in a read-only task.
+    #[error("the rules of the user may run commands without a request: {}", path.display())]
+    UnsafeUserRules { path: PathBuf },
+    /// The agent has no protection for the commands that it runs until the user sets it up.
+    #[error("the sandbox of the agent is not set up")]
+    SandboxNotReady,
     /// `found` is `None` when the agent did not tell its version.
     #[error("the agent must have version {minimum} or newer, and it has {found:?}")]
     UnsupportedVersion {

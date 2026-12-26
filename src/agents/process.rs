@@ -32,8 +32,13 @@ use crate::process_tree::ProcessTree;
 /// The longest line accepted from an agent, with its line break. Nothing above it is kept in memory.
 const LONGEST_LINE_BYTES: usize = 16 * 1024 * 1024;
 
-/// How the messages of `agy` and of Claude start.
-const MESSAGE_STARTS: [&[u8]; 2] = [br#"{"jsonrpc""#, br#"{"type""#];
+/// How the messages of `agy`, of Claude and of Codex start.
+const MESSAGE_STARTS: [&[u8]; 4] = [
+    br#"{"jsonrpc""#,
+    br#"{"type""#,
+    br#"{"id""#,
+    br#"{"method""#,
+];
 
 /// How much of the end of the error output is kept.
 const KEPT_ERROR_BYTES: usize = 2 * 1024;
@@ -54,11 +59,18 @@ const ONE_WAIT: Duration = Duration::from_secs(60);
 
 /// The start of the names of the variables that make an agent believe it runs inside another one, or
 /// inside a program such as Herdr, whose rules would make it open other agents.
-const AGENT_VARIABLE_PREFIXES: &[&str] = &["CLAUDE", "ANTHROPIC", "AI_AGENT", "HERDR"];
+const AGENT_VARIABLE_PREFIXES: &[&str] = &["CLAUDE", "ANTHROPIC", "CODEX", "AI_AGENT", "HERDR"];
 
 /// Kept in spite of their prefix: they only tell where the settings and the login of the user and
-/// Git Bash are, and without them Claude would use another account or not start.
-const KEPT_VARIABLES: &[&str] = &["CLAUDE_CONFIG_DIR", "CLAUDE_CODE_GIT_BASH_PATH"];
+/// Git Bash are, or which certificates the network of a company needs. Without them an agent would use another
+/// account or not start.
+const KEPT_VARIABLES: &[&str] = &[
+    "CLAUDE_CONFIG_DIR",
+    "CLAUDE_CODE_GIT_BASH_PATH",
+    "CODEX_HOME",
+    "CODEX_SQLITE_HOME",
+    "CODEX_CA_CERTIFICATE",
+];
 
 /// A running agent. It ends when the run is cancelled and when this value is dropped.
 ///
@@ -641,7 +653,12 @@ mod tests {
 
     #[test]
     fn a_message_with_other_text_before_it_is_not_ignored() {
-        for message in [r#"{"jsonrpc":"2.0","id":1}"#, r#"{"type":"result"}"#] {
+        for message in [
+            r#"{"jsonrpc":"2.0","id":1}"#,
+            r#"{"type":"result"}"#,
+            r#"{"id":1,"result":{}}"#,
+            r#"{"method":"turn/completed"}"#,
+        ] {
             for line in [
                 format!("a warning{message}\n"),
                 format!("\u{1b}[0m {message}\n"),
@@ -688,19 +705,22 @@ mod tests {
             "MY_CLAUDE",
             "CLAUDE_CONFIG_DIR",
             "Claude_Code_Git_Bash_Path",
+            "CODEX_HOME",
             "CLAUDECODE",
             "Claude_Code_Entrypoint",
             "CLAUDE_CONFIG_DIR_2",
             "ANTHROPIC_API_KEY",
             "anthropic_base_url",
             "AI_AGENT",
+            "CODEX_SANDBOX",
+            "CODEX_THREAD_ID",
             "HERDR_ENV",
         ]
         .map(|name| (name, "value"));
 
         let kept: Vec<_> = without_agent_variables(variables.into_iter()).collect();
 
-        assert_eq!(kept, variables[..4]);
+        assert_eq!(kept, variables[..5]);
     }
 
     #[cfg(windows)]

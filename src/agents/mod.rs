@@ -3,6 +3,7 @@
 mod adapter;
 mod cancel;
 mod claude;
+mod codex;
 mod gemini;
 mod json_text;
 mod locate;
@@ -20,6 +21,7 @@ pub(crate) use claude::{CLAUDE_MINIMUM_VERSION, is_claude_older_than_minimum, re
 pub use claude::{
     ClaudeAgent, ClaudeSignal, claude_arguments, parse_claude_message, parse_claude_usage,
 };
+pub use codex::{CODEX_MINIMUM_VERSION, CodexAgent, CodexTrace};
 pub(crate) use gemini::read_gemini_usage;
 pub use gemini::{GeminiAgent, gemini_mode_id, parse_gemini_usage, permission_result};
 pub use locate::locate_program;
