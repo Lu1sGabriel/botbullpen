@@ -27,7 +27,7 @@ pub(super) struct Person {
     renewal: Option<String>,
     /// The same, for the plate. With it the office also offers to choose another agent:
     /// [`UserAction::ChooseAnotherAgent`].
-    pub(super) renewal_lines: Option<[String; 2]>,
+    pub(super) renewal_lines: Option<Vec<String>>,
     /// The panel shows this person.
     pub(super) is_open: bool,
 }

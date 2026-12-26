@@ -60,8 +60,9 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - A equipe de quem começa (1 + 2) cabe inteira em 1024x640, com menos de 5 pontos de folga. Um teste confere, com as
   barras de verdade.
 - O modelo padrão fica na linha do agente. O que o usuário escolheu tem a própria linha.
-- Com o limite esgotado, o agente sai da placa e dá o lugar à renovação e ao "Trocar". Data, hora e "já passou" nunca são
-  cortados: `texts::renewal_lines` só tem linhas que cabem na placa mais estreita, e um teste mede as letras de verdade.
+- Com o limite esgotado, só o modelo sai da placa: o agente fica ao lado do "Trocar", e a renovação entra acima deles.
+  Nada disso é cortado nem fica a menos de 3 pontos da moldura: `texts::renewal_lines` só tem linhas que cabem na placa
+  mais estreita (com o ano, sem o "até"), e um teste mede as letras de verdade.
 - A coluna inteira (placa e mesa) é o clique e o foco de uma pessoa. Quem anda também recebe clique onde é visto, sem foco.
 - Quem passa a precisar do usuário é trazido para a vista uma vez, e de novo se o espaço mudar. Quem acabou de entrar na
   equipe também, para o usuário ver a sala ser montada. Depois disso a vista é do usuário.

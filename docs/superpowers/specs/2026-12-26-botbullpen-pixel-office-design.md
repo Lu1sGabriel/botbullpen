@@ -33,6 +33,8 @@ Visão isométrica 2:1, pixels nítidos, ampliação só por números inteiros.
 - **Bonecos:** um por papel, com cabelo, pele e roupa diferentes. A cor da roupa diz o papel, junto com a plaquinha
   de nome.
 - **Plaquinha:** nome, agente, modelo e estado, com texto e ícone. É escrita pelo egui, para ter acento e contraste.
+  Exceção: com o limite esgotado, o modelo fica só na dica do mouse e no leitor de tela, e dá o lugar à renovação e ao
+  "Trocar".
   A sala é uma área de clique e de foco do teclado, com nome para leitor de tela.
 
 ### O que cada estado mostra

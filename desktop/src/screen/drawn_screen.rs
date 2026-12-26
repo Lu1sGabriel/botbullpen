@@ -86,7 +86,7 @@ impl DrawnScreen {
 }
 
 impl Drawn {
-    fn of(output: &FullOutput) -> Self {
+    pub(super) fn of(output: &FullOutput) -> Self {
         let mut drawn = Self::default();
         for clipped in &output.shapes {
             drawn.add(&clipped.shape, clipped.clip_rect);
@@ -115,7 +115,9 @@ impl Drawn {
             }
             Shape::Text(text) => {
                 let area = text.visual_bounding_rect().intersect(visible);
-                self.texts.push((text.galley.text().to_owned(), area));
+                let cut = if text.galley.elided { "…" } else { "" };
+                self.texts
+                    .push((format!("{}{cut}", text.galley.text()), area));
             }
             Shape::Rect(rect) => self.boxes.push(rect.rect.intersect(visible)),
             _ => {}

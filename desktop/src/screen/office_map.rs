@@ -144,12 +144,6 @@ impl OfficeMap {
         }
     }
 
-    /// With the smallest pixels, when the texts have the least space.
-    pub(super) fn least_width_of_a_plate(role: Role) -> f32 {
-        let (_, half) = middle_and_half_of_a_column(role);
-        scaled_length(2 * half, PixelSize::LEAST_POINTS)
-    }
-
     /// The same, somewhere else.
     pub(super) fn translate(self, by: Vec2) -> Self {
         Self {

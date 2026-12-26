@@ -21,13 +21,16 @@ use super::office_map::{OfficeMap, PixelSize};
 use super::office_people::{Person, people, person_area};
 use super::pixel_frame::{FRAME_WIDTH, FrameColors, PixelButton, pixel_frame};
 use super::pixel_scene::OfficeView;
-use super::theme::{SMALL_TEXT_SIZE, TEXT_SIZE, Tokens};
+use super::theme::{TEXT_SIZE, Tokens};
 use crate::office_life::{Character, GridPoint, Scene};
 use crate::office_state::{DeskStatus, OfficeState};
 use crate::pixel_art::place_on_the_screen;
 use crate::texts;
 
-const PADDING_OF_A_PLATE: Vec2 = vec2(6.0, 5.0);
+/// At the sides, 3 points inside of the frame.
+const PADDING_OF_A_PLATE: Vec2 = vec2(FRAME_WIDTH + 3.0, 5.0);
+/// Of everything but the name. A little less than the small text of the bars, for the longest state to fit.
+const TEXT_SIZE_OF_A_PLATE: f32 = 13.0;
 const HEIGHT_OF_THE_STATUS: f32 = 20.0;
 const HEIGHT_OF_CHANGE: f32 = 24.0;
 const PADDING_OF_CHANGE: Vec2 = vec2(5.0, 2.0);
@@ -212,12 +215,11 @@ struct Plate {
     height_at_rest: f32,
 }
 
-/// What a plate has below the status while the agent has no usage left: when that ends, and the button to change the
-/// agent. The name of the agent leaves to give them its place.
+/// What a plate has below the status while the agent has no usage left: when that ends, and then the agent beside the
+/// button to change it. Only the model leaves, to the tooltip and the screen reader.
 struct Limit {
-    lines: [Line; 2],
-    /// The second line and the button are on the same row, as they almost always fit.
-    is_beside_the_button: bool,
+    renewal: Vec<Line>,
+    agent: Line,
 }
 
 struct Line {
@@ -229,7 +231,7 @@ struct Line {
 fn small_line(text: &str, color: Color32) -> Line {
     Line {
         text: text.to_owned(),
-        font: FontId::proportional(SMALL_TEXT_SIZE),
+        font: FontId::proportional(TEXT_SIZE_OF_A_PLATE),
         color,
     }
 }
@@ -252,25 +254,16 @@ impl Plate {
                 texts::WITH_DEFAULT_MODEL
             ))]
         };
-        let limit = person.renewal_lines.as_ref().map(|lines| {
-            let lines = lines.each_ref().map(|line| small(line));
-            Limit {
-                is_beside_the_button: fits_beside_the_button(ui, &lines[1], person.role),
-                lines,
-            }
+        let limit = person.renewal_lines.as_ref().map(|lines| Limit {
+            renewal: lines.iter().map(|line| small(line)).collect(),
+            agent: small(person.agent),
         });
 
         let height_of = |line: &Line| ui.fonts_mut(|fonts| fonts.row_height(&line.font));
         let always = 2.0 * PADDING_OF_A_PLATE.y + height_of(&name) + HEIGHT_OF_THE_STATUS;
         let height_at_rest = always + agent.iter().map(height_of).sum::<f32>();
         let height = limit.as_ref().map_or(height_at_rest, |limit| {
-            let [first, second] = limit.lines.each_ref().map(height_of);
-            let second = if limit.is_beside_the_button {
-                0.0
-            } else {
-                second
-            };
-            always + first + second + HEIGHT_OF_CHANGE
+            always + limit.renewal.iter().map(height_of).sum::<f32>() + HEIGHT_OF_CHANGE
         });
         let mut lines = vec![name];
         if limit.is_none() {
@@ -284,12 +277,6 @@ impl Plate {
             height_at_rest: height_at_rest.ceil(),
         }
     }
-}
-
-fn fits_beside_the_button(ui: &Ui, line: &Line, role: Role) -> bool {
-    let space = OfficeMap::least_width_of_a_plate(role) - 2.0 * PADDING_OF_A_PLATE.x;
-    let text = one_line(ui, line, f32::INFINITY).size().x;
-    text + SPACE_BESIDE_CHANGE + change_button_width(ui) <= space
 }
 
 fn change_button_width(ui: &Ui) -> f32 {
@@ -338,8 +325,12 @@ fn plate_and_desk(
     }
     write_status(ui, status, &person.status, tokens);
     if let Some(limit) = &what.limit {
-        let below = area.with_min_y(status.bottom());
-        write_limit(ui, limit, below, person.role, tokens, actions);
+        let mut top = status.bottom();
+        for line in &limit.renewal {
+            top = write_line(ui, line, area.with_min_y(top));
+        }
+        let row = area.with_min_y(top);
+        write_agent_to_change(ui, &limit.agent, row, person.role, tokens, actions);
     }
 }
 
@@ -352,28 +343,23 @@ fn write_line(ui: &Ui, line: &Line, area: Rect) -> f32 {
     area.top() + size.y
 }
 
-fn write_limit(
+/// Both together in the middle of the row.
+fn write_agent_to_change(
     ui: &mut Ui,
-    limit: &Limit,
-    area: Rect,
+    agent: &Line,
+    row: Rect,
     role: Role,
     tokens: &Tokens,
     actions: &mut Vec<UserAction>,
 ) {
-    let [first, second] = &limit.lines;
-    let mut row = area.with_min_y(write_line(ui, first, area));
-    if limit.is_beside_the_button {
-        let button = change_button_width(ui);
-        let galley = one_line(ui, second, row.width() - button - SPACE_BESIDE_CHANGE);
-        let width = galley.size().x + SPACE_BESIDE_CHANGE + button;
-        let both = Align2::CENTER_CENTER.anchor_size(row.center(), vec2(width, row.height()));
-        let text = Align2::LEFT_CENTER.anchor_size(both.left_center(), galley.size());
-        ui.painter().galley(text.min, galley, second.color);
-        row = both.with_min_x(both.right() - button);
-    } else {
-        row.min.y = write_line(ui, second, row);
-    }
-    another_agent_button(ui, row, role, tokens, actions);
+    let button = change_button_width(ui);
+    let galley = one_line(ui, agent, row.width() - button - SPACE_BESIDE_CHANGE);
+    let width = galley.size().x + SPACE_BESIDE_CHANGE + button;
+    let both = Align2::CENTER_CENTER.anchor_size(row.center(), vec2(width, row.height()));
+    let text = Align2::LEFT_CENTER.anchor_size(both.left_center(), galley.size());
+    ui.painter().galley(text.min, galley, agent.color);
+    let button = both.with_min_x(both.right() - button);
+    another_agent_button(ui, button, role, tokens, actions);
 }
 
 /// What the frame of a plate tells. The keyboard comes first: without it nobody knows where Enter goes.
@@ -418,7 +404,10 @@ fn write_status(ui: &Ui, area: Rect, status: &DeskStatus, tokens: &Tokens) {
     };
     let galley = one_line(ui, &small_line(&status_text(status), color), area.width());
     let position = Align2::CENTER_CENTER.anchor_size(area.center(), galley.size());
-    ui.painter().galley(position.min, galley, color);
+    // In the middle by what is seen: an icon has more empty space at its left than the text at its right.
+    let left = area.center().x - galley.mesh_bounds.center().x;
+    ui.painter()
+        .galley(pos2(left, position.top()), galley, color);
 }
 
 fn status_text(status: &DeskStatus) -> String {
@@ -469,7 +458,7 @@ fn another_agent_button(
     let explanation = texts::choose_another_agent(role);
     let button = PixelButton::new(texts::CHANGE, tokens)
         .name(&explanation)
-        .text_size(SMALL_TEXT_SIZE)
+        .text_size(TEXT_SIZE_OF_A_PLATE)
         .padding(PADDING_OF_CHANGE)
         .fills(place.size());
     if ui.put(place, button).on_hover_text(&explanation).clicked() {
@@ -545,7 +534,7 @@ mod tests {
     use super::*;
     use crate::office_life::{Moment, OfficeFacts, OfficeLife, Pose};
     use crate::office_state::BridgeEvent;
-    use crate::screen::drawn_screen::DrawnScreen;
+    use crate::screen::drawn_screen::{Drawn, DrawnScreen};
     use crate::screen::request_bar::request_bar;
     use crate::screen::theme::{ActualTheme, fonts, tokens};
     use crate::screen::top_bar::top_bar;
@@ -564,6 +553,7 @@ mod tests {
         size: Vec2,
         requests: Vec<Receiver<Decision>>,
         heights: HashMap<Role, f32>,
+        drawn: Drawn,
         seconds: f64,
         /// Of who walks. It stays still while a test clicks.
         now: Instant,
@@ -604,6 +594,7 @@ mod tests {
                 size,
                 requests: Vec::new(),
                 heights: HashMap::new(),
+                drawn: Drawn::default(),
                 seconds: 0.0,
                 now: Instant::now(),
             };
@@ -635,22 +626,22 @@ mod tests {
             let mut actions = Vec::new();
             let tokens = tokens(ActualTheme::Light, true);
             let mut heights = HashMap::new();
-            self.context
-                .run_ui(input, |ui| {
-                    for person in people(&self.state) {
-                        let plate = Plate::of(ui, person, &tokens);
-                        heights.insert(plate.person.role, plate.height);
-                    }
-                    office(
-                        ui,
-                        &self.state,
-                        &scene,
-                        &tokens,
-                        &mut self.view,
-                        &mut actions,
-                    );
-                })
-                .drop_without_applying_deltas();
+            let output = self.context.run_ui(input, |ui| {
+                for person in people(&self.state) {
+                    let plate = Plate::of(ui, person, &tokens);
+                    heights.insert(plate.person.role, plate.height);
+                }
+                office(
+                    ui,
+                    &self.state,
+                    &scene,
+                    &tokens,
+                    &mut self.view,
+                    &mut actions,
+                );
+            });
+            self.drawn = Drawn::of(&output);
+            output.drop_without_applying_deltas();
             self.heights = heights;
             actions
         }
@@ -852,7 +843,7 @@ mod tests {
                 office.start();
                 let before = office.view.pixel;
                 for role in office.state.roles() {
-                    reach_the_limit(&mut office, role, Some("2027-01-02T14:25:38Z"));
+                    reach_the_limit(&mut office, role, Some("2999-01-02T14:25:38Z"));
                     assert_eq!(office.view.pixel, before, "{role:?} in {size}");
                 }
             }
@@ -867,7 +858,7 @@ mod tests {
             office.start();
             let before = office.map().size;
             for role in office.state.roles().into_iter().skip(1) {
-                reach_the_limit(&mut office, role, Some("2027-01-02T14:25:38Z"));
+                reach_the_limit(&mut office, role, Some("2999-01-02T14:25:38Z"));
                 assert_eq!(office.map().size, before, "{role:?}");
             }
         }
@@ -887,6 +878,49 @@ mod tests {
             let left = ui.available_rect_before_wrap().height();
             assert!(left >= space.y, "{left} of {window}");
         });
+    }
+
+    /// The user has to know which agent ran out, right where another one is chosen.
+    #[test]
+    fn with_a_reached_limit_the_plate_tells_the_agent_and_every_text_is_whole() {
+        const MARGIN: f32 = 3.0;
+        let now = jiff::Timestamp::now();
+        let hours = |hours: i64| (now + jiff::SignedDuration::from_hours(hours)).to_string();
+        for time in [
+            None,
+            Some(hours(2)),
+            Some(hours(-2)),
+            Some("2999-08-28T08:58:00Z".to_owned()),
+            Some("2020-08-28T08:58:00Z".to_owned()),
+        ] {
+            let mut office = TestOffice::new(1, 2, IN_THE_SMALLEST_WINDOW);
+            office.start();
+            for role in office.state.roles() {
+                reach_the_limit(&mut office, role, time.as_deref());
+                let plate = office.map().place_of(role).unwrap().plate;
+                let inside = plate.shrink(FRAME_WIDTH).shrink2(vec2(MARGIN, 0.0));
+                let texts = office.drawn.texts.iter();
+                let texts: Vec<_> = texts.filter(|(_, area)| plate.intersects(*area)).collect();
+                let case = format!("{role:?}, {time:?}: {texts:?} in {inside}");
+
+                let agent = people(&office.state)
+                    .into_iter()
+                    .find(|one| one.role == role);
+                let agent = agent.unwrap().agent;
+                assert!(texts.iter().any(|(text, _)| text == agent), "{case}");
+                assert!(
+                    texts.iter().any(|(text, _)| text == texts::CHANGE),
+                    "{case}"
+                );
+                for (index, (text, area)) in texts.iter().enumerate() {
+                    assert!(!text.ends_with('…'), "{text}: {case}");
+                    assert!(inside.contains_rect(*area), "{text}: {case}");
+                    for (other, its_area) in &texts[..index] {
+                        assert!(!its_area.intersects(*area), "{text}, {other}: {case}");
+                    }
+                }
+            }
+        }
     }
 
     /// Every text of a plate about a limit is whole, with the widths of the real letters, in the narrowest plate.
@@ -926,8 +960,13 @@ mod tests {
                     }
                     let status = DeskStatus::LimitReached { resets_at: None };
                     let status = small_line(&status_text(&status), tokens.plate.ink);
-                    let inside = person.plate.width() - 2.0 * FRAME_WIDTH;
-                    assert!(!one_line(ui, &status, inside).elided, "at {scale}");
+                    assert!(!one_line(ui, &status, width).elided, "at {scale}");
+                    let beside_the_button = width - SPACE_BESIDE_CHANGE - change_button_width(ui);
+                    for agent in ["Claude", "Gemini"] {
+                        let agent = small_line(agent, tokens.plate.ink);
+                        let galley = one_line(ui, &agent, beside_the_button);
+                        assert!(!galley.elided, "{} at {scale}", agent.text);
+                    }
                 }
             }
         });
@@ -942,7 +981,7 @@ mod tests {
             another_agent_button(ui, place, Role::Reviewer(1), tokens, &mut Vec::new());
         });
         let text = drawn.place_of(texts::CHANGE).unwrap();
-        assert!(text.height() < 1.5 * SMALL_TEXT_SIZE, "{text}");
+        assert!(text.height() < 1.5 * TEXT_SIZE_OF_A_PLATE, "{text}");
     }
 
     #[test]

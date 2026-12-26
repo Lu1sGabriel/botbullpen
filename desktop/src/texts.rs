@@ -270,17 +270,19 @@ pub fn renewal_text(time: Option<&ResetTime>, zone: &TimeZone, now: Timestamp) -
     }
 }
 
-/// The same in short lines, for a name plate, below `Limite esgotado`: `até 28/12` and `às 11:25`.
+/// The same in short lines, for a name plate, below `Limite esgotado`. Only one that is over needs a second line, and
+/// with a year there is no space for `até`.
 #[must_use]
-pub fn renewal_lines(time: Option<&ResetTime>, zone: &TimeZone, now: Timestamp) -> [String; 2] {
+pub fn renewal_lines(time: Option<&ResetTime>, zone: &TimeZone, now: Timestamp) -> Vec<String> {
     let Some(renewal) = Renewal::of(time, zone, now) else {
-        return ["renovação".to_owned(), "não informada".to_owned()];
+        return vec!["renovação incerta".to_owned()];
     };
     let Renewal { date, hour, .. } = &renewal;
     match (renewal.is_over, renewal.is_in_another_year) {
-        (false, _) => [format!("até {date}"), format!("às {hour}")],
-        (true, false) => [format!("até {date} às {hour}"), "já passou".to_owned()],
-        (true, true) => [format!("até {date}"), format!("às {hour}, já passou")],
+        (false, false) => vec![format!("até {date} às {hour}")],
+        (false, true) => vec![format!("{date}, {hour}")],
+        (true, false) => vec![format!("até {date} às {hour}"), "já passou".to_owned()],
+        (true, true) => vec![format!("até {date}"), format!("às {hour}, já passou")],
     }
 }
 
@@ -345,17 +347,20 @@ mod tests {
         let zone = TimeZone::get("America/Sao_Paulo").unwrap();
         let lines = |time: Option<&ResetTime>| renewal_lines(time, &zone, NOW.parse().unwrap());
         for (time, expected) in [
-            ("2026-12-28T14:25:38Z", ["até 28/12", "às 11:25"]),
-            ("2027-01-02T14:25:38Z", ["até 02/01/2027", "às 11:25"]),
-            ("2026-01-02T14:25:38Z", ["até 02/01 às 11:25", "já passou"]),
+            ("2026-12-28T14:25:38Z", vec!["até 28/12 às 11:25"]),
+            ("2027-01-02T14:25:38Z", vec!["02/01/2027, 11:25"]),
+            (
+                "2026-01-02T14:25:38Z",
+                vec!["até 02/01 às 11:25", "já passou"],
+            ),
             (
                 "2025-12-31T14:25:38Z",
-                ["até 31/12/2025", "às 11:25, já passou"],
+                vec!["até 31/12/2025", "às 11:25, já passou"],
             ),
         ] {
             assert_eq!(lines(Some(&iso(time))), expected, "{time}");
         }
-        assert_eq!(lines(None), ["renovação", "não informada"]);
+        assert_eq!(lines(None), ["renovação incerta"]);
     }
 
     #[test]
