@@ -237,6 +237,35 @@ fn the_room_opens_when_the_weekly_limit_renews() {
     }
 }
 
+/// The five hours that ended are still at 100 in the last thing that the agent told, and they hold nobody.
+#[test]
+fn a_window_that_already_renewed_does_not_hide_the_weekly_limit() {
+    use Situation::{OutOfUsage, OutOfWeeklyUsage};
+    let office = office_out_of_usage(vec![
+        window(WindowKind::FiveHour, 100, Some(FIVE_HOUR_RENEWAL)),
+        window(WindowKind::Weekly, 100, Some(WEEKLY_RENEWAL)),
+    ]);
+    for (now, expected) in [
+        (NOW, OutOfUsage),
+        (FIVE_HOUR_RENEWAL, OutOfWeeklyUsage),
+        ("2026-12-30T14:59:59Z", OutOfWeeklyUsage),
+        (WEEKLY_RENEWAL, OutOfUsage),
+    ] {
+        let facts = OfficeFacts::of(&office, now.parse().unwrap());
+        assert_eq!(facts.situation_of(IMPLEMENTER), Some(expected), "{now}");
+    }
+}
+
+/// Without its hour, nothing tells that the window of five hours ended.
+#[test]
+fn a_window_without_an_hour_may_still_be_the_one_that_stopped_the_agent() {
+    let office = office_out_of_usage(vec![
+        window(WindowKind::FiveHour, 100, None),
+        window(WindowKind::Weekly, 100, Some(WEEKLY_RENEWAL)),
+    ]);
+    assert_eq!(situation(&office, IMPLEMENTER), Situation::OutOfUsage);
+}
+
 /// The weekly limit that is known came from a check of before, and the run told only the other one.
 #[test]
 fn an_older_weekly_limit_locks_nothing() {

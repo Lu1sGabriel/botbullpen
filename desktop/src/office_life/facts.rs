@@ -1,6 +1,6 @@
 //! What is true about the office: the only thing that the scene may tell.
 
-use botbullpen::agents::{AgentKind, ResetTime, WindowKind};
+use botbullpen::agents::{AgentKind, QuotaWindow, ResetTime, WindowKind};
 use botbullpen::orchestration::{Role, Verdict};
 use jiff::Timestamp;
 
@@ -24,7 +24,8 @@ pub enum Situation {
     Finished,
     Failed,
     Stopped,
-    /// The account has no usage left, for some hours or for a time that is not certain.
+    /// The account has no usage left, and the weekly limit is not certainly the reason: it may be the one of some
+    /// hours, a time that nobody told, or a weekly limit that already renewed without a new run to say so.
     OutOfUsage,
     /// The weekly limit is certainly the one that was reached, and it did not renew yet.
     OutOfWeeklyUsage,
@@ -151,16 +152,23 @@ fn is_reading(office: &OfficeState, role: Role, agent: AgentKind) -> bool {
 
 /// The status of a desk does not tell which limit was reached, only when it renews. It is the weekly one for sure
 /// only when that window is the only one used up, and renews at that same time. The core rounds 99.6% to 100, so
-/// with both at 100 the other one may be what stopped the agent. After the renewal, nothing holds the agent.
+/// with both at 100 the other one may be what stopped the agent. A window that already renewed holds nobody, even
+/// if the last thing that the agent told about it was 100.
 fn is_weekly(office: &OfficeState, agent: AgentKind, renewal: &ResetTime, now: Timestamp) -> bool {
+    let already_renewed = |window: &QuotaWindow| {
+        window
+            .resets_at
+            .as_ref()
+            .and_then(moment)
+            .is_some_and(|renewal| renewal <= now)
+    };
     let mut used_up = office
         .limits_of(agent)
         .iter()
-        .filter(|window| window.used_percent >= 100);
+        .filter(|window| window.used_percent >= 100 && !already_renewed(window));
     let is_the_weekly_one = used_up.next().is_some_and(|window| {
         window.kind == WindowKind::Weekly && window.resets_at.as_ref() == Some(renewal)
     });
-    is_the_weekly_one
-        && used_up.next().is_none()
-        && moment(renewal).is_some_and(|renewal| renewal > now)
+    // A renewal that cannot be read gives no hour to open the room, so it does not lock it.
+    is_the_weekly_one && used_up.next().is_none() && moment(renewal).is_some()
 }

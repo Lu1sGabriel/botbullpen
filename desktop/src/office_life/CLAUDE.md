@@ -30,8 +30,9 @@ Para testar sem janela o que o usuário vê se mexer, e para a cena nunca contar
 - Só parede com janela pode ser alta: as outras ficam na frente de alguma coisa.
 - Toda atividade acaba sozinha, também depois de uma hora sem quadros ou de o relógio voltar. O relógio interno só avança.
 - O que parece acaso vem do tempo e do papel. Nada de `now()` nem de número aleatório.
-- Sala trancada só com o limite semanal certo e antes da renovação: a janela semanal é a única em 100% e renova na mesma
-  hora que a mesa mostra. Na dúvida, ou depois dessa hora, o boneco só dorme. Como a sala da revisão é de todos, a porta dela só tranca quando todos os revisores estão assim.
+- Sala trancada só com o limite semanal certo e antes da renovação: das janelas que ainda não renovaram, a semanal é a
+  única em 100%, e renova na mesma hora que a mesa mostra. Na dúvida, ou depois dessa hora, o boneco só dorme. A sala da
+  revisão é de todos: a porta dela só tranca quando todos os revisores estão assim.
 - "Lendo" só com o nome de uma ferramenta que o núcleo conhece, e só se for a última coisa que o agente contou.
 - Os fatos só dizem quantos são: ao remover o implementador 1 de 3, quem sai de cena é o último, e os estados mudam de
   mesa, como no `OfficeState`.
