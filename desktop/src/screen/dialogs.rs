@@ -130,6 +130,10 @@ fn leave_rejected_work(ui: &mut Ui, tokens: &Tokens, is_new: bool, actions: &mut
 /// The user confirmed, and the program waits for the agents.
 fn closing(ui: &mut Ui, office: &OfficeState, tokens: &Tokens, actions: &mut Vec<UserAction>) {
     title(ui, texts::CLOSING_TITLE);
+    if !office.is_running() {
+        paragraph(ui, texts::SAVING_BEFORE_CLOSING);
+        return;
+    }
     paragraph(ui, texts::CLOSING_EXPLAINED);
     if !office.can_force_close(Instant::now()) {
         return;

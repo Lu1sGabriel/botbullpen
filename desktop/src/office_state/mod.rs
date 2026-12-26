@@ -100,8 +100,10 @@ pub enum StartRefusal {
     ChoosingProject,
     /// Also when what a correction has to change is empty.
     EmptyRequest,
-    /// Also while a run is stopping, and after the user confirmed to close the program.
+    /// Also while a run is stopping.
     AlreadyRunning,
+    /// Without a run, the program only waits for the settings to be saved, and then it closes.
+    Closing,
     InvalidTeam(SettingsError),
     /// The folder surely does not serve, for this reason.
     ProjectWithProblem(CleanMessage),
@@ -119,6 +121,7 @@ impl fmt::Debug for StartRefusal {
             Self::ChoosingProject => "ChoosingProject",
             Self::EmptyRequest => "EmptyRequest",
             Self::AlreadyRunning => "AlreadyRunning",
+            Self::Closing => "Closing",
             Self::InvalidTeam(_) => "InvalidTeam",
             Self::ProjectWithProblem(_) => "ProjectWithProblem",
             Self::ProgramWithProblem(AgentKind::Claude) => "ProgramWithProblem(Claude)",
@@ -322,8 +325,11 @@ impl OfficeState {
     }
 
     fn check_start(&self) -> Result<PathBuf, StartRefusal> {
-        if self.is_running() || self.closing_since.is_some() {
+        if self.is_running() {
             return Err(StartRefusal::AlreadyRunning);
+        }
+        if self.is_closing() {
+            return Err(StartRefusal::Closing);
         }
         if !matches!(self.choice, ProjectChoice::Nothing) {
             return Err(StartRefusal::ChoosingProject);

@@ -176,6 +176,9 @@ pub const KEEP_RUNNING: &str = "Continuar a execução";
 pub const CLOSING_TITLE: &str = "Fechando";
 pub const CLOSING_EXPLAINED: &str =
     "Esperando os agentes pararem. Depois disso, o programa fecha sozinho.";
+/// No agent works anymore, and the disk may be slow.
+pub const SAVING_BEFORE_CLOSING: &str =
+    "Guardando as suas configurações. Depois disso, o programa fecha sozinho.";
 pub const FORCE_CLOSE_EXPLAINED: &str =
     "Está demorando. Se você fechar agora, as revisões que já terminaram se perdem.";
 pub const GEMINI_MAY_GO_ON: &str =
@@ -423,6 +426,7 @@ pub fn start_refusal(refusal: &StartRefusal) -> CleanMessage {
         StartRefusal::AlreadyRunning => {
             CleanMessage::program("Já há uma execução. Espere ela terminar.")
         }
+        StartRefusal::Closing => CleanMessage::program(SAVING_BEFORE_CLOSING),
         StartRefusal::InvalidTeam(error) => {
             CleanMessage::of_settings_error(error).after("Confira a equipe: ")
         }

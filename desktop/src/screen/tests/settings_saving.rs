@@ -73,6 +73,39 @@ fn what_cannot_be_saved_is_told_before_the_window_closes() {
     assert!(window.exits(), "the user knows what is lost");
 }
 
+/// With and without the dialog that waited for the agents.
+#[test]
+fn a_slow_disk_is_told_while_the_window_waits_to_close() {
+    for is_after_a_run in [false, true] {
+        let mut window = TestWindow::new(0);
+        let (allow, allowed) = std::sync::mpsc::channel::<()>();
+        let allowed = Mutex::new(allowed);
+        keeper(&mut window).saves_with(move |_, _| {
+            // The test ended when nobody answers.
+            let _ = allowed.lock().unwrap().recv();
+            Ok(())
+        });
+        window.act(UserAction::AddReviewer);
+        if is_after_a_run {
+            window.start();
+            window.click_on_the_x();
+            window.act(UserAction::ConfirmClose);
+            window.run_until(|window| !window.office().is_running());
+        } else {
+            window.click_on_the_x();
+        }
+        let mut window = DrawnWindow::new(window);
+        window.frame(Vec::new());
+
+        assert!(!window.window.exits());
+        assert!(window.drawn.place_of(texts::CLOSING_EXPLAINED).is_none());
+        let words = window.drawn.texts.iter();
+        let count = words.filter(|(text, _)| text.contains(texts::SAVING_BEFORE_CLOSING));
+        assert_eq!(count.count(), if is_after_a_run { 2 } else { 1 });
+        drop(allow);
+    }
+}
+
 /// Another version of the program, open at the same time, wrote the file.
 #[test]
 fn a_newer_file_found_while_closing_is_told_before_the_window_closes() {

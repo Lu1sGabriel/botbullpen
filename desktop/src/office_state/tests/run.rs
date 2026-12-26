@@ -263,7 +263,7 @@ fn closing_waits_for_the_end_of_the_run() {
     assert!(!office.should_close());
     end(&mut office, RunOutcome::Stopped);
     assert!(office.should_close());
-    assert_eq!(refusal(&mut office), Some(StartRefusal::AlreadyRunning));
+    assert_eq!(refusal(&mut office), Some(StartRefusal::Closing));
 }
 
 #[test]
@@ -362,6 +362,7 @@ fn every_refusal_has_a_text() {
         (StartRefusal::NoProject, "projeto"),
         (StartRefusal::EmptyRequest, "pedido"),
         (StartRefusal::AlreadyRunning, "execução"),
+        (StartRefusal::Closing, "Guardando as suas configurações"),
         (
             StartRefusal::InvalidTeam(SettingsError::NoReviewer),
             "revisor",
