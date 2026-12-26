@@ -668,18 +668,32 @@ fn the_keyboard_reaches_every_control() {
 }
 
 mod record_folder {
-    use std::io;
+    use std::sync::Mutex;
+    use std::sync::mpsc::channel;
+    use std::{fs, io};
 
     use super::*;
+    use crate::test_folder::TestFolder;
 
-    /// The end of a run with a record, whose folder "opens" with `open`.
-    fn with_folder(open: fn(&Path) -> io::Result<()>) -> DrawnWindow {
+    /// The folders of a record from the inside to the outside, as a run makes them in its project.
+    fn record_in(project: &TestFolder) -> [PathBuf; 3] {
+        let records = project.path().join(".botbullpen");
+        let runs = records.join("runs");
+        let folder = runs.join("1700000000");
+        fs::create_dir_all(&folder).unwrap();
+        [folder, runs, records]
+    }
+
+    /// The end of a run with this record, whose folder "opens" with `open`.
+    fn with_folder(
+        folder: &Path,
+        open: impl Fn(&Path) -> io::Result<()> + Send + Sync + 'static,
+    ) -> DrawnWindow {
         let mut window = started();
-        let folder = PathBuf::from("C:/records/one");
         window
             .window
             .office()
-            .receive(BridgeEvent::Run(RunEvent::RecordCreated(folder)));
+            .receive(BridgeEvent::Run(RunEvent::RecordCreated(folder.to_owned())));
         window
             .window
             .app
@@ -694,10 +708,18 @@ mod record_folder {
         window
     }
 
+    fn is_busy(window: &TestWindow) -> bool {
+        let opening = window.app.world().non_send::<RecordFolderOpening>();
+        opening.is_busy()
+    }
+
     #[test]
     fn a_folder_that_did_not_open_is_told() {
-        let mut window = with_folder(|folder| {
-            assert_eq!(folder, Path::new("C:/records/one"));
+        let project = TestFolder::new();
+        let [folder, ..] = record_in(&project);
+        let expected = folder.clone();
+        let mut window = with_folder(&folder, move |folder| {
+            assert_eq!(folder, expected);
             Err(io::ErrorKind::NotFound.into())
         });
         window.click(texts::OPEN_RECORD_FOLDER);
@@ -706,20 +728,26 @@ mod record_folder {
             .run_until(|window| window.office().notice().is_some());
         window.settle();
         assert!(window.sees_text(texts::RECORD_FOLDER_DID_NOT_OPEN));
-        assert!(window.sees_text("C:/records/one"));
+        assert!(window.sees_text("1700000000"));
     }
 
     /// The system may take its time, and the window goes on.
     #[test]
     fn the_window_does_not_wait_for_the_folder() {
-        let mut window = with_folder(|_| {
-            thread::sleep(Duration::from_millis(400));
+        let project = TestFolder::new();
+        let [folder, ..] = record_in(&project);
+        let (window_is_back, click_ended) = channel();
+        let click_ended = Mutex::new(click_ended);
+        let mut window = with_folder(&folder, move |_| {
+            let click_ended = click_ended.lock().unwrap();
+            // In the thread of the window it would wait for itself, and this would stop the test.
+            click_ended.recv_timeout(DEADLINE).expect("the click ended");
             Ok(())
         });
-        let start = Instant::now();
         window.click(texts::OPEN_RECORD_FOLDER);
-        assert!(start.elapsed() < Duration::from_millis(350));
-        thread::sleep(Duration::from_millis(500));
+        assert!(is_busy(&window.window));
+        window_is_back.send(()).unwrap();
+        window.window.run_until(|window| !is_busy(window));
         window.settle();
         assert!(window.window.office().notice().is_none());
     }

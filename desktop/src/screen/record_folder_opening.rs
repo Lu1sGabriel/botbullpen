@@ -3,6 +3,7 @@
 
 use std::io;
 use std::path::Path;
+use std::sync::Arc;
 
 use bevy::prelude::*;
 
@@ -11,12 +12,14 @@ use super::window_rules::Wake;
 use crate::open_folder::open_folder;
 use crate::run_bridge::Background;
 
+type OpenFolder = Arc<dyn Fn(&Path) -> io::Result<()> + Send + Sync>;
+
 /// The job can only be used in one thread, which is the one of the window.
 pub(super) struct RecordFolderOpening {
     current: Option<Background<io::Result<()>>>,
     /// Did not even begin.
     has_failed: bool,
-    open: fn(&Path) -> io::Result<()>,
+    open: OpenFolder,
     wake: Wake,
 }
 
@@ -25,15 +28,23 @@ impl RecordFolderOpening {
         Self {
             current: None,
             has_failed: false,
-            open: open_folder,
+            open: Arc::new(open_folder),
             wake,
         }
     }
 
     /// A test never opens a window on the screen of who runs it.
     #[cfg(test)]
-    pub(super) fn opens_with(&mut self, open: fn(&Path) -> io::Result<()>) {
-        self.open = open;
+    pub(super) fn opens_with(
+        &mut self,
+        open: impl Fn(&Path) -> io::Result<()> + Send + Sync + 'static,
+    ) {
+        self.open = Arc::new(open);
+    }
+
+    #[cfg(test)]
+    pub(super) fn is_busy(&self) -> bool {
+        self.current.is_some()
     }
 
     /// The folder is the one that the state got from the run. A second click while the first one goes on does nothing.
@@ -41,7 +52,8 @@ impl RecordFolderOpening {
         let Some(folder) = folder.filter(|_| self.current.is_none()) else {
             return;
         };
-        let (folder, open, wake) = (folder.to_owned(), self.open, self.wake.clone());
+        let (folder, open) = (folder.to_owned(), Arc::clone(&self.open));
+        let wake = Arc::clone(&self.wake);
         match Background::start(move || open(&folder), move || wake()) {
             Ok(job) => self.current = Some(job),
             Err(_) => self.has_failed = true,
