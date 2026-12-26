@@ -31,6 +31,20 @@ function Invoke-Step([string] $Failure, [string] $Program, [string[]] $Arguments
     }
 }
 
+<# What cargo tells about the project. It writes in UTF-8, and PowerShell reads in the encoding of the console, which would
+spoil the accents of a folder. #>
+function Read-ProjectMetadata {
+    $consoleEncoding = [Console]::OutputEncoding
+    [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
+    try {
+        Invoke-Step 'O cargo não leu o projeto.' cargo @('metadata', '--format-version', '1', '--no-deps', '--locked') |
+            ConvertFrom-Json
+    }
+    finally {
+        [Console]::OutputEncoding = $consoleEncoding
+    }
+}
+
 $compiler = Find-InnoSetupCompiler
 if (-not $compiler) {
     Write-Host 'Não achei o Inno Setup 6. Baixe a versão 6.7 ou mais nova em https://jrsoftware.org/isdl.php, instale e rode este script de novo.'
@@ -39,8 +53,7 @@ if (-not $compiler) {
 
 Push-Location (Split-Path $PSScriptRoot)
 try {
-    $metadata = Invoke-Step 'O cargo não leu o projeto.' cargo @('metadata', '--format-version', '1', '--no-deps', '--locked') |
-        ConvertFrom-Json
+    $metadata = Read-ProjectMetadata
     $version = ($metadata.packages | Where-Object name -eq 'botbullpen-desktop').version
     $target = $metadata.target_directory
     $package = Join-Path $target 'package-files'
