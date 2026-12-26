@@ -78,31 +78,36 @@ impl DemoProject {
     }
 
     fn git(&self, arguments: &[&str]) -> io::Result<()> {
-        let mut command = Command::new("git");
-        for (name, _) in env::vars_os() {
-            // One of these could lead to another repository. Windows ignores the case of the names.
-            if name.to_string_lossy().to_uppercase().starts_with("GIT_") {
-                command.env_remove(name);
-            }
-        }
-        let output = command
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            // Without a value here, Git reads the lists in the personal folder of the user, whatever the
-            // configuration is.
-            .args(["-c", "core.excludesFile="])
-            .args(["-c", "core.attributesFile="])
-            .args(["-c", "user.name=Demonstração"])
-            .args(["-c", "user.email=demonstracao@example.invalid"])
-            .args(arguments)
-            .current_dir(&self.folder)
-            .output()?;
-        if output.status.success() {
-            return Ok(());
-        }
-        let reason = String::from_utf8_lossy(&output.stderr);
-        Err(io::Error::other(format!("git {arguments:?}: {reason}")))
+        git_in(&self.folder, arguments)
     }
+}
+
+/// Runs Git in the folder of a demonstration, without what the user configured.
+pub fn git_in(folder: &Path, arguments: &[&str]) -> io::Result<()> {
+    let mut command = Command::new("git");
+    for (name, _) in env::vars_os() {
+        // One of these could lead to another repository. Windows ignores the case of the names.
+        if name.to_string_lossy().to_uppercase().starts_with("GIT_") {
+            command.env_remove(name);
+        }
+    }
+    let output = command
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        // Without a value here, Git reads the lists in the personal folder of the user, whatever the
+        // configuration is.
+        .args(["-c", "core.excludesFile="])
+        .args(["-c", "core.attributesFile="])
+        .args(["-c", "user.name=Demonstração"])
+        .args(["-c", "user.email=demonstracao@example.invalid"])
+        .args(arguments)
+        .current_dir(folder)
+        .output()?;
+    if output.status.success() {
+        return Ok(());
+    }
+    let reason = String::from_utf8_lossy(&output.stderr);
+    Err(io::Error::other(format!("git {arguments:?}: {reason}")))
 }
 
 impl Drop for DemoProject {

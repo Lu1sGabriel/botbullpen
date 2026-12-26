@@ -1,7 +1,8 @@
 //! The steps of `--results`: the panel of the result and the correction.
 //!
-//! The first run and its correction are real ones, with the agents of the demonstration, because only a run can make what
-//! a correction starts from. Every request is denied. The other results are reports invented here.
+//! The first run, its refused correction and the one that works are real ones, with the agents of the demonstration,
+//! because only a run can make what a correction starts from. Every request is denied. The other results are reports
+//! invented here.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -10,7 +11,7 @@ use bevy::prelude::*;
 use botbullpen::agents::AgentError;
 use botbullpen::orchestration::{
     AgentFailure, Evidence, GitChange, NotShown, NotShownReason, Review, ReviewFailure, Role,
-    RunEvent, RunFailure, RunOutcome, RunReport, Unreviewed, Verdict,
+    RunEvent, RunOutcome, RunReport, Unreviewed, Verdict,
 };
 use botbullpen_desktop::office_state::{
     BridgeEvent, OfficeState, OutcomeKind, Panel, Phase, ResultTab,
@@ -19,6 +20,10 @@ use botbullpen_desktop::screen::{Office, UserAction};
 
 use super::panels::{LARGE_ZOOM, deny, scroll_the_panel, zoom};
 use super::{REQUEST, Step, act};
+use crate::demo_agents::git_in;
+
+/// The file where the agents of the demonstration work.
+const REJECTED_FILE: &str = "saudacao.txt";
 
 /// The most that the window keeps of a diff.
 const LARGEST_TEXT_BYTES: usize = 2 * 1024 * 1024;
@@ -87,8 +92,22 @@ fn steps_of_a_real_correction() -> Vec<Step> {
             is_ready: |_| true,
         },
         Step {
+            name: "resultado-correcao-recusada",
+            begin: |world| {
+                // The rejected work is in the next commit, so the correction is refused.
+                git(world, &["add", REJECTED_FILE]);
+                act(world, UserAction::Start);
+            },
+            is_ready: |office| has_ended_as(office, OutcomeKind::Failed),
+        },
+        Step {
             name: "resultado-correcao-em-execucao",
-            begin: |world| act(world, UserAction::Start),
+            begin: |world| {
+                // What the refusal tells the user to do.
+                git(world, &["restore", "--staged", REJECTED_FILE]);
+                act(world, UserAction::PrepareCorrection);
+                act(world, UserAction::Start);
+            },
             is_ready: OfficeState::is_running,
         },
         Step {
@@ -148,16 +167,6 @@ fn steps_of_the_outcomes() -> Vec<Step> {
                     error: AgentError::ProgramNotFound,
                 };
                 let outcome = RunOutcome::Failed(failure.into(), Unreviewed::default());
-                end(world, outcome, Evidence::default());
-            },
-            is_ready: |_| true,
-        },
-        Step {
-            name: "resultado-correcao-recusada",
-            begin: |world| {
-                let files = vec!["contato.html".to_owned(), "envio.js".to_owned()];
-                let failure = RunFailure::StagedBeforeCorrection(files);
-                let outcome = RunOutcome::Failed(failure, Unreviewed::default());
                 end(world, outcome, Evidence::default());
             },
             is_ready: |_| true,
@@ -224,6 +233,15 @@ fn steps_of_the_texts() -> Vec<Step> {
             is_ready: |_| true,
         },
     ]
+}
+
+fn git(world: &World, arguments: &[&str]) {
+    let Some(project) = world.resource::<Office>().0.project() else {
+        return;
+    };
+    if let Err(error) = git_in(project, arguments) {
+        eprintln!("O Git não mudou o projeto da demonstração: {error}");
+    }
 }
 
 fn has_ended_as(office: &OfficeState, kind: OutcomeKind) -> bool {

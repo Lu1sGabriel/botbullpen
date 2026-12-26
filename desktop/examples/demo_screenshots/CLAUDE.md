@@ -13,8 +13,9 @@ maior diff e fica parado, para medir o processador.
 O passo `permissao-nao-cabe` usa zoom de 1,4: só em 1024x640 o cartão deixa de caber. O `permissao-caso-mais-cheio`
 é o contrário: o cartão mais alto que existe, que em 1024x640 sem zoom tem de caber inteiro (use com `--large-team`).
 
-Em `results.rs`, a reprovação e a correção dela são uma execução de verdade com os agentes de demonstração, porque só uma
-execução cria o `Baseline` de que a correção parte. Os outros resultados são relatórios inventados, só no estado.
+Em `results.rs`, a reprovação, a correção recusada e a que funciona são execuções de verdade com os agentes de
+demonstração, porque só uma execução cria o `Baseline` de que a correção parte. A recusa vem de um `git add` do trabalho
+reprovado, no projeto temporário. Os outros resultados são relatórios inventados, só no estado.
 
 ## Por que existe
 Para conferir o visual depois de cada mudança sem fotografar a tela do usuário: quem tira a foto é o próprio Bevy, e só
