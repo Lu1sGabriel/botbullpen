@@ -44,6 +44,12 @@ impl RequestRows {
         }
     }
 
+    /// Whether some line goes on in the next row, wherever it is: what explains it cannot appear and disappear while the
+    /// user scrolls.
+    pub(super) fn has_broken_rows(&self) -> bool {
+        self.name.iter().chain(&self.details).any(|row| row.goes_on)
+    }
+
     /// Whether the program shows a character as its code, or a count of them. The same letters typed by the agent also
     /// count: they look the same.
     pub(super) fn has_codes(&self) -> bool {

@@ -15,7 +15,6 @@ use bevy_egui::egui::{
 };
 use botbullpen::agents::{AgentKind, PermissionId};
 use botbullpen::orchestration::Role;
-use botbullpen::presentation::CUT_MARK;
 
 use super::UserAction;
 use super::mouse_clicks_on_allow::LastCard;
@@ -113,6 +112,8 @@ struct CardParts {
     title: Arc<Galley>,
     place_in_the_queue: Option<Arc<Galley>>,
     who: Arc<Galley>,
+    /// What the mark of a broken row is, only when there is one.
+    broken_rows: Option<Arc<Galley>>,
     name: NameOfTheTool,
     rows: Arc<RequestRows>,
     visible_rows: usize,
@@ -195,6 +196,10 @@ impl CardParts {
             ),
             place_in_the_queue: queue.map(|queue| text(queue, TEXT_SIZE, tokens.on_attention)),
             who: text(who, TEXT_SIZE, tokens.ink),
+            broken_rows: rows.has_broken_rows().then(|| {
+                let legend = texts::WHAT_A_BROKEN_ROW_IS.to_owned();
+                text(legend, SMALL_TEXT_SIZE, tokens.ink_muted)
+            }),
             name,
             visible_rows: 0,
             status_height: text(
@@ -278,6 +283,12 @@ impl CardParts {
         words(ui, place.min, &self.title);
         place.min.y = band.bottom() + SPACE;
         words(ui, place.min, &self.who);
+        if let Some(legend) = &self.broken_rows {
+            // Above the column of the marks.
+            let row = place.with_max_y(place.top() + self.who.size().y);
+            let area = Align2::RIGHT_CENTER.align_size_within_rect(legend.size(), row);
+            words(ui, area.min, legend);
+        }
         place.min.y += self.who.size().y + SPACE;
         match &self.name {
             NameOfTheTool::InTheText(note) => words(ui, place.min, note),
@@ -367,7 +378,7 @@ impl CardParts {
                 painter.text(
                     position + vec2(self.place_of_the_mark, 0.0),
                     Align2::LEFT_TOP,
-                    CUT_MARK,
+                    texts::BROKEN_ROW,
                     self.font.clone(),
                     tokens.ink_muted,
                 );
@@ -524,6 +535,8 @@ fn allow_place(ui: &mut Ui, place: Rect, when: WhenToAllow, tokens: &Tokens) -> 
 
 #[cfg(test)]
 mod tests {
+    use botbullpen::presentation::CUT_MARK;
+
     use super::*;
     use crate::clean_text::CleanText;
     use crate::screen::drawn_screen::DrawnScreen;
@@ -536,7 +549,9 @@ mod tests {
             let font = TextStyle::Monospace.resolve(ui.style());
             let possible = ('!'..='\u{2fff}').filter(|character| {
                 let text = character.to_string();
-                *character == CUT_MARK || CleanText::request_details(&text).as_str() == text
+                *character == CUT_MARK
+                    || texts::BROKEN_ROW.contains(*character)
+                    || CleanText::request_details(&text).as_str() == text
             });
             ui.fonts_mut(|fonts| {
                 let width = fonts.glyph_width(&font, '0');

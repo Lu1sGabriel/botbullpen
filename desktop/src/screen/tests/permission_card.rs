@@ -583,7 +583,7 @@ fn the_buttons_and_the_text_are_always_in_the_window() {
     window.show();
     assert!(window.sees("não espera mais uma resposta"));
     assert!(window.sees(texts::GEMINI_STOPS_AT_A_DENIAL));
-    assert!(window.sees("são sinais do programa"));
+    assert!(window.sees(texts::REQUEST_HAS_CODES));
     assert!(window.sees("Nome comprido"));
     let whole = Rect::from_min_size(Pos2::ZERO, LEAST_WINDOW);
     let request_bar = window.drawn.place_of(texts::START).unwrap().top();
@@ -610,11 +610,17 @@ fn every_row_fits_in_its_box() {
         .drawn
         .texts
         .iter()
-        .filter(|(text, _)| text.starts_with("WWW") || text == "¬")
+        .filter(|(text, _)| text.starts_with("WWW") || text == texts::BROKEN_ROW)
         .map(|(_, place)| *place)
         .collect();
     assert!(rows.len() > 6);
-    let marks = || window.drawn.texts.iter().filter(|(text, _)| text == "¬");
+    let marks = || {
+        window
+            .drawn
+            .texts
+            .iter()
+            .filter(|(text, _)| text == texts::BROKEN_ROW)
+    };
     assert!(marks().count() > 3);
     for (_, mark) in marks() {
         let is_covered = |row: &&Rect| row.right() > mark.left() + 0.5 && row.width() > 20.0;
@@ -623,6 +629,27 @@ fn every_row_fits_in_its_box() {
     for row in rows {
         let is_inside = |area: &Rect| area.shrink(4.0).contains_rect(row) && area.width() < 450.0;
         assert!(window.drawn.boxes.iter().any(is_inside), "{row:?}");
+    }
+}
+
+/// The two signs of the program have two explanations, each one only when it is needed.
+#[test]
+fn a_broken_row_and_a_code_are_explained_apart() {
+    for (details, is_broken, has_codes) in [
+        ("rm a.txt".to_owned(), false, false),
+        ("word ".repeat(20), true, false),
+        // An agent cannot write the sign of a broken row.
+        ("a ↩ b".to_owned(), false, true),
+        (format!("\u{202e}{}", "word ".repeat(20)), true, true),
+    ] {
+        let mut window = running();
+        let _asked = window.ask(WHO, "Bash", &details);
+        window.show();
+        let marks = window.drawn.texts.iter();
+        let marks = marks.filter(|(text, _)| text == texts::BROKEN_ROW).count();
+        assert_eq!(marks > 0, is_broken, "{details}");
+        assert_eq!(window.sees(texts::WHAT_A_BROKEN_ROW_IS), is_broken);
+        assert_eq!(window.sees(texts::REQUEST_HAS_CODES), has_codes);
     }
 }
 
