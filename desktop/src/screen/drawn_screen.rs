@@ -2,7 +2,7 @@
 
 use bevy_egui::egui::accesskit::{Node, NodeId};
 use bevy_egui::egui::{
-    Context, Event, FullOutput, Key, Memory, Modifiers, OutputCommand, PointerButton, Pos2,
+    Context, Event, FullOutput, Key, Memory, Modifiers, Order, OutputCommand, PointerButton, Pos2,
     RawInput, Rect, Shape, Ui, Vec2,
 };
 
@@ -79,6 +79,11 @@ impl DrawnScreen {
     pub(super) fn drawn(&self, mut draw: impl FnMut(&mut Ui, &Tokens)) -> Drawn {
         self.frame(Vec::new(), &mut draw);
         self.frame(Vec::new(), draw)
+    }
+
+    /// Who gets a click there.
+    pub(super) fn layer_at(&self, position: Pos2) -> Option<Order> {
+        Some(self.context.layer_id_at(position)?.order)
     }
 
     /// What the keyboard would use now.

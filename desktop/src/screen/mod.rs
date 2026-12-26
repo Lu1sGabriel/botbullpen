@@ -39,6 +39,7 @@ mod side_panel;
 #[cfg(test)]
 mod tests;
 mod theme;
+mod toasts;
 mod top_bar;
 mod window_rules;
 mod wrapped_rows;
@@ -46,7 +47,7 @@ mod zoom_that_fits_the_window;
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bevy::app::{PanicHandlerPlugin, PluginGroupBuilder};
 use bevy::ecs::system::NonSendMarker;
@@ -68,6 +69,7 @@ pub use window_rules::UserAction;
 
 use self::living_office::{LivingOffice, add_living_office};
 use self::pixel_scene::{OfficeView, add_pixel_scene};
+use self::toasts::{ShownToast, Toasts};
 use self::window_rules::{Dialog, OpenDialog, Wake, add_office};
 use crate::agent_factory::AgentFactory;
 use crate::office_life::Scene;
@@ -265,7 +267,7 @@ fn draw_screen(
     mut contexts: EguiContexts,
     mut office: ResMut<Office>,
     tokens: Res<Tokens>,
-    dialog: Res<OpenDialog>,
+    (dialog, toasts): (Res<OpenDialog>, Res<Toasts>),
     living: Res<LivingOffice>,
     mut view: ResMut<OfficeView>,
     mut writer: MessageWriter<UserAction>,
@@ -281,7 +283,10 @@ fn draw_screen(
         &mut ui,
         office,
         living.scene.as_ref(),
-        dialog.0,
+        OverTheScreen {
+            dialog: dialog.0,
+            toast: toasts.current(Instant::now()),
+        },
         &tokens,
         &mut view,
         &mut actions,
@@ -290,12 +295,19 @@ fn draw_screen(
     Ok(())
 }
 
+/// What is drawn over the rest of the window.
+#[derive(Clone, Copy)]
+struct OverTheScreen {
+    dialog: Option<Dialog>,
+    toast: Option<ShownToast>,
+}
+
 /// The office is the last one of what is not a dialog: it gets the space that the others leave.
 fn everything(
     ui: &mut Ui,
     office: &mut OfficeState,
     scene: Option<&Scene>,
-    dialog: Option<Dialog>,
+    over: OverTheScreen,
     tokens: &Tokens,
     view: &mut OfficeView,
     actions: &mut Vec<UserAction>,
@@ -303,11 +315,24 @@ fn everything(
     top_bar::top_bar(ui, office, tokens, actions);
     notice_strip::notice_strip(ui, office, tokens, actions);
     request_bar::request_bar(ui, office, tokens, actions);
+    let whole_space = ui.available_rect_before_wrap();
     side_panel::side_panel(ui, office, tokens, actions);
+    let space_of_the_office = ui.available_rect_before_wrap();
     if let Some(scene) = scene
         && !side_panel::is_the_whole_space(office)
     {
         office_view::office(ui, office, scene, tokens, view, actions);
     }
-    dialogs::dialog(ui.ctx(), dialog, office, tokens, actions);
+    // Nothing is ever over a permission request.
+    if let Some(toast) = over.toast
+        && office.current_request().is_none()
+    {
+        let space = if side_panel::is_the_whole_space(office) {
+            whole_space
+        } else {
+            space_of_the_office
+        };
+        toasts::toast(ui.ctx(), space, toast, tokens);
+    }
+    dialogs::dialog(ui.ctx(), over.dialog, office, tokens, actions);
 }

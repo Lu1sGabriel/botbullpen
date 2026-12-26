@@ -7,6 +7,7 @@ mod permission_card;
 mod program_checks;
 mod result_panel;
 mod settings_saving;
+mod toasts;
 mod zoom;
 
 use std::path::Path;
@@ -30,6 +31,7 @@ use jiff::civil::time;
 use super::drawn_screen::{Drawn, DrawnScreen};
 use super::living_office::{IsMinimized, LivingOffice};
 use super::program_checks::ProgramChecks;
+use super::toasts::Toasts;
 use super::window_rules::{
     Dialog, MOST_EVENTS_IN_A_FRAME, OpenDialog, Runner, UserAction, add_office,
 };
@@ -339,7 +341,6 @@ impl DrawnWindow {
 
     /// One frame with these inputs, and what they change.
     fn frame(&mut self, events: Vec<Event>) {
-        let dialog = self.window.dialog();
         let scene = self
             .window
             .app
@@ -347,6 +348,15 @@ impl DrawnWindow {
             .resource::<LivingOffice>()
             .scene
             .clone();
+        let over = OverTheScreen {
+            dialog: self.window.dialog(),
+            toast: self
+                .window
+                .app
+                .world()
+                .resource::<Toasts>()
+                .current(Instant::now()),
+        };
         let cover = self.cover;
         let office = self.window.office();
         let mut actions = Vec::new();
@@ -357,7 +367,7 @@ impl DrawnWindow {
                 ui,
                 office,
                 scene.as_ref(),
-                dialog,
+                over,
                 tokens,
                 &mut self.view,
                 &mut actions,

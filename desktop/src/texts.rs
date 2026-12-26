@@ -97,6 +97,7 @@ pub const REVIEWS: &str = "Revisões";
 pub const ANSWERS_OF_THE_IMPLEMENTERS: &str = "Resumo do implementador";
 pub const COPY: &str = "Copiar";
 pub const COPIED: &str = "Copiado";
+pub const SAVED: &str = "Salvo";
 pub const OPEN_RECORD_FOLDER: &str = "Abrir a pasta do registro";
 pub const SEE_RESULT: &str = "Ver resultado";
 pub const WHAT_HAPPENED: &str = "O que aconteceu";

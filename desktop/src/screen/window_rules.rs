@@ -23,6 +23,7 @@ use super::program_checks::{
 };
 use super::record_folder_opening::{RecordFolderOpening, tell_when_the_folder_did_not_open};
 use super::settings_saving::{hear_from_the_keeper, keep_the_settings, tell};
+use super::toasts::{Toast, Toasts};
 use super::{AgentSource, Office, only_when_something_happens};
 use crate::agent_factory::{FindAgents, real_agents};
 use crate::office_state::{
@@ -85,6 +86,8 @@ pub enum UserAction {
     ChangeAgent(Role, AgentKind),
     RestoreInstructions(Role),
     ChangeMode(AgentMode),
+    /// Something was put in the clipboard.
+    Copied,
 }
 
 /// A question that has to be answered before anything else in the window.
@@ -151,6 +154,7 @@ pub(super) fn add_office(
         .insert_resource(Office(office))
         .insert_non_send(keeper)
         .init_resource::<OpenDialog>()
+        .init_resource::<Toasts>()
         .insert_non_send(RecordFolderOpening::new(Arc::clone(&wake)))
         .insert_non_send(Runner {
             current: None,
@@ -283,7 +287,7 @@ pub(super) fn apply_actions(
     mut office: ResMut<Office>,
     mut runner: NonSendMut<Runner>,
     (mut folder_opening, mut keeper): (NonSendMut<RecordFolderOpening>, NonSendMut<SettingsKeeper>),
-    mut dialog: ResMut<OpenDialog>,
+    (mut dialog, mut toasts): (ResMut<OpenDialog>, ResMut<Toasts>),
     mut exit: MessageWriter<AppExit>,
     mut redraw: MessageWriter<RequestRedraw>,
 ) {
@@ -355,6 +359,7 @@ pub(super) fn apply_actions(
             UserAction::ChangeMode(mode) => {
                 office.change_mode(mode);
             }
+            UserAction::Copied => toasts.show(Toast::Copied, Instant::now()),
         }
     }
 }

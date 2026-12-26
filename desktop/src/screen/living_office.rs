@@ -16,6 +16,7 @@ use super::Office;
 use super::frame_alarm::FrameAlarm;
 use super::program_checks::ProgramChecks;
 use super::settings_saving::keep_the_settings;
+use super::toasts::Toasts;
 use super::window_rules::{Wake, follow_visibility};
 use crate::office_life::{Moment, OfficeFacts, OfficeLife, Scene};
 use crate::permission_queue::WhenToAllow;
@@ -101,12 +102,14 @@ fn live(
 }
 
 /// The first of the things that change only because of the time: the scene, a permission request that was on the screen
-/// for long enough, and what begins after a pause: to save the settings and to check another path.
+/// for long enough, and what begins after a pause: to save the settings, to check another path
+/// and to take a toast away.
 fn set_the_alarm(
     living: Res<LivingOffice>,
     office: Res<Office>,
     keeper: NonSend<SettingsKeeper>,
     checks: NonSend<ProgramChecks>,
+    toasts: Res<Toasts>,
     alarm: Option<Res<FrameAlarm>>,
 ) {
     let Some(alarm) = alarm else {
@@ -123,6 +126,7 @@ fn set_the_alarm(
         can_allow_at,
         keeper.next_moment(),
         checks.next_moment(),
+        toasts.next_moment(drawn_after),
     ];
     alarm.set(moments.into_iter().flatten().min());
 }

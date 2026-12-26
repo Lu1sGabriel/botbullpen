@@ -562,6 +562,7 @@ fn a_text_that_was_cut_says_so() {
     // Only what is seen was laid out.
     assert!(window.drawn.texts.len() < 200);
     window.click(texts::COPY);
+    window.settle();
     assert!(window.sees_text(texts::COPIED));
 }
 
@@ -582,8 +583,11 @@ fn copy_gives_the_whole_tab_as_it_is_kept() {
     assert_eq!(copied, [CleanText::readable(DIFF, 1000).as_str()]);
     window.settle();
     assert!(window.sees_text(texts::COPIED));
-    window.click(texts::REVIEWS);
-    assert!(window.sees_text(texts::COPY) && !window.sees_text(texts::COPIED));
+    assert_eq!(
+        window.place_of(texts::COPY),
+        place,
+        "the button stays as it is"
+    );
 }
 
 /// The result opens by itself, and what the user writes for the next run goes on.

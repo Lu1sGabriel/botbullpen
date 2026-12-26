@@ -7,6 +7,7 @@ use bevy::prelude::*;
 use bevy::window::RequestRedraw;
 
 use super::Office;
+use super::toasts::{Toast, Toasts};
 use crate::office_state::OfficeState;
 use crate::settings_keeper::{KeeperEvent, SettingsKeeper};
 
@@ -14,8 +15,12 @@ use crate::settings_keeper::{KeeperEvent, SettingsKeeper};
 pub(super) fn hear_from_the_keeper(
     mut keeper: NonSendMut<SettingsKeeper>,
     mut office: ResMut<Office>,
+    mut toasts: ResMut<Toasts>,
 ) {
     if let Some(event) = keeper.take_event(office.0.is_running()) {
+        if matches!(event, KeeperEvent::Saved) {
+            toasts.show(Toast::Saved, Instant::now());
+        }
         tell(&mut office.0, event);
     }
 }

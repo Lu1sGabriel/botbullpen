@@ -91,8 +91,6 @@ struct ResultTexts {
     git_changes: LongText,
     /// In the order of [`TABS`].
     tabs: [Option<LongText>; TABS.len()],
-    /// The tab that the last click on "Copiar" copied, while it is open.
-    copied: Option<ResultTab>,
 }
 
 /// Forgets the texts of the last result, which may be huge. For when there is none anymore.
@@ -118,7 +116,6 @@ impl ResultTexts {
                 not_shown: list_of(ui.ctx(), &view.not_shown),
                 git_changes: list_of(ui.ctx(), &view.git_changes),
                 tabs: Default::default(),
-                copied: None,
             });
         if texts.count_of_the_messages != count_of_the_messages {
             texts.count_of_the_messages = count_of_the_messages;
@@ -492,27 +489,12 @@ impl ResultPanel<'_> {
             if sources_of(self.tab, self.evidence).is_empty() {
                 return;
             }
-            if self.texts.copied.is_some_and(|tab| tab != self.tab) {
-                self.texts.copied = None;
-            }
-            // The button keeps its place when its words change.
-            let button = |text| PixelButton::new(text, self.tokens).small();
-            let width = button(texts::COPY)
-                .width(ui)
-                .max(button(texts::COPIED).width(ui));
-            let place = vec2(width.ceil(), HEIGHT_OF_A_BUTTON);
-            let text = if self.texts.copied.is_some() {
-                texts::COPIED
-            } else {
-                texts::COPY
-            };
-            let left = ui.available_size_before_wrap().x - place.x;
+            let button = PixelButton::new(texts::COPY, self.tokens).small();
+            let left = ui.available_size_before_wrap().x - button.width(ui).ceil();
             ui.add_space((left - 1.0).max(0.0));
-            if add(ui, button(text).fills(place)).clicked() {
+            if add(ui, button).clicked() {
                 ui.ctx().copy_text(copy_of(self.tab, self.evidence));
-                self.texts.copied = Some(self.tab);
-                // The words of this frame were already drawn.
-                ui.ctx().request_repaint();
+                actions.push(UserAction::Copied);
             }
         });
     }
