@@ -81,6 +81,8 @@ pub const GIT_CHANGES_TITLE: &str = "Mudou no Git durante a execução, por voc�
 
 /// Beside the changes in Git, when one of them is a setting that may run a command.
 pub const CHECK_BEFORE_USING_GIT: &str = "Confira antes de usar o Git.";
+/// Before each name of a list, in a column where only the program writes.
+pub const BULLET: &str = "•";
 /// An empty list, only when it is known that nothing is missing.
 pub const NOTHING: &str = "Nada.";
 /// An empty list, in any other case.
@@ -159,12 +161,24 @@ pub(crate) const COULD_NOT_START: &str = "Não deu para começar: ";
 /// `Implementador 1`, to start a line.
 #[must_use]
 pub fn role_title(role: Role) -> String {
-    let name = role_name(role);
-    let mut characters = name.chars();
+    capitalized(&role_name(role))
+}
+
+/// To start a line.
+#[must_use]
+pub fn capitalized(text: &str) -> String {
+    let mut characters = text.chars();
     match characters.next() {
         Some(first) => first.to_uppercase().chain(characters).collect(),
-        None => name,
+        None => String::new(),
     }
+}
+
+/// How many things a list has.
+#[must_use]
+pub fn count_of_items(count: usize) -> String {
+    let noun = if count == 1 { "item" } else { "itens" };
+    format!("{} {noun}.", grouped(count))
 }
 
 /// The state of a desk. The time of a renewal is not in it.

@@ -3,6 +3,7 @@
 
 use std::ops::Range;
 
+#[derive(Clone)]
 pub(super) struct Row {
     /// In bytes.
     pub(super) place: Range<usize>,

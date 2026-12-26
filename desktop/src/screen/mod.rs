@@ -10,10 +10,12 @@
 
 mod agent_text;
 mod dialogs;
+mod diff_view;
 #[cfg(test)]
 mod drawn_screen;
 mod frame_alarm;
 mod living_office;
+mod long_text;
 mod mouse_after_zoom;
 mod mouse_clicks_on_allow;
 mod notice_strip;

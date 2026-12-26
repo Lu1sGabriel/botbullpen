@@ -56,6 +56,14 @@ pub struct Tokens {
     pub outside: Color32,
     pub outside_edge: Color32,
 
+    /// How a run or a review ended, on a bar or a panel. An icon and the words tell the same.
+    pub good: Color32,
+    pub bad: Color32,
+    /// Behind a line of a diff, which has the color of any other text.
+    pub added_line: Color32,
+    pub removed_line: Color32,
+    pub file_line: Color32,
+
     pub plate: PlateColors,
 
     pub space_small: f32,
@@ -145,6 +153,11 @@ fn light(transition: Duration) -> Tokens {
         selected: color(0xDC_E7_FA),
         outside: color(0xE8_EC_F2),
         outside_edge: color(0x5B_6F_92),
+        good: color(0x1F_62_40),
+        bad: color(0x9A_2A_21),
+        added_line: color(0xC9_E8_CF),
+        removed_line: color(0xF8_D3_CD),
+        file_line: color(0xCD_D7_E8),
         ..dark(transition)
     }
 }
@@ -183,6 +196,11 @@ fn dark(transition: Duration) -> Tokens {
         selected: color(0x2A_3D_5A),
         outside: color(0x2A_31_40),
         outside_edge: color(0x8F_A6_CC),
+        good: color(0x8E_D6_A0),
+        bad: color(0xF5_A0_92),
+        added_line: color(0x1F_4A_36),
+        removed_line: color(0x5C_2A_2E),
+        file_line: color(0x3D_4A_65),
         plate: PLATE,
         space_small: 4.0,
         space: 8.0,
@@ -387,6 +405,8 @@ mod tests {
                 ("danger hovered", tokens.danger.ink, tokens.danger.hovered),
                 ("attention", tokens.on_attention, tokens.attention),
                 ("disabled on a bar", tokens.ink_disabled, tokens.panel),
+                ("good on a panel", tokens.good, tokens.panel),
+                ("bad on a panel", tokens.bad, tokens.panel),
                 ("plate", plate.ink, plate.fill),
                 ("plate muted", plate.ink_muted, plate.fill),
                 ("working", plate.working, plate.fill),
@@ -401,6 +421,9 @@ mod tests {
                 ("button hovered", tokens.common.hovered),
                 ("field", tokens.field),
                 ("outside", tokens.outside),
+                ("added line", tokens.added_line),
+                ("removed line", tokens.removed_line),
+                ("line of a file", tokens.file_line),
             ] {
                 pairs.push((name, tokens.ink, back));
                 pairs.push((name, tokens.ink_muted, back));

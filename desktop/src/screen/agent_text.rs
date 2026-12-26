@@ -47,8 +47,9 @@ pub fn drawable<'a>(context: &Context, text: &'a str) -> Cow<'a, str> {
         let mut font = fonts.fonts.font(&font.family);
         // `has_glyph` alone is not enough: it also says no for each character of the font that has the empty
         // square, where many symbols are.
-        let mut is_drawn = |character| {
-            character == '\n'
+        let mut is_drawn = |character: char| {
+            // Every font has them, and almost all of a long text is made of them.
+            character.is_ascii()
                 || font.has_glyph(character)
                 || font.characters().contains_key(&character)
         };
