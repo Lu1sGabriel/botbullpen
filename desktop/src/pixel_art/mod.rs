@@ -9,6 +9,7 @@
 
 mod balloons;
 mod canvas;
+mod composition;
 mod computer;
 mod furniture;
 mod isometric;
@@ -22,13 +23,14 @@ mod tests;
 
 pub use balloons::balloon;
 pub use canvas::PixelImage;
+pub use composition::{Picture, PlacedPicture, office_pictures, place_on_the_screen, sky_pictures};
 pub use furniture::{ObjectPicture, object};
 pub use night_light::{lamp_light_on_floor, lamp_light_on_wall, screen_light_on_desk};
 pub use people::{height_of_head, person, screen_light_on_person};
 pub use rooms::{
     BackWallPart, DoorPicture, Ground, TILES_OF_THE_BOARDS, back_wall, building_site, door,
-    floor_edge, floor_tile, low_wall, low_wall_corner, padlock_of_the_desk, rug, rug_tile,
-    wall_corner,
+    floor_edge, floor_tile, highlighted_floor, low_wall, low_wall_corner, padlock_of_the_desk, rug,
+    rug_tile, wall_corner,
 };
 pub use sky_view::{
     SkyColors, TILES_OF_THE_CITY, city_behind_window, cloud, moon, place_of_cloud, place_of_light,

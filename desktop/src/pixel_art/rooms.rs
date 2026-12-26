@@ -18,7 +18,7 @@ const FLOOR_THICKNESS: i32 = 8;
 const SILL: i32 = 16;
 const WINDOW_TOP: i32 = 50;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BackWallPart {
     Plain,
     /// One tile of a window, which is as wide as its tiles.
@@ -29,7 +29,7 @@ pub enum BackWallPart {
     },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Ground {
     Room,
     Corridor,
@@ -125,6 +125,32 @@ pub fn floor_edge(side: Direction) -> PixelImage {
         slab.paint_right(&mut edge, |_, h| Some(ink_of(h).darker()));
     }
     edge.into_image()
+}
+
+/// Over the floor of somebody who needs the user, so that this part is found at a glance. `borders` tells whether it ends
+/// at each side of the tile, from the upper left one in the direction of a clock.
+#[must_use]
+pub fn highlighted_floor(borders: [bool; 4]) -> PixelImage {
+    /// Wide enough to be seen behind the low walls.
+    const BORDER: i32 = 3;
+    let mut floor = Canvas::new(32, 17, (16, 8));
+    square(0).paint_top(&mut floor, |a, b| {
+        let from_side = [a + 8, b + 8, 7 - a, 7 - b];
+        let is_border = |distance: i32| {
+            borders
+                .iter()
+                .zip(from_side)
+                .any(|(is_border, from_side)| *is_border && from_side == distance)
+        };
+        Some(if (0..BORDER).any(is_border) {
+            Material::Glow.shade()
+        } else if (a + b) % 4 == 0 {
+            Material::Halo.shade()
+        } else {
+            Material::Halo.light()
+        })
+    });
+    floor.into_image()
 }
 
 /// The rug of a room. It is only a drawing on the floor, and people walk over it. It goes on [`rug_tile`].
@@ -448,12 +474,12 @@ fn paint_leaf(leaf: &IsoBox, canvas: &mut Canvas) {
     leaf.paint_right(canvas, |_, h| Some(ink_of(h).darker()));
 }
 
-/// The one of a reviewer who has to wait for the week to end, while the others of the same room go on. It hangs before
-/// the screen, on the tile of the desk.
+/// The one of a reviewer who has to wait for the week to end, while the others of the same room go on. It goes on the
+/// tile of the desk, and hangs on the drawers: over the desk it would hide the screen or the lamp.
 #[must_use]
 pub fn padlock_of_the_desk() -> PixelImage {
-    let canvas = Canvas::new(24, 48, (12, 44));
-    padlock(&canvas, (-3, -20)).into_image()
+    let canvas = Canvas::new(32, 40, (36, 24));
+    padlock(&canvas, (-20, 6)).into_image()
 }
 
 /// Its lower middle is there. The keyhole tells what it is at the smallest size.

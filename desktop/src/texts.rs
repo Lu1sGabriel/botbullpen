@@ -32,6 +32,7 @@ pub const DEFAULT_MODEL: &str = "Modelo padrão";
 pub const ADD_IMPLEMENTER: &str = "Mais um implementador";
 pub const ADD_REVIEWER: &str = "Mais um revisor";
 pub const CHANGE: &str = "Trocar";
+pub const RENEWAL: &str = "Renovação";
 
 pub const FIRST_RUN_TITLE: &str = "Enviar este projeto aos agentes?";
 pub const ACCEPT_AND_START: &str = "Enviar e começar";

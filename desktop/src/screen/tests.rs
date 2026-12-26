@@ -15,12 +15,15 @@ use botbullpen::agents::{
     PermissionRequest,
 };
 use botbullpen::orchestration::{Role, RunEvent};
+use jiff::civil::time;
 
+use super::living_office::{IsMinimized, LivingOffice};
 use super::window_rules::{
     Dialog, MOST_EVENTS_IN_A_FRAME, OpenDialog, Runner, UserAction, add_office,
 };
 use super::*;
 use crate::messages::Entry;
+use crate::office_life::FRAME;
 use crate::office_state::{BridgeEvent, DeskStatus, ListsState, OutcomeKind, Panel, Phase};
 use crate::test_folder::TestFolder;
 use crate::user_settings::UserSettings;
@@ -109,20 +112,18 @@ impl TestWindow {
         let agents = AgentSource::Fixed(Arc::new(move |_| Arc::clone(&agent)));
         let wakes = Arc::new(AtomicUsize::new(0));
         let counter = Arc::clone(&wakes);
+        let wake: Wake = Arc::new(move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+        });
 
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
             .add_message::<WindowCloseRequested>()
             .add_message::<WindowFocused>()
             .add_message::<RequestRedraw>();
-        add_office(
-            &mut app,
-            OfficeState::new(settings),
-            agents,
-            Arc::new(move || {
-                counter.fetch_add(1, Ordering::SeqCst);
-            }),
-        );
+        add_living_office(&mut app, Arc::clone(&wake));
+        app.insert_resource(TimeOfDay(Box::new(|| time(12, 0, 0, 0))));
+        add_office(&mut app, OfficeState::new(settings), agents, wake);
         let window = Window {
             focused: true,
             ..Window::default()
@@ -241,6 +242,29 @@ impl TestWindow {
     fn show_request(&mut self, id: PermissionId) {
         let shown = Instant::now().checked_sub(LONG_ENOUGH).unwrap();
         self.office().request_shown(id, true, shown);
+    }
+
+    fn minimize(&mut self, is_minimized: bool) {
+        self.app.world_mut().resource_mut::<IsMinimized>().0 = is_minimized;
+    }
+
+    fn next_frame(&self) -> Option<Duration> {
+        let living = self.app.world().resource::<LivingOffice>();
+        living.scene.as_ref().unwrap().next_frame
+    }
+
+    /// How many times the window was woken in that time, with a frame for each one.
+    fn wakes_in(&mut self, time: Duration) -> u32 {
+        let start = Instant::now();
+        let mut count = 0;
+        while start.elapsed() < time {
+            if self.wakes.swap(0, Ordering::SeqCst) > 0 {
+                count += 1;
+                self.frame();
+            }
+            thread::sleep(Duration::from_millis(1));
+        }
+        count
     }
 
     fn can_allow(&mut self) -> bool {
@@ -465,4 +489,68 @@ fn what_the_user_chooses_reaches_the_state() {
             ..
         }
     ));
+}
+
+/// Nobody touches the window, and the orchestrator types.
+#[test]
+fn the_office_moves_by_itself_in_the_rhythm_of_the_scene() {
+    let mut window = TestWindow::new(0);
+    window.start();
+    window.run_until(|window| window.office().status_of(Role::Orchestrator) == DeskStatus::Working);
+    window.frame();
+    let beat = window.next_frame().unwrap();
+    assert!(
+        beat >= FRAME && beat < Duration::from_millis(500),
+        "{beat:?}"
+    );
+
+    let wakes = window.wakes_in(Duration::from_millis(1_200));
+    // Typing changes six times in a second. A slow computer may lose some of them, and none may be added.
+    assert!((3..=9).contains(&wakes), "{wakes}");
+}
+
+#[test]
+fn an_office_at_rest_sleeps_for_seconds() {
+    let mut window = TestWindow::new(0);
+    window.frame();
+    assert!(window.next_frame().unwrap() > Duration::from_millis(500));
+}
+
+#[test]
+fn a_minimized_window_is_never_woken_by_the_scene() {
+    let mut window = TestWindow::new(0);
+    window.start();
+    window.run_until(|window| window.office().status_of(Role::Orchestrator) == DeskStatus::Working);
+    window.minimize(true);
+    window.frame();
+    assert_eq!(window.next_frame(), None);
+    window.wakes.store(0, Ordering::SeqCst);
+    assert_eq!(window.wakes_in(Duration::from_millis(600)), 0);
+
+    // The first frame after it comes back starts the rhythm again.
+    window.minimize(false);
+    window.frame();
+    assert!(window.wakes_in(Duration::from_millis(600)) > 0);
+}
+
+/// The scene is drawn many times while a request waits, and only the window, a dialog and the focus may hide it.
+#[test]
+fn the_movement_of_the_office_does_not_touch_a_request() {
+    let mut window = TestWindow::new(0);
+    window.start();
+    let (id, _decision) = window.receive_readable_request();
+    for _ in 0..20 {
+        window.frame();
+        assert!(window.can_allow());
+    }
+    window.minimize(true);
+    window.frame();
+    window.focus(false);
+    window.frame();
+    assert!(!window.can_allow());
+    window.minimize(false);
+    window.focus(true);
+    window.frame();
+    window.show_request(id);
+    assert!(window.can_allow());
 }

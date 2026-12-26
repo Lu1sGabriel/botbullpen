@@ -14,16 +14,20 @@ Cada função pública devolve uma imagem para algo que o `office_life` pede (`p
 - `furniture.rs`, `computer.rs`, `rooms.rs`, `balloons.rs`: um arquivo por assunto.
 - `night_light.rs`: a luz do abajur e da tela, só para quando está escuro.
 - `sky_view.rs`: o céu em camadas e a cidade.
+- `composition.rs`: de uma `Scene` à lista ordenada de imagens (`sky_pictures` e `office_pictures`): qual, onde, com que
+  luz. Não pinta nada: quem desenha pinta cada `Picture` na primeira vez e guarda.
 
 ## Por que existe
 Para o escritório ter arte própria, que se revisa no diff, e para trocar pele, cabelo e roupa sem desenhar de novo.
 
 ## Como usar
 - O pixel `anchor` fica no centro da casa, que na tela é `(16 * (x - y), 8 * (x + y))`. Amplie só por número inteiro.
-- As imagens não mudam: faça cada uma uma vez e guarde. Só as que recebem `SkyColors` mudam, e só quando ele muda.
+- As imagens não mudam: faça cada uma uma vez e guarde. Só as que recebem `SkyColors` mudam, e só quando ele muda
+  (`Picture::sky_colors`). O nascer e o pôr do sol têm 60 passos: mais do que isso só gasta memória.
+- Uma imagem que se repete é posta várias vezes, nunca esticada.
 - À noite, multiplique as imagens por `light_in_the_office()`, menos o que dá luz (`glow` e `night_light.rs`), o céu, a
   cidade e os balões.
-- A ordem de desenho está em `examples/art_sheet/scene_painter.rs`, que monta uma `Scene` de verdade.
+- A ordem de desenho está só em `composition.rs`. A janela e o exemplo `art_sheet` seguem a mesma lista.
 
 ## Regras
 - Arte original: nada de personagem, móvel, paleta ou proporção de outro jogo. Nenhum texto na arte.

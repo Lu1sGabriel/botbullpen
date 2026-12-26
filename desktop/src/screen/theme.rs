@@ -1,7 +1,6 @@
 //! The look of the window: every color, space, radius and duration is chosen here, once for each theme.
 //!
-//! The office is seen from above. The desks have the green linoleum and the oak edge of old office
-//! furniture, and are the same in both themes: only the room around them gets darker.
+//! The office itself is not here: its colors are the ones of the art, and its light is the one of the hour.
 
 use std::time::Duration;
 
@@ -26,10 +25,6 @@ pub enum ActualTheme {
 pub struct Tokens {
     pub theme: ActualTheme,
 
-    /// The room, behind everything.
-    pub floor: Color32,
-    /// Holds the desks of the same kind together.
-    pub rug: Color32,
     /// The bars and the dialogs.
     pub panel: Color32,
     pub button: Color32,
@@ -56,7 +51,7 @@ pub struct Tokens {
     pub outside: Color32,
     pub outside_edge: Color32,
 
-    pub desk: DeskColors,
+    pub plate: PlateColors,
 
     pub space_small: f32,
     pub space: f32,
@@ -91,15 +86,15 @@ impl ButtonColors {
     }
 }
 
-/// The desk and what is on it.
+/// The signs with the name of each person. They are of dark wood in both themes, because what is behind them is the sky,
+/// which follows the hour and not the theme.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct DeskColors {
-    pub top: Color32,
+pub struct PlateColors {
+    pub fill: Color32,
     pub edge: Color32,
-    pub chair: Color32,
-    pub chair_back: Color32,
-    pub object: Color32,
-    pub screen_off: Color32,
+    /// Around the frame, so that the sign is seen in front of any sky.
+    pub outline: Color32,
+    pub focus: Color32,
 
     pub ink: Color32,
     pub ink_muted: Color32,
@@ -133,8 +128,6 @@ pub fn tokens(theme: ActualTheme, reduce_motion: bool) -> Tokens {
 fn light(transition: Duration) -> Tokens {
     Tokens {
         theme: ActualTheme::Light,
-        floor: color(0xDC_E2_DD),
-        rug: color(0xC9_D4_CC),
         panel: color(0xF5_F7_F4),
         button: color(0xE3_E9_E4),
         button_hovered: color(0xD3_DC_D5),
@@ -156,7 +149,6 @@ fn light(transition: Duration) -> Tokens {
         selected: color(0xDC_E7_FA),
         outside: color(0xE9_ED_F4),
         outside_edge: color(0x5B_6F_92),
-        desk: desk(color(0x2F_51_45), color(0xB9_84_4A)),
         ..dark(transition)
     }
 }
@@ -164,8 +156,6 @@ fn light(transition: Duration) -> Tokens {
 fn dark(transition: Duration) -> Tokens {
     Tokens {
         theme: ActualTheme::Dark,
-        floor: color(0x18_21_1D),
-        rug: color(0x22_2E_28),
         panel: color(0x28_33_2D),
         button: color(0x36_44_3C),
         button_hovered: color(0x3F_4E_46),
@@ -189,7 +179,7 @@ fn dark(transition: Duration) -> Tokens {
         selected: color(0x2A_3D_5A),
         outside: color(0x2A_33_42),
         outside_edge: color(0x8F_A6_CC),
-        desk: desk(color(0x35_59_4C), color(0xB8_8A_54)),
+        plate: PLATE,
         space_small: 4.0,
         space: 8.0,
         space_large: 16.0,
@@ -200,23 +190,19 @@ fn dark(transition: Duration) -> Tokens {
     }
 }
 
-fn desk(top: Color32, edge: Color32) -> DeskColors {
-    DeskColors {
-        top,
-        edge,
-        chair: color(0x1B_2A_24),
-        chair_back: color(0x7E_92_87),
-        object: color(0xDD_E3_DA),
-        screen_off: color(0x12_1C_18),
-        ink: color(0xF2_F6_F1),
-        ink_muted: color(0xC6_D5_CC),
-        working: color(0xA8_D8_FF),
-        finished: color(0xAE_E7_A8),
-        failed: color(0xFF_BD_B2),
-        stopped: color(0xD9_DD_D6),
-        limit_reached: color(0xFF_D9_95),
-    }
-}
+const PLATE: PlateColors = PlateColors {
+    fill: color(0x3A_29_24),
+    edge: color(0xB5_86_4F),
+    outline: color(0x17_10_12),
+    focus: color(0x8A_C4_FF),
+    ink: color(0xFB_F3_E2),
+    ink_muted: color(0xD9_C7_B0),
+    working: color(0xA8_D8_FF),
+    finished: color(0xB4_E8_9C),
+    failed: color(0xFF_B9_AC),
+    stopped: color(0xDC_D8_D0),
+    limit_reached: color(0xFF_D9_95),
+};
 
 /// `0xRR_GG_BB`.
 const fn color(code: u32) -> Color32 {
@@ -378,7 +364,7 @@ mod tests {
     fn every_text_can_be_read_on_its_background() {
         for theme in THEMES {
             let tokens = tokens(theme, false);
-            let desk = tokens.desk;
+            let plate = tokens.plate;
             let selection = tokens.style().visuals.selection;
             assert!(
                 selection.bg_fill.is_opaque(),
@@ -395,17 +381,15 @@ mod tests {
                 ("danger", tokens.danger.ink, tokens.danger.fill),
                 ("danger hovered", tokens.danger.ink, tokens.danger.hovered),
                 ("attention", tokens.on_attention, tokens.attention),
-                ("desk", desk.ink, desk.top),
-                ("desk muted", desk.ink_muted, desk.top),
-                ("working", desk.working, desk.top),
-                ("finished", desk.finished, desk.top),
-                ("failed", desk.failed, desk.top),
-                ("stopped", desk.stopped, desk.top),
-                ("limit reached", desk.limit_reached, desk.top),
+                ("plate", plate.ink, plate.fill),
+                ("plate muted", plate.ink_muted, plate.fill),
+                ("working", plate.working, plate.fill),
+                ("finished", plate.finished, plate.fill),
+                ("failed", plate.failed, plate.fill),
+                ("stopped", plate.stopped, plate.fill),
+                ("limit reached", plate.limit_reached, plate.fill),
             ];
             for (name, back) in [
-                ("floor", tokens.floor),
-                ("rug", tokens.rug),
                 ("panel", tokens.panel),
                 ("button", tokens.button),
                 ("button hovered", tokens.button_hovered),
@@ -432,18 +416,13 @@ mod tests {
                     ("ring of the field on a bar", field_ring, tokens.panel),
                     ("ring of the field", field_ring, tokens.field),
                     ("focus on a bar", tokens.focus, tokens.panel),
-                    ("focus around a desk", tokens.focus, tokens.rug),
+                    ("focus of a plate", tokens.plate.focus, tokens.plate.fill),
                     ("focus around a field", tokens.focus, tokens.field),
                     ("field on a bar", tokens.field_edge, tokens.panel),
                     ("field", tokens.field_edge, tokens.field),
-                    ("button on a rug", tokens.field_edge, tokens.rug),
+                    ("edge of a plate", tokens.plate.edge, tokens.plate.fill),
+                    ("who needs the user", tokens.attention, tokens.plate.fill),
                 ],
-            );
-            // The desk is seen by its edge, or by its top where the edge is close to the rug.
-            let desk = tokens.desk;
-            assert!(
-                contrast(desk.edge, tokens.rug).max(contrast(desk.top, tokens.rug)) >= 3.0,
-                "{theme:?}"
             );
         }
     }

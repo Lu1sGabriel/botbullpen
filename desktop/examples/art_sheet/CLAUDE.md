@@ -7,7 +7,8 @@ Grava a arte de `pixel_art` em PNG, para conferir sem abrir a janela, e mede qua
 - `cargo run -p botbullpen-desktop --example art_sheet -- <pasta>` grava as imagens `arte-*.png`.
 - `cargo run -p botbullpen-desktop --example art_sheet --release -- --measure` mostra o tempo e a memória.
 - `scenes.rs`: momentos do dia, pedidos ao `office_life` com fatos montados à mão.
-- `scene_painter.rs`: desenha uma `Scene` inteira. É o modelo da ordem de desenho para a janela.
+- `scene_painter.rs`: desenha uma `Scene` inteira, com a mesma lista de imagens que a janela segue
+  (`pixel_art/composition.rs`).
 - `contact_sheets.rs`: poses, pessoas, barbas e objetos lado a lado.
 - `stage.rs`: junta as imagens, com a cor da hora. `png.rs`: grava sem compressão, para não precisar de biblioteca.
 - `measures.rs`: as medidas.

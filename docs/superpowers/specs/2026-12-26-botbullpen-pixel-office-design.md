@@ -43,7 +43,7 @@ Visão isométrica 2:1, pixels nítidos, ampliação só por números inteiros.
 | Trabalhando | sentado, digitando; a tela do computador pisca com linhas |
 | Trabalhando, lendo ou procurando | sentado, com uma folha na mão **(proposta)** |
 | Precisa de você | de pé, mão levantada, balão com `!`; a sala fica em destaque |
-| Terminou | comemora por um instante e descansa na cadeira |
+| Terminou | entrega a folha a quem vem depois e descansa na cadeira |
 | Falhou | mão na cabeça, fumaça no computador, balão com `x` |
 | Parado | sentado, computador desligado |
 | Limite de 5 horas | dormindo na mesa, `z z z`, com o horário de volta |

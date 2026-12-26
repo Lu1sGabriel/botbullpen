@@ -1,7 +1,8 @@
 # Módulo `screen`
 
 ## O que é
-A janela: o Bevy desenha o escritório, e o egui desenha as barras, os diálogos e todos os textos.
+A janela: o Bevy desenha o escritório vivo, em sprites, e o egui desenha as barras, os diálogos, as placas e todos os
+textos.
 
 ## O que faz
 - `mod.rs`: `ScreenPlugin`, com os plugins do Bevy, o tema e a ordem de cada quadro.
@@ -10,10 +11,17 @@ A janela: o Bevy desenha o escritório, e o egui desenha as barras, os diálogos
 - `theme.rs`: cores, espaços, raios, durações e fontes dos dois temas.
 - `top_bar.rs`, `request_bar.rs`, `notice_strip.rs`: as barras e a faixa de avisos. A faixa também conta por que uma
   execução acabou antes de qualquer trabalho, só até existir o painel do resultado (`reason_of_an_early_end`).
+- `living_office.rs`: guarda o `OfficeLife`, dá a ele os fatos, a hora e se a janela está minimizada, e marca o despertador
+  para o próximo quadro. `TimeOfDay` é a hora do céu, que a demonstração troca.
+- `scene_alarm.rs`: o despertador: uma thread que dorme até a hora do próximo quadro e acorda a janela uma vez.
 - `office_people.rs`: quem está no escritório e o que se mostra de cada um (`people`), e a área que recebe o clique, o
-  teclado, a dica e o leitor de tela (`person_area`). Não sabe como uma mesa é desenhada.
-- `office_scene.rs`: o desenho de hoje. `office_layout.rs` diz onde fica cada mesa, e `office_shapes.rs` tem as
-  formas, em uma malha só do Bevy. Os três serão trocados pelo escritório em pixel art.
+  teclado, a dica e o leitor de tela (`person_area`). Não sabe como o escritório é desenhado.
+- `office_map.rs`: só contas, testadas para todo tamanho de equipe: a ampliação (`PixelSize`), o lugar de cada placa, de
+  cada pessoa e dos botões `+`.
+- `office_view.rs`: a parte do egui: a rolagem, as placas, os cliques, e trazer para a vista quem precisa do usuário.
+- `pixel_scene.rs`: a parte do Bevy: põe a lista de `pixel_art` nos sprites, no lugar que `office_view` disse
+  (`OfficeView`). Pinta cada imagem na primeira vez e guarda.
+- `pixel_frame.rs`: a moldura com degrau no canto.
 - `dialogs.rs`: o aviso da primeira execução e o fechamento durante uma execução.
 - `agent_text.rs`: o único desenho de um texto de fora.
 - `drawn_screen.rs`: só dos testes. Desenha uma parte da tela sem janela e diz onde ficou cada texto e cada botão.
@@ -40,18 +48,29 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - Um evento nunca é impresso nem registrado. O `LogPlugin` só mostra erros, e só na compilação de desenvolvimento: os
   avisos do Bevy trazem as teclas digitadas. No programa final ele fica desligado.
 
-### Trocar o desenho do escritório
-- `mod.rs` chama só `office_scene::office`, com o `Ui` do espaço que as barras deixam, e `office_shapes::add_drawing`. As
-  barras não conhecem nenhum dos dois.
-- Um desenho novo pede as pessoas a `people`, decide o lugar de cada uma e o dá a `person_area`. A resposta diz se há
-  foco ou mouse em cima, e o desenho precisa mostrar os dois.
-- As posições são as do egui. `show_drawing` mostra a conversão para as do Bevy, com o zoom do egui.
-- O que se mexe sozinho precisa de quadros. Hoje a janela em repouso quase não desenha: um desenho animado tem de
-  escolher o próprio ritmo, e parar com "menos movimento" ou sem foco.
+### Escritório
+- Cada pixel da arte é um número inteiro de pixels do monitor, e a origem também cai em um inteiro, com qualquer escala do
+  Windows. A imagem usa `ImageSampler::nearest`. Sem isso aparecem emendas entre as casas.
+- A ampliação é a maior com que o escritório inteiro cabe, e nunca menos de 2 pontos por pixel: menos que isso, os textos
+  não cabem nas placas. O que não cabe rola: roda, arrastar, barras, setas (sem foco em nada) e Tab.
+- As placas ficam acima das paredes do fundo, onde só há céu, cada uma na própria coluna da tela. As colunas não se tocam:
+  por isso nenhuma placa cobre outra, um rosto ou um balão, seja qual for a altura dela. Um texto novo na placa aumenta a
+  altura, e é cortado na largura.
+- A coluna inteira (placa e mesa) é o clique e o foco de uma pessoa. Quem anda também recebe clique onde é visto, sem foco.
+- Quem passa a precisar do usuário é trazido para a vista uma vez, e de novo se o espaço mudar. Depois disso a vista é do
+  usuário.
+- O céu enche o espaço e não rola. As barras são opacas: o que sobra do escritório passa por trás delas.
+- Uma imagem nova tem de entrar antes de `AssetEventSystems`, ou só aparece no quadro seguinte, que pode demorar segundos.
+- A cena só mostra. O cartão de um pedido de permissão nunca depende dela, e nada se mexe em volta dele.
 
 ### Quadros
 - A janela só desenha quando algo acontece. Quem muda o estado depois do desenho pede outro quadro
   (`RequestRedraw`). O cursor de texto não pisca, porque manteria a janela desenhando.
+- O que se mexe sozinho no escritório é a exceção, e só no ritmo que `Scene::next_frame` pede: a cada quadro
+  `living_office` marca o `scene_alarm`, que chama o mesmo `Wake` das execuções. Minimizada, o pedido é `None`, e nada
+  acorda a janela. A volta de minimizada já é um evento da janela, e desenha um quadro com a hora nova.
+- O `WinitSettings` fica fixo em `reactive_low_power(60 s)`. Mudar a espera a cada quadro faria o winit desenhar um quadro a
+  mais por mudança, e o padrão de aplicativo desenha a cada 5 s e a cada movimento do mouse fora da janela.
 - Um quadro lê até 128 eventos da execução. Se chegou ao limite, pede outro.
 - `request_repaint_after` do egui faz a janela desenhar sem parar até o tempo passar: só para esperas curtas.
 - Enquanto o programa espera para fechar, há um quadro por segundo, para a oferta de "Fechar mesmo assim" aparecer.

@@ -46,9 +46,10 @@ impl Person {
         let assignment = office.assignment_of(role);
         let status = office.status_of(role);
         let renewal = match &status {
-            DeskStatus::LimitReached { resets_at } => Some(format!(
-                "Renovação: {}",
-                texts::renewal_text(resets_at.as_ref(), &TimeZone::system(), Timestamp::now())
+            DeskStatus::LimitReached { resets_at } => Some(texts::renewal_text(
+                resets_at.as_ref(),
+                &TimeZone::system(),
+                Timestamp::now(),
             )),
             _ => None,
         };
@@ -91,8 +92,7 @@ impl Person {
             self.model()
         );
         if let Some(renewal) = &self.renewal {
-            whole.push('\n');
-            whole.push_str(renewal);
+            whole = format!("{whole}\n{}: {renewal}", texts::RENEWAL);
         }
         whole
     }

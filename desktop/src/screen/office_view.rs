@@ -1,0 +1,766 @@
+//! The office on the screen: how large it is, which part of it is seen, the name plates, and who is clicked.
+//!
+//! The pictures are drawn by [`pixel_scene`](super::pixel_scene), behind what is here, in the place that this module
+//! tells. Who is there and how to reach each person are in [`office_people`](super::office_people).
+
+use std::sync::Arc;
+
+use bevy_egui::egui::scroll_area::{DragScroll, ScrollSource};
+use bevy_egui::egui::style::{ScrollAnimation, ScrollStyle};
+use bevy_egui::egui::text::{LayoutJob, TextWrapping};
+use bevy_egui::egui::{
+    Align, Align2, Button, CentralPanel, Color32, CursorIcon, FontId, Frame, Galley, Id, Key, Pos2,
+    Rect, Response, RichText, ScrollArea, Sense, Ui, Vec2, WidgetInfo, WidgetType, pos2, vec2,
+};
+use botbullpen::orchestration::Role;
+
+use super::UserAction;
+use super::agent_text::drawable;
+use super::office_map::{OfficeMap, PixelSize};
+use super::office_people::{Person, people, person_area};
+use super::pixel_frame::pixel_frame;
+use super::pixel_scene::OfficeView;
+use super::theme::{SMALL_TEXT_SIZE, TEXT_SIZE, Tokens};
+use crate::office_life::{Character, GridPoint, Pose, Scene};
+use crate::office_state::{DeskStatus, OfficeState};
+use crate::pixel_art::place_on_the_screen;
+use crate::texts;
+
+const PADDING_OF_A_PLATE: Vec2 = vec2(8.0, 7.0);
+const HEIGHT_OF_THE_STATUS: f32 = 24.0;
+const HEIGHT_OF_CHANGE: f32 = 28.0;
+/// How far one touch on an arrow moves the office.
+const STEP_OF_AN_ARROW: f32 = 48.0;
+
+/// Draws the plates in what is left of `ui`, and tells in `view` where the pictures go.
+pub(super) fn office(
+    ui: &mut Ui,
+    office: &OfficeState,
+    scene: &Scene,
+    tokens: &Tokens,
+    view: &mut OfficeView,
+    actions: &mut Vec<UserAction>,
+) {
+    CentralPanel::default().frame(Frame::NONE).show(ui, |ui| {
+        let space = ui.max_rect();
+        let plates: Vec<Plate> = people(office)
+            .into_iter()
+            .map(|person| Plate::of(ui, person, tokens))
+            .collect();
+        let map_with = |pixel| {
+            OfficeMap::of(scene, pixel, |role| {
+                let plate = plates.iter().find(|plate| plate.person.role == role);
+                plate.map_or(0.0, |plate| plate.height)
+            })
+        };
+        let pixel = PixelSize::that_fits(space.size(), ui.pixels_per_point(), |pixel| {
+            map_with(pixel).size
+        });
+        let map = map_with(pixel);
+        ui.spacing_mut().scroll = scroll_bars_over_the_sky();
+        ScrollArea::both()
+            .id_salt("office")
+            .auto_shrink(false)
+            .animated(!tokens.transition.is_zero())
+            .scroll_source(ScrollSource {
+                drag: DragScroll::Always,
+                ..ScrollSource::default()
+            })
+            .show(ui, |ui| {
+                let map = put_in_the_middle(ui, map);
+                *view = OfficeView {
+                    space,
+                    pixel,
+                    origin: map.origin,
+                };
+                move_with_the_arrows(ui);
+                start_at_the_orchestrator(ui, &map);
+                show_who_needs_the_user(ui, &plates, &map);
+                for plate in &plates {
+                    plate_and_desk(ui, plate, &map, pixel, tokens, actions);
+                }
+                for character in &scene.characters {
+                    walking_person(ui, character, &plates, &map, pixel, actions);
+                }
+                for (place, text, action) in [
+                    (
+                        map.add_implementer,
+                        texts::ADD_IMPLEMENTER,
+                        UserAction::AddImplementer,
+                    ),
+                    (
+                        map.add_reviewer,
+                        texts::ADD_REVIEWER,
+                        UserAction::AddReviewer,
+                    ),
+                ] {
+                    // The team cannot change during a run.
+                    if add_button(ui, place, text, !office.is_running()) {
+                        actions.push(action);
+                    }
+                }
+            });
+    });
+}
+
+/// They take no space, or they would appear and push each other, and they are always seen: that is what tells that there
+/// is more office.
+fn scroll_bars_over_the_sky() -> ScrollStyle {
+    ScrollStyle {
+        floating_width: 6.0,
+        dormant_handle_opacity: 0.7,
+        active_handle_opacity: 0.8,
+        dormant_background_opacity: 0.3,
+        ..ScrollStyle::floating()
+    }
+}
+
+/// An office that is smaller than the space stays in the middle of it. A larger one takes its own size, and scrolls.
+fn put_in_the_middle(ui: &mut Ui, map: OfficeMap) -> OfficeMap {
+    let size = map.size.max(ui.available_size());
+    let (_, area) = ui.allocate_space(size);
+    let corner = area.min + (size - map.size) / 2.0;
+    let origin = corner + map.origin.to_vec2();
+    // Between two pixels of the monitor every line of the art would be blurred.
+    let pixels_per_point = ui.pixels_per_point();
+    let rounded = (origin * pixels_per_point).round() / pixels_per_point;
+    let by = rounded - map.origin;
+    map.translate(by)
+}
+
+/// With the focus in a field or on a person the arrows already mean something else.
+fn move_with_the_arrows(ui: &Ui) {
+    if ui.memory(|memory| memory.focused().is_some()) {
+        return;
+    }
+    let steps = ui.input(|input| {
+        let count = |key| f32::from(u8::from(input.key_pressed(key)));
+        vec2(
+            count(Key::ArrowLeft) - count(Key::ArrowRight),
+            count(Key::ArrowUp) - count(Key::ArrowDown),
+        )
+    });
+    if steps != Vec2::ZERO {
+        ui.scroll_with_delta(steps * STEP_OF_AN_ARROW);
+    }
+}
+
+/// Where the two sides of a large office meet.
+fn start_at_the_orchestrator(ui: &Ui, map: &OfficeMap) {
+    let was_drawn = ui.data_mut(|data| {
+        let was_drawn = data.get_temp_mut_or_default(Id::new("office was drawn"));
+        std::mem::replace(was_drawn, true)
+    });
+    if !was_drawn && let Some(place) = map.place_of(Role::Orchestrator) {
+        ui.scroll_to_rect_animation(place.column, Some(Align::Center), ScrollAnimation::none());
+    }
+}
+
+/// Once for each time that somebody starts to need the user, and again when the space changes, as when a panel opens.
+/// After that the user looks wherever they want.
+fn show_who_needs_the_user(ui: &Ui, plates: &[Plate], map: &OfficeMap) {
+    let needs_the_user = |plate: &&Plate| plate.person.status == DeskStatus::NeedsYou;
+    let who = plates
+        .iter()
+        .filter(needs_the_user)
+        .max_by_key(|plate| plate.person.is_open)
+        .map(|plate| (plate.person.role, ui.clip_rect().size()));
+    let is_new = ui.data_mut(|data| {
+        let shown = data.get_temp_mut_or_default::<Option<(Role, Vec2)>>(Id::new("needs the user"));
+        std::mem::replace(shown, who) != who
+    });
+    if let Some((role, _)) = who.filter(|_| is_new)
+        && let Some(place) = map.place_of(role)
+    {
+        ui.scroll_to_rect(place.column, Some(Align::Center));
+    }
+}
+
+/// What is written about one person, on a sign over the wall of their part of the office.
+struct Plate {
+    person: Person,
+    lines: Vec<Line>,
+    height: f32,
+}
+
+struct Line {
+    text: String,
+    font: FontId,
+    color: Color32,
+}
+
+impl Plate {
+    fn of(ui: &Ui, person: Person, tokens: &Tokens) -> Self {
+        let colors = &tokens.plate;
+        let small = |text: &str| Line {
+            text: text.to_owned(),
+            font: FontId::proportional(SMALL_TEXT_SIZE),
+            color: colors.ink_muted,
+        };
+        let mut lines = vec![
+            Line {
+                text: person.name.clone(),
+                font: FontId::proportional(TEXT_SIZE),
+                color: colors.ink,
+            },
+            small(person.agent),
+            small(person.model()),
+        ];
+        if let Some(renewal) = &person.renewal {
+            lines.push(small(texts::RENEWAL));
+            lines.push(small(renewal));
+        }
+        let mut height = 2.0 * PADDING_OF_A_PLATE.y + HEIGHT_OF_THE_STATUS;
+        for line in &lines {
+            height += ui.fonts_mut(|fonts| fonts.row_height(&line.font));
+        }
+        if person.offers_another_agent {
+            height += HEIGHT_OF_CHANGE;
+        }
+        Self {
+            person,
+            lines,
+            height: height.ceil(),
+        }
+    }
+}
+
+fn plate_and_desk(
+    ui: &mut Ui,
+    what: &Plate,
+    map: &OfficeMap,
+    pixel: PixelSize,
+    tokens: &Tokens,
+    actions: &mut Vec<UserAction>,
+) {
+    let person = &what.person;
+    let Some(place) = map.place_of(person.role) else {
+        return;
+    };
+    // Also out of the visible part, for the keyboard to get there.
+    let response = person_area(ui, place.column, person, actions);
+    if response.gained_focus() {
+        ui.scroll_to_rect(place.column, None);
+    }
+    if !ui.is_rect_visible(place.column) {
+        return;
+    }
+    legs(ui, place.plate, map, pixel, tokens);
+    let edge = edge_of(person, &response, tokens);
+    let colors = &tokens.plate;
+    let inside = pixel_frame(ui.painter(), place.plate, colors.outline, edge, colors.fill);
+
+    let area = place.plate.shrink2(PADDING_OF_A_PLATE);
+    let mut top = area.top();
+    for line in &what.lines {
+        let galley = one_line(ui, line, area.width());
+        let height = galley.size().y;
+        let position = Align2::CENTER_TOP.anchor_size(pos2(area.center().x, top), galley.size());
+        ui.painter().galley(position.min, galley, line.color);
+        top += height;
+    }
+    let status = Rect::from_min_max(
+        pos2(inside.left(), top),
+        pos2(inside.right(), top + HEIGHT_OF_THE_STATUS),
+    );
+    write_status(ui, status, &person.status, tokens);
+    if person.offers_another_agent {
+        let button = Rect::from_min_max(pos2(area.left(), status.bottom()), area.right_bottom());
+        another_agent_button(ui, button, person.role, actions);
+    }
+}
+
+/// What the frame of a plate tells. The keyboard comes first: without it nobody knows where Enter goes.
+fn edge_of(person: &Person, response: &Response, tokens: &Tokens) -> Color32 {
+    let colors = &tokens.plate;
+    if response.has_focus() {
+        colors.focus
+    } else if person.status == DeskStatus::NeedsYou {
+        tokens.attention
+    } else if person.is_open || response.hovered() {
+        colors.ink
+    } else {
+        colors.edge
+    }
+}
+
+/// The plate stands on the wall, which goes down to the sides.
+fn legs(ui: &Ui, sign: Rect, map: &OfficeMap, pixel: PixelSize, tokens: &Tokens) {
+    for part in [0.2, 0.8] {
+        let x = map.origin.x
+            + ((sign.left() + sign.width() * part - map.origin.x) / pixel.points).round()
+                * pixel.points;
+        let top_of_the_wall = map.top_of_the_wall(x, pixel);
+        if top_of_the_wall > sign.bottom() {
+            let leg = Rect::from_min_max(
+                pos2(x - pixel.points, sign.bottom() - 1.0),
+                pos2(x + pixel.points, top_of_the_wall),
+            );
+            ui.painter().rect_filled(leg, 0, tokens.plate.outline);
+        }
+    }
+}
+
+/// The one that needs the user is filled.
+fn write_status(ui: &Ui, area: Rect, status: &DeskStatus, tokens: &Tokens) {
+    let needs_you = *status == DeskStatus::NeedsYou;
+    let color = if needs_you {
+        ui.painter().rect_filled(area, 0, tokens.attention);
+        tokens.on_attention
+    } else {
+        status_color(status, tokens)
+    };
+    let line = Line {
+        text: format!("{} {}", status_icon(status), texts::desk_status(status)),
+        font: FontId::proportional(SMALL_TEXT_SIZE),
+        color,
+    };
+    let galley = one_line(ui, &line, area.width());
+    let position = Align2::CENTER_CENTER.anchor_size(area.center(), galley.size());
+    ui.painter().galley(position.min, galley, color);
+}
+
+fn status_color(status: &DeskStatus, tokens: &Tokens) -> Color32 {
+    let colors = &tokens.plate;
+    match status {
+        DeskStatus::Waiting => colors.ink_muted,
+        DeskStatus::Working => colors.working,
+        DeskStatus::NeedsYou => tokens.attention,
+        DeskStatus::Finished => colors.finished,
+        DeskStatus::Failed => colors.failed,
+        DeskStatus::Stopped => colors.stopped,
+        DeskStatus::LimitReached { .. } => colors.limit_reached,
+    }
+}
+
+fn status_icon(status: &DeskStatus) -> char {
+    match status {
+        DeskStatus::Waiting => '⏸',
+        DeskStatus::Working => '▶',
+        DeskStatus::NeedsYou => '✋',
+        DeskStatus::Finished => '✔',
+        DeskStatus::Failed => '✖',
+        DeskStatus::Stopped => '⏹',
+        DeskStatus::LimitReached { .. } => '⌛',
+    }
+}
+
+/// Cut with an ellipsis where the space ends. The tooltip and the screen reader have the whole text.
+fn one_line(ui: &Ui, line: &Line, width: f32) -> Arc<Galley> {
+    let text = drawable(ui.ctx(), &line.text).into_owned();
+    let mut job = LayoutJob::simple_singleline(text, line.font.clone(), line.color);
+    job.wrap = TextWrapping::truncate_at_width(width);
+    ui.painter().layout_job(job)
+}
+
+/// It is short to fit there, and its tooltip and its accessible name say the rest.
+fn another_agent_button(ui: &mut Ui, place: Rect, role: Role, actions: &mut Vec<UserAction>) {
+    let explanation = texts::choose_another_agent(role);
+    let response = ui
+        .put(
+            place,
+            Button::new(RichText::new(texts::CHANGE).size(SMALL_TEXT_SIZE)),
+        )
+        .on_hover_text(&explanation);
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, &explanation));
+    if response.clicked() {
+        actions.push(UserAction::ChooseAnotherAgent(role));
+    }
+}
+
+/// Somebody who carries a sheet is far from the own desk, and is clicked where they are seen. Only the desk gets the
+/// focus of the keyboard, so nobody is there twice.
+fn walking_person(
+    ui: &Ui,
+    character: &Character,
+    plates: &[Plate],
+    map: &OfficeMap,
+    pixel: PixelSize,
+    actions: &mut Vec<UserAction>,
+) {
+    if character.pose != Pose::Walking {
+        return;
+    }
+    let Some(plate) = plates
+        .iter()
+        .find(|plate| plate.person.role == character.role)
+    else {
+        return;
+    };
+    let area = area_of(character.at, map.origin, pixel);
+    let response = ui
+        .interact(area, plate.person.id().with("walking"), Sense::CLICK)
+        .on_hover_cursor(CursorIcon::PointingHand);
+    if response.clicked() {
+        actions.push(UserAction::OpenPerson(character.role));
+    }
+}
+
+/// Around a person who stands there.
+fn area_of(at: GridPoint, origin: Pos2, pixel: PixelSize) -> Rect {
+    const SIZE: Vec2 = vec2(24.0, 48.0);
+    let (x, y) = place_on_the_screen(at);
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "a place in the office is far from the limits"
+    )]
+    let feet = origin + vec2(x as f32, y as f32) * pixel.points;
+    Align2::CENTER_BOTTOM.anchor_size(feet, SIZE * pixel.points)
+}
+
+fn add_button(ui: &mut Ui, place: Rect, text: &str, is_enabled: bool) -> bool {
+    let button = Button::new(format!("+ {text}")).wrap();
+    ui.add_enabled_ui(is_enabled, |ui| {
+        ui.spacing_mut().button_padding.x = 6.0;
+        ui.put(place, button)
+    })
+    .inner
+    .clicked()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+    use std::path::PathBuf;
+    use std::sync::mpsc::{Receiver, sync_channel};
+    use std::time::{Duration, Instant};
+
+    use bevy_egui::egui::{Context, Event, Modifiers, MouseWheelUnit, PointerButton, RawInput};
+    use botbullpen::agents::{AgentEvent, Decision, PermissionRequest};
+    use botbullpen::orchestration::RunEvent;
+    use jiff::civil::time;
+
+    use super::*;
+    use crate::office_life::{Moment, OfficeFacts, OfficeLife};
+    use crate::office_state::BridgeEvent;
+    use crate::screen::theme::{ActualTheme, fonts, tokens};
+    use crate::user_settings::UserSettings;
+
+    /// What the bars leave in the smallest window, and half of it, beside an open panel.
+    const SPACES: [Vec2; 2] = [vec2(1024.0, 480.0), vec2(512.0, 480.0)];
+
+    /// The office alone, without Bevy: each call is a frame with these events.
+    struct TestOffice {
+        context: Context,
+        state: OfficeState,
+        life: OfficeLife,
+        view: OfficeView,
+        size: Vec2,
+        requests: Vec<Receiver<Decision>>,
+        heights: HashMap<Role, f32>,
+        seconds: f64,
+    }
+
+    impl TestOffice {
+        fn new(implementers: usize, reviewers: usize, size: Vec2) -> Self {
+            let context = Context::default();
+            context.set_fonts(fonts());
+            context.all_styles_mut(|style| *style = tokens(ActualTheme::Light, true).style());
+            let project = PathBuf::from("C:/projects/site");
+            let mut state = OfficeState::new(UserSettings {
+                informed_projects: vec![project.clone()],
+                reduce_motion: true,
+                ..UserSettings::default()
+            });
+            state.choose_project(project);
+            while state.settings().team.implementers.len() < implementers {
+                assert!(state.add_implementer());
+            }
+            while state.settings().team.reviewers.len() < reviewers {
+                assert!(state.add_reviewer());
+            }
+            let mut office = Self {
+                context,
+                state,
+                life: OfficeLife::default(),
+                view: OfficeView::default(),
+                size,
+                requests: Vec::new(),
+                heights: HashMap::new(),
+                seconds: 0.0,
+            };
+            office.frame(Vec::new());
+            office
+        }
+
+        fn scene(&mut self) -> Scene {
+            self.life.update(
+                OfficeFacts::of(&self.state, jiff::Timestamp::now()),
+                &Moment {
+                    now: Instant::now(),
+                    time_of_day: time(12, 0, 0, 0),
+                    is_minimized: false,
+                },
+            )
+        }
+
+        fn frame(&mut self, events: Vec<Event>) -> Vec<UserAction> {
+            // Slow enough for the office not to go on after a drag, and a click still is one.
+            self.seconds += 0.3;
+            let input = RawInput {
+                screen_rect: Some(self.space()),
+                time: Some(self.seconds),
+                events,
+                ..RawInput::default()
+            };
+            let scene = self.scene();
+            let mut actions = Vec::new();
+            let tokens = tokens(ActualTheme::Light, true);
+            let mut heights = HashMap::new();
+            self.context
+                .run_ui(input, |ui| {
+                    for person in people(&self.state) {
+                        let plate = Plate::of(ui, person, &tokens);
+                        heights.insert(plate.person.role, plate.height);
+                    }
+                    office(
+                        ui,
+                        &self.state,
+                        &scene,
+                        &tokens,
+                        &mut self.view,
+                        &mut actions,
+                    );
+                })
+                .drop_without_applying_deltas();
+            self.heights = heights;
+            actions
+        }
+
+        fn space(&self) -> Rect {
+            Rect::from_min_size(Pos2::ZERO, self.size)
+        }
+
+        /// Where everything was in the last frame.
+        fn map(&mut self) -> OfficeMap {
+            let scene = self.scene();
+            let map = OfficeMap::of(&scene, self.view.pixel, |role| self.heights[&role]);
+            let by = self.view.origin - map.origin;
+            map.translate(by)
+        }
+
+        fn click(&mut self, position: Pos2) -> Vec<UserAction> {
+            let button = |pressed| Event::PointerButton {
+                pos: position,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            };
+            let mut actions = self.frame(vec![Event::PointerMoved(position)]);
+            actions.extend(self.frame(vec![button(true)]));
+            actions.extend(self.frame(vec![button(false)]));
+            actions
+        }
+
+        fn press(&mut self, key: Key) -> Vec<UserAction> {
+            self.frame(vec![Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            }])
+        }
+
+        fn drag(&mut self, from: Pos2, to: Pos2) {
+            let button = |pos, pressed| Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            };
+            self.frame(vec![Event::PointerMoved(from)]);
+            self.frame(vec![button(from, true)]);
+            self.frame(vec![Event::PointerMoved(to)]);
+            self.frame(vec![button(to, false)]);
+        }
+
+        fn start(&mut self) {
+            self.state.request_mut().unwrap().push_str("add");
+            assert!(self.state.start().is_ok());
+        }
+
+        fn ask_for_permission(&mut self, role: Role) {
+            let (reply, decision) = sync_channel(1);
+            let request = PermissionRequest::new("Bash".to_owned(), "rm".to_owned(), reply);
+            self.state.receive(BridgeEvent::Run(RunEvent::Agent {
+                role,
+                event: AgentEvent::Permission(request),
+            }));
+            self.requests.push(decision);
+        }
+
+        /// Whether the plate and the desk are seen, as much as they fit.
+        fn sees(&mut self, role: Role) -> bool {
+            let space = self.space();
+            let column = self.map().place_of(role).unwrap().column;
+            space.contains_rect(column)
+        }
+    }
+
+    /// By the mouse alone, wherever they are: the office is dragged until each one is in the middle.
+    #[test]
+    fn a_click_on_each_person_of_the_largest_team_opens_them() {
+        for size in SPACES {
+            for (implementers, reviewers) in [(1, 1), (3, 3), (8, 8)] {
+                let mut office = TestOffice::new(implementers, reviewers, size);
+                for role in office.state.roles() {
+                    let middle = office.space().center();
+                    for _ in 0..12 {
+                        let place = office.map().place_of(role).unwrap().column.center();
+                        let way = (middle - place).clamp(vec2(-200.0, -200.0), vec2(200.0, 200.0));
+                        office.drag(middle, middle + way);
+                    }
+                    let place = office.map().place_of(role).unwrap().column;
+                    for point in [place.center_top() + vec2(0.0, 12.0), place.center()] {
+                        assert_eq!(
+                            office.click(point),
+                            [UserAction::OpenPerson(role)],
+                            "{implementers}+{reviewers} in {size}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn each_person_opens_with_the_keyboard_and_is_brought_into_view() {
+        for size in SPACES {
+            let mut office = TestOffice::new(5, 5, size);
+            for role in office.state.roles() {
+                office.press(Key::Tab);
+                office.frame(Vec::new());
+                office.frame(Vec::new());
+                assert!(office.sees(role), "{role:?} in {size}");
+                assert_eq!(office.press(Key::Enter), [UserAction::OpenPerson(role)]);
+            }
+        }
+    }
+
+    #[test]
+    fn a_click_beside_the_last_room_adds_one_more() {
+        let mut office = TestOffice::new(1, 1, vec2(1300.0, 700.0));
+        let map = office.map();
+        assert_eq!(
+            office.click(map.add_implementer.center()),
+            [UserAction::AddImplementer]
+        );
+        assert_eq!(
+            office.click(map.add_reviewer.center()),
+            [UserAction::AddReviewer]
+        );
+        office.start();
+        assert_eq!(office.click(map.add_implementer.center()), []);
+        assert_eq!(office.click(map.add_reviewer.center()), []);
+    }
+
+    #[test]
+    fn a_large_office_opens_at_the_orchestrator() {
+        for size in SPACES {
+            let mut office = TestOffice::new(8, 8, size);
+            office.frame(Vec::new());
+            assert!(office.sees(Role::Orchestrator), "{size}");
+            assert!(!office.sees(Role::Reviewer(8)), "{size}");
+        }
+    }
+
+    #[test]
+    fn who_starts_to_need_the_user_is_brought_into_view_once() {
+        for size in SPACES {
+            let mut office = TestOffice::new(6, 6, size);
+            office.start();
+            let mut answered = Instant::now();
+            for role in [Role::Reviewer(6), Role::Implementer(6)] {
+                office.requests.clear();
+                assert!(!office.sees(role), "{role:?}");
+                office.ask_for_permission(role);
+                office.frame(Vec::new());
+                office.frame(Vec::new());
+                assert!(office.sees(role), "{role:?} in {size}");
+
+                // The user looks somewhere else, and nothing pulls them back.
+                let middle = office.space().center();
+                let away = if matches!(role, Role::Reviewer(_)) {
+                    -1.0
+                } else {
+                    1.0
+                };
+                for _ in 0..12 {
+                    office.drag(middle, middle + vec2(away * 200.0, 0.0));
+                }
+                office.frame(Vec::new());
+                assert!(!office.sees(role), "{role:?} in {size}");
+                let request = office.state.current_request().unwrap().id;
+                // Two answers one right after the other are a double click.
+                answered += Duration::from_secs(1);
+                assert!(office.state.deny(request, answered).is_some());
+            }
+        }
+    }
+
+    #[test]
+    fn the_wheel_and_the_arrows_move_the_office() {
+        let mut office = TestOffice::new(6, 6, SPACES[0]);
+        let before = office.view.origin;
+        office.press(Key::ArrowRight);
+        office.frame(Vec::new());
+        assert!(office.view.origin.x < before.x);
+
+        let before = office.view.origin;
+        office.frame(vec![
+            Event::PointerMoved(office.space().center()),
+            Event::MouseWheel {
+                unit: MouseWheelUnit::Point,
+                delta: vec2(0.0, -40.0),
+                phase: bevy_egui::egui::TouchPhase::Move,
+                modifiers: Modifiers::NONE,
+            },
+        ]);
+        for _ in 0..30 {
+            office.frame(Vec::new());
+        }
+        assert!(office.view.origin.y < before.y);
+    }
+
+    #[test]
+    fn the_pictures_start_on_a_whole_pixel_of_the_monitor() {
+        for scale in [1.0, 1.25, 1.5, 1.75] {
+            let mut office = TestOffice::new(2, 3, vec2(701.0, 433.0));
+            office.context.set_zoom_factor(scale);
+            office.frame(Vec::new());
+            office.frame(Vec::new());
+            let ppp = office.context.pixels_per_point();
+            assert!((ppp - scale).abs() < 0.001);
+            for length in [
+                office.view.origin.x,
+                office.view.origin.y,
+                office.view.pixel.points,
+            ] {
+                let pixels = length * ppp;
+                assert!((pixels - pixels.round()).abs() < 0.01, "{scale}: {pixels}");
+            }
+        }
+    }
+
+    /// An empty square would leave the state only in the color.
+    #[test]
+    fn every_status_has_its_own_icon() {
+        let office = TestOffice::new(1, 1, SPACES[0]);
+        let icons = [
+            DeskStatus::Waiting,
+            DeskStatus::Working,
+            DeskStatus::NeedsYou,
+            DeskStatus::Finished,
+            DeskStatus::Failed,
+            DeskStatus::Stopped,
+            DeskStatus::LimitReached { resets_at: None },
+        ]
+        .map(|status| status_icon(&status));
+        for (index, icon) in icons.iter().enumerate() {
+            assert!(!icons[..index].contains(icon));
+            let icon = icon.to_string();
+            assert_eq!(drawable(&office.context, &icon), icon);
+        }
+    }
+}

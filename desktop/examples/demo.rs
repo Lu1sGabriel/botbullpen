@@ -5,7 +5,13 @@
 //! - `--light` or `--dark`: the theme, instead of the one of the system;
 //! - `--large-team`: three implementers and three reviewers;
 //! - `--size 1024x640`: the size of the window;
+//! - `--hour 21:30`: the hour in the office, instead of the one of the computer;
+//! - `--day-in 60`: a whole day passes in that many seconds, from that hour;
+//! - `--less-movement`: as the user can choose in the settings;
+//! - `--run`: starts a run by itself, with agents that work for minutes;
+//! - `--minimized`: minimizes the window after it opens;
 //! - `--screenshots <folder>`: goes through the screens by itself, saves an image of each one and closes;
+//! - `--film <folder>`: plays a whole run and its correction by itself, saves 8 images for each second and closes;
 //! - `--measure`: tells how many frames were drawn in 60 seconds, and closes.
 //!
 //! It never reads or writes the settings of the user.
@@ -16,6 +22,7 @@
 )]
 
 mod demo_agents;
+mod demo_film;
 mod demo_screenshots;
 
 use std::error::Error;
@@ -27,11 +34,13 @@ use std::{env, process, thread};
 use bevy::app::AppExit;
 use bevy::diagnostic::FrameCount;
 use bevy::prelude::*;
-use bevy::window::PrimaryWindow;
+use bevy::window::{PrimaryWindow, RequestRedraw};
 use botbullpen_desktop::agent_factory::AgentFactory;
 use botbullpen_desktop::failure_log::hide_text_of_panics;
-use botbullpen_desktop::screen::{AgentSource, ScreenPlugin};
+use botbullpen_desktop::screen::{AgentSource, Office, ScreenPlugin, TimeOfDay, UserAction};
 use botbullpen_desktop::user_settings::{ThemeChoice, UserSettings};
+use jiff::civil::Time as Hour;
+use jiff::{SignedDuration, ZonedDateTime};
 
 use crate::demo_agents::{DemoProject, Pace};
 
@@ -39,15 +48,32 @@ use crate::demo_agents::{DemoProject, Pace};
 const BEFORE_THE_MEASURE: Duration = Duration::from_secs(10);
 const MEASURE: Duration = Duration::from_secs(60);
 
+/// The first one types during the whole measure.
+const AT_WORK_FOR_MINUTES: Pace = Pace {
+    before_each_message: Duration::from_secs(40),
+    expiry: Duration::from_secs(5),
+};
+
 /// How long the agents have to leave the project after the window closed.
 const LONGEST_END: Duration = Duration::from_secs(20);
 
 #[derive(Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each one is an option of the command line, and any of them can go together"
+)]
 struct Options {
     theme: ThemeChoice,
     has_large_team: bool,
     size: Option<Vec2>,
+    hour: Option<Hour>,
+    /// In how many seconds a day passes.
+    day_in: Option<f64>,
+    has_less_movement: bool,
+    is_run: bool,
+    is_minimized: bool,
     screenshots: Option<PathBuf>,
+    film: Option<PathBuf>,
     is_measure: bool,
 }
 
@@ -59,7 +85,23 @@ impl Options {
                 "--light" => options.theme = ThemeChoice::Light,
                 "--dark" => options.theme = ThemeChoice::Dark,
                 "--large-team" => options.has_large_team = true,
+                "--less-movement" => options.has_less_movement = true,
+                "--run" => options.is_run = true,
+                "--minimized" => options.is_minimized = true,
                 "--measure" => options.is_measure = true,
+                "--hour" => {
+                    let hour = arguments.next().and_then(|hour| hour.parse().ok());
+                    options.hour = Some(hour.ok_or("--hour precisa de algo como 21:30")?);
+                }
+                "--day-in" => {
+                    let seconds = arguments.next().and_then(|seconds| seconds.parse().ok());
+                    let seconds = seconds.filter(|seconds| *seconds >= 1.0);
+                    options.day_in = Some(seconds.ok_or("--day-in precisa de segundos")?);
+                }
+                "--film" => {
+                    let folder = arguments.next().ok_or("--film precisa de uma pasta")?;
+                    options.film = Some(folder.into());
+                }
                 "--size" => {
                     let size = arguments.next().and_then(|size| parse_size(&size));
                     options.size = Some(size.ok_or("--size precisa de algo como 1024x640")?);
@@ -86,7 +128,12 @@ fn main() -> Result<(), Box<dyn Error>> {
     hide_text_of_panics();
     let options = Options::read(env::args().skip(1))?;
     let project = DemoProject::create()?;
-    let mut agents = project.agents(Pace::default());
+    let pace = if options.is_run {
+        AT_WORK_FOR_MINUTES
+    } else {
+        Pace::default()
+    };
+    let mut agents = project.agents(pace);
     if options.screenshots.is_some() {
         agents = demo_screenshots::slow_to_stop(agents);
     }
@@ -108,6 +155,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 fn settings(project: &DemoProject, options: &Options) -> UserSettings {
     let mut settings = project.settings();
     settings.theme = options.theme;
+    settings.reduce_motion = options.has_less_movement;
     if options.has_large_team {
         let team = &mut settings.team;
         team.implementers = vec![team.implementers[0].clone(); 3];
@@ -131,6 +179,16 @@ fn open_window(options: &Options, settings: UserSettings, agents: AgentFactory) 
             },
         );
     }
+    app.insert_resource(time_of_day(options));
+    if options.is_run {
+        app.add_systems(Update, start_a_run);
+    }
+    if options.is_minimized {
+        app.add_systems(Update, minimize);
+    }
+    if let Some(folder) = &options.film {
+        demo_film::play(&mut app, folder.clone());
+    }
     if let Some(folder) = &options.screenshots {
         demo_screenshots::play(&mut app, folder.clone());
     }
@@ -138,6 +196,56 @@ fn open_window(options: &Options, settings: UserSettings, agents: AgentFactory) 
         app.add_systems(Last, count_frames);
     }
     app.run()
+}
+
+fn time_of_day(options: &Options) -> TimeOfDay {
+    let first = options.hour;
+    let Some(day_in) = options.day_in else {
+        return TimeOfDay(Box::new(move || {
+            first.unwrap_or_else(|| ZonedDateTime::now().time())
+        }));
+    };
+    let start = Instant::now();
+    let first = first.unwrap_or_else(|| ZonedDateTime::now().time());
+    let times_faster = 24.0 * 60.0 * 60.0 / day_in;
+    TimeOfDay(Box::new(move || {
+        let passed = start.elapsed().as_secs_f64() * times_faster;
+        first.wrapping_add(SignedDuration::from_secs_f64(passed))
+    }))
+}
+
+/// One step in each frame, because the state changes only after it.
+fn start_a_run(
+    mut office: ResMut<Office>,
+    mut writer: MessageWriter<UserAction>,
+    mut redraw: MessageWriter<RequestRedraw>,
+    mut steps: Local<u8>,
+) {
+    match *steps {
+        0 => {
+            if let Some(request) = office.0.request_mut() {
+                request.push_str(demo_screenshots::REQUEST);
+            }
+            writer.write(UserAction::Start);
+        }
+        1 => {
+            writer.write(UserAction::AcceptNotice);
+        }
+        _ => return,
+    }
+    *steps += 1;
+    redraw.write(RequestRedraw);
+}
+
+fn minimize(
+    time: Res<Time<Real>>,
+    mut window: Single<&mut Window, With<PrimaryWindow>>,
+    mut is_done: Local<bool>,
+) {
+    if !*is_done && time.elapsed() >= BEFORE_THE_MEASURE / 2 {
+        window.set_minimized(true);
+        *is_done = true;
+    }
 }
 
 /// It asks for no frame, so it only tells the result in the first one after the end of the time.

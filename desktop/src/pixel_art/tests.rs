@@ -352,7 +352,14 @@ fn the_colors_of_the_sky_change_little_by_little_and_only_at_twilight() {
             colors.push(now);
         }
     }
-    assert!(colors.len() <= 56, "{} changes in a day", colors.len());
+    assert!(colors.len() <= 128, "{} changes in a day", colors.len());
+    // Somebody who looks at the sky must not see it jump.
+    for pair in colors.windows(2) {
+        let [before, after] = [pair[0], pair[1]].map(|colors| sky_gradient(120, colors));
+        let jump = before.rgba.iter().zip(&after.rgba);
+        let jump = jump.map(|(one, other)| one.abs_diff(*other)).max().unwrap();
+        assert!(jump <= 18, "{pair:?}: {jump}");
+    }
     assert_ne!(colors_at(time(12, 0, 0, 0)), colors_at(time(0, 0, 0, 0)));
 }
 
@@ -371,8 +378,8 @@ fn the_night_is_warm_inside_and_has_stars_outside() {
 fn the_sky_covers_everything_and_its_layers_repeat() {
     let colors = colors_at(time(17, 50, 0, 0));
     let gradient = sky_gradient(400, colors);
-    assert_eq!((gradient.width, gradient.height), (2, 400));
-    assert_eq!(count_of_seen(&gradient), 800);
+    assert_eq!(gradient.height, 400);
+    assert_eq!(count_of_seen(&gradient), gradient.width as usize * 400);
     for side in [Direction::NorthWest, Direction::NorthEast] {
         for number in 0..TILES_OF_THE_CITY {
             let city = |number| city_behind_window(side, number, colors);

@@ -1,4 +1,4 @@
-//! The window: Bevy draws the office, and egui the bars, the dialogs and every text.
+//! The window: Bevy draws the living office, and egui the bars, the dialogs and every text.
 //!
 //! Only this module knows Bevy and egui. It draws the state and tells what the user did; what a click means is
 //! decided in [`office_state`](crate::office_state), without a window.
@@ -12,12 +12,15 @@ mod agent_text;
 mod dialogs;
 #[cfg(test)]
 mod drawn_screen;
+mod living_office;
 mod notice_strip;
-mod office_layout;
+mod office_map;
 mod office_people;
-mod office_scene;
-mod office_shapes;
+mod office_view;
+mod pixel_frame;
+mod pixel_scene;
 mod request_bar;
+mod scene_alarm;
 #[cfg(test)]
 mod tests;
 mod theme;
@@ -25,6 +28,7 @@ mod top_bar;
 mod window_rules;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use bevy::app::{PanicHandlerPlugin, PluginGroupBuilder};
 use bevy::ecs::system::NonSendMarker;
@@ -32,15 +36,19 @@ use bevy::log::{Level, LogPlugin};
 use bevy::prelude::*;
 use bevy::window::{PrimaryWindow, WindowResizeConstraints, WindowTheme};
 use bevy::winit::converters::convert_winit_theme;
-use bevy::winit::{EventLoopProxyWrapper, WINIT_WINDOWS, WinitSettings, WinitUserEvent};
+use bevy::winit::{
+    EventLoopProxyWrapper, UpdateMode, WINIT_WINDOWS, WinitSettings, WinitUserEvent,
+};
 use bevy_egui::egui::{self, LayerId, Ui, UiBuilder};
 use bevy_egui::{EguiContexts, EguiPlugin, EguiPrimaryContextPass};
 
 pub use agent_text::agent_text;
+pub use living_office::TimeOfDay;
 pub use theme::{ActualTheme, Tokens, tokens};
 pub use window_rules::UserAction;
 
-use self::office_shapes::{Drawing, bevy_color};
+use self::living_office::{LivingOffice, add_living_office};
+use self::pixel_scene::{OfficeView, add_pixel_scene};
 use self::window_rules::{OpenDialog, Wake, add_office};
 use crate::agent_factory::AgentFactory;
 use crate::office_state::OfficeState;
@@ -75,14 +83,14 @@ pub struct ScreenPlugin {
 impl Plugin for ScreenPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((bevy_plugins(self.settings.theme), EguiPlugin::default()))
-            // It draws only when something happens.
-            .insert_resource(WinitSettings::desktop_app())
+            .insert_resource(only_when_something_happens())
             .insert_resource(tokens(ActualTheme::Light, self.settings.reduce_motion))
             .add_systems(Startup, add_camera)
             .add_systems(EguiPrimaryContextPass, (choose_theme, draw_screen).chain());
-        office_shapes::add_drawing(app);
+        add_pixel_scene(app);
         let wake = wake_of(app);
         let office = OfficeState::new(self.settings.clone());
+        add_living_office(app, wake.clone());
         add_office(app, office, self.agents.clone(), wake);
     }
 }
@@ -139,9 +147,20 @@ fn wake_of(app: &App) -> Wake {
     })
 }
 
+/// The window, the user, the agents and the alarm of the scene ask for each frame. The settings of Bevy for a desktop
+/// application would add one every five seconds, and one for each movement of the mouse outside of the window.
+fn only_when_something_happens() -> WinitSettings {
+    const LONGEST_WAIT: Duration = Duration::from_secs(60);
+    WinitSettings {
+        focused_mode: UpdateMode::reactive_low_power(LONGEST_WAIT),
+        unfocused_mode: UpdateMode::reactive_low_power(LONGEST_WAIT),
+    }
+}
+
 /// egui draws over what this camera sees.
 fn add_camera(mut commands: Commands) {
-    commands.spawn(Camera2d);
+    // The art has no line that would get better, and each pixel would be painted four times.
+    commands.spawn((Camera2d, Msaa::Off));
 }
 
 /// Follows the choice of the user, or the system, which can change while the window is open.
@@ -150,7 +169,6 @@ fn choose_theme(
     office: Res<Office>,
     window: Single<(Entity, &mut Window), With<PrimaryWindow>>,
     mut current: ResMut<Tokens>,
-    mut background: ResMut<ClearColor>,
     // `None` only in the first frame.
     mut last_choice: Local<Option<ThemeChoice>>,
     _main_thread: NonSendMarker,
@@ -180,7 +198,6 @@ fn choose_theme(
     };
     context.set_theme(egui_theme);
     context.set_style_of(egui_theme, wanted.style());
-    background.0 = bevy_color(wanted.floor);
     *current = wanted;
     Ok(())
 }
@@ -199,7 +216,8 @@ fn draw_screen(
     mut office: ResMut<Office>,
     tokens: Res<Tokens>,
     dialog: Res<OpenDialog>,
-    mut drawing: ResMut<Drawing>,
+    living: Res<LivingOffice>,
+    mut view: ResMut<OfficeView>,
     mut writer: MessageWriter<UserAction>,
 ) -> Result {
     let context = contexts.ctx_mut()?;
@@ -212,7 +230,9 @@ fn draw_screen(
     top_bar::top_bar(&mut ui, office, &tokens, &mut actions);
     notice_strip::notice_strip(&mut ui, office, &tokens, &mut actions);
     request_bar::request_bar(&mut ui, office, &tokens, &mut actions);
-    office_scene::office(&mut ui, office, &tokens, &mut drawing, &mut actions);
+    if let Some(scene) = &living.scene {
+        office_view::office(&mut ui, office, scene, &tokens, &mut view, &mut actions);
+    }
     dialogs::dialog(context, dialog.0, office, &tokens, &mut actions);
     writer.write_batch(actions);
     Ok(())

@@ -1,0 +1,91 @@
+//! The life of the office inside of the window: which scene each frame shows, and when the next one is needed.
+//!
+//! What happens in the scene is decided in [`office_life`](crate::office_life), without a window. Here it gets the
+//! facts, the hour and whether somebody can see it.
+
+use std::time::Instant;
+
+use bevy::ecs::system::NonSendMarker;
+use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
+use bevy::winit::WINIT_WINDOWS;
+use jiff::civil::Time;
+use jiff::{Timestamp, ZonedDateTime};
+
+use super::Office;
+use super::scene_alarm::SceneAlarm;
+use super::window_rules::{Wake, follow_visibility};
+use crate::office_life::{Moment, OfficeFacts, OfficeLife, Scene};
+
+/// What the sky follows. The demonstration puts its own one, to show any hour in a minute.
+#[derive(Resource)]
+pub struct TimeOfDay(pub Box<dyn Fn() -> Time + Send + Sync>);
+
+impl TimeOfDay {
+    /// The clock of the computer.
+    #[must_use]
+    pub fn of_the_computer() -> Self {
+        Self(Box::new(|| ZonedDateTime::now().time()))
+    }
+}
+
+#[derive(Resource, Default)]
+pub(super) struct LivingOffice {
+    life: OfficeLife,
+    /// `None` only before the first frame.
+    pub(super) scene: Option<Scene>,
+}
+
+/// Bevy does not tell it, so it is asked to the system. Without a window of the system, as in the tests, it stays as it
+/// is.
+#[derive(Resource, Default)]
+pub(super) struct IsMinimized(pub(super) bool);
+
+pub(super) fn add_living_office(app: &mut App, wake: Wake) {
+    app.insert_resource(TimeOfDay::of_the_computer())
+        .init_resource::<LivingOffice>()
+        .init_resource::<IsMinimized>()
+        .add_systems(
+            Update,
+            // The scene is the one of what this frame already received.
+            (follow_minimized, live).chain().after(follow_visibility),
+        );
+    // Without another thread the office still changes with everything that happens, and only does not move alone.
+    if let Ok(alarm) = SceneAlarm::start(wake) {
+        app.insert_resource(alarm);
+    }
+}
+
+fn follow_minimized(
+    window: Single<Entity, With<PrimaryWindow>>,
+    mut is_minimized: ResMut<IsMinimized>,
+    _main_thread: NonSendMarker,
+) {
+    let now = WINIT_WINDOWS.with_borrow(|windows| windows.get_window(*window)?.is_minimized());
+    if let Some(now) = now {
+        is_minimized.0 = now;
+    }
+}
+
+/// Also while it is minimized: when the window comes back, everybody is already where they belong.
+fn live(
+    office: Res<Office>,
+    is_minimized: Res<IsMinimized>,
+    time_of_day: Res<TimeOfDay>,
+    alarm: Option<Res<SceneAlarm>>,
+    mut living: ResMut<LivingOffice>,
+) {
+    let now = Instant::now();
+    let scene = living.life.update(
+        OfficeFacts::of(&office.0, Timestamp::now()),
+        &Moment {
+            now,
+            time_of_day: (time_of_day.0)(),
+            is_minimized: is_minimized.0,
+        },
+    );
+    if let Some(alarm) = alarm {
+        alarm.set(scene.next_frame.map(|wait| now + wait));
+    }
+    living.scene = Some(scene);
+}

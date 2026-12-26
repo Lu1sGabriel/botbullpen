@@ -82,7 +82,7 @@ pub struct Object {
     pub tile: Tile,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ObjectKind {
     /// The only one with two tiles: its own and the next one along `y`. Its front is to the
     /// [`SouthEast`](Direction::SouthEast), where the chair is.
@@ -116,7 +116,7 @@ impl ObjectKind {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Screen {
     Off,
     /// Without any movement.
@@ -146,7 +146,7 @@ pub struct Character {
     pub balloon: Option<Balloon>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Balloon {
     /// `!`
     Exclamation,
@@ -272,7 +272,8 @@ impl Occupant<'_> {
     }
 }
 
-/// What makes each room different. A reviewer only has a place for the first one.
+/// What makes each room different. A reviewer only has a place for the first one. The last one of a room is beside the
+/// first one of the next, also when the sets start again, so these two are never the same.
 fn decorations_of(role: Role) -> [ObjectKind; 2] {
     use ObjectKind::{Board, Bookshelf, CoffeeMachine, Plant};
     let (sets, number) = match role {
@@ -281,7 +282,7 @@ fn decorations_of(role: Role) -> [ObjectKind; 2] {
             [
                 [Bookshelf, Plant],
                 [CoffeeMachine, Board],
-                [Plant, Bookshelf],
+                [Plant, CoffeeMachine],
             ],
             number,
         ),

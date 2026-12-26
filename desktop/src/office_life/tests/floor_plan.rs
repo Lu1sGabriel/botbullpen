@@ -1,6 +1,6 @@
 //! The rooms never touch what is not theirs, and every path is on free floor.
 
-use super::super::floor_plan::{Route, place_of};
+use super::super::floor_plan::{Place, Route, place_of};
 use super::*;
 
 /// The settings have no limit for the size of a team. The spec asks for a scene with up to 10 roles, and the last
@@ -24,10 +24,10 @@ fn the_plan_of_the_smallest_team() {
         "dhvOOOdhvII",
         "dOOOOOdIIII",
         "OOOODOIIIDI",
-        "oRRR.......",
+        "oRwR.......",
         "dhvD.......",
         "dRRR..",
-        "RwRR..",
+        "RRRR..",
     ];
 
     assert_eq!(plan_in_text(&scene_of(1, 1)), plan.join("\n"));
@@ -141,6 +141,55 @@ fn nothing_is_right_in_front_of_who_stands_or_sits() {
                     assert!(!hides, "{} is behind {tile:?}", station.role);
                 }
             }
+        }
+    }
+}
+
+/// The screen and the lamp are on the desk, higher than the floor, so who stands before it covers them.
+#[test]
+fn who_waits_covers_no_desk_and_is_not_cut_by_a_low_wall() {
+    for (implementers, reviewers) in teams() {
+        let scene = scene_of(implementers, reviewers);
+        for station in &scene.stations {
+            let Place {
+                desk,
+                by_the_window: Tile { x, y },
+                area,
+                ..
+            } = place_of(station.role);
+            for part in [desk, desk.next_to(Direction::SouthWest)] {
+                let is_before =
+                    (part.x..=part.x + 1).contains(&x) && (part.y..=part.y + 1).contains(&y);
+                assert!(!is_before, "{} covers the desk", station.role);
+            }
+            assert!(
+                x < area.right() - 1 && y < area.front() - 1,
+                "{} is behind a low wall",
+                station.role
+            );
+        }
+    }
+}
+
+/// Two shelves together look like a single piece that goes through the wall.
+#[test]
+fn the_same_decoration_is_never_on_both_sides_of_a_wall() {
+    let scene = scene_of(12, 12);
+    let decorations = scene.objects.iter().filter(|object| {
+        matches!(
+            object.kind,
+            ObjectKind::Bookshelf
+                | ObjectKind::Plant
+                | ObjectKind::Board
+                | ObjectKind::CoffeeMachine
+        )
+    });
+    let all: Vec<_> = decorations.collect();
+    for one in &all {
+        for side in [Direction::SouthEast, Direction::SouthWest] {
+            let next = one.tile.next_to(side);
+            let is_equal = |other: &&&Object| other.tile == next && other.kind == one.kind;
+            assert!(!all.iter().any(|other| is_equal(&other)), "at {next:?}");
         }
     }
 }

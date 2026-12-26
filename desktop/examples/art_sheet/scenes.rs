@@ -128,7 +128,7 @@ pub fn new_reviewer() -> Stage {
 
 /// The sun goes behind the city, and then the moon comes from the other side.
 pub fn sunset() -> Stage {
-    row_of_hours(&[(17, 0), (17, 30), (17, 45), (17, 59), (18, 1), (18, 20)])
+    row_of_hours(&[(17, 0), (17, 30), (17, 45), (17, 59), (18, 15), (18, 24)])
 }
 
 pub fn sunrise() -> Stage {

@@ -21,11 +21,7 @@ impl Stage {
     }
 
     /// With the anchor of the image there. `light` multiplies its colors.
-    pub fn draw(&mut self, image: &PixelImage, at: (i32, i32), light: [f32; 3]) {
-        self.blend(image, at, light, 1.0);
-    }
-
-    fn blend(&mut self, image: &PixelImage, at: (i32, i32), light: [f32; 3], opacity: f32) {
+    pub fn draw(&mut self, image: &PixelImage, at: (i32, i32), light: [f32; 3], opacity: f32) {
         let width = image.width.cast_signed();
         let positions = (0..).flat_map(|row| (0..width).map(move |column| (column, row)));
         for ((column, row), pixel) in positions.zip(image.rgba.as_chunks::<4>().0) {
@@ -41,22 +37,6 @@ impl Stage {
                 let above = f32::from(pixel[channel]) * light[channel];
                 self.pixels[index][channel] = to_byte(below + (above - below) * opacity);
             }
-        }
-    }
-
-    /// Side by side and one below the other, over everything from that row.
-    pub fn repeat(&mut self, image: &PixelImage, top: i32, opacity: f32) {
-        for y in (top..self.height).step_by(image.height as usize) {
-            for x in (0..self.width).step_by(image.width as usize) {
-                self.blend(image, (x, y), FULL_LIGHT, opacity);
-            }
-        }
-    }
-
-    /// Only side by side, with the anchor on that row.
-    pub fn repeat_row(&mut self, image: &PixelImage, row: i32) {
-        for x in (0..self.width).step_by(image.width as usize) {
-            self.draw(image, (x, row), FULL_LIGHT);
         }
     }
 

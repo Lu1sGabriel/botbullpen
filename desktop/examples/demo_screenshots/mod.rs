@@ -23,7 +23,7 @@ use botbullpen_desktop::agent_factory::AgentFactory;
 use botbullpen_desktop::office_state::{BridgeEvent, DeskStatus, OfficeState};
 use botbullpen_desktop::screen::{Office, UserAction};
 
-const REQUEST: &str = "Crie uma página de contato com nome, e-mail e mensagem.\nUse o mesmo visual das outras \
+pub const REQUEST: &str = "Crie uma página de contato com nome, e-mail e mensagem.\nUse o mesmo visual das outras \
      páginas e avise quando o envio falhar.";
 
 /// Long enough for the program to offer to close without waiting.
@@ -195,12 +195,12 @@ fn go_on(world: &mut World) {
     });
 }
 
-fn take_picture(world: &mut World, file: PathBuf) {
+pub fn take_picture(world: &mut World, file: PathBuf) {
     world
         .spawn(Screenshot::primary_window())
         .observe(move |captured: On<ScreenshotCaptured>| {
             match save_bitmap(&captured.image, &file) {
-                Ok(()) => println!("{}", file.display()),
+                Ok(()) => {}
                 Err(error) => eprintln!("Não deu para salvar {}: {error}", file.display()),
             }
         });

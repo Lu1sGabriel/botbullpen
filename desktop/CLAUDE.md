@@ -14,9 +14,9 @@ permissão, o resultado, a escolha do projeto e as configurações ainda não ex
 - `office_state/`: o estado que a janela desenha: execução, mesas, painel, resultado, correção e verificações (tem
   o próprio `CLAUDE.md`).
 - `office_life/`: as regras do escritório vivo: salas, caminhos, poses, quem anda e o céu. Só diz o que desenhar
-  (tem o próprio `CLAUDE.md`). A janela ainda não o usa.
-- `pixel_art/`: a arte do escritório, desenhada no código, como imagens em memória (tem o próprio `CLAUDE.md`). A
-  janela ainda não a usa.
+  (tem o próprio `CLAUDE.md`).
+- `pixel_art/`: a arte do escritório, desenhada no código, como imagens em memória, e a ordem de pôr
+  cada uma na tela (tem o próprio `CLAUDE.md`).
 - `run_bridge.rs`: a ponte entre a janela e as outras threads: uma execução (`RunHandle`) e trabalhos curtos, como
   uma verificação (`Background`).
 - `agent_factory.rs`: quais agentes uma execução usa: os de verdade (`real_agents`) ou os de um teste.
@@ -27,7 +27,8 @@ permissão, o resultado, a escolha do projeto e as configurações ainda não ex
 - `screen/`: a janela. O único lugar com Bevy e egui (tem o próprio `CLAUDE.md`).
 - `main.rs`: inicia o registro de falhas, lê as configurações e abre a janela. Ainda não grava nada.
 - `examples/demo.rs`: a janela com os agentes de demonstração, sem tocar nas configurações do usuário.
-  `examples/demo_screenshots/` tira as fotos das telas.
+  `examples/demo_screenshots/` tira as fotos das telas, e `examples/demo_film/` as de uma execução inteira em movimento.
+  As opções estão no começo do `demo.rs`: a hora do céu (`--hour`, `--day-in`), a equipe, o tamanho, a medida.
 - `examples/art_sheet/`: grava a arte em PNG, com cenas de verdade do `office_life`, para conferir sem a janela. Nada
   disso entra no programa (tem o próprio `CLAUDE.md`).
 - `examples/demo_agents/`: projeto e agentes de demonstração, para experimentar a janela sem gastar a cota (tem o

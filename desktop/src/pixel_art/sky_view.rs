@@ -26,6 +26,15 @@ const TWILIGHT: [Color; 3] = [
     [255.0, 205.0, 128.0],
 ];
 const NIGHT: [Color; 3] = [[17.0, 21.0, 56.0], [32.0, 40.0, 94.0], [66.0, 72.0, 138.0]];
+/// When only the last light is left. The colors of the twilight and of the night have nothing in common, and mixed they
+/// would be grey.
+const LAST_LIGHT: [Color; 3] = [
+    [42.0, 40.0, 104.0],
+    [124.0, 72.0, 140.0],
+    [214.0, 112.0, 132.0],
+];
+/// How much daylight there is then, from 0 to 1.
+const DAYLIGHT_OF_THE_LAST_LIGHT: f64 = 0.2;
 /// How many bands of color the sky has.
 const BANDS: f64 = 12.0;
 
@@ -39,17 +48,18 @@ pub struct SkyColors {
 }
 
 impl SkyColors {
-    /// Of a twilight. One takes an hour, so each step stays for two minutes and a half.
-    const STEPS: u8 = 24;
+    /// Of a twilight. One takes an hour, so each step stays for a minute. With less of them the sky is seen to jump.
+    const STEPS: u8 = 60;
 
     #[must_use]
     pub fn of(sky: &Sky) -> Self {
         let step = match sky.phase {
             SkyPhase::Night => 0,
             SkyPhase::Day => Self::STEPS,
-            SkyPhase::Dawn | SkyPhase::Dusk => (0..Self::STEPS)
+            // The closest one, so that the step of a whole minute never depends on a rounding error.
+            SkyPhase::Dawn | SkyPhase::Dusk => (0..=Self::STEPS)
                 .rev()
-                .find(|step| sky.daylight() >= f64::from(*step) / f64::from(Self::STEPS))
+                .find(|step| sky.daylight() * f64::from(Self::STEPS) >= f64::from(*step) - 0.5)
                 .unwrap_or(0),
         };
         Self {
@@ -58,10 +68,29 @@ impl SkyColors {
         }
     }
 
+    /// From the top to the horizon.
+    fn of_the_sky(self) -> [Color; 3] {
+        let from_last_light = (self.daylight() - DAYLIGHT_OF_THE_LAST_LIGHT).abs();
+        let part = (1.0 - from_last_light / DAYLIGHT_OF_THE_LAST_LIGHT).max(0.0);
+        [0, 1, 2].map(|index| {
+            let color = self.mix(DAY[index], TWILIGHT[index], NIGHT[index]);
+            mix(color, LAST_LIGHT[index], part)
+        })
+    }
+
+    fn daylight(self) -> f64 {
+        f64::from(self.step) / f64::from(Self::STEPS)
+    }
+
     fn mix(self, day: Color, twilight: Color, night: Color) -> Color {
-        let daylight = f64::from(self.step) / f64::from(Self::STEPS);
-        // Strong for most of the hour: between day and night alone there would be only grey.
-        let to_twilight = 1.0 - (2.0 * daylight - 1.0).powi(4);
+        let daylight = self.daylight();
+        // While the sun is seen it is strong, because between the day and the night alone there would be only grey. After
+        // that it goes slowly, and the sky gets the last light in its place.
+        let to_twilight = if daylight < 0.5 {
+            (2.0 * daylight).powi(2)
+        } else {
+            1.0 - (2.0 * daylight - 1.0).powi(4)
+        };
         mix(mix(night, day, daylight), twilight, to_twilight)
     }
 
@@ -96,7 +125,8 @@ fn mix(from: Color, to: Color, part: f64) -> Color {
 pub fn place_of_light(at: SkyPoint, width: u32, height: u32) -> (i32, i32) {
     let highest = f64::from(height) * HIGHEST_PLACE;
     let lowest = f64::from(height) + LIGHT_BELOW_THE_EDGE;
-    // A little slower near the horizon, or the sun would be gone before the sky has the colors of the dusk.
+    // A power below 1 keeps it higher for longer, so it is still seen over the city when the dusk starts. It goes
+    // through the last part faster.
     let y = rounded(lowest + (highest - lowest) * at.height.powf(0.85));
     (part_of(width, at.across), y)
 }
@@ -192,15 +222,18 @@ fn to_byte(value: f64) -> u8 {
     value.round().clamp(0.0, 255.0) as u8
 }
 
-/// The colors of the sky from the top to the horizon. It is two pixels wide, and repeats to the side.
+/// The pattern has only two columns, but a wider image needs less copies of it to fill a large window.
+pub(super) const SKY_WIDTH: u32 = 64;
+
+/// The colors of the sky from the top to the horizon. It repeats to the side.
 #[must_use]
 pub fn sky_gradient(height: u32, colors: SkyColors) -> PixelImage {
     let height = i32::try_from(height).unwrap_or(0);
-    let mut picture = Picture::new(2, height);
-    let stops = [0, 1, 2].map(|index| colors.mix(DAY[index], TWILIGHT[index], NIGHT[index]));
+    let mut picture = Picture::new(SKY_WIDTH.cast_signed(), height);
+    let stops = colors.of_the_sky();
     for y in 0..height {
         let position = f64::from(y) / f64::from(height) * BANDS;
-        for x in 0..2 {
+        for x in 0..picture.width {
             // Where two bands meet, their pixels alternate.
             let is_next = (x + y) % 2 == 0 && position.fract() > 0.75;
             let band = (position.floor() + f64::from(u8::from(is_next))) / BANDS;
@@ -215,16 +248,17 @@ pub fn sky_gradient(height: u32, colors: SkyColors) -> PixelImage {
     picture.into_image((0, 0))
 }
 
+pub(super) const STARS_SIZE: (u32, u32) = (191, 157);
+
 /// It repeats to all sides.
 #[must_use]
 pub fn stars() -> PixelImage {
-    const WIDTH: i32 = 191;
-    const HEIGHT: i32 = 157;
-    let mut picture = Picture::new(WIDTH, HEIGHT);
+    let (width, height) = (STARS_SIZE.0.cast_signed(), STARS_SIZE.1.cast_signed());
+    let mut picture = Picture::new(width, height);
     for number in 0..70 {
         // Numbers that share nothing with the size, so that no pattern is seen.
-        let x = (number * 7919 + 131) % WIDTH;
-        let y = (number * number * 31 + number * 577) % HEIGHT;
+        let x = (number * 7919 + 131) % width;
+        let y = (number * number * 31 + number * 577) % height;
         if number % 11 == 0 {
             for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
                 picture.set(x + dx, y + dy, [200.0, 206.0, 255.0], 110);
@@ -397,12 +431,14 @@ fn city_color(part: CityPart, colors: SkyColors) -> Color {
     colors.mix(day, twilight, night)
 }
 
+pub(super) const SKYLINE_WIDTH: u32 = (CITY_WIDTH * CITY_ROWS).unsigned_abs();
+
 /// The city below the whole office. It goes at the lower edge of the sky, and repeats to the side. The anchor is the
 /// lower left corner.
 #[must_use]
 pub fn skyline(colors: SkyColors) -> PixelImage {
     const HEIGHT: i32 = 44;
-    let mut picture = Picture::new(CITY_WIDTH * CITY_ROWS, HEIGHT);
+    let mut picture = Picture::new(SKYLINE_WIDTH.cast_signed(), HEIGHT);
     // There is more air before the far houses, so they are paler.
     let air = colors.mix(DAY[2], TWILIGHT[1], NIGHT[2]);
     for y in 0..HEIGHT {

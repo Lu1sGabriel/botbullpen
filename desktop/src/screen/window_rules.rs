@@ -176,7 +176,7 @@ fn answer_close_request(
 ///
 /// A window that lost the focus may draw no frame until it comes back, and then both messages arrive
 /// together. So a loss counts by itself, whatever the window is now.
-fn follow_visibility(
+pub(super) fn follow_visibility(
     mut focus_changes: MessageReader<WindowFocused>,
     window: Single<(Entity, &Window), With<PrimaryWindow>>,
     dialog: Res<OpenDialog>,

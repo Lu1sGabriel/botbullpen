@@ -59,7 +59,7 @@ pub enum Direction {
     SouthWest,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RoomKind {
     Orchestrator,
     Implementer(usize),
@@ -92,7 +92,8 @@ pub(super) struct Place {
     /// The desk is on this tile, with the computer, and on the next one along `y`, with the lamp.
     pub(super) desk: Tile,
     pub(super) chair: Tile,
-    /// Where who waits stands, by the window.
+    /// Where who waits stands, with a window to look at. In the review room that is some steps before it: closer, the
+    /// desk or the low wall would be in the way.
     pub(super) by_the_window: Tile,
     /// Where a messenger stops, beside the chair.
     pub(super) visitor: Tile,
@@ -236,8 +237,8 @@ fn review_desk(y: i32) -> Place {
         },
         desk: Tile { x: 0, y: y + 1 },
         chair: Tile { x: 1, y: y + 1 },
-        // Not right at the wall, where the decoration of the next reviewer would be in front.
-        by_the_window: Tile { x: 1, y: y + 3 },
+        // Farther than the desk, whose lamp would be behind who stands before it.
+        by_the_window: Tile { x: 2, y },
         visitor: Tile { x: 2, y: y + 1 },
         decorations: [Some(Tile { x: 0, y }), None],
         window: Window {

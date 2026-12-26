@@ -13,7 +13,7 @@ use crate::stage::{FULL_LIGHT, Stage};
 const FROM_DESK_TO_CHAIR: (i32, i32) = (16, 8);
 
 fn put(stage: &mut Stage, image: &PixelImage, at: (i32, i32)) {
-    stage.draw(image, at, FULL_LIGHT);
+    stage.draw(image, at, FULL_LIGHT, 1.0);
 }
 
 fn put_object(stage: &mut Stage, kind: ObjectKind, at: (i32, i32)) {
