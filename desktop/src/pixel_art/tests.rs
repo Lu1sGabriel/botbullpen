@@ -376,7 +376,7 @@ fn the_upper_sky_is_never_grey_while_the_sun_is_seen() {
         );
         let sky = sky_gradient(120, colors_at(hour));
         let upper_half = &sky.rgba[..sky.rgba.len() / 2];
-        for pixel in upper_half.chunks_exact(4) {
+        for pixel in upper_half.as_chunks::<4>().0 {
             let (least, most) = (pixel[..3].iter().min(), pixel[..3].iter().max());
             let color = most.unwrap() - least.unwrap();
             assert!(color >= 50, "{hour}: {pixel:?}");
