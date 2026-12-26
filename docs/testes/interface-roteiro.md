@@ -1,0 +1,263 @@
+# Roteiro de teste da janela
+
+Para conferir a janela com o mouse e o teclado, sem conhecer o código. São duas partes:
+
+- **Parte 1, com a demonstração:** agentes de mentira, em uma pasta temporária. Não gasta cota, não usa internet e não
+  toca nas suas configurações.
+- **Parte 2, com os agentes de verdade:** gasta cota da sua conta. Só você pode fazer.
+
+Em cada passo, faça o que está escrito e compare com o que vem depois da seta (→). Deu certo, marque a caixa. Não deu,
+anote o número do passo e o que apareceu. O resultado do último teste está no [fim da página](#resultados).
+
+Os comandos são para o PowerShell, na pasta do BotBullpen. A primeira compilação leva alguns minutos.
+
+## Parte 1: com a demonstração
+
+### 1. Abrir
+
+```powershell
+cargo run --release -p botbullpen-desktop --example demo
+```
+
+- [ ] **1.1** Espere a janela. → Aparece o escritório com quatro pessoas: Orquestrador, Implementador 1, Revisor 1 e
+  Revisor 2. Todas dizem "Esperando".
+- [ ] **1.2** Olhe a barra de cima e a de baixo. → Em cima: projeto, "Modo automático", limites "não informado", "Parar
+  tudo" apagado e a engrenagem. Embaixo: o campo do pedido, "Começar" apagado e o motivo: "Escreva o pedido."
+- [ ] **1.3** Olhe o céu. → Combina com a hora do seu computador.
+- [ ] **1.4** Minimize a janela e abra de novo. → Volta igual.
+
+### 2. Projeto e conferência
+
+- [ ] **2.1** Clique no projeto, na barra de cima. → Abre um menu com "Escolher pasta" e "Recentes". Esc fecha.
+- [ ] **2.2** Clique em "Escolher pasta" e escolha uma pasta que não seja um projeto do Git. → Um aviso amarelo diz que o
+  projeto não abriu e por quê. O projeto de antes continua escolhido.
+- [ ] **2.3** Crie uma pasta com um projeto do Git (comando abaixo) e escolha essa pasta. → O nome dela aparece na barra
+  de cima.
+
+  ```powershell
+  git init "$env:TEMP\projeto-de-teste"
+  ```
+
+- [ ] **2.4** Escreva um pedido e comece, nesse projeto. → Depois da confirmação, aparece "Falhou": os agentes da
+  demonstração só trabalham na pasta da demonstração.
+- [ ] **2.5** Volte ao projeto da demonstração, pelo menu "Recentes". → O nome dele volta para a barra de cima.
+- [ ] **2.6** Clique na engrenagem e em "Ver a conferência". → Claude, Gemini, Git e a pasta do projeto, todos com
+  "Pronto". Na demonstração, as versões são inventadas.
+
+### 3. Configurações e equipe
+
+- [ ] **3.1** Na engrenagem, clique em "Claro" e em "Escuro". → As cores dos painéis mudam na hora. Perto de um segundo
+  depois, aparece "Salvo".
+- [ ] **3.2** Clique em "Menos movimento". → As pessoas e as nuvens param de se mexer sozinhas. Volte para "Normal".
+- [ ] **3.3** Em "Conectores dos implementadores", clique em "Ligados". → Uma pergunta explica o custo. "Cancelar" ou Esc
+  não liga nada. "Ligar os conectores" liga, e a barra de cima mostra "Conectores ligados".
+- [ ] **3.4** Clique em "Desligados". → O aviso some da barra, sem pergunta.
+- [ ] **3.5** Na barra de cima, troque para "Manual" e volte para "Automático". → O nome do modo muda.
+- [ ] **3.6** Clique em "+ Mais um implementador". → Aparece mais uma sala, com o Implementador 2.
+- [ ] **3.7** Clique no Implementador 2, em "Ajustes" e em "Gemini". → A placa dele passa a dizer Gemini.
+- [ ] **3.8** Clique em "Remover o implementador 2". → A sala some.
+
+### 4. Execução
+
+- [ ] **4.1** Escreva qualquer pedido e clique em "Começar". → Na primeira vez no projeto, uma pergunta diz para onde vão
+  o pedido e as mudanças. Clique em "Enviar e começar".
+- [ ] **4.2** Olhe. → O Orquestrador trabalha primeiro, depois o Implementador 1. O pedido, o modo e o projeto ficam
+  travados, e "Parar tudo" acende.
+
+### 5. Permissão
+
+A execução para no Implementador 1, que levanta a mão. Há dois pedidos seguidos ("1 de 2").
+
+- [ ] **5.1** Ponha o mouse sobre "Permitir", **sem clicar**, e aperte Enter e Espaço. → Nada acontece.
+- [ ] **5.2** Aperte o botão do mouse em "Permitir", arraste para fora e solte. → Nada acontece.
+- [ ] **5.3** Dê um clique duplo em "Permitir". → Só o primeiro pedido (`Write`) é permitido. O segundo (`Bash`) aparece e
+  continua esperando.
+- [ ] **5.4** Clique em "Negar". → A mensagem "Negado por você." aparece, e o trabalho continua.
+- [ ] **5.5** No pedido seguinte, muito longo, tente "Permitir". → Está apagado. Um aviso diz quantas linhas faltam.
+- [ ] **5.6** Arraste até o fim a barra que fica à direita do texto. → Aparece "O texto acaba aqui.", e "Permitir" acende.
+  Clique nele.
+- [ ] **5.7** No pedido, espere 5 segundos. → Ele some, e um aviso diz que nada foi permitido.
+
+### 6. Resultado e correção
+
+- [ ] **6.1** Espere o fim. → O painel diz "Reprovado", com duas listas do que ninguém revisou. O Revisor 2 dorme na mesa,
+  com "Limite esgotado".
+- [ ] **6.2** Passe pelas abas Diff, Plano, Revisões e Resumo do implementador. → Cada uma tem texto. No Diff, o que
+  entrou tem `+` e fundo verde, e o que saiu, `-` e fundo vermelho.
+- [ ] **6.3** Clique em "Ampliar", "Reduzir", "Fechar" e "Ver resultado". → O painel cresce, volta, some e reaparece.
+- [ ] **6.4** Clique em "Copiar" e cole em outro programa. → O texto da aba inteiro.
+- [ ] **6.5** Clique em "Abrir a pasta do registro". → O Explorador abre a pasta da execução.
+- [ ] **6.6** Escolha outro projeto. → Uma pergunta avisa que o trabalho reprovado não poderá mais ser corrigido por ali.
+  Clique em "Continuar neste".
+- [ ] **6.7** Clique em "Mandar corrigir". → Embaixo aparecem o pedido original, travado, e a crítica do revisor, que você
+  pode mudar. Clique em "Começar".
+- [ ] **6.8** Espere. → "Aprovado".
+- [ ] **6.9** Faça um pedido novo e espere ser reprovado. No lugar de corrigir, escreva outro pedido. → Embaixo aparece: "O
+  trabalho reprovado antes não entra na revisão deste pedido."
+- [ ] **6.10** Comece uma execução e clique em "Parar tudo". → "Parado", com o aviso de que pode haver trabalho pela metade.
+
+### 7. Fechar
+
+- [ ] **7.1** Durante uma execução, feche a janela pelo X. → Uma pergunta. "Continuar a execução" volta a ela.
+- [ ] **7.2** Feche de novo e clique em "Parar e fechar". → O programa espera os agentes e fecha sozinho.
+- [ ] **7.3** Abra, mude o tema e feche logo em seguida, sem execução. → Fecha sem pergunta.
+
+### 8. Tela
+
+- [ ] **8.1** Abra na menor janela, com o tema claro (comando abaixo), e faça uma execução até o fim. → Nada fica fora da
+  janela, e dá para permitir.
+
+  ```powershell
+  cargo run --release -p botbullpen-desktop --example demo -- --size 1024x640 --light
+  ```
+
+- [ ] **8.2** Repita com `--dark` no lugar de `--light`. → O mesmo.
+- [ ] **8.3** Aperte Ctrl e + várias vezes, depois Ctrl e -, e Ctrl e 0. → Tudo cresce até um limite, diminui e volta ao
+  tamanho normal.
+- [ ] **8.4** Na menor janela, com o maior zoom, espere um pedido de permissão. → Ele diz que não cabe e o que fazer.
+  "Permitir" fica apagado, e "Negar" funciona.
+- [ ] **8.5** Abra com a equipe grande, à noite (comando abaixo). → Sete pessoas, céu escuro e luzes acesas. A
+  barra embaixo do escritório mostra o que não cabe na janela.
+
+  ```powershell
+  cargo run --release -p botbullpen-desktop --example demo -- --large-team --hour 22:30
+  ```
+
+- [ ] **8.6** No Windows, mude a escala da tela para 150 % (Configurações, Sistema, Tela) e repita 5.3 e 6.1. Depois volte
+  ao valor de antes. → Tudo maior, sem borrão, e os cliques acertam o lugar.
+- [ ] **8.7** Com o tema "Do sistema", troque o tema do Windows. → A janela acompanha.
+
+### 9. Só com o teclado
+
+Solte o mouse. Tab avança, Shift+Tab volta, Enter ou Espaço aperta. O controle escolhido tem uma borda azul.
+
+- [ ] **9.1** Abra os ajustes de uma pessoa, troque o tema, escreva um pedido e comece. → Tudo funciona.
+- [ ] **9.2** Em um pedido de permissão, procure "Permitir" com Tab. → Não dá para chegar nele: só o mouse permite.
+- [ ] **9.3** Chegue em "Negar" e aperte Enter. → O pedido é negado.
+- [ ] **9.4** Mande corrigir e comece. → A correção termina em "Aprovado".
+
+### 10. Casos ruins
+
+- [ ] **10.1** Feche a pasta do teste 2.3 em outros programas e apague-a (comando abaixo). Escolha-a no menu "Recentes". →
+  Um aviso diz que a pasta não existe. "Tirar da lista" a remove do menu.
+
+  ```powershell
+  Remove-Item -Recurse -Force "$env:TEMP\projeto-de-teste"
+  ```
+
+- [ ] **10.2** Tire as fotos das telas de configuração (comando abaixo) e abra as que começam com
+  `configuracoes-arquivo`. → Cada uma explica o que houve com o arquivo (estragado, não lido, de versão mais nova) e
+  o que será guardado.
+
+  ```powershell
+  cargo run --release -p botbullpen-desktop --example demo -- --settings "$env:TEMP\fotos-do-botbullpen"
+  ```
+
+## Parte 2: com os agentes de verdade
+
+Antes, tenha o Claude Code e o Gemini (`agy`) instalados e com login. Esta parte usa a pasta `botbullpen-teste`, ao lado
+da pasta do BotBullpen. Não use um projeto importante.
+
+### 11. Abrir e conferir
+
+```powershell
+cargo run --release -p botbullpen-desktop
+```
+
+Não feche esse terminal: a janela fecha junto.
+
+- [ ] **11.1** Na primeira vez que o programa abre, olhe o painel ao lado. → A conferência abre sozinha. Claude, Gemini e
+  Git dizem "Pronto", com a versão de cada um. Se algum tiver problema, o painel diz o que fazer.
+- [ ] **11.2** Escolha a pasta `botbullpen-teste`. → O nome aparece na barra de cima, e a pasta do projeto fica "Pronto".
+- [ ] **11.3** Mude o tema, espere "Salvo", feche e abra de novo. → O tema e o projeto continuam os mesmos.
+
+### 12. Uma execução de verdade
+
+- [ ] **12.1** Troque para "Manual", para o Claude perguntar antes de agir.
+- [ ] **12.2** Escreva o pedido abaixo, clique em "Começar" e confirme.
+
+  ```text
+  Crie dois arquivos, um de cada vez: primeiro.txt com a palavra um, e segundo.txt com a palavra dois.
+  ```
+
+- [ ] **12.3** Quando o Implementador 1 pedir para criar `primeiro.txt`, leia tudo e clique em **"Permitir"**. → O arquivo
+  aparece na pasta.
+- [ ] **12.4** Quando ele pedir para criar `segundo.txt`, clique em **"Negar"**. → O arquivo não é criado. Se ele tentar de
+  outro jeito, negue de novo.
+- [ ] **12.5** Espere o fim. → Um resultado, com o diff só de `primeiro.txt`. "Reprovado" é normal: falta um arquivo.
+- [ ] **12.6** Olhe os limites de uso na barra de cima. → Combinam com os da sua conta.
+
+Se nenhum pedido aparecer em 12.3, as suas configurações do Claude já liberam essa ação. Anote isso.
+
+### 13. Casos ruins
+
+- [ ] **13.1** Desligue a internet, clique em "Conferir de novo" e tente uma execução. → A janela continua respondendo, e a
+  execução termina com um motivo que dá para entender. Ligue a internet de novo.
+- [ ] **13.2** Feche o programa. Guarde uma cópia das suas configurações e estrague o arquivo, com os dois comandos
+  abaixo. Abra o programa. → Um aviso diz que o arquivo estava estragado, que tudo voltou ao padrão e onde está o antigo.
+
+  ```powershell
+  Copy-Item "$env:APPDATA\BotBullpen\settings.json" "$env:APPDATA\BotBullpen\settings.guardado.json"
+  ```
+
+  ```powershell
+  Set-Content "$env:APPDATA\BotBullpen\settings.json" "estragado"
+  ```
+
+- [ ] **13.3** Feche o programa e devolva as suas configurações. Abra de novo. → Tudo como antes.
+
+  ```powershell
+  Move-Item -Force "$env:APPDATA\BotBullpen\settings.guardado.json" "$env:APPDATA\BotBullpen\settings.json"
+  ```
+
+- [ ] **13.4** Durante uma execução, feche a janela e clique em "Parar e fechar". → O programa fecha, e nenhum `claude`
+  dele continua no Gerenciador de Tarefas.
+
+## Resultados
+
+### 26/12/2026: Parte 1, feita pelo Claude
+
+No Windows 11, com a tela em 100 %, na compilação final (`--release`). O mouse e o teclado foram simulados, com mensagens
+enviadas só para a janela da demonstração. "Passou" quer dizer que o resultado foi visto na janela.
+
+| Passos | Resultado | Observação |
+|---|---|---|
+| 1.1 a 1.4 | Passou | |
+| 2.1 a 2.6 | Passou | A pasta foi escolhida na janela de verdade do Windows |
+| 3.1 a 3.8 | Passou | |
+| 4.1 e 4.2 | Passou | |
+| 5.1 a 5.7 | Passou | Em 5.3 e 5.4, os arquivos da pasta também foram conferidos |
+| 6.1 a 6.3 | Passou | |
+| 6.4 | Não feito à mão | Trocaria o que você tinha copiado. O teste automático `copy_gives_the_whole_tab_as_it_is_kept` confere o texto |
+| 6.5 | Não feito nesta data | Abriu a pasta certa com um clique de verdade em uma etapa anterior |
+| 6.6 a 6.10 | Passou | |
+| 7.1 a 7.3 | Passou | |
+| 8.1 a 8.5 | Passou | Execução inteira em 1024x640, nos dois temas |
+| 8.6 | Não feito | A escala do Windows não foi mudada. No lugar, uma cópia temporária da demonstração teve a escala 1,5 forçada na própria janela, e 5.3 e 6.1 passaram. Falta fazer com o Windows em 150 % |
+| 8.7 | Não feito | O tema do Windows não foi mudado |
+| 9.1 a 9.4 | Passou | Em 1024x640, com o maior zoom |
+| 10.1 | Passou | A pasta foi renomeada, não apagada |
+| 10.2 | Passou | |
+
+Também com a janela da demonstração, fora dos passos: um arquivo de configurações preso por outro programa, um estragado e
+um de versão mais nova, com a janela aberta. A janela avisou do primeiro e do último. O estragado foi guardado com outro
+nome, e as configurações foram gravadas em um arquivo novo.
+
+Não deu para testar com mensagens simuladas: permitir depois de minimizar e voltar, porque a janela não recuperou o foco,
+e sem foco "Permitir" fica apagado, como deve. Confira você mesmo no passo 5.3: minimize a janela, volte e só então dê o
+clique duplo.
+
+### Parte 2
+
+| Passos | Resultado | Observação |
+|---|---|---|
+| 11.1 a 13.4 | Não feito | Precisa das suas contas e do seu clique. Preencha aqui quando fizer |
+
+O que os testes automáticos já conferem desta parte, com agentes e arquivos de mentira:
+
+| Passo | Teste |
+|---|---|
+| 11.3 | `the_newest_recent_project_is_chosen_at_the_start` e `closing_right_after_a_change_keeps_it` |
+| 13.1 | `what_nobody_could_tell_stops_nothing`: só a conferência sem resposta, não a execução |
+| 13.2 | `a_broken_file_opens_with_the_defaults_and_a_change_makes_a_new_one` |
+| 13.4 | `closing_during_a_run_asks_and_then_waits_for_the_end` |
