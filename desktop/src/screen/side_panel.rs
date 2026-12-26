@@ -1,12 +1,10 @@
 //! The panel beside the office. It is only the place, with the two buttons that change it: each kind of panel draws what
 //! is inside.
-//!
-//! The ones of the settings and of the check do not exist yet. While the state says that one of them is open, nothing is
-//! drawn here.
 
 use bevy_egui::egui::{CentralPanel, Frame, Margin, Panel, Ui};
 
 use super::UserAction;
+use super::check_panel::check_panel;
 use super::person_panel::person_panel;
 use super::pixel_frame::{PixelButton, border_of_a_panel};
 use super::result_panel::{forget_result, result_panel};
@@ -55,8 +53,8 @@ pub(super) fn side_panel(
 
 fn is_drawn(office: &OfficeState) -> bool {
     match office.panel() {
-        OpenPanel::Person { .. } | OpenPanel::Result(_) => true,
-        OpenPanel::Closed | OpenPanel::Settings | OpenPanel::Check => false,
+        OpenPanel::Person { .. } | OpenPanel::Result(_) | OpenPanel::Check => true,
+        OpenPanel::Closed | OpenPanel::Settings => false,
     }
 }
 
@@ -69,7 +67,8 @@ fn open_panel(
     match office.panel() {
         OpenPanel::Person { role, tab } => person_panel(ui, office, role, tab, tokens, actions),
         OpenPanel::Result(tab) => result_panel(ui, office, tab, tokens, actions),
-        OpenPanel::Closed | OpenPanel::Settings | OpenPanel::Check => {}
+        OpenPanel::Check => check_panel(ui, office, tokens, actions),
+        OpenPanel::Closed | OpenPanel::Settings => {}
     }
 }
 

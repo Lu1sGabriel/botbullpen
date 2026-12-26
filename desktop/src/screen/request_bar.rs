@@ -223,10 +223,13 @@ fn start(tokens: &Tokens) -> PixelButton<'_> {
     PixelButton::new(texts::START, tokens).padding(vec2(22.0, 12.0))
 }
 
-/// The one of the result has its place also before there is one, so that the field keeps its width.
+/// The ones below "Começar" have their place also before they are there, so that the field keeps its width.
 fn width_of_the_buttons(ui: &Ui, is_correcting: bool, tokens: &Tokens) -> f32 {
     let width_of = |text| PixelButton::new(text, tokens).small().width(ui);
-    let mut width = start(tokens).width(ui).max(width_of(texts::SEE_RESULT));
+    let mut width = [texts::SEE_RESULT, texts::SEE_THE_REASON]
+        .map(width_of)
+        .into_iter()
+        .fold(start(tokens).width(ui), f32::max);
     if is_correcting {
         width = width.max(width_of(texts::GIVE_UP_CORRECTION));
     }
@@ -249,6 +252,20 @@ fn buttons(
     };
     if is_correcting && ui.add(another(texts::GIVE_UP_CORRECTION)).clicked() {
         actions.push(UserAction::CancelCorrection);
+    }
+    let has_reason = matches!(
+        office.start_refusal(),
+        Some(
+            StartRefusal::ProjectWithProblem(_)
+                | StartRefusal::ProgramWithProblem(_)
+                | StartRefusal::GitWithProblem
+        )
+    );
+    if has_reason
+        && office.panel() != OpenPanel::Check
+        && ui.add(another(texts::SEE_THE_REASON)).clicked()
+    {
+        actions.push(UserAction::OpenCheck);
     }
     // The way back to the result after its panel was closed, or gave its place to a person.
     let result = office

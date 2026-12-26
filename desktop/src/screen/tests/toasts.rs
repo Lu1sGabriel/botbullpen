@@ -30,7 +30,7 @@ fn it_is_read_aloud_and_leaves_without_any_input() {
     window.frame(Vec::new());
     window.frame(Vec::new());
     assert!(window.drawn.place_of(texts::COPIED).is_some());
-    let words = format!("✓ {}", texts::COPIED);
+    let words = format!("✔ {}", texts::COPIED);
     let (_, node) = window.drawn.node(&words).unwrap();
     assert_eq!(node.live(), Some(Live::Polite));
 

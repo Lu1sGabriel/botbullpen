@@ -1,21 +1,18 @@
 //! Which agent has a role, with which model and which instructions. During a run it is only to read.
 
-use bevy_egui::egui::{
-    Label, Margin, Response, RichText, ScrollArea, TextEdit, Ui, WidgetInfo, WidgetType,
-};
+use bevy_egui::egui::{ScrollArea, TextEdit, Ui};
 use botbullpen::agents::AgentKind;
 use botbullpen::orchestration::{Role, RoleAssignment};
 use botbullpen::presentation::agent_name;
 
 use super::UserAction;
-use super::pixel_frame::{PixelButton, cut_corners};
+use super::panel_parts::{SPACE_BETWEEN_PARTS, one_of, paragraph, text_field, title, warning};
+use super::pixel_frame::PixelButton;
 use super::theme::Tokens;
 use crate::office_state::OfficeState;
 use crate::texts;
 
 const AGENTS: [AgentKind; 2] = [AgentKind::Claude, AgentKind::Gemini];
-/// Before each part, and what is about it stays close.
-const SPACE_BETWEEN_PARTS: f32 = 10.0;
 
 /// The two texts are edited in place, as the request, and everything else is told as an action.
 pub(super) fn adjustments(
@@ -63,15 +60,10 @@ fn agent(
     if office.is_running() {
         ui.label(agent_name(assignment.agent));
     } else {
-        ui.horizontal(|ui| {
-            for kind in AGENTS {
-                let is_chosen = kind == assignment.agent;
-                let button = PixelButton::new(agent_name(kind), tokens).selected(is_chosen);
-                if ui.add(button).clicked() && !is_chosen {
-                    actions.push(UserAction::ChangeAgent(role, kind));
-                }
-            }
-        });
+        let options = AGENTS.map(|kind| (kind, agent_name(kind)));
+        if let Some(kind) = one_of(ui, &options, assignment.agent, tokens) {
+            actions.push(UserAction::ChangeAgent(role, kind));
+        }
     }
     if office.implements_and_reviews(role) {
         warning(ui, &texts::implements_and_reviews(assignment.agent));
@@ -113,29 +105,6 @@ fn instructions(
     text_field(ui, field, texts::INSTRUCTIONS, is_locked, tokens).changed() && !is_locked
 }
 
-/// A locked one can still be selected and copied: what is typed there is never kept.
-fn text_field(
-    ui: &mut Ui,
-    field: TextEdit<'_>,
-    name: &str,
-    is_locked: bool,
-    tokens: &Tokens,
-) -> Response {
-    let background = if is_locked {
-        tokens.panel
-    } else {
-        tokens.field
-    };
-    let field = field
-        .background_color(background)
-        .desired_width(f32::INFINITY)
-        .margin(Margin::symmetric(10, 7));
-    let response = ui.add(field);
-    response.widget_info(|| WidgetInfo::labeled(WidgetType::TextEdit, !is_locked, name));
-    cut_corners(ui.painter(), response.rect, tokens.panel);
-    response
-}
-
 fn restore_button(
     ui: &mut Ui,
     office: &OfficeState,
@@ -169,19 +138,6 @@ fn removal(
     } else {
         ui.weak(why_not);
     }
-}
-
-fn title(ui: &mut Ui, text: &str) {
-    ui.add_space(SPACE_BETWEEN_PARTS);
-    ui.label(RichText::new(text).strong());
-}
-
-fn paragraph(ui: &mut Ui, text: &str) {
-    ui.add(Label::new(text).wrap());
-}
-
-fn warning(ui: &mut Ui, text: &str) {
-    paragraph(ui, &format!("⚠ {text}"));
 }
 
 #[cfg(test)]

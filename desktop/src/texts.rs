@@ -8,7 +8,9 @@ use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
 
 use crate::clean_text::CleanMessage;
-use crate::office_state::{DeskStatus, ListsState, OutcomeKind, ResultTab, StartRefusal, moment};
+use crate::office_state::{
+    DeskStatus, ListsState, OutcomeKind, ResultTab, StartRefusal, WhatToDo, moment,
+};
 use crate::permission_queue::WhenToAllow;
 
 pub const NOT_INFORMED: &str = "não informado";
@@ -70,6 +72,63 @@ pub const INSTRUCTIONS: &str = "Instruções";
 pub const RESTORE_INSTRUCTIONS: &str = "Voltar ao texto original";
 pub const GEMINI_ALWAYS_HAS_CONNECTORS: &str = "O Gemini sempre carrega os conectores da sua conta, que chegam a serviços externos. Não há como \
      desligar isso aqui.";
+
+pub const CHECK: &str = "Conferência";
+pub const CHECK_EXPLAINED: &str =
+    "O BotBullpen só confere o que ele usa. Ele não instala programas nem entra nas suas contas.";
+pub const CHECK_AGAIN: &str = "Conferir de novo";
+pub const SEE_THE_REASON: &str = "Ver o motivo";
+pub const GIT: &str = "Git";
+pub const PROJECT_FOLDER: &str = "Pasta do projeto";
+pub const VERSION: &str = "versão";
+pub const CHECKING: &str = "Conferindo...";
+pub const NOT_CHOSEN: &str = "Não escolhida";
+pub const READY: &str = "Pronto";
+pub const HAS_PROBLEM: &str = "Com problema";
+pub const COULD_NOT_CHECK: &str = "Não deu para conferir";
+pub const UNKNOWN_STOPS_NOTHING: &str = "Isso não impede uma execução.";
+pub const THEN_CHECK_AGAIN: &str = "Depois, clique em “Conferir de novo”.";
+
+/// What the user does about a problem, outside of the program.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HowToRepair {
+    pub what: &'static str,
+    /// A command or the address of a page. The program never opens nor runs it.
+    pub to_copy: &'static str,
+}
+
+const OPEN_A_TERMINAL: &str = "Abra um terminal e rode:";
+const INSTALL_BY_THE_PAGE: &str =
+    "Instale pela página oficial. O endereço, para abrir no navegador:";
+
+pub const HOW_TO_INSTALL_GIT: HowToRepair = HowToRepair {
+    what: INSTALL_BY_THE_PAGE,
+    to_copy: "https://git-scm.com/downloads",
+};
+
+/// The commands and the pages are the ones of the official documentation of each program.
+#[must_use]
+pub fn how_to_repair_agent(kind: AgentKind, what: WhatToDo) -> HowToRepair {
+    let (what, to_copy) = match (kind, what) {
+        (AgentKind::Claude, WhatToDo::Install) => {
+            (INSTALL_BY_THE_PAGE, "https://code.claude.com/docs/en/setup")
+        }
+        (AgentKind::Claude, WhatToDo::Update) => (OPEN_A_TERMINAL, "claude update"),
+        (AgentKind::Claude, WhatToDo::SignIn) => (OPEN_A_TERMINAL, "claude auth login"),
+        // It has no command to update. No version of it is refused today.
+        (AgentKind::Gemini, WhatToDo::Install | WhatToDo::Update) => (
+            INSTALL_BY_THE_PAGE,
+            "https://antigravity.google/docs/cli/install",
+        ),
+        (AgentKind::Gemini, WhatToDo::SignIn) => (OPEN_A_TERMINAL, "agy login"),
+    };
+    HowToRepair { what, to_copy }
+}
+
+#[must_use]
+pub fn tested_version(version: &str) -> String {
+    format!("O BotBullpen foi testado com a versão {version}.")
+}
 
 pub const FIRST_RUN_TITLE: &str = "Enviar este projeto aos agentes?";
 pub const ACCEPT_AND_START: &str = "Enviar e começar";

@@ -8,13 +8,13 @@ use std::sync::Arc;
 
 use bevy_egui::egui::text::{LayoutJob, TextFormat};
 use bevy_egui::egui::{
-    Context, FontId, Galley, Id, Label, Rect, Response, RichText, ScrollArea, Sense, TextStyle, Ui,
-    vec2,
+    Context, FontId, Galley, Id, Label, Rect, RichText, ScrollArea, Sense, TextStyle, Ui, vec2,
 };
 use botbullpen::orchestration::{Role, Verdict};
 
 use super::UserAction;
 use super::long_text::{Block, LongText, Marks, Tone};
+use super::panel_parts::add_button;
 use super::pixel_frame::PixelButton;
 use super::side_panel::size_and_close;
 use super::theme::{SMALL_TEXT_SIZE, TITLE_SIZE, Tokens};
@@ -464,13 +464,13 @@ impl ResultPanel<'_> {
                 let button = PixelButton::new(texts::CORRECT, self.tokens)
                     .colors(self.tokens.primary)
                     .small();
-                if add(ui, button).clicked() {
+                if add_button(ui, button).clicked() {
                     actions.push(UserAction::PrepareCorrection);
                 }
             }
             if self.office.record_folder().is_some() {
                 let button = PixelButton::new(texts::OPEN_RECORD_FOLDER, self.tokens).small();
-                if add(ui, button).clicked() {
+                if add_button(ui, button).clicked() {
                     actions.push(UserAction::OpenRecordFolder);
                 }
             }
@@ -482,7 +482,7 @@ impl ResultPanel<'_> {
             ui.spacing_mut().item_spacing.x = self.tokens.space_small;
             for (tab, text) in TABS {
                 let button = PixelButton::new(text, self.tokens).small();
-                if add(ui, button.selected(tab == self.tab)).clicked() {
+                if add_button(ui, button.selected(tab == self.tab)).clicked() {
                     actions.push(UserAction::OpenResultTab(tab));
                 }
             }
@@ -492,7 +492,7 @@ impl ResultPanel<'_> {
             let button = PixelButton::new(texts::COPY, self.tokens).small();
             let left = ui.available_size_before_wrap().x - button.width(ui).ceil();
             ui.add_space((left - 1.0).max(0.0));
-            if add(ui, button).clicked() {
+            if add_button(ui, button).clicked() {
                 ui.ctx().copy_text(copy_of(self.tab, self.evidence));
                 actions.push(UserAction::Copied);
             }
@@ -524,15 +524,6 @@ impl ResultPanel<'_> {
         let id = Id::new((name, self.texts.number));
         text.show(ui, area, id, name, self.tokens);
     }
-}
-
-/// The keyboard brings to the screen what it reaches, when the whole panel scrolls.
-fn add(ui: &mut Ui, button: PixelButton) -> Response {
-    let response = ui.add(button);
-    if response.gained_focus() {
-        response.scroll_to_me(None);
-    }
-    response
 }
 
 /// Divides a height: who needs less than an equal part leaves the rest to the others.

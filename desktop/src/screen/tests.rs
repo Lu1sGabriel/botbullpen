@@ -1,6 +1,7 @@
 //! The systems without a window: each update is one frame, and only what winit would do to draw another one
 //! leads to it.
 
+mod check_panel;
 mod correction;
 mod mouse_after_zoom;
 mod permission_card;
@@ -43,6 +44,7 @@ use crate::office_life::FRAME;
 use crate::office_state::{
     BridgeEvent, DeskStatus, ListsState, OutcomeKind, Panel, PersonTab, Phase,
 };
+use crate::settings_keeper::SettingsKeeper;
 use crate::test_folder::TestFolder;
 use crate::texts;
 use crate::user_settings::UserSettings;
@@ -147,8 +149,7 @@ impl TestWindow {
         let data = TestFolder::new();
         let folder = Some(data.path().to_owned());
         let loaded = LoadedSettings::Found(settings);
-        let (keeper, settings, _) = SettingsKeeper::new(folder, loaded, Arc::clone(&wake));
-        let office = OfficeState::new(settings);
+        let (office, keeper) = open_office(folder, loaded, Arc::clone(&wake));
         add_office(&mut app, office, agents, keeper, everything_ready(), wake);
         let window = Window {
             focused: true,

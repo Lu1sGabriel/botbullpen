@@ -1,6 +1,7 @@
 //! Ties the [`SettingsKeeper`] to the frames of the window: what the user changed goes to it, and what became of the file
 //! comes back to the state.
 
+use std::path::PathBuf;
 use std::time::Instant;
 
 use bevy::prelude::*;
@@ -8,8 +9,29 @@ use bevy::window::RequestRedraw;
 
 use super::Office;
 use super::toasts::{Toast, Toasts};
-use crate::office_state::OfficeState;
+use super::window_rules::Wake;
+use crate::office_state::{OfficeState, Panel};
 use crate::settings_keeper::{KeeperEvent, SettingsKeeper};
+use crate::user_settings::LoadedSettings;
+
+/// The office with what was read from the file, before the window opens.
+pub(super) fn open_office(
+    data_folder: Option<PathBuf>,
+    settings: LoadedSettings,
+    wake: Wake,
+) -> (OfficeState, SettingsKeeper) {
+    let is_the_first_use = settings == LoadedSettings::Missing;
+    let (keeper, settings, trouble) = SettingsKeeper::new(data_folder, settings, wake);
+    let mut office = OfficeState::new(settings);
+    if let Some(trouble) = trouble {
+        office.tell_about_settings(trouble);
+    }
+    // The user sees what is ready before the first request.
+    if is_the_first_use {
+        office.show_panel(Panel::Check);
+    }
+    (office, keeper)
+}
 
 /// Before anything is drawn.
 pub(super) fn hear_from_the_keeper(

@@ -75,7 +75,7 @@ pub(super) fn toast(context: &Context, space: Rect, shown: ShownToast, tokens: &
             let background = ui.painter().add(Shape::Noop);
             let frame = Frame::new().inner_margin(Margin::symmetric(14, 9));
             let inside = frame.show(ui, |ui| {
-                let label = Label::new(format!("✓ {words}")).extend().selectable(false);
+                let label = Label::new(format!("✔ {words}")).extend().selectable(false);
                 let response = ui.add(label);
                 // It has no focus, so the screen reader is told to say it.
                 ui.ctx()

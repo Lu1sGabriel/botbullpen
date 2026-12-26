@@ -9,6 +9,7 @@
 )]
 
 mod agent_text;
+mod check_panel;
 mod dialogs;
 mod diff_view;
 #[cfg(test)]
@@ -22,6 +23,7 @@ mod notice_strip;
 mod office_map;
 mod office_people;
 mod office_view;
+mod panel_parts;
 mod permission_card;
 mod person_adjustments;
 mod person_messages;
@@ -71,12 +73,12 @@ pub use window_rules::UserAction;
 
 use self::living_office::{LivingOffice, add_living_office};
 use self::pixel_scene::{OfficeView, add_pixel_scene};
+use self::settings_saving::open_office;
 use self::toasts::{ShownToast, Toasts};
 use self::window_rules::{Dialog, OpenDialog, Wake, add_office};
 use crate::agent_factory::AgentFactory;
 use crate::office_life::Scene;
-use crate::office_state::{OfficeState, Panel};
-use crate::settings_keeper::SettingsKeeper;
+use crate::office_state::OfficeState;
 use crate::user_settings::{LoadedSettings, ThemeChoice};
 
 const TITLE: &str = "BotBullpen";
@@ -116,19 +118,11 @@ impl Plugin for ScreenPlugin {
         add_drawing(app);
         add_pixel_scene(app);
         let wake = wake_of(app);
-        let (keeper, settings, trouble) = SettingsKeeper::new(
+        let (office, keeper) = open_office(
             self.data_folder.clone(),
             self.settings.clone(),
             Arc::clone(&wake),
         );
-        let mut office = OfficeState::new(settings);
-        if let Some(trouble) = trouble {
-            office.tell_about_settings(trouble);
-        }
-        // The first use ever: the user sees what is ready before the first request.
-        if self.data_folder.is_some() && self.settings == LoadedSettings::Missing {
-            office.show_panel(Panel::Check);
-        }
         add_living_office(app, Arc::clone(&wake));
         let checks = self.checks.clone();
         add_office(app, office, self.agents.clone(), keeper, checks, wake);

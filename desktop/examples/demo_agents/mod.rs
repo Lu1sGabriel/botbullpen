@@ -102,7 +102,7 @@ pub fn checks() -> CheckSource {
     CheckSource {
         agent: Arc::new(move |kind, _, _| AgentCheck {
             program: ready(match kind {
-                AgentKind::Claude => "2.1.281",
+                AgentKind::Claude => "2.1.295",
                 AgentKind::Gemini => TESTED_GEMINI_VERSION,
             }),
             quota: Vec::new(),
