@@ -26,15 +26,28 @@ const TWILIGHT: [Color; 3] = [
     [255.0, 205.0, 128.0],
 ];
 const NIGHT: [Color; 3] = [[17.0, 21.0, 56.0], [32.0, 40.0, 94.0], [66.0, 72.0, 138.0]];
-/// When only the last light is left. The colors of the twilight and of the night have nothing in common, and mixed they
-/// would be grey.
+/// When the sun gets low, or is up for a short time. The blue of the day and the orange of the twilight are opposites,
+/// and mixed they would be grey, so the sky goes through a lilac.
+const LOW_SUN: [Color; 3] = [
+    [82.0, 122.0, 208.0],
+    [184.0, 152.0, 226.0],
+    [255.0, 212.0, 176.0],
+];
+/// When only the last light is left. It is between the twilight and the night for the same reason.
 const LAST_LIGHT: [Color; 3] = [
     [42.0, 40.0, 104.0],
     [124.0, 72.0, 140.0],
     [214.0, 112.0, 132.0],
 ];
-/// How much daylight there is then, from 0 to 1.
-const DAYLIGHT_OF_THE_LAST_LIGHT: f64 = 0.2;
+/// The sky for how much daylight there is, from 0 to 1. Between two of them it is a mix of both.
+const SKIES: [(f64, [Color; 3]); 6] = [
+    (0.0, NIGHT),
+    (0.2, LAST_LIGHT),
+    (0.5, TWILIGHT),
+    (0.7, TWILIGHT),
+    (0.86, LOW_SUN),
+    (1.0, DAY),
+];
 /// How many bands of color the sky has.
 const BANDS: f64 = 12.0;
 
@@ -70,12 +83,12 @@ impl SkyColors {
 
     /// From the top to the horizon.
     fn of_the_sky(self) -> [Color; 3] {
-        let from_last_light = (self.daylight() - DAYLIGHT_OF_THE_LAST_LIGHT).abs();
-        let part = (1.0 - from_last_light / DAYLIGHT_OF_THE_LAST_LIGHT).max(0.0);
-        [0, 1, 2].map(|index| {
-            let color = self.mix(DAY[index], TWILIGHT[index], NIGHT[index]);
-            mix(color, LAST_LIGHT[index], part)
-        })
+        let daylight = self.daylight();
+        let next = SKIES.iter().position(|(from, _)| *from >= daylight);
+        let next = next.unwrap_or(SKIES.len() - 1).max(1);
+        let ((start, before), (end, after)) = (SKIES[next - 1], SKIES[next]);
+        let part = (daylight - start) / (end - start);
+        [0, 1, 2].map(|index| mix(before[index], after[index], part))
     }
 
     fn daylight(self) -> f64 {
@@ -85,7 +98,7 @@ impl SkyColors {
     fn mix(self, day: Color, twilight: Color, night: Color) -> Color {
         let daylight = self.daylight();
         // While the sun is seen it is strong, because between the day and the night alone there would be only grey. After
-        // that it goes slowly, and the sky gets the last light in its place.
+        // that it goes slowly.
         let to_twilight = if daylight < 0.5 {
             (2.0 * daylight).powi(2)
         } else {

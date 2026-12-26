@@ -37,6 +37,8 @@ Para o escritório ter arte própria, que se revisa no diff, e para trocar pele,
 - Parede da frente e entre salas tem no máximo 24 px, ou esconde a mesa de trás.
 - O sol e a lua nascem e se põem abaixo da borda, atrás da cidade: assim um só aparece depois que o outro sumiu.
 - Só o céu e a cidade têm cor fora da paleta, porque elas se misturam com a hora.
+- Cores opostas misturadas dão cinza: o azul do dia só chega ao laranja passando por um lilás (`SKIES`). Um teste confere
+  cada minuto em que há sol.
 - Pose nova: um caso em `Stance::of`. Objeto novo: um caso em `object`, e outro em `every_object`, nos testes.
 - Grade com linha de outra largura ou letra sem cor para o programa na compilação de desenvolvimento, e portanto o teste.
 - Depois de mudar um desenho, olhe: `cargo run -p botbullpen-desktop --example art_sheet -- <pasta>` grava as imagens, e

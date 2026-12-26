@@ -363,6 +363,27 @@ fn the_colors_of_the_sky_change_little_by_little_and_only_at_twilight() {
     assert_ne!(colors_at(time(12, 0, 0, 0)), colors_at(time(0, 0, 0, 0)));
 }
 
+/// The blue of the day and the orange of the sunset are opposites, and halfway from one to the other there is grey.
+#[test]
+fn the_upper_sky_is_never_grey_while_the_sun_is_seen() {
+    // From the sunrise to the sunset.
+    for minute in 6 * 60..=18 * 60 {
+        let hour = time(
+            i8::try_from(minute / 60).unwrap(),
+            i8::try_from(minute % 60).unwrap(),
+            0,
+            0,
+        );
+        let sky = sky_gradient(120, colors_at(hour));
+        let upper_half = &sky.rgba[..sky.rgba.len() / 2];
+        for pixel in upper_half.chunks_exact(4) {
+            let (least, most) = (pixel[..3].iter().min(), pixel[..3].iter().max());
+            let color = most.unwrap() - least.unwrap();
+            assert!(color >= 50, "{hour}: {pixel:?}");
+        }
+    }
+}
+
 #[test]
 fn the_night_is_warm_inside_and_has_stars_outside() {
     let night = colors_at(time(1, 0, 0, 0));
