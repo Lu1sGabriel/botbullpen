@@ -1,7 +1,7 @@
 //! The panel beside the office. It is only the place, with the two buttons that change it: each kind of panel draws what
 //! is inside.
 
-use bevy_egui::egui::{CentralPanel, Frame, Margin, Panel, Ui};
+use bevy_egui::egui::{CentralPanel, Frame, Id, Margin, Panel, Rect, Ui};
 
 use super::UserAction;
 use super::check_panel::check_panel;
@@ -82,6 +82,17 @@ pub(super) fn is_the_whole_space(office: &OfficeState) -> bool {
     office.is_panel_enlarged() && is_drawn(office)
 }
 
+/// Between the other things of the row with [`size_and_close`] and these two buttons, in this frame. `None` when it cannot be
+/// seen.
+pub(super) fn take_empty_part_of_the_row(ui: &Ui) -> Option<Rect> {
+    ui.data_mut(|data| data.remove_temp::<Option<Rect>>(empty_part_of_the_row()))
+        .flatten()
+}
+
+fn empty_part_of_the_row() -> Id {
+    Id::new("empty part of the row of the panel")
+}
+
 /// The two last buttons of the first row of a panel, at its right.
 pub(super) fn size_and_close(
     ui: &mut Ui,
@@ -98,8 +109,14 @@ pub(super) fn size_and_close(
     let [size, close] = [size, texts::CLOSE].map(|text| PixelButton::new(text, tokens).small());
     // From left to right, which is also the way of the Tab key.
     let both = size.width(ui) + close.width(ui) + ui.spacing().item_spacing.x;
+    let left = ui.cursor().left();
     ui.add_space((ui.available_width() - both.ceil() - 2.0).max(0.0));
-    if ui.add(size).clicked() {
+    let size = ui.add(size);
+    let empty_part = size.rect.with_min_x(left).with_max_x(size.rect.left());
+    // The first row of the result leaves when the user scrolls a small window.
+    let is_seen = ui.clip_rect().contains_rect(empty_part);
+    ui.data_mut(|data| data.insert_temp(empty_part_of_the_row(), is_seen.then_some(empty_part)));
+    if size.clicked() {
         actions.push(UserAction::EnlargePanel(!is_enlarged));
     }
     if ui.add(close).clicked() {

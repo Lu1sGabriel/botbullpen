@@ -76,7 +76,7 @@ use self::folder_opening::FolderOpening;
 use self::living_office::{LivingOffice, add_living_office};
 use self::pixel_scene::{OfficeView, add_pixel_scene};
 use self::settings_saving::open_office;
-use self::toasts::{ShownToast, Toasts};
+use self::toasts::{ShownToast, ToastPlace, Toasts};
 use self::window_rules::{Dialog, OpenDialog, Wake, add_office};
 use crate::agent_factory::AgentFactory;
 use crate::office_life::Scene;
@@ -327,12 +327,14 @@ fn everything(
     if let Some(toast) = over.toast
         && office.current_request().is_none()
     {
-        let space = if side_panel::is_the_whole_space(office) {
-            whole_space
+        // A panel may have a button in any corner.
+        let place = if side_panel::is_the_whole_space(office) {
+            side_panel::take_empty_part_of_the_row(ui)
+                .map_or(ToastPlace::Corner(whole_space), ToastPlace::EmptyPartOfARow)
         } else {
-            space_of_the_office
+            ToastPlace::Corner(space_of_the_office)
         };
-        toasts::toast(ui.ctx(), space, toast, tokens);
+        toasts::toast(ui.ctx(), place, toast, tokens);
     }
     dialogs::dialog(ui.ctx(), over.dialog, office, tokens, actions);
 }

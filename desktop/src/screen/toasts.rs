@@ -57,23 +57,43 @@ impl Toasts {
     }
 }
 
-/// At the corner of `space`, over what is there. It takes no click, no focus and no space from anything, and it neither
-/// fades nor moves.
-pub(super) fn toast(context: &Context, space: Rect, shown: ShownToast, tokens: &Tokens) {
+/// Where nothing important is below it.
+#[derive(Clone, Copy)]
+pub(super) enum ToastPlace {
+    /// The one at the bottom and at the left of this space.
+    Corner(Rect),
+    /// The part of a row of buttons that none of them uses. The toast is as low as the row.
+    EmptyPartOfARow(Rect),
+}
+
+/// Over what is there. It takes no click, no focus and no space from anything, and it neither fades nor moves.
+pub(super) fn toast(context: &Context, place: ToastPlace, shown: ShownToast, tokens: &Tokens) {
+    let (position, pivot, space_around_the_words) = match place {
+        ToastPlace::Corner(space) => (
+            space.left_bottom() + vec2(MARGIN, -MARGIN),
+            Align2::LEFT_BOTTOM,
+            Margin::symmetric(14, 9),
+        ),
+        ToastPlace::EmptyPartOfARow(space) => (
+            space.center(),
+            Align2::CENTER_CENTER,
+            Margin::symmetric(14, 3),
+        ),
+    };
     let words = match shown.toast {
         Toast::Saved => texts::SAVED,
         Toast::Copied => texts::COPIED,
     };
     Area::new(Id::new(("toast", shown.number)))
         .order(Order::Foreground)
-        .fixed_pos(space.left_bottom() + vec2(MARGIN, -MARGIN))
-        .pivot(Align2::LEFT_BOTTOM)
+        .fixed_pos(position)
+        .pivot(pivot)
         .interactable(false)
         .fade_in(false)
         .show(context, |ui| {
             // Its size is known only after the words are there.
             let background = ui.painter().add(Shape::Noop);
-            let frame = Frame::new().inner_margin(Margin::symmetric(14, 9));
+            let frame = Frame::new().inner_margin(space_around_the_words);
             let inside = frame.show(ui, |ui| {
                 let label = Label::new(format!("✔ {words}")).extend().selectable(false);
                 let response = ui.add(label);

@@ -1,8 +1,14 @@
 //! The toasts: what makes one, how long it stays, and that nothing important is below it.
 
-use bevy_egui::egui::accesskit::Live;
+use bevy_egui::egui::accesskit::{Live, Role as NodeRole};
+use bevy_egui::egui::{MouseWheelUnit, TouchPhase, vec2};
+use botbullpen::orchestration::{RunOutcome, Unreviewed};
 
+use super::result_panel::{evidence, started};
 use super::*;
+use crate::office_state::tests::new_baseline;
+use crate::office_state::{PersonTab, ResultTab};
+use crate::screen::drawn_screen::LEAST_WINDOW;
 use crate::screen::toasts::{Toast, Toasts};
 
 fn show(window: &mut TestWindow, toast: Toast) {
@@ -85,4 +91,95 @@ fn a_click_goes_through_it() {
     window.frame(vec![Event::PointerMoved(toast)]);
     let layer = window.screen.layer_at(toast);
     assert_eq!(layer, Some(bevy_egui::egui::Order::Background));
+}
+
+/// All of the toast, with its frame.
+fn place_of_the_toast(window: &DrawnWindow) -> Rect {
+    let words = window.drawn.place_of(texts::COPIED).expect("the toast");
+    let mut around = window.drawn.boxes.iter();
+    let area = around.rfind(|area| area.contains_rect(words));
+    *area.expect("the frame of the toast")
+}
+
+/// The part that can be seen of each button.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "a place on the screen is small"
+)]
+fn buttons(window: &DrawnWindow) -> Vec<(String, Rect)> {
+    let nodes = window.drawn.nodes.iter();
+    let buttons = nodes.filter(|(_, _, node)| node.role() == NodeRole::Button);
+    buttons
+        .filter_map(|(name, _, node)| {
+            let place = node.bounds()?;
+            let place = Rect::from_x_y_ranges(
+                place.x0 as f32..=place.x1 as f32,
+                place.y0 as f32..=place.y1 as f32,
+            );
+            let mut seen = window.drawn.boxes.iter();
+            let seen =
+                seen.find(|area| area.is_positive() && place.expand(1.0).contains_rect(**area));
+            Some((name.clone(), *seen?))
+        })
+        .collect()
+}
+
+fn assert_it_covers_no_button(window: &mut DrawnWindow, panel: &str) {
+    show(&mut window.window, Toast::Copied);
+    window.frame(Vec::new());
+    window.frame(Vec::new());
+    let toast = place_of_the_toast(window);
+    let buttons = buttons(window);
+    assert!(buttons.len() > 5, "{panel}: {}", buttons.len());
+    for (name, place) in buttons {
+        assert!(!place.intersects(toast), "{panel}: {name} {place} {toast}");
+    }
+}
+
+/// The panel takes the place of the office, and has buttons everywhere.
+#[test]
+fn it_covers_no_button_of_an_enlarged_panel() {
+    for size in [LEAST_WINDOW, vec2(1280.0, 800.0)] {
+        for zoom in [1.0, 1.4] {
+            let mut window = started();
+            window.screen.window = size;
+            window.screen.zoom(zoom);
+            let open = |window: &mut DrawnWindow, action: UserAction| {
+                let panel = format!("{size} {zoom} {action:?}");
+                window.window.act(action);
+                window.window.act(UserAction::EnlargePanel(true));
+                assert_it_covers_no_button(window, &panel);
+            };
+            for tab in [PersonTab::Messages, PersonTab::Adjustments] {
+                open(&mut window, UserAction::OpenTab(Role::Orchestrator, tab));
+            }
+            open(&mut window, UserAction::OpenSettings);
+            open(&mut window, UserAction::OpenCheck);
+            let outcome = RunOutcome::Rejected(Unreviewed::default());
+            window.end(outcome, evidence(), Some(new_baseline()));
+            for tab in [
+                ResultTab::Diff,
+                ResultTab::Plan,
+                ResultTab::Reviews,
+                ResultTab::Summary,
+            ] {
+                open(&mut window, UserAction::OpenResultTab(tab));
+            }
+
+            // Its first row leaves with the wheel when the whole panel does not fit.
+            window.frame(vec![Event::PointerMoved((size / zoom / 2.0).to_pos2())]);
+            window.frame(vec![Event::MouseWheel {
+                unit: MouseWheelUnit::Point,
+                delta: vec2(0.0, -2000.0),
+                phase: TouchPhase::Move,
+                modifiers: Modifiers::NONE,
+            }]);
+            for _ in 0..60 {
+                window.frame(Vec::new());
+            }
+            let is_the_row_seen = window.drawn.place_of(texts::REDUCE).is_some();
+            assert_eq!(is_the_row_seen, size != LEAST_WINDOW || zoom < 1.4);
+            assert_it_covers_no_button(&mut window, "the end of the result");
+        }
+    }
 }
