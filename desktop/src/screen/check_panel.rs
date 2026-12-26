@@ -11,7 +11,7 @@ use super::agent_text::{clean_message, drawable};
 use super::panel_parts::{add_button, explanation, first_row, paragraph, scrolling};
 use super::pixel_frame::PixelButton;
 use super::theme::Tokens;
-use crate::clean_text::CleanText;
+use crate::clean_text::{CleanMessage, CleanText};
 use crate::office_state::{CheckState, OfficeState, ShownProgram, ShownStatus, WhatToDo};
 use crate::texts;
 
@@ -120,12 +120,17 @@ fn version_of(ui: &Ui, found: &ShownProgram) -> String {
 fn reason(ui: &mut Ui, status: &ShownStatus, tokens: &Tokens) {
     match status {
         ShownStatus::Ready => {}
-        ShownStatus::Problem(reason) => clean_message(ui, reason, tokens),
+        ShownStatus::Problem(reason) => clean_message(ui, &as_reason(reason), tokens),
         ShownStatus::Unknown(reason) => {
-            clean_message(ui, reason, tokens);
+            clean_message(ui, &as_reason(reason), tokens);
             explanation(ui, texts::UNKNOWN_STOPS_NOTHING, tokens);
         }
     }
+}
+
+/// The words of the core are the middle of a sentence.
+fn as_reason(reason: &CleanMessage) -> CleanMessage {
+    reason.clone().after(texts::REASON)
 }
 
 struct Item<'a> {

@@ -560,16 +560,14 @@ fn a_text_that_was_cut_says_so() {
     assert!(window.sees_text(texts::EVIDENCE_WAS_CUT));
     // Only what is seen was laid out.
     assert!(window.drawn.texts.len() < 200);
-    window.click(texts::COPY);
-    window.settle();
-    assert!(window.sees_text(texts::COPIED));
+    let copied = copied_with_a_click(&mut window);
+    assert_eq!(copied.len(), 1);
+    assert!(copied[0].len() > LONGEST_EVIDENCE_BYTES / 2);
 }
 
-#[test]
-fn copy_gives_the_whole_tab_as_it_is_kept() {
-    let window = ended(RunOutcome::Approved(Unreviewed::default()), evidence());
+/// What the click on "Copiar" gave to the clipboard.
+fn copied_with_a_click(window: &mut DrawnWindow) -> Vec<String> {
     let place = window.place_of(texts::COPY);
-    let mut window = window;
     let mut copied = Vec::new();
     for event in [
         Event::PointerMoved(place),
@@ -579,8 +577,18 @@ fn copy_gives_the_whole_tab_as_it_is_kept() {
         window.frame(vec![event]);
         copied.append(&mut window.drawn.copied);
     }
+    copied
+}
+
+#[test]
+fn copy_gives_the_whole_tab_as_it_is_kept() {
+    let mut window = ended(RunOutcome::Approved(Unreviewed::default()), evidence());
+    let place = window.place_of(texts::COPY);
+    let copied = copied_with_a_click(&mut window);
     assert_eq!(copied, [CleanText::readable(DIFF, 1000).as_str()]);
-    window.settle();
+    // The words stay for a short time only, so nothing is waited for.
+    window.frame(Vec::new());
+    window.frame(Vec::new());
     assert!(window.sees_text(texts::COPIED));
     assert_eq!(
         window.place_of(texts::COPY),

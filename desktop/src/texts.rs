@@ -401,7 +401,7 @@ pub fn lists_warning(lists: ListsState) -> Option<&'static str> {
 pub fn start_refusal(refusal: &StartRefusal) -> CleanMessage {
     let not_ready = |name: &str| {
         CleanMessage::program(format!(
-            "O {name} não está pronto. Veja o motivo na verificação e, depois de resolver, confira de \
+            "O {name} não está pronto. Veja o motivo na conferência e, depois de resolver, confira de \
              novo."
         ))
     };
