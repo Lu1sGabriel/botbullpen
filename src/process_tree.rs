@@ -63,6 +63,11 @@ impl ProcessTree {
         self.child.stdout().take()
     }
 
+    /// The two outputs of the process, each one when the command asked for it and nobody took it yet.
+    pub(crate) fn take_outputs(&mut self) -> (Option<ChildStdout>, Option<ChildStderr>) {
+        (self.child.stdout().take(), self.child.stderr().take())
+    }
+
     /// `None` while the process runs. Only the process itself matters: the wrapper of the Job Object
     /// waits for the whole group, and a program that it left behind would look like a process that is
     /// still working. On other systems there is no wrapper, and the process gives itself.

@@ -2,7 +2,8 @@
 //!
 //! The first argument chooses the behavior. `tests/agent_process.rs` starts it, and
 //! `tests/claude_session.rs`, `tests/gemini_session.rs` and `tests/sequence.rs` start it in the place of
-//! the real CLIs. `tests/program_check.rs` starts copies of it that only answer questions.
+//! the real CLIs. `tests/program_check.rs` starts copies of it that only answer questions, and
+//! `tests/agent_installation.rs` also puts them in the place of the installers.
 
 use std::fs::{self, File};
 use std::io::{self, BufRead, Read, Write};
@@ -75,8 +76,8 @@ fn main() -> io::Result<()> {
     }
 }
 
-/// Plays a CLI that is only asked for its version, its sign-in or its limits. `check.json`, beside the
-/// program, has the steps of each answer, and `questions.jsonl` gets the questions.
+/// Plays a CLI that is only asked for its version, its sign-in or its limits, or a program that installs
+/// another one. `check.json`, beside the program, has the steps of each answer, and `questions.jsonl` gets the questions.
 fn answer_check(program: &Path, arguments: &[&str], answers: &Value) -> io::Result<()> {
     let question = json!({ "arguments": arguments.join(" "), "folder": env::current_dir()? });
     let mut questions = File::options()
@@ -87,7 +88,10 @@ fn answer_check(program: &Path, arguments: &[&str], answers: &Value) -> io::Resu
 
     let answer = match arguments {
         ["--version"] => "version",
-        ["auth", "status"] => "auth",
+        ["auth" | "login", "status"] | ["login", "--status"] => "auth",
+        // `PowerShell` and `winget`, as the program starts them.
+        ["-NoLogo" | "install", ..] => "install",
+        ["hang", lock] => return hang(Path::new(lock)),
         ["usage", "--json"] => "usage",
         ["-p", ..] => {
             io::stdin().lock().read_line(&mut String::new())?;
@@ -302,6 +306,10 @@ fn take_script_steps(arguments: &[&str], steps: &[Value]) -> io::Result<AfterSte
             file.lock()?;
             // Never closed, so the lock lasts as long as the process.
             mem::forget(file);
+        } else if let Some(installed) = step.get("install") {
+            install_itself(installed)?;
+        } else if let Some(lock) = step.get("start_child_holding") {
+            start_itself(&["hang", lock.as_str().unwrap_or_default()])?;
         } else if let Some(lock) = step.get("hang_holding") {
             hang_holding(lock)?;
         } else if step.get("complain_about_arguments").is_some() {
@@ -318,6 +326,15 @@ fn take_script_steps(arguments: &[&str], steps: &[Value]) -> io::Result<AfterSte
         }
     }
     Ok(AfterSteps::Wait)
+}
+
+/// Puts a copy of this program in `path`, which answers with `answers`.
+fn install_itself(installed: &Value) -> io::Result<()> {
+    let path = Path::new(installed["path"].as_str().unwrap_or_default());
+    let folder = path.parent().ok_or_else(|| io::Error::other("no folder"))?;
+    fs::create_dir_all(folder)?;
+    fs::write(folder.join("check.json"), installed["answers"].to_string())?;
+    fs::copy(env::current_exe()?, path).map(drop)
 }
 
 /// Writes the file when another message comes.
