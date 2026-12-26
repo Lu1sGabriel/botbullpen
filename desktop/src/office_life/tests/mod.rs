@@ -125,8 +125,7 @@ fn station(scene: &Scene, role: Role) -> &Station {
 }
 
 fn is_walking(scene: &Scene, role: Role) -> bool {
-    find(scene, role)
-        .is_some_and(|character| matches!(character.pose, Pose::Walking | Pose::WalkingWithSheet))
+    find(scene, role).is_some_and(|character| character.pose.is_walking())
 }
 
 fn screen(scene: &Scene, role: Role) -> Screen {

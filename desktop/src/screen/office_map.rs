@@ -249,7 +249,7 @@ mod tests {
     use jiff::civil::time;
 
     use super::*;
-    use crate::office_life::{Moment, OfficeFacts, OfficeLife, Pose, Situation};
+    use crate::office_life::{Moment, OfficeFacts, OfficeLife, Situation};
     use crate::pixel_art::{Picture, PlacedPicture, height_of_head, office_pictures};
 
     const HIGH_PLATE: f32 = 130.0;
@@ -370,7 +370,7 @@ mod tests {
                 let place = scaled([x, y - 12, x, y - 12], pixel.points).min + map.origin.to_vec2();
                 let person = map.place_of(character.role).unwrap();
                 assert!(person.column.contains(place), "{character:?}, {person:?}");
-                assert_ne!(character.pose, Pose::Walking);
+                assert!(!character.pose.is_walking());
             }
         }
     }

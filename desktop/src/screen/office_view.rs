@@ -22,7 +22,7 @@ use super::office_people::{Person, people, person_area};
 use super::pixel_frame::{FRAME_WIDTH, FrameColors, PixelButton, pixel_frame};
 use super::pixel_scene::OfficeView;
 use super::theme::{SMALL_TEXT_SIZE, TEXT_SIZE, Tokens};
-use crate::office_life::{Character, GridPoint, Pose, Scene};
+use crate::office_life::{Character, GridPoint, Scene};
 use crate::office_state::{DeskStatus, OfficeState};
 use crate::pixel_art::place_on_the_screen;
 use crate::texts;
@@ -408,7 +408,7 @@ fn walking_person(
     pixel: PixelSize,
     actions: &mut Vec<UserAction>,
 ) {
-    if character.pose != Pose::Walking {
+    if !character.pose.is_walking() {
         return;
     }
     let Some(plate) = plates
@@ -461,7 +461,7 @@ mod tests {
     use jiff::civil::time;
 
     use super::*;
-    use crate::office_life::{Moment, OfficeFacts, OfficeLife};
+    use crate::office_life::{Moment, OfficeFacts, OfficeLife, Pose};
     use crate::office_state::BridgeEvent;
     use crate::screen::theme::{ActualTheme, fonts, tokens};
     use crate::user_settings::UserSettings;
@@ -479,17 +479,28 @@ mod tests {
         requests: Vec<Receiver<Decision>>,
         heights: HashMap<Role, f32>,
         seconds: f64,
+        /// Of who walks. It stays still while a test clicks.
+        now: Instant,
     }
 
     impl TestOffice {
+        /// Where nobody walks.
         fn new(implementers: usize, reviewers: usize, size: Vec2) -> Self {
+            Self::with(implementers, reviewers, size, true)
+        }
+
+        fn with_movement(implementers: usize, reviewers: usize, size: Vec2) -> Self {
+            Self::with(implementers, reviewers, size, false)
+        }
+
+        fn with(implementers: usize, reviewers: usize, size: Vec2, reduce_motion: bool) -> Self {
             let context = Context::default();
             context.set_fonts(fonts());
             context.all_styles_mut(|style| *style = tokens(ActualTheme::Light, true).style());
             let project = PathBuf::from("C:/projects/site");
             let mut state = OfficeState::new(UserSettings {
                 informed_projects: vec![project.clone()],
-                reduce_motion: true,
+                reduce_motion,
                 ..UserSettings::default()
             });
             state.choose_project(project);
@@ -508,6 +519,7 @@ mod tests {
                 requests: Vec::new(),
                 heights: HashMap::new(),
                 seconds: 0.0,
+                now: Instant::now(),
             };
             office.frame(Vec::new());
             office
@@ -517,7 +529,7 @@ mod tests {
             self.life.update(
                 OfficeFacts::of(&self.state, jiff::Timestamp::now()),
                 &Moment {
-                    now: Instant::now(),
+                    now: self.now,
                     time_of_day: time(12, 0, 0, 0),
                     is_minimized: false,
                 },
@@ -610,13 +622,15 @@ mod tests {
             assert!(self.state.start().is_ok());
         }
 
+        fn receive(&mut self, role: Role, event: AgentEvent) {
+            let event = RunEvent::Agent { role, event };
+            self.state.receive(BridgeEvent::Run(event));
+        }
+
         fn ask_for_permission(&mut self, role: Role) {
             let (reply, decision) = sync_channel(1);
             let request = PermissionRequest::new("Bash".to_owned(), "rm".to_owned(), reply);
-            self.state.receive(BridgeEvent::Run(RunEvent::Agent {
-                role,
-                event: AgentEvent::Permission(request),
-            }));
+            self.receive(role, AgentEvent::Permission(request));
             self.requests.push(decision);
         }
 
@@ -652,6 +666,44 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Wherever they are: with the sheet in the corridor and beside the desk of who gets it, and on the way back.
+    #[test]
+    fn a_click_on_who_walks_opens_who_walks() {
+        let mut office = TestOffice::with_movement(1, 1, vec2(1300.0, 900.0));
+        office.start();
+        let role = Role::Orchestrator;
+        office.receive(role, AgentEvent::Started { model: None });
+        office.frame(Vec::new());
+        office.receive(role, AgentEvent::Finished);
+        office.receive(Role::Implementer(1), AgentEvent::Started { model: None });
+
+        let desk = office.map().place_of(Role::Implementer(1)).unwrap().column;
+        let (mut in_the_corridor, mut beside_the_desk, mut on_the_way_back) = (0, 0, 0);
+        for _ in 0..200 {
+            office.now += Duration::from_millis(100);
+            let scene = office.scene();
+            let character = scene.characters.iter().find(|one| one.role == role);
+            let character = character.unwrap().clone();
+            if !character.pose.is_walking() {
+                continue;
+            }
+            let place = area_of(character.at, office.view.origin, office.view.pixel).center();
+            assert_eq!(
+                office.click(place),
+                [UserAction::OpenPerson(role)],
+                "{character:?}"
+            );
+            match (character.pose, desk.contains(place)) {
+                (Pose::Walking, _) => on_the_way_back += 1,
+                (_, true) => beside_the_desk += 1,
+                (_, false) => in_the_corridor += 1,
+            }
+        }
+        assert!(in_the_corridor > 5, "{in_the_corridor}");
+        assert!(beside_the_desk > 5, "{beside_the_desk}");
+        assert!(on_the_way_back > 5, "{on_the_way_back}");
     }
 
     #[test]

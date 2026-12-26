@@ -55,6 +55,25 @@ impl Pose {
         Self::Sleeping,
     ];
 
+    /// On the way to somewhere, or stopped there for a moment: not at the own desk. Every pose is here by name, so that
+    /// a new one has to say what it is.
+    #[must_use]
+    pub fn is_walking(self) -> bool {
+        match self {
+            Self::Walking | Self::WalkingWithSheet => true,
+            Self::Standing
+            | Self::DrinkingCoffee
+            | Self::RaisingHand
+            | Self::Celebrating
+            | Self::Typing
+            | Self::Reading
+            | Self::Resting
+            | Self::Sitting
+            | Self::HoldingHead
+            | Self::Sleeping => false,
+        }
+    }
+
     /// How many frames its animation has. In a pose of an office at rest each frame stays for
     /// [`REST_BEAT`], so the second one is a breath, never closed eyes.
     #[must_use]
