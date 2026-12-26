@@ -73,7 +73,7 @@ arquivos, mas não dá mais para corrigi-lo por ali, e ele fica fora da próxima
 Em `%APPDATA%\BotBullpen`:
 
 - `settings.json`: as suas escolhas. Nunca tem pedido, texto de agente nem senha. Um arquivo estragado é guardado como
-  `settings.broken.json`, e a janela avisa.
+  `settings.broken.json`, e a janela avisa quando abre.
 - `botbullpen.log`: quando o programa abriu e onde ele falhou, sem o texto da falha.
 
 ### Limites da janela
