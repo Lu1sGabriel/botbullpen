@@ -139,7 +139,8 @@ impl SettingsKeeper {
             // Another version of the program wrote the file meanwhile.
             Err(error) if error.kind() == io::ErrorKind::Unsupported => {
                 self.place = Place::Nowhere;
-                Some(KeeperEvent::Trouble(SettingsTrouble::NewerVersion))
+                self.failed = Some(content);
+                Some(KeeperEvent::Trouble(SettingsTrouble::NewerVersionWhileOpen))
             }
             Err(error) => Some(self.fail(content, error.kind())),
         }
@@ -629,7 +630,7 @@ mod tests {
         kept.use_theme(ThemeChoice::Dark);
         kept.follow_at(0);
         kept.follow_at(1000);
-        let newer = KeeperEvent::Trouble(SettingsTrouble::NewerVersion);
+        let newer = KeeperEvent::Trouble(SettingsTrouble::NewerVersionWhileOpen);
         assert_eq!(kept.next_event(), newer);
         kept.use_theme(ThemeChoice::Light);
         kept.follow_at(2000);

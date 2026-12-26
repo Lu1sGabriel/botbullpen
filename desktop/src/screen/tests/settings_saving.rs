@@ -73,6 +73,25 @@ fn what_cannot_be_saved_is_told_before_the_window_closes() {
     assert!(window.exits(), "the user knows what is lost");
 }
 
+/// Another version of the program, open at the same time, wrote the file.
+#[test]
+fn a_newer_file_found_while_closing_is_told_before_the_window_closes() {
+    let mut window = TestWindow::new(0);
+    keeper(&mut window).saves_with(|_, _| Err(io::ErrorKind::Unsupported.into()));
+    window.act(UserAction::ChangeMode(AgentMode::Manual));
+    window.click_on_the_x();
+    window.run_until(|window| window.office().notice().is_some());
+
+    assert!(!window.exits());
+    let notice = window.office().notice().unwrap().text().to_owned();
+    assert!(notice.contains("versão mais nova"), "{notice}");
+    assert!(!notice.contains("padrão"), "{notice}");
+    assert_eq!(window.office().settings().team.mode, AgentMode::Manual);
+
+    window.click_on_the_x();
+    assert!(window.exits(), "the user knows what is lost");
+}
+
 #[test]
 fn trying_again_saves_and_takes_the_notice_away() {
     let mut window = TestWindow::new(0);
