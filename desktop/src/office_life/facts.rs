@@ -1,0 +1,158 @@
+//! What is true about the office: the only thing that the scene may tell.
+
+use botbullpen::agents::{AgentKind, ResetTime, WindowKind};
+use botbullpen::orchestration::{Role, Verdict};
+
+use crate::messages::Entry;
+use crate::office_state::{DeskStatus, OfficeState, OutcomeKind};
+
+/// The tools that only read or search, by the names that the adapters of the core know. For Gemini they are the
+/// kinds of its protocol, which the core uses when a tool call has no name. Any other name does not tell for
+/// sure what the tool does.
+const CLAUDE_READING_TOOLS: [&str; 3] = ["Read", "Glob", "Grep"];
+const GEMINI_READING_TOOLS: [&str; 2] = ["read", "search"];
+
+/// What one person is really doing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Situation {
+    Waiting,
+    Working,
+    /// Working, and the last thing that the agent told is that it reads or searches.
+    Reading,
+    NeedsYou,
+    Finished,
+    Failed,
+    Stopped,
+    /// The account has no usage left, for some hours or for a time that is not certain.
+    OutOfUsage,
+    /// The weekly limit is certainly the one that was reached.
+    OutOfWeeklyUsage,
+}
+
+/// A small copy of the part of [`OfficeState`] that the scene shows. It is a copy, and not the state itself,
+/// because the scene has to compare it with the one before, and because a test can write any of them in a line,
+/// also the ones that only a strange run would cause.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OfficeFacts {
+    pub orchestrator: Situation,
+    pub implementers: Vec<Situation>,
+    pub reviewers: Vec<Situation>,
+    pub is_running: bool,
+    /// How the last run ended. `None` during a run and before the first one.
+    pub outcome: Option<OutcomeKind>,
+    /// The number of the first reviewer who rejected the work, when that is how the run ended.
+    pub rejected_by: Option<usize>,
+    pub has_less_movement: bool,
+}
+
+impl OfficeFacts {
+    #[must_use]
+    pub fn of(office: &OfficeState) -> Self {
+        let team = &office.settings().team;
+        let situations = |count: usize, role: fn(usize) -> Role| {
+            (1..=count)
+                .map(|number| situation_in(office, role(number)))
+                .collect()
+        };
+        let outcome = office.outcome_view().map(|view| view.kind);
+        Self {
+            orchestrator: situation_in(office, Role::Orchestrator),
+            implementers: situations(team.implementers.len(), Role::Implementer),
+            reviewers: situations(team.reviewers.len(), Role::Reviewer),
+            is_running: office.is_running(),
+            outcome,
+            rejected_by: (outcome == Some(OutcomeKind::Rejected))
+                .then(|| first_rejection(office))
+                .flatten(),
+            has_less_movement: office.settings().reduce_motion,
+        }
+    }
+
+    /// Everybody, in the order in which they work.
+    pub(super) fn roles(&self) -> impl Iterator<Item = Role> + use<> {
+        let implementers = (1..=self.implementers.len()).map(Role::Implementer);
+        let reviewers = (1..=self.reviewers.len()).map(Role::Reviewer);
+        [Role::Orchestrator]
+            .into_iter()
+            .chain(implementers)
+            .chain(reviewers)
+    }
+
+    /// `None` when the team does not have this role.
+    pub(super) fn situation_of(&self, role: Role) -> Option<Situation> {
+        match role {
+            Role::Orchestrator => Some(self.orchestrator),
+            Role::Implementer(number) => self.implementers.get(number.checked_sub(1)?).copied(),
+            Role::Reviewer(number) => self.reviewers.get(number.checked_sub(1)?).copied(),
+        }
+    }
+
+    /// Who gets the work of this role when it finishes. The first reviewer receives it for all of them.
+    pub(super) fn next_after(&self, role: Role) -> Option<Role> {
+        match role {
+            Role::Orchestrator => Some(Role::Implementer(1)),
+            Role::Implementer(number) if number < self.implementers.len() => {
+                Some(Role::Implementer(number + 1))
+            }
+            Role::Implementer(_) => Some(Role::Reviewer(1)),
+            Role::Reviewer(_) => None,
+        }
+    }
+
+    pub(super) fn last_implementer(&self) -> Role {
+        Role::Implementer(self.implementers.len())
+    }
+}
+
+fn first_rejection(office: &OfficeState) -> Option<usize> {
+    office
+        .evidence()?
+        .reviews
+        .iter()
+        .find(|review| review.verdict == Verdict::Rejected)
+        .map(|review| review.reviewer)
+}
+
+fn situation_in(office: &OfficeState, role: Role) -> Situation {
+    let agent = office
+        .assignment_of(role)
+        .map(|assignment| assignment.agent);
+    match office.status_of(role) {
+        DeskStatus::Waiting => Situation::Waiting,
+        DeskStatus::Working if agent.is_some_and(|agent| is_reading(office, role, agent)) => {
+            Situation::Reading
+        }
+        DeskStatus::Working => Situation::Working,
+        DeskStatus::NeedsYou => Situation::NeedsYou,
+        DeskStatus::Finished => Situation::Finished,
+        DeskStatus::Failed => Situation::Failed,
+        DeskStatus::Stopped => Situation::Stopped,
+        DeskStatus::LimitReached {
+            resets_at: Some(renewal),
+        } if agent.is_some_and(|agent| is_weekly(office, agent, &renewal)) => {
+            Situation::OutOfWeeklyUsage
+        }
+        DeskStatus::LimitReached { .. } => Situation::OutOfUsage,
+    }
+}
+
+fn is_reading(office: &OfficeState, role: Role, agent: AgentKind) -> bool {
+    let reading_tools = match agent {
+        AgentKind::Claude => CLAUDE_READING_TOOLS.as_slice(),
+        AgentKind::Gemini => GEMINI_READING_TOOLS.as_slice(),
+    };
+    let last_entry = office
+        .messages_of(role)
+        .and_then(|messages| messages.entries().back());
+    matches!(last_entry, Some(Entry::Tool { name, .. }) if reading_tools.contains(&name.as_str()))
+}
+
+/// The status of a desk does not tell which limit was reached, only when it renews. It is the weekly one for sure
+/// only when that window is used up and renews at that same time.
+fn is_weekly(office: &OfficeState, agent: AgentKind, renewal: &ResetTime) -> bool {
+    office.limits_of(agent).iter().any(|window| {
+        window.kind == WindowKind::Weekly
+            && window.used_percent >= 100
+            && window.resets_at.as_ref() == Some(renewal)
+    })
+}

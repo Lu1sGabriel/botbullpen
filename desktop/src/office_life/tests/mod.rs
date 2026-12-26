@@ -1,0 +1,257 @@
+//! One group of tests for each question. The helpers of all of them are here.
+
+mod facts;
+mod floor_plan;
+mod life;
+mod long_sequences;
+mod movement;
+mod sky;
+
+use std::time::{Duration, Instant};
+
+use botbullpen::orchestration::Role;
+use jiff::civil::{Time, time};
+
+use super::*;
+
+const ORCHESTRATOR: Role = Role::Orchestrator;
+const NOON: Time = time(12, 0, 0, 0);
+/// Longer than anything that ends by itself.
+const LONG_ENOUGH: u64 = 60_000;
+
+/// A team where everybody waits, before any run.
+fn waiting_team(implementers: usize, reviewers: usize) -> OfficeFacts {
+    OfficeFacts {
+        orchestrator: Situation::Waiting,
+        implementers: vec![Situation::Waiting; implementers],
+        reviewers: vec![Situation::Waiting; reviewers],
+        is_running: false,
+        outcome: None,
+        rejected_by: None,
+        has_less_movement: false,
+    }
+}
+
+fn set(facts: &mut OfficeFacts, role: Role, situation: Situation) {
+    match role {
+        Role::Orchestrator => facts.orchestrator = situation,
+        Role::Implementer(number) => facts.implementers[number - 1] = situation,
+        Role::Reviewer(number) => facts.reviewers[number - 1] = situation,
+    }
+}
+
+/// An office with a clock that the test moves.
+struct TestOffice {
+    life: OfficeLife,
+    start: Instant,
+    milliseconds: u64,
+    facts: OfficeFacts,
+    is_minimized: bool,
+}
+
+impl TestOffice {
+    /// The first frame is already drawn.
+    fn new(facts: OfficeFacts) -> Self {
+        let mut office = Self {
+            life: OfficeLife::default(),
+            start: Instant::now(),
+            milliseconds: 0,
+            facts,
+            is_minimized: false,
+        };
+        office.draw();
+        office
+    }
+
+    fn running(implementers: usize, reviewers: usize) -> Self {
+        Self::new(OfficeFacts {
+            is_running: true,
+            ..waiting_team(implementers, reviewers)
+        })
+    }
+
+    fn draw(&mut self) -> Scene {
+        let moment = Moment {
+            now: self.start + Duration::from_millis(self.milliseconds),
+            time_of_day: NOON,
+            is_minimized: self.is_minimized,
+        };
+        self.life.update(self.facts.clone(), &moment)
+    }
+
+    /// Without any time in between.
+    fn change(&mut self, change: impl FnOnce(&mut OfficeFacts)) -> Scene {
+        change(&mut self.facts);
+        self.draw()
+    }
+
+    fn set(&mut self, role: Role, situation: Situation) -> Scene {
+        self.change(|facts| set(facts, role, situation))
+    }
+
+    fn after(&mut self, milliseconds: u64) -> Scene {
+        self.milliseconds += milliseconds;
+        self.draw()
+    }
+
+    /// Draws when the scene asks for it, until nobody walks, and gives every scene.
+    fn frames_until_rest(&mut self) -> Vec<Scene> {
+        let mut scenes = vec![self.draw()];
+        while !self.life.activities.is_empty() {
+            assert!(scenes.len() < 1_000, "somebody never stops");
+            scenes.push(self.after(84));
+        }
+        scenes
+    }
+}
+
+fn find(scene: &Scene, role: Role) -> Option<&Character> {
+    scene
+        .characters
+        .iter()
+        .find(|character| character.role == role)
+}
+
+fn character(scene: &Scene, role: Role) -> &Character {
+    find(scene, role).unwrap_or_else(|| panic!("{role} is not in the office"))
+}
+
+fn station(scene: &Scene, role: Role) -> &Station {
+    scene
+        .stations
+        .iter()
+        .find(|station| station.role == role)
+        .unwrap_or_else(|| panic!("{role} has no station"))
+}
+
+fn is_walking(scene: &Scene, role: Role) -> bool {
+    find(scene, role)
+        .is_some_and(|character| matches!(character.pose, Pose::Walking | Pose::WalkingWithSheet))
+}
+
+fn screen(scene: &Scene, role: Role) -> Screen {
+    let area = station(scene, role).area;
+    scene
+        .objects
+        .iter()
+        .find_map(|object| match object.kind {
+            ObjectKind::Computer(screen) if area.contains(object.tile) => Some(screen),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("{role} has no computer"))
+}
+
+fn tiles_of(object: &Object) -> Vec<Tile> {
+    let Tile { x, y } = object.tile;
+    if object.kind == ObjectKind::Desk {
+        vec![object.tile, Tile { x, y: y + 1 }]
+    } else {
+        vec![object.tile]
+    }
+}
+
+/// Which floor a tile is on: the number of its room, or the corridor.
+fn floor_of(scene: &Scene, tile: Tile) -> Option<usize> {
+    let is_in_the_corridor = scene.corridor.iter().any(|arm| arm.contains(tile));
+    scene
+        .rooms
+        .iter()
+        .position(|room| room.floor.contains(tile))
+        .or_else(|| is_in_the_corridor.then_some(scene.rooms.len()))
+}
+
+/// Whether nothing is between two tiles that touch each other: they are on the same floor, or at a door.
+fn is_open_between(scene: &Scene, one: Tile, other: Tile) -> bool {
+    let (Some(from), Some(to)) = (floor_of(scene, one), floor_of(scene, other)) else {
+        return false;
+    };
+    let is_a_door = |room: &Room| {
+        let outside = room.door.inside.next_to(room.door.side);
+        [(one, other), (other, one)].contains(&(room.door.inside, outside))
+    };
+    from == to || scene.rooms.iter().any(is_a_door)
+}
+
+fn has_furniture(scene: &Scene, tile: Tile) -> bool {
+    scene.objects.iter().any(|object| {
+        !matches!(object.kind, ObjectKind::Chair { .. }) && tiles_of(object).contains(&tile)
+    })
+}
+
+/// The one or two tiles that a character is over.
+fn tiles_under(point: GridPoint) -> [Tile; 2] {
+    let tile = |x: f64, y: f64| Tile {
+        x: whole(x),
+        y: whole(y),
+    };
+    [
+        tile(point.x.floor(), point.y.floor()),
+        tile(point.x.ceil(), point.y.ceil()),
+    ]
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the test only uses small whole numbers"
+)]
+fn whole(number: f64) -> i32 {
+    number.round() as i32
+}
+
+/// Nobody is out of the floor, inside of a wall or over furniture.
+fn assert_everybody_is_on_free_floor(scene: &Scene) {
+    for character in &scene.characters {
+        let [one, other] = tiles_under(character.at);
+        assert!(
+            (one.x == other.x || one.y == other.y)
+                && (floor_of(scene, one).is_some() && is_open_between(scene, one, other)),
+            "in a wall: {character:?}"
+        );
+        assert!(
+            !has_furniture(scene, one) && !has_furniture(scene, other),
+            "over furniture: {character:?}"
+        );
+    }
+}
+
+/// `O` orchestrator, `I` implementer and `R` review room, `.` corridor, `d` desk, `h` chair, `o` decoration, `w`
+/// where who waits stands, `v` where a messenger stops, `D` the tile inside of a door.
+fn plan_in_text(scene: &Scene) -> String {
+    let places: Vec<_> = scene
+        .stations
+        .iter()
+        .map(|station| super::floor_plan::place_of(station.role))
+        .collect();
+    let letter_of = |tile: Tile| {
+        let object = scene
+            .objects
+            .iter()
+            .find(|object| tiles_of(object).contains(&tile));
+        let room = scene.rooms.iter().find(|room| room.floor.contains(tile));
+        match (object.map(|object| object.kind), room) {
+            (Some(ObjectKind::Desk), _) => 'd',
+            (Some(ObjectKind::Chair { .. }), _) => 'h',
+            (Some(_), _) => 'o',
+            (None, Some(room)) if room.door.inside == tile => 'D',
+            (None, Some(_)) if places.iter().any(|place| place.by_the_window == tile) => 'w',
+            (None, Some(_)) if places.iter().any(|place| place.visitor == tile) => 'v',
+            (None, Some(room)) => match room.kind {
+                RoomKind::Orchestrator => 'O',
+                RoomKind::Implementer(_) => 'I',
+                RoomKind::Review => 'R',
+            },
+            (None, None) if floor_of(scene, tile).is_some() => '.',
+            (None, None) => ' ',
+        }
+    };
+    let row = |y| {
+        let letters: String = (0..scene.bounds.right())
+            .map(|x| letter_of(Tile { x, y }))
+            .collect();
+        letters.trim_end().to_owned()
+    };
+    (0..scene.bounds.front())
+        .map(row)
+        .collect::<Vec<_>>()
+        .join("\n")
+}

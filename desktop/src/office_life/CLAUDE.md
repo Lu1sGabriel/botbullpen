@@ -1,0 +1,39 @@
+# Módulo `office_life`
+
+## O que é
+As regras do escritório vivo: onde fica cada sala, o que cada boneco faz, quem anda com uma folha até quem, e o céu.
+Sem Bevy, egui, imagem nem relógio: quem chama passa os fatos e a hora.
+
+## O que faz
+Quem desenha guarda um `OfficeLife` e chama `update(OfficeFacts::of(&office), &Moment { .. })` a cada quadro. A resposta
+(`Scene`) diz tudo o que desenhar, em casas da grade, e quando o próximo quadro é preciso (`next_frame`).
+- `mod.rs`: `OfficeLife`. Compara os fatos de antes com os de agora e decide quem começa a andar.
+- `facts.rs`: `OfficeFacts`, a cópia pequena do `OfficeState` que a cena mostra.
+- `floor_plan.rs`: a grade, o lugar de cada papel e os caminhos.
+- `activity.rs`: andar, entregar a folha, montar e desmontar a sala. Cada atividade sabe quando acaba e o que vem depois.
+- `look.rs`: a pose, a tela do computador e o balão de cada situação, e o ritmo de cada animação.
+- `scene.rs`: o que é entregue a quem desenha.
+- `sky.rs`: o céu, só a partir da hora do dia.
+- `rhythm.rs`: todas as velocidades, durações e horas, como constantes.
+- `tests/`: um arquivo por assunto. `long_sequences.rs` roda milhares de sequências que sempre se repetem iguais.
+
+## Por que existe
+Para testar sem janela o que o usuário vê se mexer, e para a cena nunca contar algo que não é verdade.
+
+## Regras
+- A cena nunca mente. Quem mudou de situação está na própria mesa no mesmo quadro. Só anda com folha quem terminou, e só
+  se comemora com `Approved`.
+- Nada aqui muda o `OfficeState`, nem decide, atrasa ou esconde um pedido de permissão. A execução nunca espera um andar.
+- O lugar de um papel depende só do papel. Quem entra ou sai não move ninguém. A equipe não tem limite de tamanho.
+- Caminho são cantos fixos: a faixa livre da sala, a porta e o corredor. Um móvel novo não pode ficar na faixa, na porta,
+  na cadeira, no lugar da visita nem no da janela.
+- Toda atividade acaba sozinha, também depois de uma hora sem quadros ou de o relógio voltar. O relógio interno só avança.
+- O que parece acaso vem do tempo e do papel. Nada de `now()` nem de número aleatório.
+- Sala trancada só com o limite semanal certo: a janela semanal em 100% que renova na mesma hora que a mesa mostra. Na
+  dúvida, o boneco dorme. Como a sala da revisão é de todos, a porta dela só tranca quando todos os revisores estão assim.
+- "Lendo" só com o nome de uma ferramenta que o núcleo conhece, e só se for a última coisa que o agente contou.
+- Os fatos só dizem quantos são: ao remover o implementador 1 de 3, quem sai de cena é o último, e os estados mudam de
+  mesa, como no `OfficeState`.
+- Pose, direção ou objeto novo pede imagem nova. `Pose::ALL`, `frames` e `directions` são a lista, e um teste confere que
+  toda ela é usada.
+- `next_frame` nunca é menor que `FRAME` (12 por segundo). Animação de quem pode ficar horas igual usa `REST_BEAT`.

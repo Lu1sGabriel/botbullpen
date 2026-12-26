@@ -1,0 +1,260 @@
+//! The living office: who is where, what each one does, who walks with a sheet to whom, and the sky.
+//!
+//! It is only a decoration over what is true. It receives the facts and the time, and says what to draw. There
+//! is no Bevy, egui, image or clock here, and nothing here changes the state of the office.
+//!
+//! The one who draws keeps an [`OfficeLife`] and calls [`update`](OfficeLife::update) in every frame:
+//!
+//! ```text
+//! let scene = life.update(OfficeFacts::of(&office), &Moment { now, time_of_day, is_minimized });
+//! // draw the scene, and draw again after scene.next_frame
+//! ```
+
+mod activity;
+mod facts;
+mod floor_plan;
+mod look;
+mod rhythm;
+mod scene;
+mod sky;
+#[cfg(test)]
+mod tests;
+
+use std::collections::HashMap;
+use std::mem;
+use std::time::{Duration, Instant};
+
+use botbullpen::orchestration::Role;
+use jiff::civil::{Time, time};
+
+pub use facts::{OfficeFacts, Situation};
+pub use floor_plan::{Direction, GridPoint, GridRect, RoomKind, Tile, Window};
+pub use look::Pose;
+pub use rhythm::{FRAME, REST_BEAT};
+pub use scene::{Balloon, Character, Door, Object, ObjectKind, Room, Scene, Screen, Station};
+pub use sky::{Sky, SkyLight, SkyPhase, SkyPoint};
+
+use self::activity::Activity;
+use self::look::Habit;
+use self::rhythm::CELEBRATION_TIME;
+use self::scene::{Occupant, draw};
+use crate::office_state::OutcomeKind;
+
+/// When a frame is drawn.
+#[derive(Debug, Clone, Copy)]
+pub struct Moment {
+    pub now: Instant,
+    /// The one of the computer, in its own time zone. Only the sky uses it.
+    pub time_of_day: Time,
+    pub is_minimized: bool,
+}
+
+/// What the scene remembers between two frames: only who is not at the own desk, since when they celebrate, and
+/// the facts of the frame before, because a movement starts when a fact changes.
+#[derive(Debug, Default)]
+pub struct OfficeLife {
+    /// `None` before the first frame, so that nobody moves because the program opened.
+    facts: Option<OfficeFacts>,
+    last_frame: Option<Instant>,
+    /// The time that passed since the first frame. It never goes back, even if the given one does.
+    clock: Duration,
+    /// Who is not here is at the own desk, or is not in the office.
+    activities: HashMap<Role, Activity>,
+    celebrating_since: Option<Duration>,
+}
+
+impl OfficeLife {
+    /// What to draw now. The facts count at once: a person whose situation changed is at the own desk in this
+    /// same frame, wherever they were walking.
+    pub fn update(&mut self, facts: OfficeFacts, moment: &Moment) -> Scene {
+        self.advance(moment.now);
+        if facts.has_less_movement {
+            self.activities.clear();
+            self.celebrating_since = None;
+        } else if let Some(before) = self.facts.take() {
+            self.follow_team(&before, &facts);
+            self.follow_situations(&before, &facts);
+            self.follow_outcome(&before, &facts);
+            self.correct_walks(&facts);
+        }
+        let mut scene = self.draw(&facts, moment.time_of_day);
+        scene.next_frame = self.next_frame(&scene, &facts, moment);
+        self.facts = Some(facts);
+        scene
+    }
+
+    fn advance(&mut self, now: Instant) {
+        let last = self.last_frame.replace(now).unwrap_or(now);
+        self.clock = self
+            .clock
+            .saturating_add(now.saturating_duration_since(last));
+        self.activities = mem::take(&mut self.activities)
+            .into_iter()
+            .filter_map(|(role, activity)| Some((role, activity.at(role, self.clock)?)))
+            .collect();
+    }
+
+    /// Builds the room of who is new, and takes apart the one of who left. The facts only tell how many there
+    /// are, so the last room is the one that goes away, and the others keep their places.
+    fn follow_team(&mut self, before: &OfficeFacts, now: &OfficeFacts) {
+        let clock = self.clock;
+        for role in now.roles() {
+            if before.situation_of(role).is_some() {
+                continue;
+            }
+            // Another one with the same number may still be on the way out.
+            self.activities.remove(&role);
+            // Somebody who already works is not kept out by a room that is being built.
+            if now.situation_of(role) == Some(Situation::Waiting) {
+                self.activities
+                    .insert(role, Activity::Building { since: clock });
+            }
+        }
+        for role in before.roles() {
+            if now.situation_of(role).is_none() {
+                let was_building = matches!(
+                    self.activities.remove(&role),
+                    Some(Activity::Building { .. })
+                );
+                if !was_building {
+                    self.activities.insert(role, Activity::leave(role, clock));
+                }
+            }
+        }
+    }
+
+    /// A person whose situation changed is at the own desk at once, and one who just finished takes the work to
+    /// the next one. That is only while the run goes on: after it, nobody waits for a sheet.
+    fn follow_situations(&mut self, before: &OfficeFacts, now: &OfficeFacts) {
+        for role in now.roles() {
+            let situation = now.situation_of(role);
+            if before
+                .situation_of(role)
+                .is_none_or(|old| Some(old) == situation)
+            {
+                continue;
+            }
+            self.activities.remove(&role);
+            if now.is_running
+                && situation == Some(Situation::Finished)
+                && let Some(to) = now.next_after(role)
+                && now.situation_of(to).is_some_and(can_receive)
+            {
+                self.activities
+                    .insert(role, Activity::deliver(role, to, self.clock));
+            }
+        }
+    }
+
+    fn follow_outcome(&mut self, before: &OfficeFacts, now: &OfficeFacts) {
+        if before.outcome == now.outcome {
+            return;
+        }
+        self.celebrating_since = (now.outcome == Some(OutcomeKind::Approved)).then_some(self.clock);
+        if now.outcome == Some(OutcomeKind::Rejected)
+            && let Some(reviewer) = now.rejected_by.map(Role::Reviewer)
+            && now.situation_of(reviewer) == Some(Situation::Finished)
+        {
+            let work = Activity::deliver(reviewer, now.last_implementer(), self.clock);
+            self.activities.insert(reviewer, work);
+        }
+    }
+
+    /// Who walks to somebody that is not there anymore, or into a locked room, is at the own desk again. A
+    /// messenger whose sheet is late hurries.
+    fn correct_walks(&mut self, now: &OfficeFacts) {
+        let clock = self.clock;
+        self.activities.retain(|role, activity| {
+            let Some(other) = activity.visited() else {
+                return true;
+            };
+            let situation = now.situation_of(other);
+            // The rejected work goes back after the end of the run, and nobody waits for it.
+            let is_rejection = matches!(role, Role::Reviewer(_));
+            if !is_rejection && (!now.is_running || situation != Some(Situation::Waiting)) {
+                activity.hurry(clock);
+            }
+            situation.is_some_and(|situation| situation != Situation::OutOfWeeklyUsage)
+        });
+    }
+
+    fn draw(&self, facts: &OfficeFacts, time_of_day: Time) -> Scene {
+        // With less movement, no animation leaves its first frame, and the sky moves once in a minute.
+        let (clock, sky_time) = if facts.has_less_movement {
+            let minute = time(time_of_day.hour(), time_of_day.minute(), 0, 0);
+            (Duration::ZERO, minute)
+        } else {
+            (self.clock, time_of_day)
+        };
+        let is_celebrating = self
+            .celebrating_since
+            .is_some_and(|since| self.clock < since + CELEBRATION_TIME);
+        let mut leaving: Vec<Role> = self
+            .activities
+            .keys()
+            .copied()
+            .filter(|role| facts.situation_of(*role).is_none())
+            .collect();
+        leaving.sort_by_key(|role| match role {
+            Role::Orchestrator => (0, 0),
+            Role::Implementer(number) => (1, *number),
+            Role::Reviewer(number) => (2, *number),
+        });
+        let occupants: Vec<Occupant> = facts
+            .roles()
+            .chain(leaving)
+            .map(|role| Occupant {
+                role,
+                situation: facts.situation_of(role),
+                activity: self.activities.get(&role),
+                habit: if facts.has_less_movement {
+                    Habit::Stand
+                } else {
+                    Habit::of(role, clock)
+                },
+                is_celebrating,
+            })
+            .collect();
+        draw(&occupants, clock, Sky::at(sky_time))
+    }
+
+    /// When something of the scene changes by itself. It is never sooner than a [`FRAME`], also when the last
+    /// frame came a little before its time.
+    fn next_frame(&self, scene: &Scene, facts: &OfficeFacts, moment: &Moment) -> Option<Duration> {
+        if moment.is_minimized {
+            return None;
+        }
+        if facts.has_less_movement {
+            let second = moment.time_of_day.second().unsigned_abs();
+            return Some(Duration::from_secs(60 - u64::from(second)));
+        }
+        if !self.activities.is_empty() {
+            return Some(FRAME);
+        }
+        let next = scene
+            .characters
+            .iter()
+            .map(|character| character.pose.beat())
+            .chain([REST_BEAT])
+            .map(|beat| self.until_next(beat))
+            .min()
+            .unwrap_or(REST_BEAT);
+        Some(next.max(FRAME))
+    }
+
+    fn until_next(&self, beat: Duration) -> Duration {
+        let passed = self.clock.as_nanos() % beat.as_nanos();
+        beat.saturating_sub(Duration::from_nanos(
+            u64::try_from(passed).unwrap_or_default(),
+        ))
+    }
+}
+
+/// Whether taking the work to somebody still means something. With many events in one frame, the next one may
+/// already have ended too.
+fn can_receive(situation: Situation) -> bool {
+    matches!(
+        situation,
+        Situation::Waiting | Situation::Working | Situation::Reading | Situation::NeedsYou
+    )
+}

@@ -1,0 +1,162 @@
+//! The rooms never touch what is not theirs, and every path is on free floor.
+
+use super::super::floor_plan::{Route, place_of};
+use super::*;
+
+/// The settings have no limit for the size of a team. The spec asks for a scene with up to 10 roles, and the last
+/// one here is far beyond it.
+fn teams() -> impl Iterator<Item = (usize, usize)> {
+    (1..=8)
+        .flat_map(|implementers| {
+            (1..=9 - implementers).map(move |reviewers| (implementers, reviewers))
+        })
+        .chain([(12, 12)])
+}
+
+fn scene_of(implementers: usize, reviewers: usize) -> Scene {
+    TestOffice::new(waiting_team(implementers, reviewers)).draw()
+}
+
+#[test]
+fn the_plan_of_the_smallest_team() {
+    let plan = [
+        "oOwOOooIwIo",
+        "dhvOOOdhvII",
+        "dOOOOOdIIII",
+        "OOOODOIIIDI",
+        "oRRR.......",
+        "dhvD.......",
+        "dRRR..",
+        "wRRR..",
+    ];
+
+    assert_eq!(plan_in_text(&scene_of(1, 1)), plan.join("\n"));
+}
+
+#[test]
+fn every_role_has_a_place_of_its_own() {
+    for (implementers, reviewers) in teams() {
+        let scene = scene_of(implementers, reviewers);
+
+        assert_eq!(scene.stations.len(), 1 + implementers + reviewers);
+        assert_eq!(scene.rooms.len(), 2 + implementers);
+        for y in 0..scene.bounds.front() {
+            for x in 0..scene.bounds.right() {
+                let tile = Tile { x, y };
+                let stations = scene
+                    .stations
+                    .iter()
+                    .filter(|station| station.area.contains(tile))
+                    .count();
+                let rooms = scene
+                    .rooms
+                    .iter()
+                    .filter(|room| room.floor.contains(tile))
+                    .count();
+                let arms = scene
+                    .corridor
+                    .iter()
+                    .filter(|arm| arm.contains(tile))
+                    .count();
+                assert_eq!(stations, rooms, "a station is a part of a room: {tile:?}");
+                assert!(rooms + arms <= 1, "two floors at {tile:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn furniture_is_inside_of_its_room_and_never_over_another_one() {
+    for (implementers, reviewers) in teams() {
+        let scene = scene_of(implementers, reviewers);
+        let mut taken = std::collections::HashSet::new();
+        for object in &scene.objects {
+            // They are on the desk.
+            if matches!(
+                object.kind,
+                ObjectKind::Computer(_) | ObjectKind::Lamp { .. }
+            ) {
+                continue;
+            }
+            for tile in tiles_of(object) {
+                assert!(floor_of(&scene, tile).is_some_and(|floor| floor < scene.rooms.len()));
+                assert!(taken.insert(tile), "two objects at {tile:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn each_window_is_in_a_wall_at_the_back() {
+    for window in scene_of(3, 3).windows {
+        match window.side {
+            Direction::NorthEast => assert_eq!((window.tiles.y, window.tiles.depth), (0, 1)),
+            Direction::NorthWest => assert_eq!((window.tiles.x, window.tiles.width), (0, 1)),
+            side => panic!("no wall there: {side:?}"),
+        }
+    }
+}
+
+#[test]
+fn a_new_role_moves_nobody() {
+    let small = scene_of(2, 2);
+    for large in [scene_of(3, 2), scene_of(2, 3)] {
+        for station in &small.stations {
+            assert!(large.stations.contains(station));
+        }
+    }
+}
+
+#[test]
+fn every_path_goes_through_doors_and_over_free_floor() {
+    for (implementers, reviewers) in teams() {
+        let scene = scene_of(implementers, reviewers);
+        for from in &scene.stations {
+            for to in scene.stations.iter().filter(|to| to.role != from.role) {
+                let (own, other) = (place_of(from.role), place_of(to.role));
+                let route = Route::between((&own, own.chair), (&other, other.visitor));
+                assert_eq!(route.after(0.0).0, own.chair.into());
+                assert_eq!(
+                    route.after(f64::from(route.length())).0,
+                    other.visitor.into()
+                );
+                assert_free(&scene, &route, &format!("{} to {}", from.role, to.role));
+            }
+        }
+    }
+}
+
+#[test]
+fn every_way_out_is_free() {
+    let scene = scene_of(3, 3);
+    for station in &scene.stations {
+        let own = place_of(station.role);
+        for start in [own.chair, own.by_the_window] {
+            let route = Route::to_the_corridor(&own, start);
+            assert_free(&scene, &route, &station.role.to_string());
+        }
+    }
+}
+
+fn assert_free(scene: &Scene, route: &Route, name: &str) {
+    let tiles: Vec<Tile> = (0..=route.length())
+        .map(|steps| {
+            let (point, _) = route.after(f64::from(steps));
+            Tile {
+                x: whole(point.x),
+                y: whole(point.y),
+            }
+        })
+        .collect();
+    for pair in tiles.windows(2) {
+        let distance = pair[0].x.abs_diff(pair[1].x) + pair[0].y.abs_diff(pair[1].y);
+        assert_eq!(distance, 1, "{name} jumps: {pair:?}");
+        assert!(
+            is_open_between(scene, pair[0], pair[1]),
+            "{name} crosses a wall: {pair:?}"
+        );
+    }
+    for tile in tiles {
+        assert!(!has_furniture(scene, tile), "{name} hits {tile:?}");
+    }
+}
