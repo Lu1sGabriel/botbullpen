@@ -13,10 +13,11 @@ use bevy::prelude::*;
 use bevy::window::{PrimaryWindow, RequestRedraw, WindowCloseRequested, WindowFocused};
 use bevy::winit::{UpdateMode, WINIT_WINDOWS, WinitSettings};
 use bevy_egui::EguiPostUpdateSet;
-use botbullpen::agents::{AgentKind, AgentMode};
+use botbullpen::agents::{AgentKind, AgentMode, PermissionId};
 use botbullpen::orchestration::{Role, RunFailure};
 use botbullpen::presentation::run_failure;
 
+use super::living_office::IsMinimized;
 use super::{AgentSource, Office};
 use crate::agent_factory::{FindAgents, real_agents};
 use crate::office_state::{
@@ -53,6 +54,12 @@ pub enum UserAction {
     /// Or back to its place beside the office.
     EnlargePanel(bool),
     ClosePanel,
+    /// The three things that the mouse does with "Permitir", in the order in which they happened. Only the request
+    /// that was drawn when the button went down can be allowed.
+    PressAllow(PermissionId),
+    ReleaseAllow(PermissionId),
+    CancelAllow,
+    Deny(PermissionId),
     AddImplementer,
     AddReviewer,
     RemoveRole(Role),
@@ -185,13 +192,14 @@ fn answer_close_request(
 pub(super) fn follow_visibility(
     mut focus_changes: MessageReader<WindowFocused>,
     window: Single<(Entity, &Window), With<PrimaryWindow>>,
+    is_minimized: Res<IsMinimized>,
     dialog: Res<OpenDialog>,
     mut office: ResMut<Office>,
     _main_thread: NonSendMarker,
 ) {
     let (entity, window) = *window;
     let lost_the_focus = focus_changes.read().any(|change| !change.focused);
-    let is_visible = dialog.0.is_none() && window.focused && is_in_front(entity);
+    let is_visible = dialog.0.is_none() && window.focused && !is_minimized.0 && has_focus(entity);
     if lost_the_focus || !is_visible {
         office.0.requests_hidden();
     }
@@ -202,11 +210,11 @@ pub(super) fn follow_visibility(
 
 /// Asks the system, because Bevy takes a window that opened without the focus as focused. Without a window of the
 /// system, as in the tests, only Bevy tells it.
-fn is_in_front(window: Entity) -> bool {
+fn has_focus(window: Entity) -> bool {
     WINIT_WINDOWS.with_borrow(|windows| {
         windows
             .get_window(window)
-            .is_none_or(|window| window.has_focus() && window.is_minimized() != Some(true))
+            .is_none_or(|window| window.has_focus())
     })
 }
 
@@ -228,7 +236,7 @@ fn bring_to_front(window: Entity) {
     });
 }
 
-fn apply_actions(
+pub(super) fn apply_actions(
     mut actions: MessageReader<UserAction>,
     mut office: ResMut<Office>,
     mut runner: NonSendMut<Runner>,
@@ -269,6 +277,15 @@ fn apply_actions(
             UserAction::EnlargePanel(is_enlarged) => office.enlarge_panel(is_enlarged),
             UserAction::OpenSettings => office.show_panel(Panel::Settings),
             UserAction::ClosePanel => office.close_panel(),
+            UserAction::PressAllow(id) => office.allow_pressed(id, Instant::now()),
+            // The state tells in the messages what became of the two answers.
+            UserAction::ReleaseAllow(id) => {
+                office.allow_released(id, Instant::now());
+            }
+            UserAction::CancelAllow => office.allow_cancelled(),
+            UserAction::Deny(id) => {
+                office.deny(id, Instant::now());
+            }
             // During a run these change nothing, and the screen does not offer them.
             UserAction::AddImplementer => {
                 office.add_implementer();

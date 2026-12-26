@@ -9,6 +9,7 @@ use jiff::{SignedDuration, Timestamp};
 
 use crate::clean_text::CleanMessage;
 use crate::office_state::{DeskStatus, ListsState, OutcomeKind, StartRefusal, moment};
+use crate::permission_queue::WhenToAllow;
 
 pub const NOT_INFORMED: &str = "não informado";
 /// The same about a renewal.
@@ -253,6 +254,75 @@ pub fn renewals_text(windows: &[QuotaWindow], zone: &TimeZone, now: Timestamp) -
 #[must_use]
 pub fn choose_another_agent(role: Role) -> String {
     format!("Escolher outro agente para o {}", role_name(role))
+}
+
+pub const ALLOW: &str = "Permitir";
+pub const DENY: &str = "Negar";
+pub const REQUEST_DETAILS: &str = "O que o agente quer fazer";
+pub const NO_DETAILS: &str = "O agente não disse mais nada sobre esta ação.";
+pub const REQUEST_HAS_CODES: &str = "Os trechos com \\u{...} ou ¬ são sinais do programa: ali há um caractere que não se vê ou que engana, ou \
+     muitos espaços.";
+pub const GEMINI_STOPS_AT_A_DENIAL: &str = "O Gemini costuma parar no primeiro “não”.";
+pub const END_OF_THE_REQUEST: &str = "O texto acaba aqui.";
+
+#[must_use]
+pub fn asks_for_permission(role: Role) -> String {
+    format!("✋ {} pede permissão", role_title(role))
+}
+
+#[must_use]
+pub fn wants_to_use(agent: AgentKind) -> String {
+    format!("O {} quer usar:", agent_name(agent))
+}
+
+/// Only the oldest request is on the screen.
+#[must_use]
+pub fn place_in_the_queue(waiting: usize) -> String {
+    format!("1 de {waiting}")
+}
+
+/// Above the details, when the name of the tool is with them.
+#[must_use]
+pub fn tool_name_is_in_the_text(lines: usize) -> String {
+    format!("Nome comprido: são as {lines} primeiras linhas do texto abaixo.")
+}
+
+/// What is below the part of a request that can be seen. `is_new` when the user did not see its end yet.
+#[must_use]
+pub fn more_of_the_request(lines: usize, is_new: bool) -> String {
+    let noun = if lines == 1 { "linha" } else { "linhas" };
+    let more = format!("▼ Mais {} {noun} abaixo.", grouped(lines));
+    if is_new {
+        format!("{more} Vá até o fim para permitir.")
+    } else {
+        more
+    }
+}
+
+/// With the dots of Portuguese: `23.301`.
+fn grouped(number: usize) -> String {
+    let digits = number.to_string();
+    let mut grouped = String::with_capacity(digits.len() + digits.len() / 3);
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            grouped.push('.');
+        }
+        grouped.push(digit);
+    }
+    grouped
+}
+
+/// What the disabled button says about itself. `None` when it is enabled.
+#[must_use]
+pub fn why_not_allow(when: WhenToAllow) -> Option<&'static str> {
+    match when {
+        WhenToAllow::Now => None,
+        WhenToAllow::At(_) => Some("Um instante: o pedido acabou de aparecer."),
+        WhenToAllow::AfterItsEnd => Some("Primeiro veja o texto até o fim."),
+        WhenToAllow::WhenVisible => {
+            Some("A janela precisa estar em uso, sem outra pergunta aberta.")
+        }
+    }
 }
 
 /// The same agent on both sides of a review.

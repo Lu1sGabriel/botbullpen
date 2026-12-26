@@ -7,6 +7,7 @@ use botbullpen::orchestration::Role;
 use super::UserAction;
 use super::office_people::{Person, people};
 use super::office_view::status_icon;
+use super::permission_card;
 use super::person_adjustments::adjustments;
 use super::person_messages::messages;
 use super::pixel_frame::PixelButton;
@@ -25,6 +26,11 @@ pub(super) fn person_panel(
     let people = people(office);
     role_tabs(ui, &people, tab, tokens, actions);
     tabs_and_size(ui, office, role, tab, tokens, actions);
+    if tab == PersonTab::Messages && permission_card::is_of(office, role) {
+        // Nothing else around it: every point of height is for what the agent asks.
+        permission_card::card_below_messages(ui, office, role, tokens, actions);
+        return;
+    }
     if let Some(person) = people.iter().find(|person| person.role == role) {
         ui.weak(format!(
             "{} {}. {}",

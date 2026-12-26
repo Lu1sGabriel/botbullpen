@@ -12,18 +12,20 @@ mod agent_text;
 mod dialogs;
 #[cfg(test)]
 mod drawn_screen;
+mod frame_alarm;
 mod living_office;
 mod notice_strip;
 mod office_map;
 mod office_people;
 mod office_view;
+mod permission_card;
 mod person_adjustments;
 mod person_messages;
 mod person_panel;
 mod pixel_frame;
 mod pixel_scene;
 mod request_bar;
-mod scene_alarm;
+mod request_rows;
 mod scroll_keys;
 mod side_panel;
 #[cfg(test)]
@@ -153,7 +155,7 @@ fn wake_of(app: &App) -> Wake {
     })
 }
 
-/// The window, the user, the agents and the alarm of the scene ask for each frame. The settings of Bevy for a desktop
+/// The window, the user, the agents and the alarm ask for each frame. The settings of Bevy for a desktop
 /// application would add one every five seconds, and one for each movement of the mouse outside of the window.
 fn only_when_something_happens() -> WinitSettings {
     const LONGEST_WAIT: Duration = Duration::from_secs(60);

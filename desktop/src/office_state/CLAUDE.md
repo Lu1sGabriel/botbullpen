@@ -34,6 +34,8 @@ Para testar, sem abrir uma janela, cada sequência que o usuário ou o núcleo p
 - O painel só muda por `set_panel`, que esconde da fila o pedido que não está nele. A janela chama
   `requests_hidden` quando perde o foco, é minimizada ou abre um diálogo, e `requests_visible_again` em cada quadro
   em que nada disso vale.
+- A equipe só muda por `team.rs`, e nunca durante uma execução. Quem for gravar as configurações compara `settings()` antes e
+  depois: não há outro lugar para ligar a gravação.
 - O trabalho reprovado só deixa de poder ser corrigido com a aprovação da correção dele, com outro pedido em que
   algum agente trabalhou ou com outro projeto. Só um `Baseline` é guardado.
 - O aviso de trabalho reprovado dura mais que o `Baseline`: todo pedido seguinte, e a correção dele, avisa antes do

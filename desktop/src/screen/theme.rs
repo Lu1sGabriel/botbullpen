@@ -257,6 +257,8 @@ impl Tokens {
         style.spacing.menu_margin = Margin::same(6);
         style.spacing.tooltip_width = 360.0;
         style.spacing.scroll = ScrollStyle::solid();
+        // No gradient at the ends: nothing else here has one, and it would darken a row of a permission request.
+        style.spacing.scroll.fade.strength = 0.0;
         style
     }
 

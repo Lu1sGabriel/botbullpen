@@ -5,7 +5,7 @@ projeto e um **revisor** julga o diff. Por padrão, o Claude Code orquestra e im
 revisa.
 
 Por enquanto existe o núcleo (a biblioteca), um exemplo de console para testá-lo e o começo da janela, no
-pacote `desktop/`. A janela ainda não deixa escolher o projeto nem responder a um pedido de permissão. Para vê-la com
+pacote `desktop/`. A janela ainda não deixa escolher o projeto nem mostra o resultado. Para vê-la com
 agentes de demonstração, que não gastam cota: `cargo run -p botbullpen-desktop --example demo`.
 
 ## Requisitos

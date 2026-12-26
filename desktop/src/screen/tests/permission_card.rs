@@ -1,0 +1,644 @@
+//! The card of a permission request as the user meets it: the whole screen is drawn, with real events and the real time,
+//! and behind it are the systems of the window and the queue. What the agent receives is what counts.
+
+use std::sync::mpsc::TryRecvError;
+
+use bevy_egui::egui::accesskit::{Action, ActionRequest, TreeId};
+use bevy_egui::egui::{MouseWheelUnit, Rect, TouchDeviceId, TouchId, TouchPhase, vec2};
+
+use super::*;
+use crate::permission_queue::{LEAST_TIME_ON_SCREEN, WhenToAllow};
+use crate::screen::drawn_screen::LEAST_WINDOW;
+
+const WHO: Role = Role::Orchestrator;
+
+/// What the agent of a request sees.
+struct Asked {
+    id: PermissionId,
+    decision: Receiver<Decision>,
+}
+
+impl Asked {
+    #[track_caller]
+    fn assert_waits(&self) {
+        assert_eq!(self.decision.try_recv(), Err(TryRecvError::Empty));
+    }
+
+    #[track_caller]
+    fn assert_received(&self, decision: Decision) {
+        assert_eq!(self.decision.try_recv(), Ok(decision));
+    }
+}
+
+fn running() -> DrawnWindow {
+    let mut window = TestWindow::new(0);
+    window.office().change_reduce_motion(true);
+    window.start();
+    DrawnWindow::new(window)
+}
+
+fn long_details() -> String {
+    let lines: Vec<String> = (1..=200).map(|line| format!("line {line};")).collect();
+    lines.join("\n")
+}
+
+impl DrawnWindow {
+    /// The agent asks, and nothing is drawn yet.
+    fn ask(&mut self, role: Role, tool: &str, details: &str) -> Asked {
+        let (reply, decision) = sync_channel(1);
+        let request = PermissionRequest::new(tool.to_owned(), details.to_owned(), reply);
+        let id = request.id;
+        self.receive(role, AgentEvent::Permission(request));
+        Asked { id, decision }
+    }
+
+    fn receive(&mut self, role: Role, event: AgentEvent) {
+        let event = BridgeEvent::Run(RunEvent::Agent { role, event });
+        self.window.office().receive(event);
+    }
+
+    /// The request is on the screen, and its time began.
+    fn show(&mut self) {
+        for _ in 0..3 {
+            self.frame(Vec::new());
+        }
+    }
+
+    fn wait(&mut self) {
+        thread::sleep(LEAST_TIME_ON_SCREEN + Duration::from_millis(20));
+        self.frame(Vec::new());
+    }
+
+    /// A request that the user could allow with one click now.
+    fn ask_and_wait(&mut self) -> Asked {
+        let asked = self.ask(WHO, "Bash", "rm a.txt");
+        self.show();
+        self.wait();
+        assert!(self.is_enabled());
+        asked
+    }
+
+    /// What an accessibility tool, and so also the color, says about the button.
+    fn is_enabled(&self) -> bool {
+        let (_, node) = self.drawn.node(texts::ALLOW).unwrap();
+        !node.is_disabled()
+    }
+
+    fn mouse(&mut self, place: Pos2, pressed: bool) {
+        self.frame(vec![Event::PointerMoved(place), primary(place, pressed)]);
+    }
+
+    fn click_at(&mut self, place: Pos2) {
+        self.mouse(place, true);
+        self.mouse(place, false);
+    }
+
+    fn sees(&self, words: &str) -> bool {
+        self.drawn.place_of(words).is_some()
+    }
+
+    fn wheel_over(&mut self, words: &str, points: f32) {
+        self.wheel_at(self.place_of(words), points);
+    }
+
+    fn wheel_at(&mut self, place: Pos2, points: f32) {
+        self.frame(vec![
+            Event::PointerMoved(place),
+            Event::MouseWheel {
+                unit: MouseWheelUnit::Point,
+                delta: vec2(0.0, points),
+                phase: TouchPhase::Move,
+                modifiers: Modifiers::NONE,
+            },
+        ]);
+        for _ in 0..60 {
+            self.frame(Vec::new());
+        }
+    }
+}
+
+#[test]
+fn a_click_allows_only_after_the_time() {
+    let mut window = running();
+    let asked = window.ask(WHO, "Bash", "rm a.txt");
+    window.show();
+    for words in [
+        "Orquestrador pede permissão",
+        "O Claude quer usar:",
+        "Bash",
+        "rm a.txt",
+        texts::END_OF_THE_REQUEST,
+    ] {
+        assert!(window.sees(words), "{words}");
+    }
+    assert!(!window.is_enabled());
+    let allow = window.place_of(texts::ALLOW);
+    window.click_at(allow);
+    asked.assert_waits();
+
+    window.wait();
+    assert!(window.is_enabled());
+    window.click_at(allow);
+    asked.assert_received(Decision::Allow);
+    window.show();
+    assert!(!window.sees(texts::ALLOW));
+}
+
+/// The user pressed something that said no.
+#[test]
+fn a_press_on_the_disabled_button_does_not_count_later() {
+    let mut window = running();
+    let asked = window.ask(WHO, "Bash", "rm a.txt");
+    window.show();
+    let allow = window.place_of(texts::ALLOW);
+    // The frame with the press is late, and in it the button is already enabled.
+    thread::sleep(LEAST_TIME_ON_SCREEN);
+    window.mouse(allow, true);
+    assert!(window.is_enabled());
+    window.mouse(allow, false);
+    asked.assert_waits();
+    window.click_at(allow);
+    asked.assert_received(Decision::Allow);
+}
+
+/// The first frame only puts it on the screen, however long that frame takes.
+#[test]
+fn the_time_starts_in_the_second_frame() {
+    let mut window = running();
+    let _asked = window.ask(WHO, "Bash", "rm a.txt");
+    // As in a real frame, where the window is looked at before anything is drawn.
+    window.window.frame();
+    let when = |window: &mut DrawnWindow| window.window.office().when_to_allow(Instant::now());
+    window.frame(Vec::new());
+    assert!(window.sees(texts::ALLOW));
+    assert_eq!(when(&mut window), Some(WhenToAllow::WhenVisible));
+    window.frame(Vec::new());
+    assert!(matches!(when(&mut window), Some(WhenToAllow::At(_))));
+
+    // Also when it comes back.
+    for tab in [PersonTab::Adjustments, PersonTab::Messages] {
+        window.frame(Vec::new());
+        window.window.act(UserAction::OpenTab(WHO, tab));
+    }
+    window.window.frame();
+    window.frame(Vec::new());
+    assert!(window.sees(texts::ALLOW));
+    assert_eq!(when(&mut window), Some(WhenToAllow::WhenVisible));
+}
+
+#[test]
+fn a_slow_frame_with_the_whole_click_allows() {
+    let mut window = running();
+    let asked = window.ask_and_wait();
+    let allow = window.place_of(texts::ALLOW);
+    window.frame(vec![
+        Event::PointerMoved(allow),
+        primary(allow, true),
+        primary(allow, false),
+    ]);
+    asked.assert_received(Decision::Allow);
+}
+
+#[test]
+fn a_click_needs_both_halves_on_the_button() {
+    let mut window = running();
+    let asked = window.ask_and_wait();
+    let allow = window.place_of(texts::ALLOW);
+    let other = window.place_of("quer usar:");
+    for (press, release) in [(other, allow), (allow, other)] {
+        window.mouse(press, true);
+        window.mouse(release, false);
+        window.frame(vec![primary(press, true), primary(release, false)]);
+    }
+    // The one that was cancelled is over.
+    window.mouse(allow, false);
+    asked.assert_waits();
+}
+
+#[test]
+fn the_keyboard_never_allows() {
+    let mut window = running();
+    let asked = window.ask_and_wait();
+    let allow = window.drawn.place_of(texts::ALLOW).unwrap();
+    // The mouse rests on it.
+    window.frame(vec![Event::PointerMoved(allow.center())]);
+    for key in [Key::Enter, Key::Space] {
+        window.press(key);
+    }
+    let mut was_on_deny = false;
+    for _ in 0..40 {
+        window.press(Key::Tab);
+        let focus = window.screen.place_of_the_focus().unwrap_or(Rect::NOTHING);
+        assert!(!focus.intersects(allow), "the focus is on it");
+        was_on_deny |= focus.contains(window.place_of(texts::DENY));
+    }
+    assert!(was_on_deny);
+    asked.assert_waits();
+}
+
+#[test]
+fn an_accessibility_tool_can_only_deny() {
+    let mut window = running();
+    let asked = window.ask_and_wait();
+    let click = |window: &DrawnWindow, name| {
+        let (target_node, node) = window.drawn.node(name).unwrap();
+        let request = ActionRequest {
+            action: Action::Click,
+            target_tree: TreeId::ROOT,
+            target_node,
+            data: None,
+        };
+        let can_click = node.supports_action(Action::Click);
+        (can_click, Event::AccessKitActionRequest(request))
+    };
+    let (can_click, event) = click(&window, texts::ALLOW);
+    assert!(!can_click);
+    window.frame(vec![event]);
+    window.frame(Vec::new());
+    asked.assert_waits();
+
+    let (can_click, event) = click(&window, texts::DENY);
+    assert!(can_click);
+    window.frame(vec![event]);
+    asked.assert_received(Decision::Deny);
+}
+
+#[test]
+fn a_touch_never_allows() {
+    let mut window = running();
+    let asked = window.ask_and_wait();
+    let allow = window.place_of(texts::ALLOW);
+    for (phase, pressed) in [(TouchPhase::Start, true), (TouchPhase::End, false)] {
+        let touch = Event::Touch {
+            device_id: TouchDeviceId(1),
+            id: TouchId(1),
+            phase,
+            pos: allow,
+            force: None,
+        };
+        window.frame(vec![
+            touch,
+            Event::PointerMoved(allow),
+            primary(allow, pressed),
+        ]);
+    }
+    asked.assert_waits();
+}
+
+#[test]
+fn deny_accepts_the_mouse_enter_and_space_at_any_time() {
+    for key in [None, Some(Key::Enter), Some(Key::Space)] {
+        let mut window = running();
+        let asked = window.ask(WHO, "Bash", &long_details());
+        window.show();
+        if let Some(key) = key {
+            tab_until(&mut window, texts::DENY);
+            window.frame(vec![key_event(key, true)]);
+        } else {
+            let deny = window.place_of(texts::DENY);
+            window.click_at(deny);
+        }
+        asked.assert_received(Decision::Deny);
+    }
+}
+
+/// The user was holding it for something else.
+#[test]
+fn a_key_that_is_held_does_not_deny() {
+    let mut window = running();
+    let asked = window.ask(WHO, "Bash", "rm a.txt");
+    window.show();
+    window.frame(vec![key_event(Key::Enter, true)]);
+    tab_until(&mut window, texts::DENY);
+    for _ in 0..3 {
+        window.frame(vec![key_event(Key::Enter, true)]);
+    }
+    asked.assert_waits();
+    window.frame(vec![key_event(Key::Enter, false)]);
+    window.frame(vec![key_event(Key::Enter, true)]);
+    asked.assert_received(Decision::Deny);
+}
+
+#[test]
+fn a_double_click_decides_only_the_first_request() {
+    for button in [texts::ALLOW, texts::DENY] {
+        let mut window = running();
+        let first = window.ask_and_wait();
+        let second = window.ask(WHO, "Write", "b.txt");
+        window.frame(Vec::new());
+        assert!(window.sees("1 de 2"));
+        let place = window.place_of(button);
+        window.click_at(place);
+        window.click_at(place);
+        assert!(first.decision.try_recv().is_ok());
+        second.assert_waits();
+        assert!(window.sees("b.txt"));
+        assert!(!window.sees("1 de"));
+        assert!(!window.is_enabled());
+    }
+}
+
+/// The time, the end of the text, the place in the text and the focus are all of the first one.
+#[test]
+fn the_second_request_inherits_nothing() {
+    let mut window = running();
+    let first = window.ask(WHO, "Bash", &long_details());
+    let second = window.ask(WHO, "Bash", &long_details());
+    window.show();
+    window.wheel_over("line 1;", -9_000.0);
+    assert!(window.sees("line 200;"));
+    window.wait();
+    assert!(window.is_enabled());
+    tab_until(&mut window, texts::DENY);
+    window.press(Key::Enter);
+    first.assert_received(Decision::Deny);
+
+    window.show();
+    window.wait();
+    assert!(window.sees("line 1;"));
+    assert!(!window.is_enabled());
+    assert_eq!(
+        window.window.office().when_to_allow(Instant::now()),
+        Some(WhenToAllow::AfterItsEnd)
+    );
+    window.press(Key::Enter);
+    window.press(Key::Space);
+    second.assert_waits();
+}
+
+#[test]
+fn a_request_that_expires_in_the_middle_of_a_click_allows_nothing() {
+    let mut window = running();
+    let first = window.ask_and_wait();
+    let second = window.ask(WHO, "Write", "b.txt");
+    window.frame(Vec::new());
+    let allow = window.place_of(texts::ALLOW);
+    window.mouse(allow, true);
+    window.receive(WHO, AgentEvent::PermissionEnded(first.id));
+    // This frame already has the second one, in the same place.
+    window.mouse(allow, false);
+    window.show();
+    second.assert_waits();
+    assert!(window.sees("b.txt"));
+    assert!(window.sees("não espera mais uma resposta"));
+    window.receive(WHO, AgentEvent::PermissionEnded(second.id));
+    window.mouse(allow, true);
+    window.mouse(allow, false);
+    assert!(!window.sees(texts::ALLOW));
+}
+
+/// The press was on the first one, and the frame of the release already has the second.
+#[test]
+fn a_press_on_deny_never_reaches_the_next_request() {
+    let mut window = running();
+    let first = window.ask_and_wait();
+    let second = window.ask(WHO, "Write", "b.txt");
+    window.frame(Vec::new());
+    let deny = window.place_of(texts::DENY);
+    window.mouse(deny, true);
+    window.receive(WHO, AgentEvent::PermissionEnded(first.id));
+    window.mouse(deny, false);
+    window.show();
+    second.assert_waits();
+}
+
+#[test]
+fn the_end_of_the_text_has_to_be_on_the_screen() {
+    let mut window = running();
+    let asked = window.ask(WHO, "Bash", &long_details());
+    window.show();
+    window.wait();
+    assert!(!window.is_enabled());
+    assert!(window.sees("linhas abaixo. Vá até o fim para permitir."));
+    let allow = window.place_of(texts::ALLOW);
+    window.click_at(allow);
+    window.wheel_over("line 1;", -300.0);
+    assert!(!window.sees("line 1;") && !window.sees("line 200;"));
+    assert!(!window.is_enabled());
+    window.click_at(allow);
+    asked.assert_waits();
+
+    let middle = window.place_of("quer usar:") + vec2(0.0, 100.0);
+    window.wheel_at(middle, -9_000.0);
+    assert!(window.sees("line 200;"));
+    assert!(window.is_enabled());
+}
+
+#[test]
+fn the_keyboard_goes_to_the_end_of_the_text() {
+    let mut window = running();
+    let asked = window.ask(WHO, "Bash", &long_details());
+    window.show();
+    let text = window.place_of("line 2;");
+    for _ in 0..40 {
+        window.press(Key::Tab);
+        let focus = window.screen.place_of_the_focus();
+        if focus.is_some_and(|focus| focus.contains(text) && focus.height() < 400.0) {
+            break;
+        }
+    }
+    window.press(Key::ArrowDown);
+    assert!(!window.sees("line 1;"));
+    window.press(Key::PageDown);
+    assert!(!window.sees("line 200;"));
+    window.press(Key::End);
+    assert!(window.sees("line 200;"));
+    window.wait();
+    assert!(window.is_enabled());
+    // Once is enough.
+    window.press(Key::Home);
+    assert!(window.sees("line 1;"));
+    assert!(window.is_enabled());
+    assert!(!window.sees("Vá até o fim"));
+    let allow = window.place_of(texts::ALLOW);
+    window.click_at(allow);
+    asked.assert_received(Decision::Allow);
+}
+
+/// Each one also forgets a press that began before it.
+#[test]
+fn it_loses_the_time_when_the_user_may_not_see_it() {
+    type Change = fn(&mut DrawnWindow);
+    let changes: [(&str, Change, Change); 4] = [
+        (
+            "focus",
+            |window| window.window.focus(false),
+            |window| window.window.focus(true),
+        ),
+        (
+            "minimized",
+            |window| window.window.minimize(true),
+            |window| window.window.minimize(false),
+        ),
+        (
+            "dialog",
+            |window| window.window.click_on_the_x(),
+            |window| window.window.act(UserAction::DismissDialog),
+        ),
+        (
+            "tab",
+            |window| {
+                window
+                    .window
+                    .act(UserAction::OpenTab(WHO, PersonTab::Adjustments));
+            },
+            |window| {
+                window
+                    .window
+                    .act(UserAction::OpenTab(WHO, PersonTab::Messages));
+            },
+        ),
+    ];
+    for (name, hide, show) in changes {
+        let mut window = running();
+        let asked = window.ask_and_wait();
+        let allow = window.place_of(texts::ALLOW);
+        window.mouse(allow, true);
+        hide(&mut window);
+        window.frame(Vec::new());
+        window.frame(Vec::new());
+        show(&mut window);
+        window.mouse(allow, false);
+        assert!(asked.decision.try_recv().is_err(), "{name}");
+        window.show();
+        assert!(!window.is_enabled(), "{name}");
+        window.wait();
+        assert!(window.is_enabled(), "{name}");
+        window.click_at(allow);
+        asked.assert_received(Decision::Allow);
+    }
+}
+
+/// Nobody touches the mouse or the keyboard while the time passes.
+#[test]
+fn the_window_wakes_when_the_button_can_be_enabled() {
+    let mut window = running();
+    window.window.frame();
+    let scene = window.window.next_frame();
+    assert!(
+        scene.is_none_or(|next| next > DEADLINE),
+        "only the card wakes it"
+    );
+    // The start of the run also wakes it.
+    window.wait();
+    let _asked = window.ask(WHO, "Bash", "rm a.txt");
+    window.show();
+    window.window.wakes.store(0, Ordering::SeqCst);
+    let start = Instant::now();
+    let mut frames = 0;
+    while !window.is_enabled() {
+        assert!(start.elapsed() < DEADLINE, "nothing woke the window");
+        if window.window.wakes.swap(0, Ordering::SeqCst) > 0 {
+            window.frame(Vec::new());
+            frames += 1;
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+    assert!(frames <= 2, "{frames}");
+}
+
+#[test]
+fn a_request_of_one_megabyte_is_whole_and_only_a_part_is_drawn() {
+    let mut window = running();
+    let details = format!("first {} last", "0123456789".repeat(100_000));
+    let asked = window.ask(WHO, "Bash", &details);
+    window.show();
+    let letters: usize = window.drawn.texts.iter().map(|(text, _)| text.len()).sum();
+    assert!(letters < 5_000, "{letters}");
+    window.wait();
+    assert!(window.sees("first 0123"));
+    assert!(!window.is_enabled());
+    window.wheel_over("first 0123", -9_000_000.0);
+    assert!(window.sees(" last"));
+    window.wait();
+    let allow = window.place_of(texts::ALLOW);
+    window.click_at(allow);
+    asked.assert_received(Decision::Allow);
+}
+
+/// The smallest window with everything that takes height: a notice, a large team, codes, a long name, the sentence
+/// about Gemini and another request that waits.
+#[test]
+fn the_buttons_and_the_text_are_always_in_the_window() {
+    let mut test_window = TestWindow::new(0);
+    for _ in 0..8 {
+        assert!(test_window.office().add_reviewer());
+        assert!(test_window.office().add_implementer());
+    }
+    test_window.start();
+    let mut window = DrawnWindow::new(test_window);
+    let who = Role::Reviewer(1);
+    let gone = window.ask(WHO, "Bash", "x");
+    window.show();
+    window.receive(WHO, AgentEvent::PermissionEnded(gone.id));
+    let details = format!("echo \u{202e} {}", "word ".repeat(200));
+    let tools = [
+        "mcp__a_server_with_a_name__and_a_tool_with_a_long_name",
+        "x",
+    ];
+    let _asked: Vec<Asked> = tools
+        .iter()
+        .map(|tool| window.ask(who, &tool.repeat(3), &details))
+        .collect();
+    window.show();
+    assert!(window.sees("não espera mais uma resposta"));
+    assert!(window.sees(texts::GEMINI_STOPS_AT_A_DENIAL));
+    assert!(window.sees("são sinais do programa"));
+    assert!(window.sees("Nome comprido"));
+    let whole = Rect::from_min_size(Pos2::ZERO, LEAST_WINDOW);
+    let request_bar = window.drawn.place_of(texts::START).unwrap().top();
+    for button in [texts::ALLOW, texts::DENY] {
+        let place = window.drawn.place_of(button).unwrap();
+        assert!(whole.contains_rect(place) && place.height() > 10.0);
+        assert!(
+            place.bottom() + 10.0 < request_bar,
+            "{button} is behind the bar"
+        );
+    }
+    let title = window.drawn.place_of("pede permissão").unwrap();
+    let tabs = window.drawn.place_of(texts::MESSAGES).unwrap();
+    assert!(title.top() > tabs.bottom(), "the title is over the tabs");
+}
+
+/// A row that passes the edge of its box would hide its end.
+#[test]
+fn every_row_fits_in_its_box() {
+    let mut window = running();
+    let _asked = window.ask(WHO, "Bash", &"W".repeat(2_000));
+    window.show();
+    let rows: Vec<Rect> = window
+        .drawn
+        .texts
+        .iter()
+        .filter(|(text, _)| text.starts_with("WWW") || text == "¬")
+        .map(|(_, place)| *place)
+        .collect();
+    assert!(rows.len() > 6);
+    let marks = || window.drawn.texts.iter().filter(|(text, _)| text == "¬");
+    assert!(marks().count() > 3);
+    for (_, mark) in marks() {
+        let is_covered = |row: &&Rect| row.right() > mark.left() + 0.5 && row.width() > 20.0;
+        assert_eq!(rows.iter().find(is_covered), None);
+    }
+    for row in rows {
+        let is_inside = |area: &Rect| area.shrink(4.0).contains_rect(row) && area.width() < 450.0;
+        assert!(window.drawn.boxes.iter().any(is_inside), "{row:?}");
+    }
+}
+
+/// The question comes to the user, but not to what the user is typing.
+#[test]
+fn a_new_request_takes_no_focus() {
+    let mut window = running();
+    window.window.act(UserAction::OpenPerson(WHO));
+    window.show();
+    tab_until(&mut window, texts::ADJUSTMENTS);
+    let asked = window.ask(Role::Reviewer(1), "Bash", "rm a.txt");
+    window.show();
+    assert!(window.sees("Revisor 1 pede permissão"));
+    let card = window.place_of("pede permissão").y;
+    let focus = window.screen.place_of_the_focus();
+    assert!(focus.is_none_or(|focus| focus.bottom() < card));
+    window.press(Key::Space);
+    asked.assert_waits();
+}

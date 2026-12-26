@@ -45,6 +45,19 @@ pub enum Answered {
     TooLate,
 }
 
+/// Whether "Permitir" is enabled for the current request, and what is missing when it is not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WhenToAllow {
+    Now,
+    /// It is visible for too short a time. Nothing else is missing, so a screen that draws only when something
+    /// happens has to draw a frame at this moment.
+    At(Instant),
+    /// The end of its text was not on the screen yet.
+    AfterItsEnd,
+    /// The user may not be seeing it.
+    WhenVisible,
+}
+
 /// A request in the queue. What the user did with it is kept here, and not in the queue, so it can
 /// never count for another request.
 struct WaitingRequest {
@@ -59,11 +72,17 @@ struct WaitingRequest {
 }
 
 impl WaitingRequest {
+    fn when_to_allow(&self, now: Instant) -> WhenToAllow {
+        match self.visible_since {
+            None => WhenToAllow::WhenVisible,
+            Some(_) if !self.end_was_seen => WhenToAllow::AfterItsEnd,
+            Some(since) if has_waited_enough(since, now) => WhenToAllow::Now,
+            Some(since) => WhenToAllow::At(since + LEAST_TIME_ON_SCREEN),
+        }
+    }
+
     fn can_be_allowed(&self, now: Instant) -> bool {
-        self.end_was_seen
-            && self
-                .visible_since
-                .is_some_and(|since| has_waited_enough(since, now))
+        self.when_to_allow(now) == WhenToAllow::Now
     }
 }
 
@@ -172,9 +191,15 @@ impl PermissionQueue {
     /// Whether "Permitir" is enabled for the current request.
     #[must_use]
     pub fn can_allow(&self, now: Instant) -> bool {
+        self.when_to_allow(now) == Some(WhenToAllow::Now)
+    }
+
+    /// The same, with what is missing. `None` without a request.
+    #[must_use]
+    pub fn when_to_allow(&self, now: Instant) -> Option<WhenToAllow> {
         self.waiting
             .front()
-            .is_some_and(|current| current.can_be_allowed(now))
+            .map(|current| current.when_to_allow(now))
     }
 
     /// The button of the mouse went down on "Permitir". It counts only if the request could already be
@@ -374,6 +399,22 @@ mod tests {
         assert!(first.received(Decision::Allow));
         assert!(second.still_waits());
         assert_eq!(current_id(&queue), Some(second.id));
+    }
+
+    #[test]
+    fn it_tells_what_is_missing_to_allow() {
+        let at = test_clock();
+        assert_eq!(PermissionQueue::default().when_to_allow(at(0)), None);
+        let (mut queue, first, _second) = queue_with_two_requests();
+        let when = |queue: &PermissionQueue, now| queue.when_to_allow(at(now)).unwrap();
+        assert_eq!(when(&queue, 0), WhenToAllow::WhenVisible);
+        queue.shown(first.id, false, at(0));
+        assert_eq!(when(&queue, 900), WhenToAllow::AfterItsEnd);
+        queue.shown(first.id, true, at(100));
+        assert_eq!(when(&queue, 499), WhenToAllow::At(at(500)));
+        assert_eq!(when(&queue, 500), WhenToAllow::Now);
+        queue.hidden();
+        assert_eq!(when(&queue, 900), WhenToAllow::WhenVisible);
     }
 
     #[test]

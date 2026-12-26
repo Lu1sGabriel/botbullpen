@@ -1,5 +1,6 @@
 //! For the tests: draws a part of the screen without Bevy or a window, and tells where each thing is.
 
+use bevy_egui::egui::accesskit::{Node, NodeId};
 use bevy_egui::egui::{
     Context, Event, FullOutput, Key, Memory, Modifiers, PointerButton, Pos2, RawInput, Rect, Shape,
     Ui, Vec2,
@@ -22,12 +23,15 @@ pub(super) struct Drawn {
     pub(super) texts: Vec<(String, Rect)>,
     /// Each rectangle, such as a button or a panel.
     pub(super) boxes: Vec<Rect>,
+    /// Everything that an accessibility tool finds, by its name.
+    pub(super) nodes: Vec<(String, NodeId, Node)>,
 }
 
 impl DrawnScreen {
     pub(super) fn new() -> Self {
         let context = Context::default();
         context.set_fonts(fonts());
+        context.enable_accesskit();
         let tokens = tokens(ActualTheme::Light, true);
         context.all_styles_mut(|style| *style = tokens.style());
         Self { context, tokens }
@@ -91,6 +95,17 @@ impl Drawn {
         for clipped in &output.shapes {
             drawn.add(&clipped.shape, clipped.clip_rect);
         }
+        let update = output.platform_output.accesskit_update.iter();
+        drawn.nodes = update
+            .flat_map(|update| &update.nodes)
+            .map(|(id, node)| {
+                (
+                    node.label().unwrap_or_default().to_owned(),
+                    *id,
+                    node.clone(),
+                )
+            })
+            .collect();
         drawn
     }
 
@@ -122,6 +137,12 @@ impl Drawn {
             Shape::Rect(rect) => self.boxes.push(rect.rect.intersect(visible)),
             _ => {}
         }
+    }
+
+    /// The control with this name.
+    pub(super) fn node(&self, name: &str) -> Option<(NodeId, &Node)> {
+        let found = self.nodes.iter().find(|(label, _, _)| label == name);
+        found.map(|(_, id, node)| (*id, node))
     }
 
     /// Where the first text with these words is.

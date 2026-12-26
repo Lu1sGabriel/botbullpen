@@ -8,7 +8,7 @@ use botbullpen::orchestration::Role;
 
 use super::{OfficeState, Panel, PersonTab, Phase};
 use crate::clean_text::{CleanMessage, CleanText};
-use crate::permission_queue::{Answered, PendingRequest, PermissionQueue};
+use crate::permission_queue::{Answered, PendingRequest, PermissionQueue, WhenToAllow};
 use crate::texts;
 
 impl OfficeState {
@@ -47,6 +47,12 @@ impl OfficeState {
     #[must_use]
     pub fn can_allow(&self, now: Instant) -> bool {
         self.requests.can_allow(now)
+    }
+
+    /// See [`PermissionQueue::when_to_allow`].
+    #[must_use]
+    pub fn when_to_allow(&self, now: Instant) -> Option<WhenToAllow> {
+        self.requests.when_to_allow(now)
     }
 
     /// See [`PermissionQueue::allow_pressed`].

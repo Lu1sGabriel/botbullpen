@@ -13,7 +13,8 @@ textos.
   execução acabou antes de qualquer trabalho, só até existir o painel do resultado (`reason_of_an_early_end`).
 - `living_office.rs`: guarda o `OfficeLife`, dá a ele os fatos, a hora e se a janela está minimizada, e marca o despertador
   para o próximo quadro. `TimeOfDay` é a hora do céu, que a demonstração troca.
-- `scene_alarm.rs`: o despertador: uma thread que dorme até a hora do próximo quadro e acorda a janela uma vez.
+- `frame_alarm.rs`: o despertador: uma thread que dorme até a hora do próximo quadro e acorda a janela uma vez. A hora é a
+  primeira entre a da cena e a de "Permitir" poder ser liberado (`set_the_alarm`).
 - `office_people.rs`: quem está no escritório e o que se mostra de cada um (`people`), e a área que recebe o clique, o
   teclado, a dica e o leitor de tela (`person_area`). Não sabe como o escritório é desenhado.
 - `office_map.rs`: só contas, testadas para todo tamanho de equipe: a ampliação (`PixelSize`), o lugar de cada placa, de
@@ -23,6 +24,13 @@ textos.
   (`OfficeView`). Pinta cada imagem na primeira vez e guarda.
 - `pixel_frame.rs`: a cara de jogo do que é do egui: a moldura (`pixel_frame`), a borda das barras, o canto cortado de um
   campo e o botão que afunda (`PixelButton`).
+- `side_panel.rs`: o lugar do painel, ao lado do escritório ou no lugar dele (ampliado). Cada tipo de painel desenha o
+  próprio conteúdo: hoje só o da pessoa.
+- `person_panel.rs`: as abas das pessoas, `Mensagens` e `Ajustes`, ampliar e fechar.
+- `person_messages.rs`: as mensagens de uma pessoa. Só as que aparecem são montadas.
+- `person_adjustments.rs`: agente, modelo e instruções de um papel. Durante a execução, só leitura.
+- `permission_card.rs`: o pedido de permissão. `request_rows.rs` diz onde cada linha dele quebra, uma vez por largura.
+- `scroll_keys.rs`: a rolagem pelo teclado, que o egui não tem.
 - `dialogs.rs`: o aviso da primeira execução e o fechamento durante uma execução.
 - `agent_text.rs`: o único desenho de um texto de fora.
 - `drawn_screen.rs`: só dos testes. Desenha uma parte da tela sem janela e diz onde ficou cada texto e cada botão.
@@ -31,8 +39,8 @@ textos.
 Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módulos que se testam sem janela.
 
 ## Regras
-- Uma função de desenho lê o estado e devolve `UserAction`. Só `apply_actions` muda o estado por causa do usuário. A
-  exceção é o texto do pedido, que o campo edita direto.
+- Uma função de desenho lê o estado e devolve `UserAction`. Só `apply_actions` muda o estado por causa do usuário. As
+  exceções são os textos que um campo edita direto (o pedido, o modelo e as instruções) e `request_shown`.
 - Regra que dá para testar vai para `office_state`, ou para um módulo sem desenho, não para uma função de desenho.
 - Texto de fora só chega aqui como `CleanText`, e passa por `drawable` antes de ser desenhado: o que a fonte não tem
   vira código. Texto comprido vai para `agent_text` em partes, só as que aparecem.
@@ -64,7 +72,8 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   Nada disso é cortado nem fica a menos de 3 pontos da moldura: `texts::renewal_lines` só tem linhas que cabem na placa
   mais estreita (uma data longe tem o ano e fica sem a hora), e um teste mede as letras de verdade.
 - A coluna inteira (placa e mesa) é o clique e o foco de uma pessoa. Quem anda também recebe clique onde é visto, sem foco.
-- Quem passa a precisar do usuário é trazido para a vista uma vez, e de novo se o espaço mudar. Quem acabou de entrar na
+- Quem passa a precisar do usuário, ou então quem está aberto no painel, é trazido para a vista uma vez, e de novo se a
+  largura mudar. A altura não conta: um aviso que aparece não pode puxar a vista. Quem acabou de entrar na
   equipe também, para o usuário ver a sala ser montada. Depois disso a vista é do usuário.
 - O céu enche o espaço e não rola. As barras são opacas: o que sobra do escritório passa por trás delas.
 - Uma imagem nova tem de entrar antes de `AssetEventSystems`, ou só aparece no quadro seguinte, que pode demorar segundos.
@@ -77,8 +86,9 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - Botão é sempre `PixelButton`: ele também dá o nome ao leitor de tela, o anel de foco e o modo desligado, que é opaco
   porque atrás dele pode haver a cidade. Desligado ainda se lê (`ink_disabled`, 4,5 de contraste): nunca use o
   desligado do egui, que é translúcido. Na execução, o modo é um `PixelButton` desligado no lugar da lista.
-- O que pede uma decisão (diálogos e, depois, o cartão de permissão) usa a versão mais sóbria: `pixel_frame` com `outline`,
-  `edge` e `panel`, texto comum, e nada que se mexa.
+- O que pede uma decisão (diálogos e o cartão de permissão) usa a versão mais sóbria: `pixel_frame` com `outline`, `edge` e
+  `panel`, texto comum, e nada que se mexa. No cartão, os botões são `still`: não afundam.
+- Área que rola não tem o degradê do egui nas pontas: ele escureceria uma linha de um pedido.
 - A barra de cima é montada da esquerda para a direita, que é a ordem do Tab. O projeto é o primeiro e fica com o que
   sobra: `width_of_the_rest` tem de acompanhar o que `top_bar` desenha.
 
@@ -86,7 +96,7 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - A janela só desenha quando algo acontece. Quem muda o estado depois do desenho pede outro quadro
   (`RequestRedraw`). O cursor de texto não pisca, porque manteria a janela desenhando.
 - O que se mexe sozinho no escritório é a exceção, e só no ritmo que `Scene::next_frame` pede: a cada quadro
-  `living_office` marca o `scene_alarm`, que chama o mesmo `Wake` das execuções. Minimizada, o pedido é `None`, e nada
+  `living_office` marca o `frame_alarm`, que chama o mesmo `Wake` das execuções. Minimizada, o pedido é `None`, e nada
   acorda a janela. A volta de minimizada já é um evento da janela, e desenha um quadro com a hora nova.
 - O `WinitSettings` fica fixo em `reactive_low_power(60 s)`. Mudar a espera a cada quadro faria o winit desenhar um quadro a
   mais por mudança, e o padrão de aplicativo desenha a cada 5 s e a cada movimento do mouse fora da janela.
@@ -95,13 +105,25 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - Enquanto o programa espera para fechar, há um quadro por segundo, para a oferta de "Fechar mesmo assim" aparecer.
 
 ### Pedidos de permissão
-- `follow_visibility` já chama `requests_hidden` e `requests_visible_again` pelo foco, pela janela minimizada e
-  pelos diálogos. O cartão só acrescenta `request_shown` e os eventos do ponteiro.
+- `follow_visibility` é o único lugar que chama `requests_hidden` e `requests_visible_again`, pelo foco, pela janela
+  minimizada e pelos diálogos. Outro painel ou aba, o próprio estado percebe. O cartão só acrescenta `request_shown` e os
+  eventos do ponteiro.
+- "Permitir" não é um botão para o egui: é um lugar (`Sense::hover`), sem foco e sem ação de clique para um programa de
+  acessibilidade. `allow_inputs` lê só os eventos do botão principal do mouse, na ordem, e um toque na tela só cancela.
+- O clique é julgado contra o cartão do quadro anterior (`LastCard`), que é o que o usuário via quando apertou: o lugar,
+  o pedido e se estava liberado. `request_shown` só vale a partir do segundo quadro seguido com o mesmo pedido.
+- O `id` do pedido entra no `id` de tudo que está no cartão: foco, rolagem e aperto nunca passam para o seguinte.
+- O texto rola por linhas inteiras, para "o fim apareceu" ser exato também com 1 MB. A linha partida termina em `¬`, em
+  uma coluna só do programa.
+- O texto do agente fica com a altura que sobra, no mínimo 3 linhas. Um texto novo do programa no cartão tira altura dele:
+  o teste do pior caso em 1024x640 tem de continuar passando.
+- Nunca escreva "Permitido": a resposta foi enviada, e o agente ainda pode dizer que chegou tarde.
 - Uma perda de foco conta mesmo que a janela já esteja em foco de novo no mesmo quadro: sem foco ela pode não
   desenhar nenhum.
 
 ### Limites das bibliotecas
 - `SystemParam`, `QueryData` e `Bundle` derivados geram `unsafe`, que o projeto proíbe. Use parâmetros soltos ou
   tuplas. `Resource`, `Component` e `Message` podem ser derivados.
+- Dentro de `ui.input(|input| ...)` não chame nada do `Context`: o egui espera por ele mesmo e a janela trava.
 - O `EventLoopProxyWrapper` não é `Clone`: clone o que está dentro.
 - O Bevy não avisa que a janela foi minimizada, e no Windows não dá para saber que outra a cobriu.

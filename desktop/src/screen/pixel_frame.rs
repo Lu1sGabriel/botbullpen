@@ -104,6 +104,9 @@ pub(super) struct PixelButton<'a> {
     /// The whole place, and then the text goes to a second line where it has to.
     place: Option<Vec2>,
     is_selected: bool,
+    /// Flat, and it never sinks.
+    is_still: bool,
+    sense: Sense,
 }
 
 impl<'a> PixelButton<'a> {
@@ -117,6 +120,8 @@ impl<'a> PixelButton<'a> {
             padding: vec2(12.0, 6.0),
             place: None,
             is_selected: false,
+            is_still: false,
+            sense: Sense::click(),
         }
     }
 
@@ -153,6 +158,22 @@ impl<'a> PixelButton<'a> {
         }
     }
 
+    /// The sober one, for what has to be decided with calm.
+    pub(super) fn still(self) -> Self {
+        Self {
+            is_still: true,
+            ..self
+        }
+    }
+
+    /// It takes no focus and answers to no click of egui: who draws it follows the mouse.
+    pub(super) fn without_clicks(self) -> Self {
+        Self {
+            sense: Sense::hover(),
+            ..self
+        }
+    }
+
     /// Without drawing it, for a bar to keep its place.
     pub(super) fn width(&self, ui: &Ui) -> f32 {
         ui.painter().layout_job(self.job()).size().x + 2.0 * self.padding.x
@@ -177,7 +198,7 @@ impl Widget for PixelButton<'_> {
             let size = text.size() + 2.0 * self.padding;
             vec2(size.x, size.y.max(least))
         });
-        let (area, response) = ui.allocate_exact_size(size, Sense::click());
+        let (area, response) = ui.allocate_exact_size(size, self.sense);
         response.widget_info(|| {
             let name = self.name.unwrap_or(self.text);
             if self.is_selected {
@@ -230,8 +251,10 @@ impl Widget for PixelButton<'_> {
             fill.lerp_to_gamma(Color32::BLACK, 0.28),
             fill.lerp_to_gamma(Color32::WHITE, 0.35),
         );
-        shapes.push(filled(face, shade));
-        if is_down {
+        shapes.push(filled(face, if self.is_still { fill } else { shade }));
+        if self.is_still {
+            // Without the light and the shade.
+        } else if is_down {
             // Only its shadow is left at the top.
             shapes.push(filled(face.with_min_y(face.top() + line), fill));
         } else {
@@ -241,7 +264,7 @@ impl Widget for PixelButton<'_> {
         }
         painter.add(Shape::Vec(shapes));
 
-        let sunk = if is_down { line } else { 0.0 };
+        let sunk = if is_down && !self.is_still { line } else { 0.0 };
         let position = Align2::CENTER_CENTER.anchor_size(area.center(), text.size());
         // A centered text counts from its middle.
         painter.galley(

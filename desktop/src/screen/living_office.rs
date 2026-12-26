@@ -13,9 +13,10 @@ use jiff::civil::Time;
 use jiff::{Timestamp, ZonedDateTime};
 
 use super::Office;
-use super::scene_alarm::SceneAlarm;
-use super::window_rules::{Wake, follow_visibility};
+use super::frame_alarm::FrameAlarm;
+use super::window_rules::{Wake, apply_actions, follow_visibility};
 use crate::office_life::{Moment, OfficeFacts, OfficeLife, Scene};
+use crate::permission_queue::WhenToAllow;
 
 /// What the sky follows. The demonstration puts its own one, to show any hour in a minute.
 #[derive(Resource)]
@@ -34,6 +35,9 @@ pub(super) struct LivingOffice {
     life: OfficeLife,
     /// `None` only before the first frame.
     pub(super) scene: Option<Scene>,
+    next_frame: Option<Instant>,
+    /// When the office of this frame was updated, before anything of it was drawn.
+    updated_at: Option<Instant>,
 }
 
 /// Bevy does not tell it, so it is asked to the system. Without a window of the system, as in the tests, it stays as it
@@ -48,10 +52,15 @@ pub(super) fn add_living_office(app: &mut App, wake: Wake) {
         .add_systems(
             Update,
             // The scene is the one of what this frame already received.
-            (follow_minimized, live).chain().after(follow_visibility),
-        );
-    // Without another thread the office still changes with everything that happens, and only does not move alone.
-    if let Ok(alarm) = SceneAlarm::start(wake) {
+            (
+                follow_minimized.before(follow_visibility),
+                live.after(follow_visibility),
+            ),
+        )
+        // What the user saw and did in this frame may be what the next one waits for.
+        .add_systems(PostUpdate, set_the_alarm.after(apply_actions));
+    // Without another thread the window still changes with everything that happens, and only does not change alone.
+    if let Ok(alarm) = FrameAlarm::start(wake) {
         app.insert_resource(alarm);
     }
 }
@@ -72,7 +81,6 @@ fn live(
     office: Res<Office>,
     is_minimized: Res<IsMinimized>,
     time_of_day: Res<TimeOfDay>,
-    alarm: Option<Res<SceneAlarm>>,
     mut living: ResMut<LivingOffice>,
 ) {
     let now = Instant::now();
@@ -84,8 +92,22 @@ fn live(
             is_minimized: is_minimized.0,
         },
     );
-    if let Some(alarm) = alarm {
-        alarm.set(scene.next_frame.map(|wait| now + wait));
-    }
+    living.next_frame = scene.next_frame.map(|wait| now + wait);
+    living.updated_at = Some(now);
     living.scene = Some(scene);
+}
+
+/// The first of the two things that change only because of the time: the scene, and a permission request that was on the
+/// screen for long enough.
+fn set_the_alarm(living: Res<LivingOffice>, office: Res<Office>, alarm: Option<Res<FrameAlarm>>) {
+    let Some(alarm) = alarm else {
+        return;
+    };
+    // Not the time of now: a moment that passed after the button was drawn disabled still needs its frame.
+    let drawn_after = living.updated_at.unwrap_or_else(Instant::now);
+    let can_allow_at = match office.0.when_to_allow(drawn_after) {
+        Some(WhenToAllow::At(moment)) => Some(moment),
+        _ => None,
+    };
+    alarm.set(living.next_frame.into_iter().chain(can_allow_at).min());
 }

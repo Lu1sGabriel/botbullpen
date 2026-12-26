@@ -1,8 +1,8 @@
 # Pacote `desktop` (`botbullpen-desktop`)
 
 ## O que é
-O programa que o usuário abre: a janela, com Bevy e egui. Ela já executa os agentes. O painel da pessoa, o cartão de
-permissão, o resultado, a escolha do projeto e as configurações ainda não existem.
+O programa que o usuário abre: a janela, com Bevy e egui. Ela já executa os agentes, mostra as mensagens e os ajustes de
+cada pessoa e responde aos pedidos de permissão. O resultado, a escolha do projeto e as configurações ainda não existem.
 
 ## O que faz
 - `user_settings.rs`: lê e grava as escolhas do usuário em `settings.json`, e diz onde fica a pasta de dados dele
@@ -25,7 +25,8 @@ permissão, o resultado, a escolha do projeto e as configurações ainda não ex
 - `texts.rs`: os textos em português que são só da janela. Os do que o núcleo conta ficam em
   `src/presentation`.
 - `screen/`: a janela. O único lugar com Bevy e egui (tem o próprio `CLAUDE.md`).
-- `main.rs`: inicia o registro de falhas, lê as configurações e abre a janela. Ainda não grava nada.
+- `main.rs`: inicia o registro de falhas, lê as configurações e abre a janela. Ainda não grava nada: o que o usuário
+  ajusta na equipe vale até fechar o programa.
 - `examples/demo.rs`: a janela com os agentes de demonstração, sem tocar nas configurações do usuário.
   `examples/demo_screenshots/` tira as fotos das telas, e `examples/demo_film/` as de uma execução inteira em movimento.
   As opções estão no começo do `demo.rs`: a hora do céu (`--hour`, `--day-in`), a equipe, o tamanho, a medida.
@@ -70,6 +71,8 @@ Separado do núcleo para os testes dele não compilarem o Bevy (ADR 0003).
 ### Textos de fora
 - Texto de agente, do git ou nome de arquivo só chega à tela como `CleanText`, que não existe sem limpeza. A limpeza
   acontece uma vez, quando o texto chega, nunca a cada quadro.
+- Um pedido de permissão usa só os caracteres da fonte de largura fixa, todos com uma coluna: `✓` e `★`, que a regra
+  rigorosa do núcleo deixa passar, viram código ali. Um teste confere cada caractere possível na fonte de verdade.
 - Uma mensagem tem até 32 KiB, e cada texto do resultado, até 2 MiB. Quando algo é cortado, a tela avisa. Um pedido
   de permissão nunca é cortado.
 - `CleanText`, `CleanMessage`, `Entry`, `BridgeEvent`, `StartOrder` e `CheckState` não têm `Debug`, para o texto não
@@ -97,7 +100,8 @@ Separado do núcleo para os testes dele não compilarem o Bevy (ADR 0003).
   ficam guardados no próprio pedido, e por isso nunca valem para o seguinte.
 - `Answered::Allowed` diz que a resposta foi entregue, não que a ação foi permitida: um `PermissionEnded` com o
   mesmo `id` ainda pode vir, e então nada foi permitido.
-- O que a janela precisa cumprir, porque a fila não tem como conferir:
+- `when_to_allow` diz o que falta para "Permitir": a tela usa para a dica do botão e para acordar na hora certa.
+- O que a janela precisa cumprir, porque a fila não tem como conferir (cumprido em `screen/permission_card.rs`):
   - `hidden` quando a janela perde o foco ou é minimizada, quando há um diálogo aberto e quando o pedido deixa de
     ser desenhado (outro painel ou aba). `visible_again` só quando nada disso vale mais; pode ser a cada quadro.
     Entre os dois, nenhum pedido pode ser permitido, nem um que chegue depois, mas "Negar" funciona. A fila nova

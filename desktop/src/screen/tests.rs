@@ -1,6 +1,8 @@
 //! The systems without a window: each update is one frame, and only what winit would do to draw another one
 //! leads to it.
 
+mod permission_card;
+
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};

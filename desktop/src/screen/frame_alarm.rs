@@ -1,6 +1,7 @@
-//! Wakes the window when the scene of the office needs its next frame, and never before.
+//! Wakes the window when the next frame is needed, and never before: for the scene of the office, or because "Permitir"
+//! can be enabled then.
 //!
-//! The window draws only when something happens, and a movement that goes on by itself is nothing that happens. egui and
+//! The window draws only when something happens, and the time that passes is nothing that happens. egui and
 //! Bevy could draw without a pause until then, or in fixed steps, and both cost frames that change nothing. So one
 //! small thread sleeps until that moment and calls the same [`Wake`] as the threads of a run.
 
@@ -15,19 +16,19 @@ use super::window_rules::Wake;
 
 /// Dropping it ends the thread, which never waits for anything else.
 #[derive(Resource)]
-pub(super) struct SceneAlarm {
+pub(super) struct FrameAlarm {
     /// At most one for each frame, and the thread takes it at once.
     changes: Sender<Option<Instant>>,
 }
 
-impl SceneAlarm {
+impl FrameAlarm {
     /// # Errors
     ///
     /// When the system gives no other thread.
     pub(super) fn start(wake: Wake) -> io::Result<Self> {
         let (changes, received) = channel();
         thread::Builder::new()
-            .name("scene alarm".to_owned())
+            .name("frame alarm".to_owned())
             .spawn(move || wait_and_wake(&received, &wake))?;
         Ok(Self { changes })
     }
@@ -70,13 +71,13 @@ mod tests {
     /// Only stops a test that would hang.
     const DEADLINE: Duration = Duration::from_secs(30);
 
-    fn alarm() -> (SceneAlarm, Receiver<Instant>) {
+    fn alarm() -> (FrameAlarm, Receiver<Instant>) {
         let (sender, wakes) = channel();
         let wake: Wake = Arc::new(move || {
             // The test ended when nobody listens.
             let _ = sender.send(Instant::now());
         });
-        (SceneAlarm::start(wake).unwrap(), wakes)
+        (FrameAlarm::start(wake).unwrap(), wakes)
     }
 
     #[test]

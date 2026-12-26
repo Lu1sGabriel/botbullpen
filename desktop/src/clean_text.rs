@@ -55,7 +55,9 @@ impl CleanText {
 
     /// The name of the tool of a permission request. It is never cut, as the details.
     pub(crate) fn whole_name(text: &str) -> Self {
-        Self::cleaned(text, usize::MAX, strict_text)
+        Self::cleaned(text, usize::MAX, |text| {
+            only_of_the_fixed_width_font(strict_text(text))
+        })
     }
 
     /// Names, one in each line, with the strict rule.
@@ -66,7 +68,9 @@ impl CleanText {
     /// The details of a permission request, with the strict rule. They are never cut: the user would allow
     /// something without seeing all of it.
     pub(crate) fn request_details(details: &str) -> Self {
-        Self::cleaned(&readable_details(details), usize::MAX, strict_lines)
+        Self::cleaned(&readable_details(details), usize::MAX, |text| {
+            only_of_the_fixed_width_font(strict_lines(text))
+        })
     }
 
     /// The cut comes first, so that a huge text does not cost the time to clean it.
@@ -97,6 +101,18 @@ fn strict_lines(text: &str) -> String {
         .map(strict_text)
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// Two characters that [`strict_text`] leaves are not in the font of a permission request: one would not be drawn, and
+/// the other is wider than the column that the screen counts for it.
+fn only_of_the_fixed_width_font(text: String) -> String {
+    const MISSING: [char; 2] = ['✓', '★'];
+    if !text.contains(MISSING) {
+        return text;
+    }
+    MISSING.into_iter().fold(text, |text, character| {
+        text.replace(character, &character.escape_unicode().to_string())
+    })
 }
 
 /// The rule for the quote of a [`Message`].
@@ -318,5 +334,13 @@ mod tests {
         let details = CleanText::request_details("rm -rf x\r\necho ok\n");
 
         assert_eq!(details.as_str(), "rm -rf x\\u{d}\necho ok\n");
+    }
+
+    /// The screen would draw nothing for one of them, and the user would not know that it is there.
+    #[test]
+    fn what_the_font_of_a_request_does_not_have_is_a_code() {
+        let shown = "ok \\u{2713} \\u{2605}";
+        assert_eq!(CleanText::request_details("ok ✓ ★").as_str(), shown);
+        assert_eq!(CleanText::whole_name("ok ✓ ★").as_str(), shown);
     }
 }
