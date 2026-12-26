@@ -3,7 +3,8 @@ name = "botbullpen-desktop"
 version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
-description = "The window of BotBullpen."
+# Windows shows it as the name of the program, in the Task Manager and in the properties of the file.
+description = "BotBullpen, o escritório dos agentes de IA"
 publish = false
 
 [dependencies]
