@@ -115,3 +115,33 @@ pub fn new_room_in_the_morning() -> Stage {
     office.scene();
     paint(&office.after(850), (440, 320))
 }
+
+/// The desk of a second reviewer is being put in its place.
+pub fn new_reviewer() -> Stage {
+    let mut office = Office::new(1, 1, time(14, 0, 0, 0));
+    office.facts.is_running = false;
+    office.scene();
+    office.facts.reviewers.push(Situation::Waiting);
+    office.scene();
+    paint(&office.after(850), (440, 340))
+}
+
+/// The sun goes behind the city, and then the moon comes from the other side.
+pub fn sunset() -> Stage {
+    row_of_hours(&[(17, 0), (17, 30), (17, 45), (17, 59), (18, 1), (18, 20)])
+}
+
+pub fn sunrise() -> Stage {
+    row_of_hours(&[(5, 40), (5, 59), (6, 1), (6, 15), (6, 30), (7, 0)])
+}
+
+fn row_of_hours(hours: &[(i8, i8)]) -> Stage {
+    let scenes = hours
+        .iter()
+        .map(|(hour, minute)| {
+            let scene = Office::new(1, 1, time(*hour, *minute, 0, 0)).scene();
+            paint(&scene, (420, 300))
+        })
+        .collect();
+    Stage::side_by_side(scenes, 3)
+}

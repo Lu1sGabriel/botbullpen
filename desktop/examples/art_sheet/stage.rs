@@ -60,6 +60,26 @@ impl Stage {
         }
     }
 
+    /// All of the same size, from the left to the right, in rows of that many.
+    pub fn side_by_side(stages: Vec<Self>, columns: i32) -> Self {
+        const GAP: i32 = 6;
+        let (width, height) = stages
+            .first()
+            .map_or((0, 0), |stage| (stage.width + GAP, stage.height + GAP));
+        let count = i32::try_from(stages.len()).unwrap_or_default();
+        let rows = (count + columns - 1) / columns;
+        let mut all = Self::new(width * columns, height * rows);
+        for (index, stage) in (0..).zip(stages) {
+            let (left, top) = (index % columns * width, index / columns * height);
+            let positions = (0..stage.height).flat_map(|y| (0..stage.width).map(move |x| (x, y)));
+            for ((x, y), pixel) in positions.zip(stage.pixels) {
+                let place = usize::try_from((top + y) * all.width + left + x);
+                all.pixels[place.unwrap_or_default()] = pixel;
+            }
+        }
+        all
+    }
+
     pub fn enlarged(&self, scale: i32) -> Self {
         let mut large = Self::new(self.width * scale, self.height * scale);
         large.pixels = (0..large.height)

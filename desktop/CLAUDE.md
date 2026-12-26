@@ -29,7 +29,7 @@ permissão, o resultado, a escolha do projeto e as configurações ainda não ex
 - `examples/demo.rs`: a janela com os agentes de demonstração, sem tocar nas configurações do usuário.
   `examples/demo_screenshots/` tira as fotos das telas.
 - `examples/art_sheet/`: grava a arte em PNG, com cenas de verdade do `office_life`, para conferir sem a janela. Nada
-  disso entra no programa.
+  disso entra no programa (tem o próprio `CLAUDE.md`).
 - `examples/demo_agents/`: projeto e agentes de demonstração, para experimentar a janela sem gastar a cota (tem o
   próprio `CLAUDE.md`).
 - `test_folder.rs`: pasta temporária dos testes. Nenhum teste toca a pasta do usuário.

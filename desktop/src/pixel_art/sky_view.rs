@@ -80,11 +80,9 @@ impl SkyColors {
     /// How much the stars are seen, from 0 to 1.
     #[must_use]
     pub fn opacity_of_stars(self) -> f32 {
-        if self.is_dark {
-            1.0 - f32::from(self.step) / f32::from(Self::STEPS)
-        } else {
-            0.0
-        }
+        // The sun rises and sets in the middle of the steps, and then there are none.
+        let daylight = f32::from(self.step) / f32::from(Self::STEPS);
+        (1.0 - 2.0 * daylight).max(0.0)
     }
 }
 
@@ -92,10 +90,15 @@ fn mix(from: Color, to: Color, part: f64) -> Color {
     [0, 1, 2].map(|index| from[index] + (to[index] - from[index]) * part)
 }
 
-/// Where the sun or the moon is, from the upper left corner of a sky of that size.
+/// Where the sun or the moon is, from the upper left corner of a sky of that size. When it rises and when it sets it is
+/// below the lower edge, behind the [`skyline`], so one of them comes only after the other one is gone.
 #[must_use]
 pub fn place_of_light(at: SkyPoint, width: u32, height: u32) -> (i32, i32) {
-    (part_of(width, at.across), height_in(height, at.height))
+    let highest = f64::from(height) * HIGHEST_PLACE;
+    let lowest = f64::from(height) + LIGHT_BELOW_THE_EDGE;
+    // A little slower near the horizon, or the sun would be gone before the sky has the colors of the dusk.
+    let y = rounded(lowest + (highest - lowest) * at.height.powf(0.85));
+    (part_of(width, at.across), y)
 }
 
 /// The same for a cloud. It starts and ends outside, because it comes back on the other side.
@@ -103,20 +106,27 @@ pub fn place_of_light(at: SkyPoint, width: u32, height: u32) -> (i32, i32) {
 pub fn place_of_cloud(at: SkyPoint, width: u32, height: u32) -> (i32, i32) {
     let way = width.saturating_add(CLOUD_WIDTH);
     let x = part_of(way, at.across) - CLOUD_WIDTH.cast_signed() / 2;
-    (x, height_in(height, at.height))
+    // Always far over the city.
+    let y = part_of(height, 0.80 + (HIGHEST_PLACE - 0.80) * at.height);
+    (x, y)
 }
 
-/// The horizon is behind the city, and the highest place is a little below the upper edge.
-fn height_in(height: u32, part: f64) -> i32 {
-    part_of(height, 0.80 - 0.68 * part)
+/// A little below the upper edge, as a part of the height of the sky.
+const HIGHEST_PLACE: f64 = 0.12;
+/// Enough for the highest pixel of the sun, with its glow, to be behind the lowest house. In pixels, because the city
+/// has the same height in every window.
+const LIGHT_BELOW_THE_EDGE: f64 = 10.0;
+
+fn part_of(length: u32, part: f64) -> i32 {
+    rounded(f64::from(length) * part)
 }
 
 #[expect(
     clippy::cast_possible_truncation,
     reason = "a place on a screen is far from the limits"
 )]
-fn part_of(length: u32, part: f64) -> i32 {
-    (f64::from(length) * part).round() as i32
+fn rounded(place: f64) -> i32 {
+    place.round() as i32
 }
 
 /// Mixed colors, which a [`Canvas`] cannot have. Every position is from the upper left corner.
@@ -252,6 +262,9 @@ pub fn moon() -> PixelImage {
 }
 
 const CLOUD_WIDTH: u32 = 64;
+/// The last row of a cloud, below its middle, and how many of the last ones are dark.
+const CLOUD_BOTTOM: i32 = 5;
+const CLOUD_SHADE: i32 = 2;
 /// The balls of each cloud: where their middle is, and how large they are.
 const CLOUDS: [[(i32, i32, i32); 5]; 3] = [
     [
@@ -282,18 +295,25 @@ pub fn cloud(number: usize, colors: SkyColors) -> PixelImage {
     );
     let (x, y) = (CLOUD_WIDTH.cast_signed() / 2, 17);
     let mut picture = Picture::new(CLOUD_WIDTH.cast_signed(), 26);
-    for (color, rise) in [(dark, 0), (light, 2)] {
-        for (dx, dy, radius) in CLOUDS[number % CLOUDS.len()] {
-            // The lower side is flat.
-            let bottom = (5 - rise).min(dy + radius - rise);
-            for row in dy - radius - rise..=bottom {
-                for column in -radius..=radius {
-                    let from_middle = row + rise - dy;
-                    if column * column + from_middle * from_middle <= radius * radius {
-                        picture.set(x + dx + column, y + row, color, u8::MAX);
-                    }
-                }
-            }
+    // The lower side is flat, so each column goes from the top of its highest ball down to it.
+    let top_of = |column: i32| {
+        CLOUDS[number % CLOUDS.len()]
+            .into_iter()
+            .filter_map(|(middle, height, radius)| {
+                let from_middle = column - middle;
+                (0..=radius)
+                    .rev()
+                    .find(|rise| from_middle.pow(2) + rise.pow(2) <= radius.pow(2))
+                    .map(|rise| height - rise)
+            })
+            .min()
+    };
+    for column in -x..x {
+        let Some(top) = top_of(column) else { continue };
+        for row in top - CLOUD_SHADE..=CLOUD_BOTTOM {
+            let is_shade = row > CLOUD_BOTTOM - CLOUD_SHADE;
+            let color = if is_shade { dark } else { light };
+            picture.set(x + column, y + row, color, u8::MAX);
         }
     }
     picture.into_image((x, y))

@@ -5,7 +5,7 @@ use jiff::civil::{Time, time};
 
 use super::*;
 use crate::office_life::{
-    Balloon, Direction, ObjectKind, Pose, RoomKind, Screen, Sky, SkyPhase, Tile,
+    Balloon, Direction, ObjectKind, Pose, RoomKind, Screen, Sky, SkyPhase, SkyPoint, Tile,
 };
 
 const ROOMS: [RoomKind; 6] = [
@@ -389,11 +389,12 @@ fn the_sky_covers_everything_and_its_layers_repeat() {
 fn no_size_of_window_breaks_the_sky() {
     let sky = Sky::at(time(9, 0, 0, 0));
     assert_eq!(count_of_seen(&sky_gradient(0, SkyColors::of(&sky))), 0);
-    assert_eq!(place_of_light(sky.light_at, 0, 0), (0, 0));
+    assert_eq!(place_of_light(sky.light_at, 0, 0).0, 0);
     for (width, height) in [(1, 1), (320, 200), (3840, 2160)] {
         let (x, y) = place_of_light(sky.light_at, width, height);
         assert!((0..=width.cast_signed()).contains(&x));
-        assert!((0..=height.cast_signed()).contains(&y));
+        // It may be a little below the lower edge.
+        assert!((0..height.cast_signed() + 20).contains(&y));
     }
 }
 
@@ -423,5 +424,79 @@ fn the_light_of_the_screen_stays_on_who_types() {
         for (light, person) in pixels {
             assert!(!is_seen(light) || is_seen(person));
         }
+    }
+}
+
+/// How far down each column goes without a hole, counted from the lower edge.
+fn lowest_top_of_the_city() -> i32 {
+    let city = skyline(colors_at(time(18, 0, 0, 0)));
+    let width = city.width as usize;
+    let rows: Vec<Vec<bool>> = pixels(&city)
+        .map(is_seen)
+        .collect::<Vec<_>>()
+        .chunks(width)
+        .map(<[bool]>::to_vec)
+        .collect();
+    let top_of = |column: usize| rows.iter().rev().take_while(|row| row[column]).count();
+    i32::try_from((0..width).map(top_of).min().unwrap()).unwrap()
+}
+
+#[test]
+fn the_sun_and_the_moon_set_behind_the_city() {
+    let top_of_the_city = lowest_top_of_the_city();
+    for height in [200, 300, 540, 720, 1080, 2160] {
+        for across in [0.0, 1.0] {
+            let at = SkyPoint {
+                across,
+                height: 0.0,
+            };
+            let (_, y) = place_of_light(at, 960, height);
+            for light in [sun(), moon()] {
+                let top_of_the_light = y - light.anchor.1;
+                assert!(
+                    top_of_the_light >= height.cast_signed() - top_of_the_city,
+                    "a sky of {height}: the light starts at {top_of_the_light}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_sun_is_seen_over_the_city_until_the_dusk_starts() {
+    let city = skyline(colors_at(time(17, 30, 0, 0)));
+    for height in [300, 540, 1080] {
+        let (_, y) = place_of_light(Sky::at(time(17, 0, 0, 0)).light_at, 960, height);
+        assert!(y < height.cast_signed() - city.height.cast_signed());
+    }
+}
+
+#[test]
+fn the_stars_come_and_go_little_by_little() {
+    let opacity_at = |minute: i32| {
+        let hour = i8::try_from(minute / 60).unwrap();
+        let minute = i8::try_from(minute % 60).unwrap();
+        colors_at(time(hour, minute, 0, 0)).opacity_of_stars()
+    };
+    for minute in 1..24 * 60 {
+        let jump = (opacity_at(minute) - opacity_at(minute - 1)).abs();
+        assert!(jump < 0.1, "{jump} at the minute {minute}");
+    }
+}
+
+#[test]
+fn the_lower_side_of_a_cloud_is_flat() {
+    for number in 0..3 {
+        let cloud = cloud(number, colors_at(time(12, 0, 0, 0)));
+        let width = cloud.width as usize;
+        let mut lowest = vec![None; width];
+        for (index, _) in pixels(&cloud)
+            .enumerate()
+            .filter(|(_, pixel)| is_seen(*pixel))
+        {
+            lowest[index % width] = Some(index / width);
+        }
+        let ends: HashSet<_> = lowest.into_iter().flatten().collect();
+        assert_eq!(ends.len(), 1, "cloud {number}: {ends:?}");
     }
 }

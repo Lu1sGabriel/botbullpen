@@ -280,11 +280,14 @@ impl Painter<'_> {
                 .characters
                 .iter()
                 .any(|character| character.role == station.role);
-            if !is_built {
-                let middle = Tile {
-                    x: station.area.x + 3,
-                    y: station.area.y + 2,
-                };
+            let middle = Tile {
+                // A low wall is before the last tile of a reviewer.
+                x: station.area.x + if is_shared { 2 } else { 3 },
+                y: station.area.y + 2,
+            };
+            // The floor comes last when a room is taken apart, and goes first.
+            let has_floor = kind_of_tile(self.scene, middle).is_some();
+            if !is_built && has_floor {
                 things.push(self.standing(building_site(), middle, Layer::Furniture));
             }
         }
@@ -405,10 +408,14 @@ fn is_at_the_back(tile: Tile, side: Direction) -> bool {
 }
 
 fn kind_of_room(scene: &Scene, area: GridRect) -> Option<RoomKind> {
-    let tile = Tile {
+    let first = Tile {
         x: area.x,
         y: area.y,
     };
+    kind_of_tile(scene, first)
+}
+
+fn kind_of_tile(scene: &Scene, tile: Tile) -> Option<RoomKind> {
     scene
         .rooms
         .iter()

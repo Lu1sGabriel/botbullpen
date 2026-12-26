@@ -100,6 +100,26 @@ pub fn poses() -> Stage {
     stage
 }
 
+/// Everybody who has a beard, with each of the faces.
+pub fn beards() -> Stage {
+    let mut stage = Stage::new(300, 210);
+    let poses = [
+        Pose::Standing,
+        Pose::Celebrating,
+        Pose::Reading,
+        Pose::HoldingHead,
+        Pose::Sleeping,
+    ];
+    let roles = [Role::Implementer(4), Role::Reviewer(2), Role::Reviewer(7)];
+    for (row, role) in (0..).zip(roles) {
+        for (column, pose) in (0..).zip(poses) {
+            let image = person(role, pose, pose.directions()[0], 0);
+            put(&mut stage, &image, (30 + column * 56, 60 + row * 68));
+        }
+    }
+    stage
+}
+
 /// A team of 1 + 7 + 7, from the front and from behind.
 pub fn people() -> Stage {
     let mut stage = Stage::new(290, 190);

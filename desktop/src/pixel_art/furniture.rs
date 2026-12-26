@@ -272,35 +272,29 @@ fn plant() -> Canvas {
 fn leaf(plant: &Canvas, y: i32, goes_right: bool) -> Canvas {
     const LEAF: [&str; 7] = [
         ".....lll.",
-        "...llllvb",
-        "..lllbvbb",
-        ".llbbvbb.",
-        "lbbvvbb..",
+        "...LLllvb",
+        "..LLLbvbb",
+        ".LLbbvbb.",
+        "Lbbvvbb..",
         "bvvbdd...",
         "vdd......",
     ];
-    let mut leaf = plant.another();
     let green = Material::Foliage;
-    for (row, letters) in (y - 6..).zip(LEAF) {
-        for (column, letter) in (0..).zip(letters.chars()) {
-            // The upper side of a leaf gets the light on both sides of the plant, but less on the right one.
-            let ink = match letter {
-                'l' if goes_right => green.base(),
-                'l' => green.light(),
-                'b' => green.base(),
-                'v' => green.shade(),
-                'd' => green.deep(),
-                _ => continue,
-            };
-            let ink = if goes_right && letter == 'l' && column < 5 {
-                green.light()
-            } else {
-                ink
-            };
-            leaf.set(if goes_right { column } else { -2 - column }, row, ink);
-        }
-    }
-    leaf
+    let mut leaf = plant.another();
+    leaf.grid(
+        &LEAF,
+        (i32::from(!goes_right), y - 6),
+        |letter| match letter {
+            // The upper side of a leaf gets the light on both sides of the plant, but on the right one only near the stem.
+            'l' if goes_right => Some(green.base()),
+            'L' | 'l' => Some(green.light()),
+            'b' => Some(green.base()),
+            'v' => Some(green.shade()),
+            'd' => Some(green.deep()),
+            _ => None,
+        },
+    );
+    if goes_right { leaf } else { leaf.mirrored() }
 }
 
 /// A tower with books on both sides that are seen, so that it is good at any of the two walls.

@@ -46,7 +46,10 @@ pub(super) fn computer(screen: Screen) -> (Canvas, Option<Canvas>) {
     });
     computer.outline();
     if let Screen::Smoking { frame } = screen {
-        smoke(&mut computer, frame);
+        let smoke = smoke(frame);
+        computer.put(&smoke, false);
+        // Or the light of the screen would cut it.
+        glass.cut_out(&smoke);
     }
     if screen == Screen::Off {
         computer.put(&glass, false);
@@ -117,14 +120,15 @@ fn code_pixel(frame: i32, column: i32, row: i32) -> Option<Ink> {
 }
 
 /// Round clouds that go up from the top of the screen.
-fn smoke(computer: &mut Canvas, frame: u8) {
+fn smoke(frame: u8) -> Canvas {
+    let mut smoke = canvas();
     let clouds: [(i32, i32, i32); 4] = if frame == 0 {
         [(-10, -36, 4), (-5, -42, 5), (-11, -49, 4), (-4, -53, 2)]
     } else {
         [(-7, -36, 4), (-12, -43, 4), (-5, -48, 5), (-11, -54, 3)]
     };
     for (x, y, radius) in clouds {
-        let mut cloud = computer.another();
+        let mut cloud = canvas();
         for dy in -radius..=radius {
             for dx in -radius..=radius {
                 if dx * dx + dy * dy <= radius * radius + 1 {
@@ -140,7 +144,36 @@ fn smoke(computer: &mut Canvas, frame: u8) {
                 }
             }
         }
-        computer.put(&cloud, true);
+        // Each one has its own line. The computer already has one.
+        cloud.outline();
+        smoke.put(&cloud, false);
     }
-    computer.outline();
+    smoke
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_computer_that_fails_is_the_same_computer_with_smoke() {
+        let (off, _) = computer(Screen::Off);
+        for frame in 0..Screen::SMOKE_FRAMES {
+            let (failed, glass) = computer(Screen::Smoking { frame });
+            let (smoke, glass) = (smoke(frame), glass.unwrap());
+            for (x, y) in off.positions() {
+                if smoke.get(x, y).is_some() {
+                    assert_eq!(failed.get(x, y), smoke.get(x, y), "smoke at {x}, {y}");
+                    assert_eq!(
+                        glass.get(x, y),
+                        None,
+                        "the light cuts the smoke at {x}, {y}"
+                    );
+                } else {
+                    let is_seen = failed.get(x, y).is_some();
+                    assert_eq!(is_seen, off.get(x, y).is_some(), "{x}, {y}");
+                }
+            }
+        }
+    }
 }

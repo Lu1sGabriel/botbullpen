@@ -1,0 +1,20 @@
+# Exemplo `art_sheet`
+
+## O que é
+Grava a arte de `pixel_art` em PNG, para conferir sem abrir a janela, e mede quanto ela custa.
+
+## O que faz
+- `cargo run -p botbullpen-desktop --example art_sheet -- <pasta>` grava as imagens `arte-*.png`.
+- `cargo run -p botbullpen-desktop --example art_sheet --release -- --measure` mostra o tempo e a memória.
+- `scenes.rs`: momentos do dia, pedidos ao `office_life` com fatos montados à mão.
+- `scene_painter.rs`: desenha uma `Scene` inteira. É o modelo da ordem de desenho para a janela.
+- `contact_sheets.rs`: poses, pessoas, barbas e objetos lado a lado.
+- `stage.rs`: junta as imagens, com a cor da hora. `png.rs`: grava sem compressão, para não precisar de biblioteca.
+- `measures.rs`: as medidas.
+
+## Por que existe
+Um desenho só se julga olhando. Os testes não dizem se alguém parece dormir.
+
+## Regras
+- Nada daqui entra no programa.
+- As imagens vão para uma pasta que o git ignora, nunca para um commit.

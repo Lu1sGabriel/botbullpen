@@ -10,7 +10,7 @@ Cada função pública devolve uma imagem para algo que o `office_life` pede (`p
 - `canvas.rs`: onde se desenha: grades de letras, espelho, luz do alto à esquerda, contorno.
 - `isometric.rs`: caixas em 2:1. `a` vai para baixo à direita, `b` para baixo à esquerda, `h` para cima.
 - `people/`: `stances.rs` são as poses (pontos das juntas), `grids.rs` as cabeças, os cabelos e as roupas, `looks.rs`
-  quem usa o quê, e `mod.rs` monta tudo.
+  quem usa o quê, e `mod.rs` monta tudo (tem o próprio `CLAUDE.md`).
 - `furniture.rs`, `computer.rs`, `rooms.rs`, `balloons.rs`: um arquivo por assunto.
 - `night_light.rs`: a luz do abajur e da tela, só para quando está escuro.
 - `sky_view.rs`: o céu em camadas e a cidade.
@@ -31,6 +31,7 @@ Para o escritório ter arte própria, que se revisa no diff, e para trocar pele,
   quente (revisor). Pessoas variadas, desenhadas com o mesmo cuidado, sem estereótipo.
 - Nenhuma roupa da cor da cadeira, e nenhum óculos escuro como os olhos: os dois já sumiram na tela.
 - Parede da frente e entre salas tem no máximo 24 px, ou esconde a mesa de trás.
+- O sol e a lua nascem e se põem abaixo da borda, atrás da cidade: assim um só aparece depois que o outro sumiu.
 - Só o céu e a cidade têm cor fora da paleta, porque elas se misturam com a hora.
 - Pose nova: um caso em `Stance::of`. Objeto novo: um caso em `object`, e outro em `every_object`, nos testes.
 - Grade com linha de outra largura ou letra sem cor para o programa na compilação de desenvolvimento, e portanto o teste.

@@ -33,8 +33,9 @@ impl View {
         }
     }
 
-    pub(super) fn beard(self) -> Placed {
+    pub(super) fn beard(self, mood: Mood) -> Placed {
         match self {
+            Self::Front if mood.has_low_eyes() => BEARD_BELOW_LOW_EYES,
             Self::Front => BEARD_FRONT,
             Self::Back => BEARD_BACK,
         }
@@ -104,6 +105,11 @@ pub(super) const BENT_BACK: Rows = &[
 ];
 
 impl Mood {
+    /// One row lower than usual, where the moustache would be.
+    fn has_low_eyes(self) -> bool {
+        matches!(self, Self::Worried | Self::Focused | Self::Asleep)
+    }
+
     /// It starts at the row of the eyes.
     pub(super) fn face(self) -> Rows {
         match self {
@@ -168,6 +174,18 @@ const BEARD_FRONT: Placed = (
         ".h..........",
         ".hh.........",
         ".hhh..hhhh.h",
+        ".hhhhhhMMhhh",
+        ".hhhhhhhhhhh",
+        "...hhhhhhh..",
+    ],
+    -6,
+    -29,
+);
+const BEARD_BELOW_LOW_EYES: Placed = (
+    &[
+        ".h..........",
+        ".hh.........",
+        ".hh........h",
         ".hhhhhhMMhhh",
         ".hhhhhhhhhhh",
         "...hhhhhhh..",

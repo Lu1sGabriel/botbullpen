@@ -38,7 +38,16 @@ pub fn person(role: Role, pose: Pose, facing: Direction, frame: u8) -> PixelImag
 /// colors of the hour.
 #[must_use]
 pub fn screen_light_on_person(role: Role, frame: u8) -> PixelImage {
-    let person = draw(role, Pose::Typing, Direction::NorthWest, frame).canvas;
+    let Drawing {
+        canvas: person,
+        look,
+        ..
+    } = draw(role, Pose::Typing, Direction::NorthWest, frame);
+    let is_skin = |x: i32, y: i32| {
+        person
+            .get(x, y)
+            .is_some_and(|ink| ink.material == look.skin)
+    };
     let mut light = person.another();
     let is_part = |x: i32, y: i32| person.get(x, y).is_some_and(|ink| ink.tone != Tone::Line);
     for (x, y) in person.positions() {
@@ -48,6 +57,9 @@ pub fn screen_light_on_person(role: Role, frame: u8) -> PixelImage {
         }
         let from_edge = (1..4).take_while(|step| is_part(x - step, y)).count();
         let ink = match from_edge {
+            // A hand is so small that a strong light would leave nothing of its color, most of all of a dark one.
+            0 if is_skin(x, y) => Material::ScreenLight.deep(),
+            _ if is_skin(x, y) => continue,
             0 => Material::ScreenLight.base(),
             1 => Material::ScreenLight.deep(),
             _ => continue,
@@ -225,19 +237,13 @@ impl Drawing {
         }
         self.add(&head);
         if self.look.has_beard {
-            let (rows, dx, dy) = view.beard();
-            self.piece(rows, (x + dx, y + dy));
+            let (rows, dx, dy) = view.beard(mood);
+            self.on_the_face(rows, (x + dx, y + dy));
         }
         let (rows, dx, dy) = self.look.hair_style.rows(view);
         self.piece(rows, (x + dx, y + dy));
         if view == View::Front && self.look.has_glasses {
-            // Without a line around them, because they are lines already.
-            let mut glasses = self.canvas.another();
-            self.grid(&mut glasses, mood.glasses(), (x - 6, y - 30));
-            if self.is_mirrored {
-                glasses = glasses.mirrored();
-            }
-            self.canvas.put(&glasses, false);
+            self.on_the_face(mood.glasses(), (x - 6, y - 30));
         }
         if view == View::Back && self.look.hair_style.shows_the_ear() {
             let (rows, dx, dy) = grids::EAR;
@@ -249,6 +255,16 @@ impl Drawing {
         let mut piece = self.canvas.another();
         self.grid(&mut piece, rows, at);
         self.add(&piece);
+    }
+
+    /// Without a line around it, which would cover the eyes.
+    fn on_the_face(&mut self, rows: &[&str], at: Point) {
+        let mut piece = self.canvas.another();
+        self.grid(&mut piece, rows, at);
+        if self.is_mirrored {
+            piece = piece.mirrored();
+        }
+        self.canvas.put(&piece, false);
     }
 
     fn held(&mut self, stance: &Stance) {
@@ -296,5 +312,76 @@ fn line(canvas: &mut Canvas, from: Point, to: Point, ink: Ink) {
         let x = between(from.0, to.0, step);
         let y = between(from.1, to.1, step);
         canvas.fill(x, y - 1, 3, 3, ink);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MOODS: [Mood; 5] = [
+        Mood::Calm,
+        Mood::Happy,
+        Mood::Worried,
+        Mood::Focused,
+        Mood::Asleep,
+    ];
+
+    fn head_of(look: PersonLook, mood: Mood) -> Canvas {
+        let mut drawing = Drawing {
+            canvas: Canvas::new(48, 64, (24, 53)),
+            look,
+            is_mirrored: false,
+        };
+        drawing.head(View::Front, (0, 0), mood);
+        drawing.canvas
+    }
+
+    /// Not even its line, or the person seems to wear a mask.
+    #[test]
+    fn no_beard_covers_an_eye() {
+        let bearded: Vec<_> = (1..=7)
+            .flat_map(|number| [Role::Implementer(number), Role::Reviewer(number)])
+            .filter(|role| PersonLook::of(*role).has_beard)
+            .collect();
+        assert_eq!(bearded.len(), 3);
+        for role in bearded {
+            let look = PersonLook::of(role);
+            let mut shaved = look;
+            shaved.has_beard = false;
+            for mood in MOODS {
+                let (with_beard, without) = (head_of(look, mood), head_of(shaved, mood));
+                for (y, row) in (-29..).zip(mood.face()) {
+                    for (x, letter) in (-6..).zip(row.chars()) {
+                        if matches!(letter, 'w' | 'e' | 'S') {
+                            assert_eq!(
+                                with_beard.get(x, y),
+                                without.get(x, y),
+                                "{role:?} {mood:?} at {x}, {y}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Or the stripes of it are all that is seen of a dark hand.
+    #[test]
+    fn the_light_of_the_screen_is_weak_on_the_skin() {
+        for role in [Role::Orchestrator, Role::Implementer(2), Role::Reviewer(3)] {
+            let drawing = draw(role, Pose::Typing, Direction::NorthWest, 0);
+            let skin = drawing.look.skin;
+            let image = drawing
+                .canvas
+                .positions()
+                .map(|(x, y)| drawing.canvas.get(x, y));
+            let light = screen_light_on_person(role, 0);
+            for (ink, light) in image.zip(light.rgba.as_chunks::<4>().0) {
+                if ink.is_some_and(|ink| ink.material == skin) {
+                    assert!(light[3] <= 40, "{role:?}: {}", light[3]);
+                }
+            }
+        }
     }
 }

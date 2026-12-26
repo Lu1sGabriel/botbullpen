@@ -161,6 +161,17 @@ impl Canvas {
         }
     }
 
+    /// Takes away what is behind another drawing.
+    pub(super) fn cut_out(&mut self, other: &Self) {
+        for (x, y) in other.positions() {
+            if other.get(x, y).is_some()
+                && let Some(index) = self.index(x, y)
+            {
+                self.pixels[index] = None;
+            }
+        }
+    }
+
     /// A dark line around everything, with the tint of what it surrounds.
     pub(super) fn outline(&mut self) {
         let shape = self.clone();
