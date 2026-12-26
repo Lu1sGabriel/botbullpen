@@ -56,6 +56,8 @@ cargo run --release -p botbullpen-desktop --example demo
 - [ ] **3.6** Clique em "+ Mais um implementador". → Aparece mais uma sala, com o Implementador 2.
 - [ ] **3.7** Clique no Implementador 2, em "Ajustes" e em "Gemini". → A placa dele passa a dizer Gemini.
 - [ ] **3.8** Clique em "Remover o implementador 2". → A sala some.
+- [ ] **3.9** Em "Escritório", escolha cada um dos três. → O escritório muda na hora, sem ninguém sair do lugar, e a
+  miniatura parece com ele. Feche e abra o programa: o escolhido continua. Repita durante uma execução.
 
 ### 4. Execução
 

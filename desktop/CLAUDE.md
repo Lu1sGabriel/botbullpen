@@ -17,6 +17,7 @@ conferência dos programas e muda as configurações, e o que ele escolhe é gua
   o próprio `CLAUDE.md`).
 - `office_life/`: as regras do escritório vivo: salas, caminhos, poses, quem anda e o céu. Só diz o que desenhar
   (tem o próprio `CLAUDE.md`).
+- `office_style.rs`: os três estilos do escritório. A lista é fixa no código; qual deles é uma configuração do usuário.
 - `pixel_art/`: a arte do escritório, desenhada no código, como imagens em memória, e a ordem de pôr
   cada uma na tela (tem o próprio `CLAUDE.md`).
 - `run_bridge.rs`: a ponte entre a janela e as outras threads: uma execução (`RunHandle`) e trabalhos curtos, como
@@ -33,7 +34,7 @@ conferência dos programas e muda as configurações, e o que ele escolhe é gua
   verdade (`CheckSource::real`): testes e demonstração têm as deles.
 - `examples/demo.rs`: a janela com os agentes de demonstração, sem tocar nas configurações do usuário.
   `examples/demo_screenshots/` tira as fotos das telas (`--settings` tem o projeto, a conferência e as configurações, com respostas inventadas), e `examples/demo_film/` as de uma execução inteira em movimento.
-  As opções estão no começo do `demo.rs`: a hora do céu (`--hour`, `--day-in`), a equipe, o tamanho, a medida.
+  As opções estão no começo do `demo.rs`: a hora do céu (`--hour`, `--day-in`), a equipe (`--team 5x4`), o estilo (`--style`), o tamanho, a medida.
 - `examples/art_sheet/`: grava a arte em PNG, com cenas de verdade do `office_life`, para conferir sem a janela. Nada
   disso entra no programa (tem o próprio `CLAUDE.md`).
 - `examples/demo_agents/`: projeto e agentes de demonstração, para experimentar a janela sem gastar a cota (tem o
