@@ -5,6 +5,7 @@ use std::sync::mpsc::{Sender, channel};
 use super::*;
 use crate::office_state::{NoticeAction, ProjectChoice};
 use crate::screen::project_picker::ProjectPicker;
+use crate::screen::window_rules::has_dialog;
 
 /// The folder that the user "picks", when the test says so. It counts the dialogs that opened.
 fn dialog_of_the_test(window: &mut TestWindow) -> (Sender<Option<PathBuf>>, Arc<AtomicUsize>) {
@@ -32,6 +33,15 @@ fn is_chosen(window: &mut TestWindow, folder: &Path) -> bool {
 
 fn is_at_rest(window: &mut TestWindow) -> bool {
     *window.office().project_choice() == ProjectChoice::Nothing
+}
+
+/// What `follow_visibility` asks before a request can be allowed.
+fn is_under_a_dialog(window: &TestWindow) -> bool {
+    let world = window.app.world();
+    has_dialog(
+        world.resource::<OpenDialog>(),
+        &world.resource::<Office>().0,
+    )
 }
 
 /// A window that checks the folders for real.
@@ -90,20 +100,22 @@ fn a_dialog_that_fails_is_told_and_can_be_opened_again() {
     assert!(is_at_rest(&mut window));
 }
 
-/// No permission request can be read behind it.
+/// No permission request can be read behind it, for two reasons: no run starts, and it counts as a dialog.
 #[test]
 fn the_dialog_of_the_system_hides_the_requests_and_no_run_starts() {
     let mut window = window();
     let (answer, _) = dialog_of_the_test(&mut window);
+    assert!(!is_under_a_dialog(&window));
+
     window.act(UserAction::PickProject);
+    assert!(is_under_a_dialog(&window));
     window.office().request_mut().unwrap().push_str("add");
     window.act(UserAction::Start);
     assert!(!window.office().is_running());
-    window.frame();
-    let (id, _decision) = window.receive_readable_request();
-    window.show_request(id);
-    assert!(!window.can_allow());
-    drop(answer);
+
+    answer.send(None).unwrap();
+    window.run_until(is_at_rest);
+    assert!(!is_under_a_dialog(&window));
 }
 
 /// Closing does not wait for the user to answer the dialog.

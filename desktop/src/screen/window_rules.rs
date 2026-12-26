@@ -279,15 +279,20 @@ pub(super) fn follow_visibility(
 ) {
     let (entity, window) = *window;
     let lost_the_focus = focus_changes.read().any(|change| !change.focused);
-    // The one of the system is a dialog too.
-    let has_dialog = dialog.0.is_some() || *office.0.project_choice() == ProjectChoice::InTheDialog;
-    let is_visible = !has_dialog && window.focused && !is_minimized.0 && has_focus(entity);
+    let is_visible =
+        !has_dialog(&dialog, &office.0) && window.focused && !is_minimized.0 && has_focus(entity);
     if lost_the_focus || !is_visible {
         office.0.requests_hidden();
     }
     if is_visible {
         office.0.requests_visible_again();
     }
+}
+
+/// The one of the system, where the project is picked, is a dialog too. No run lives together with it today, so
+/// this is a second protection: a request must never depend on the first one.
+pub(super) fn has_dialog(dialog: &OpenDialog, office: &OfficeState) -> bool {
+    dialog.0.is_some() || *office.project_choice() == ProjectChoice::InTheDialog
 }
 
 /// Asks the system, because Bevy takes a window that opened without the focus as focused. Without a window of the
