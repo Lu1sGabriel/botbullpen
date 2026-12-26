@@ -37,6 +37,8 @@ enum Place {
 #[derive(Debug, PartialEq, Eq)]
 pub enum KeeperEvent {
     Saved,
+    /// After a failure that was told, the user went back to what the file has: nothing would be lost anymore.
+    NothingToSave,
     /// The file could be read at last, and its settings take the place of the ones of the window.
     Read(Box<UserSettings>),
     Trouble(SettingsTrouble),
@@ -64,6 +66,8 @@ pub struct SettingsKeeper {
     change: Option<Change>,
     /// What could not be written. It is not tried again before another change or the order of the user.
     failed: Option<UserSettings>,
+    /// The window says that something could not be saved. It lasts more than `failed`, which another change forgets.
+    is_failure_told: bool,
     closing: Option<Closing>,
     save: Save,
     load: Load,
@@ -111,6 +115,7 @@ impl SettingsKeeper {
             reading: None,
             change: None,
             failed: None,
+            is_failure_told: false,
             closing: None,
             save: Arc::new(user_settings::save),
             load: Arc::new(user_settings::load),
@@ -134,6 +139,7 @@ impl SettingsKeeper {
         match result {
             Ok(()) => {
                 self.saved = Some(content);
+                self.is_failure_told = false;
                 Some(KeeperEvent::Saved)
             }
             // Another version of the program wrote the file meanwhile.
@@ -148,6 +154,7 @@ impl SettingsKeeper {
 
     fn fail(&mut self, content: UserSettings, reason: io::ErrorKind) -> KeeperEvent {
         self.failed = Some(content);
+        self.is_failure_told = true;
         KeeperEvent::Trouble(SettingsTrouble::NotSaved(reason))
     }
 
@@ -199,7 +206,11 @@ impl SettingsKeeper {
             self.failed = None;
         }
         let is_in_the_file = self.writing.is_none() && self.saved.as_ref() == Some(settings);
-        if is_in_the_file || self.failed.is_some() {
+        if is_in_the_file {
+            self.change = None;
+            return std::mem::take(&mut self.is_failure_told).then_some(KeeperEvent::NothingToSave);
+        }
+        if self.failed.is_some() {
             self.change = None;
             return None;
         }

@@ -92,6 +92,25 @@ fn a_newer_file_found_while_closing_is_told_before_the_window_closes() {
     assert!(window.exits(), "the user knows what is lost");
 }
 
+/// Nothing would be lost anymore. The way back may pass by something else that is not in the file either.
+#[test]
+fn going_back_to_what_the_file_has_takes_the_failure_away() {
+    let mut window = TestWindow::new(0);
+    window.act(UserAction::ChangeMode(AgentMode::Manual));
+    window.run_until(is_saved);
+    keeper(&mut window).saves_with(|_, _| Err(io::ErrorKind::StorageFull.into()));
+    window.act(UserAction::AddReviewer);
+    window.run_until(|window| window.office().notice().is_some());
+
+    window.act(UserAction::ChangeMode(AgentMode::Automatic));
+    window.act(UserAction::RemoveRole(Role::Reviewer(2)));
+    assert!(window.office().notice().is_some());
+    window.act(UserAction::ChangeMode(AgentMode::Manual));
+
+    assert!(is_saved(&mut window));
+    assert!(window.office().notice().is_none());
+}
+
 #[test]
 fn trying_again_saves_and_takes_the_notice_away() {
     let mut window = TestWindow::new(0);
