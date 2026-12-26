@@ -2,12 +2,13 @@
 
 ## O que é
 O programa que o usuário abre: a janela, com Bevy e egui. Ela já executa os agentes, mostra as mensagens e os ajustes de
-cada pessoa, responde aos pedidos de permissão, mostra o resultado e manda corrigir. A escolha do projeto e as
-configurações ainda não existem.
+cada pessoa, responde aos pedidos de permissão, mostra o resultado e manda corrigir. O usuário escolhe o projeto, vê a
+conferência dos programas e muda as configurações, e o que ele escolhe é guardado.
 
 ## O que faz
 - `user_settings.rs`: lê e grava as escolhas do usuário em `settings.json`, e diz onde fica a pasta de dados dele
   (`%APPDATA%\BotBullpen` no Windows).
+- `settings_keeper.rs`: quando e em que thread as escolhas são gravadas, e o que acontece quando não dá. Sem Bevy nem egui.
 - `failure_log.rs`: o registro de falhas, `botbullpen.log`, na mesma pasta. Por enquanto só tem o começo de cada
   uso e os panics.
 - `permission_queue.rs`: a fila dos pedidos de permissão. Decide o que um clique permite ou nega, sem Bevy, egui
@@ -28,10 +29,10 @@ configurações ainda não existem.
 - `texts.rs`: os textos em português que são só da janela. Os do que o núcleo conta ficam em
   `src/presentation`.
 - `screen/`: a janela. O único lugar com Bevy e egui (tem o próprio `CLAUDE.md`).
-- `main.rs`: inicia o registro de falhas, lê as configurações e abre a janela. Ainda não grava nada: o que o usuário
-  ajusta na equipe vale até fechar o programa.
+- `main.rs`: inicia o registro de falhas, lê as configurações e abre a janela. É o único lugar que liga as conferências de
+  verdade (`CheckSource::real`): testes e demonstração têm as deles.
 - `examples/demo.rs`: a janela com os agentes de demonstração, sem tocar nas configurações do usuário.
-  `examples/demo_screenshots/` tira as fotos das telas, e `examples/demo_film/` as de uma execução inteira em movimento.
+  `examples/demo_screenshots/` tira as fotos das telas (`--settings` tem o projeto, a conferência e as configurações, com respostas inventadas), e `examples/demo_film/` as de uma execução inteira em movimento.
   As opções estão no começo do `demo.rs`: a hora do céu (`--hour`, `--day-in`), a equipe, o tamanho, a medida.
 - `examples/art_sheet/`: grava a arte em PNG, com cenas de verdade do `office_life`, para conferir sem a janela. Nada
   disso entra no programa (tem o próprio `CLAUDE.md`).
@@ -46,8 +47,7 @@ Separado do núcleo para os testes dele não compilarem o Bevy (ADR 0003).
 - O núcleo nunca depende deste pacote, nem do Bevy, egui, `rfd` ou `jiff`.
 - `cargo test`, `cargo clippy` e `cargo deny check` na raiz deixam este pacote de fora, sem avisar. Para
   incluí-lo: `cargo test --workspace`, `cargo clippy --workspace` e `cargo deny --workspace check`.
-- As quatro bibliotecas e as features são as do ADR 0003. Outra, só com aprovação do usuário. Enquanto a
-  `rfd` não for usada, o Cargo avisa `unused dependency`: o aviso some com a escolha do projeto.
+- As quatro bibliotecas e as features são as do ADR 0003. Outra, só com aprovação do usuário.
 
 ### Configurações
 - O arquivo é entrada de fora. O que não serve nunca dá a um agente mais do que o modo padrão, com os conectores
@@ -59,9 +59,8 @@ Separado do núcleo para os testes dele não compilarem o Bevy (ADR 0003).
 - Arquivo de versão mais nova (`NewerVersion`) fica onde está, e `save` se recusa a substituí-lo. O aviso deve dizer
   que nada será guardado.
 - Arquivo que não dá para ler (`Unreadable`) pode estar bom, só em uso por um antivírus ou backup. Depois disso,
-  ninguém chama `save` antes de um `load` que funcione, e então só a mudança do usuário é aplicada sobre o que
-  foi lido. `save` não tem como saber que o `load` falhou: com o arquivo livre de novo, ele trocaria as escolhas
-  do usuário pelo padrão.
+  ninguém chama `save` antes de um `load` que funcione. `save` não tem como saber que o `load` falhou: com o arquivo
+  livre de novo, ele trocaria as escolhas do usuário pelo padrão.
 - Projetos entram só por `remember_project` e `remember_informed_project`, que deixam de fora um caminho que não é
   Unicode: ele impediria toda gravação. Quem pergunta pelo aviso guarda a resposta também em memória, ou esse
   projeto perguntaria sem parar.
@@ -70,6 +69,17 @@ Separado do núcleo para os testes dele não compilarem o Bevy (ADR 0003).
 - Em toda versão futura, `version` continua um número inteiro no primeiro nível, e o arquivo continua com até
   1 MiB. Sem isso, uma versão antiga trata um arquivo bom como estragado.
 - Nada de pedido, texto de agente, senha ou token no arquivo.
+
+### Quando as configurações são gravadas
+- Só o `SettingsKeeper` grava, e há um caminho só: `follow` compara `settings()` com o que está no arquivo. Quem muda uma
+  configuração não chama nada.
+- A gravação começa 1 segundo depois da última mudança (`PAUSE_BEFORE_SAVING`), em um `Background`, uma de cada vez. A mais
+  nova é sempre a última. Se o programa for encerrado à força, perde-se no máximo o que mudou desde o começo dessa pausa.
+- Ao fechar, o que falta é gravado sem a pausa, e a janela espera até 5 segundos (`LONGEST_WAIT_TO_CLOSE`). Se a gravação
+  falhar, a janela fica aberta uma vez, com o aviso. "Fechar mesmo assim", com um agente que não termina, não espera por ela.
+- Depois de `Unreadable`, nada é gravado até "Tentar de novo" ler o arquivo. O que ele diz substitui o que foi mudado nesse
+  meio tempo, e o aviso conta isso antes. Só o projeto escolhido, e a aceitação do aviso dele, ficam.
+- Limite: com duas janelas do programa abertas, vale o que a última gravou.
 
 ### Textos de fora
 - Texto de agente, do git ou nome de arquivo só chega à tela como `CleanText`, que não existe sem limpeza. A limpeza

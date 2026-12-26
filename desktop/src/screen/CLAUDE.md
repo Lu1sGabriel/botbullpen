@@ -25,12 +25,20 @@ textos.
 - `pixel_frame.rs`: a cara de jogo do que é do egui: a moldura (`pixel_frame`), a borda das barras, o canto cortado de um
   campo e o botão que afunda (`PixelButton`).
 - `side_panel.rs`: o lugar do painel, ao lado do escritório ou no lugar dele (ampliado), com "Ampliar" e "Fechar". Cada
-  tipo de painel desenha o próprio conteúdo: hoje o da pessoa e o do resultado.
+  tipo de painel desenha o próprio conteúdo.
+- `check_panel.rs`: a conferência: cada programa e a pasta, com o que foi achado e o que fazer.
+- `settings_panel.rs`: o que o usuário escolhe para o programa inteiro.
+- `panel_parts.rs`: as partes comuns dos painéis: a primeira linha, a rolagem, títulos, avisos, campos e botões.
+- `program_checks.rs`: roda as conferências em outras threads. `CheckSource` diz quem responde.
+- `project_menu.rs`: o botão do projeto, na barra de cima, e o menu dele. `project_picker.rs`: a janela de pastas do sistema
+  e a conferência da pasta escolhida.
+- `settings_saving.rs`: liga o `SettingsKeeper` aos quadros, e monta o começo do programa (`open_office`).
+- `toasts.rs`: "Salvo" e "Copiado", que somem sozinhos.
 - `result_panel.rs`: como a última execução terminou, o que nenhum revisor viu, os textos dos agentes em abas, "Mandar
   corrigir" e "Abrir a pasta do registro".
 - `long_text.rs`: o desenho de um texto de fora que pode ser enorme. Só as linhas visíveis são montadas.
 - `diff_view.rs`: de que tipo é cada linha de um diff. `wrapped_rows.rs`: onde cada linha de um texto quebra.
-- `record_folder_opening.rs`: abre a pasta do registro em outra thread. Só a falha volta, como aviso.
+- `folder_opening.rs`: abre em outra thread a pasta do registro ou a do registro de falhas. Só a falha volta, como aviso.
 - `person_panel.rs`: as abas das pessoas, `Mensagens` e `Ajustes`, ampliar e fechar.
 - `person_messages.rs`: as mensagens de uma pessoa. Só as que aparecem são montadas.
 - `person_adjustments.rs`: agente, modelo e instruções de um papel. Durante a execução, só leitura.
@@ -40,7 +48,8 @@ textos.
 - `zoom_that_fits_the_window.rs`: o zoom da janela toda com Ctrl e `+`, `-` ou `0`, com o limite do tamanho da janela.
 - `mouse_after_zoom.rs`: corrige o lugar do mouse parado quando o zoom ou a escala do monitor muda.
 - `scroll_keys.rs`: a rolagem pelo teclado, que o egui não tem.
-- `dialogs.rs`: o aviso da primeira execução e o fechamento durante uma execução.
+- `dialogs.rs`: o aviso da primeira execução, o fechamento durante uma execução, a troca de projeto com trabalho reprovado e
+  os conectores.
 - `agent_text.rs`: o único desenho de um texto de fora.
 - `drawn_screen.rs`: só dos testes. Desenha uma parte da tela sem janela e diz onde ficou cada texto e cada botão.
 
@@ -49,7 +58,7 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 
 ## Regras
 - Uma função de desenho lê o estado e devolve `UserAction`. Só `apply_actions` muda o estado por causa do usuário. As
-  exceções são os textos que um campo edita direto (o pedido, o modelo e as instruções), `request_shown`,
+  exceções são os textos que um campo edita direto (o pedido, o modelo, as instruções e os caminhos), `request_shown`,
   `request_does_not_fit` e `request_moved`.
 - Regra que dá para testar vai para `office_state`, ou para um módulo sem desenho, não para uma função de desenho.
 - Texto de fora só chega aqui como `CleanText`, e passa por `drawable` antes de ser desenhado: o que a fonte não tem
@@ -129,6 +138,24 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - Um quadro lê até 128 eventos da execução. Se chegou ao limite, pede outro.
 - `request_repaint_after` do egui faz a janela desenhar sem parar até o tempo passar: só para esperas curtas.
 - Enquanto o programa espera para fechar, há um quadro por segundo, para a oferta de "Fechar mesmo assim" aparecer.
+
+### Projeto
+- A janela de pastas é criada na thread da janela, com ela como dona, e aberta em um `Background`: no Windows ela fica
+  sempre por cima, e um segundo clique não abre outra. A `rfd` devolve `None` tanto no cancelamento quanto em uma falha dela.
+- Com ela aberta, nenhum pedido pode ser permitido (`follow_visibility`), e o programa pode fechar sem esperar por ela.
+- Limite: no macOS a `rfd` só abre na thread principal. Só o Windows foi testado.
+- O menu não olha o disco: só depois do clique se sabe se um projeto da lista ainda existe.
+
+### Conferência e configurações
+- `begin_what_is_not_checked` é o único lugar que começa uma conferência: tudo que o estado não sabe começa ali, e o que ele
+  esqueceu é cancelado. Depois de um caminho novo há 1 segundo de pausa, para não conferir metade do que se digita.
+- Um comando (`claude update`, `agy login`) é só texto para copiar. A janela nunca executa um, nem abre a página oficial.
+- O painel abre sozinho só no primeiro uso (`LoadedSettings::Missing`). Depois, "Ver o motivo", abaixo do "Começar", leva a
+  ele. O botão tem o lugar reservado na largura da barra.
+- Ligar os conectores só vale pela resposta do diálogo (`TurnConnectorsOn` com ele aberto). Desligar não pergunta.
+- Um caminho dentro da pasta do projeto é recusado pelo núcleo, e a tela mostra como programa que falta.
+- Toda cópia manda também `UserAction::Copied`. Um aviso curto (`Toast`) nunca é um erro, um pedido ou um resultado, não
+  recebe clique e não aparece enquanto um pedido de permissão espera.
 
 ### Resultado e correção
 - O painel só lê `OutcomeView` e `ShownEvidence`. As duas listas ficam logo abaixo do resultado, sempre abertas, antes das
