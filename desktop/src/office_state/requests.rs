@@ -34,6 +34,11 @@ impl OfficeState {
         self.requests.does_not_fit(id);
     }
 
+    /// See [`PermissionQueue::moved`].
+    pub fn request_moved(&mut self) {
+        self.requests.moved();
+    }
+
     /// See [`PermissionQueue::hidden`]. The window calls it when it loses the focus, is minimized or opens a
     /// dialog. A change of the panel is already noticed here.
     pub fn requests_hidden(&mut self) {

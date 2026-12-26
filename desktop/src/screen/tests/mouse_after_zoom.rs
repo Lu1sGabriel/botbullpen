@@ -399,3 +399,70 @@ fn egui_knows_where_the_mouse_is_after_a_zoom() {
     let known = known.unwrap() * zoom;
     assert!((known.x - place.x).abs() < 0.01 && (known.y - place.y).abs() < 0.01);
 }
+
+/// The card moved under the mouse, so the user has to have the time to see it again.
+#[test]
+fn a_zoom_takes_the_time_and_the_press_of_a_request() {
+    let mut window = WindowWithAMouse::new();
+    let asked = window.ask();
+    window.wait();
+    assert!(window.can_allow());
+    window.move_to(window.place_of(texts::ALLOW).center());
+    window.button(ButtonState::Pressed);
+    window.frames(1);
+
+    window.press_zoom(true);
+    window.frames(2);
+    assert!(!window.can_allow());
+    window.wait();
+    assert!(window.can_allow());
+    window.move_to(window.place_of(texts::ALLOW).center());
+    window.button(ButtonState::Released);
+    window.frames(2);
+    assert_eq!(asked.answer(), None);
+
+    window.click();
+    assert_eq!(asked.answer(), Some(Decision::Allow));
+}
+
+/// The mouse and the new scale in one frame: the place is already in the new measure, and the card is not.
+#[test]
+fn another_scale_of_the_monitor_takes_the_time_and_the_press_of_a_request() {
+    for (before, after) in [(1.0, 1.5), (1.5, 1.0)] {
+        let mut window = WindowWithAMouse::new();
+        window.resize(LEAST_WINDOW.x, LEAST_WINDOW.y, before);
+        window.frames(3);
+        let asked = window.ask();
+        window.wait();
+        assert!(window.can_allow());
+        let allow = window.place_of(texts::ALLOW).center();
+        window.resize(LEAST_WINDOW.x, LEAST_WINDOW.y, after);
+        window.move_to(allow * after / before);
+        window.button(ButtonState::Pressed);
+        window.button(ButtonState::Released);
+        window.frames(1);
+        assert_eq!(asked.answer(), None, "{before} to {after}");
+        assert!(!window.can_allow());
+        // The camera, and so egui, only knows the new scale in the next frame.
+        window.click();
+        assert_eq!(asked.answer(), None, "{before} to {after}");
+    }
+}
+
+/// The press is before the new zoom, and the release after it.
+#[test]
+fn a_zoom_in_the_middle_of_a_click_on_allow_allows_nothing() {
+    for is_larger in [true, false] {
+        let mut window = WindowWithAMouse::new();
+        let asked = window.ask();
+        window.wait();
+        window.move_to(window.place_of(texts::ALLOW).center());
+        window.frames(1);
+        window.press_zoom(is_larger);
+        window.button(ButtonState::Pressed);
+        window.frames(1);
+        window.button(ButtonState::Released);
+        window.frames(3);
+        assert_eq!(asked.answer(), None);
+    }
+}

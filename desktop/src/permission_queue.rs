@@ -188,6 +188,18 @@ impl PermissionQueue {
         }
     }
 
+    /// The current request is in another place of the screen, or has another size, and the user did nothing in it: the
+    /// zoom or the scale of the monitor changed. Called before the frame that draws it there.
+    ///
+    /// It loses its time and its press, as in [`does_not_fit`](Self::does_not_fit), because "Permitir" may now be under a
+    /// mouse that was over something else.
+    pub fn moved(&mut self) {
+        if let Some(current) = self.waiting.front_mut() {
+            current.visible_since = None;
+            current.is_pressed = false;
+        }
+    }
+
     /// The user may not see the requests: the window lost the focus or was minimized, a dialog is open, or
     /// the request is not drawn anymore, because another panel or tab is open. Called when the message of
     /// the window arrives, because a hidden window may draw no frame.
@@ -423,6 +435,34 @@ mod tests {
         assert!(first.received(Decision::Allow));
         assert!(second.still_waits());
         assert_eq!(current_id(&queue), Some(second.id));
+    }
+
+    #[test]
+    fn a_request_that_moved_loses_its_time_and_its_press() {
+        let mut queue = PermissionQueue::default();
+        // Nothing to move.
+        queue.moved();
+        let agent = push_request(&mut queue, IMPLEMENTER);
+        let start = Instant::now();
+        let later = start + LEAST_TIME_ON_SCREEN;
+        queue.visible_again();
+        queue.shown(agent.id, true, start);
+        queue.allow_pressed(agent.id, later);
+        queue.moved();
+        assert_eq!(queue.when_to_allow(later), Some(WhenToAllow::WhenVisible));
+
+        // The end was already seen, and the button was held the whole time.
+        queue.shown(agent.id, false, later);
+        let again = later + LEAST_TIME_ON_SCREEN;
+        assert_eq!(queue.when_to_allow(later), Some(WhenToAllow::At(again)));
+        assert_eq!(queue.allow_released(agent.id, again), None);
+        assert!(agent.still_waits());
+
+        // It does not show what is hidden.
+        queue.hidden();
+        queue.moved();
+        queue.shown(agent.id, true, later);
+        assert!(!queue.can_allow(again));
     }
 
     /// The memory that the end was seen does not keep it enabled.

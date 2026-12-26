@@ -103,6 +103,8 @@ Separado do núcleo para os testes dele não compilarem o Bevy (ADR 0003).
 - `when_to_allow` diz o que falta para "Permitir": a tela usa para a dica do botão e para acordar na hora certa.
 - `does_not_fit` é para o pedido que não aparece inteiro. O tempo e o aperto se perdem, mesmo que o fim já tenha sido
   visto, e recomeçam quando ele volta a caber.
+- `moved` é para o pedido que mudou de lugar sem o usuário mexer nele: outro zoom ou outra escala do monitor. O tempo e o
+  aperto se perdem, porque "Permitir" pode ter parado debaixo do mouse.
 - O que a janela precisa cumprir, porque a fila não tem como conferir (cumprido em `screen/permission_card.rs` e
   `screen/mouse_clicks_on_allow.rs`):
   - `hidden` quando a janela perde o foco ou é minimizada, quando há um diálogo aberto e quando o pedido deixa de

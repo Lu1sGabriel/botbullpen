@@ -44,8 +44,8 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 
 ## Regras
 - Uma função de desenho lê o estado e devolve `UserAction`. Só `apply_actions` muda o estado por causa do usuário. As
-  exceções são os textos que um campo edita direto (o pedido, o modelo e as instruções), `request_shown` e
-  `request_does_not_fit`.
+  exceções são os textos que um campo edita direto (o pedido, o modelo e as instruções), `request_shown`,
+  `request_does_not_fit` e `request_moved`.
 - Regra que dá para testar vai para `office_state`, ou para um módulo sem desenho, não para uma função de desenho.
 - Texto de fora só chega aqui como `CleanText`, e passa por `drawable` antes de ser desenhado: o que a fonte não tem
   vira código. Texto comprido vai para `agent_text` em partes, só as que aparecem.
@@ -130,6 +130,8 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   acessibilidade. `allow_inputs` lê só os eventos do botão principal do mouse, na ordem, e um toque na tela só cancela.
 - O clique é julgado contra o cartão do quadro anterior (`LastCard`), que é o que o usuário via quando apertou: o lugar,
   o pedido e se estava liberado. `request_shown` só vale a partir do segundo quadro seguido com o mesmo pedido.
+- Mudou o zoom ou a escala do monitor, o pedido perde o aperto e os 500 ms recomeçam (`request_moved`), antes de o quadro
+  ser desenhado. Vale mesmo com o lugar do mouse já corrigido: o cartão mudou de lugar debaixo dele.
 - O `id` do pedido entra no `id` de tudo que está no cartão: foco, rolagem e aperto nunca passam para o seguinte. O de
   "Negar" é fixo, e não o automático do egui: o foco e o clique atravessam a troca entre o cartão inteiro e o curto.
 - O texto rola por linhas inteiras, para "o fim apareceu" ser exato também com 1 MB. A linha partida termina em `↩`, em
