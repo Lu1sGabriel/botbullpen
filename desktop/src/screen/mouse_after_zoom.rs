@@ -52,7 +52,11 @@ pub(super) fn follow_the_size_of_a_point(
     };
     let place = pixel / pixels_per_point;
     pointer.position = pos2(place.x, place.y);
-    // For what egui does without a click: the wheel and the color of what is under the mouse.
+    // For what egui does without a click: the wheel and the color of what is under the mouse. Without a mouse, or after a
+    // touch, there is nothing under it.
+    if !egui.get_mut().input(|input| input.pointer.has_pointer()) {
+        return;
+    }
     events.write(EguiInputEvent {
         context,
         event: Event::PointerMoved(pointer.position),

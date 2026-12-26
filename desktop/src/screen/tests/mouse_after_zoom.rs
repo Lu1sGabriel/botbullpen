@@ -10,10 +10,12 @@ use bevy::a11y::AccessibilityPlugin;
 use bevy::camera::RenderTargetInfo;
 use bevy::input::keyboard::{Key as KeyOfBevy, KeyboardInput};
 use bevy::input::mouse::{MouseButtonInput, MouseScrollUnit, MouseWheel};
+use bevy::input::touch::{TouchInput, TouchPhase};
 use bevy::input::{ButtonState, InputPlugin};
 use bevy::math::DVec2;
 use bevy::shader::Shader;
 use bevy::window::{CursorEntered, CursorLeft, CursorMoved, WindowEvent};
+use bevy_egui::input::EguiContextPointerPosition;
 use bevy_egui::{EguiContext, EguiFullOutput, EguiPostUpdateSet};
 
 use super::permission_card::Asked;
@@ -131,6 +133,30 @@ impl WindowWithAMouse {
         let window = self.window.window;
         self.send(CursorEntered { window }, WindowEvent::CursorEntered);
         self.frames(1);
+    }
+
+    fn touch(&mut self, pixel: Vec2, phase: TouchPhase) {
+        let window = self.window.window;
+        let touch = TouchInput {
+            phase,
+            position: pixel / self.of_bevy().scale_factor(),
+            window,
+            force: None,
+            id: 1,
+        };
+        self.send(touch, WindowEvent::TouchInput);
+    }
+
+    fn place_that_egui_knows(&mut self) -> Option<egui::Pos2> {
+        self.egui().input(|input| input.pointer.latest_pos())
+    }
+
+    /// The one that `bevy_egui` gives to a click, in points.
+    fn kept_place(&mut self) -> Vec2 {
+        let world = self.window.app.world_mut();
+        let mut kept = world.query::<&EguiContextPointerPosition>();
+        let place = kept.single(world).unwrap().position;
+        Vec2::new(place.x, place.y)
     }
 
     fn button(&mut self, state: ButtonState) {
@@ -472,13 +498,13 @@ fn egui_knows_where_the_mouse_is_after_a_zoom() {
         unit: MouseScrollUnit::Line,
         x: 0.0,
         y: -1.0,
-        phase: bevy::input::touch::TouchPhase::Moved,
+        phase: TouchPhase::Moved,
         window: window.window.window,
     };
     window.send(wheel, WindowEvent::MouseWheel);
     window.frames(1);
     let zoom = window.zoom_factor();
-    let known = window.egui().input(|input| input.pointer.latest_pos());
+    let known = window.place_that_egui_knows();
     let known = known.unwrap() * zoom;
     assert!((known.x - place.x).abs() < 0.01 && (known.y - place.y).abs() < 0.01);
 }
@@ -565,6 +591,33 @@ fn another_scale_of_the_monitor_keeps_the_zoom() {
             assert!((kept - zoom).abs() < 0.01, "{before} to {after}: {kept}");
         }
     }
+}
+
+/// Nothing is under the corner of the window if the mouse never was in it.
+#[test]
+fn a_zoom_does_not_give_egui_a_mouse_that_never_was_there() {
+    let mut window = WindowWithAMouse::new();
+    window.press_zoom(true);
+    window.frames(3);
+    assert_eq!(window.place_that_egui_knows(), None);
+}
+
+/// A finger that left is nowhere, but the place that `bevy_egui` keeps is still corrected.
+#[test]
+fn a_zoom_does_not_give_egui_a_touch_that_ended() {
+    let mut window = WindowWithAMouse::new();
+    let place = Vec2::new(700.0, 420.0);
+    window.move_to(place);
+    window.touch(place, TouchPhase::Started);
+    window.touch(place, TouchPhase::Ended);
+    window.frames(1);
+    assert_eq!(window.place_that_egui_knows(), None);
+    window.press_zoom(true);
+    window.frames(3);
+    assert_eq!(window.place_that_egui_knows(), None);
+    let zoom = window.zoom_factor();
+    assert!(zoom > 1.0);
+    assert!((window.kept_place() * zoom - place).length() < 0.01);
 }
 
 /// A window without a size has no limit to give, and what the user presses then cannot pass the limit later.
