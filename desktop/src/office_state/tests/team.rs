@@ -127,6 +127,45 @@ fn a_new_agent_is_not_out_of_usage() {
     assert_eq!(messages_of(&office, IMPLEMENTER).len(), 1);
 }
 
+/// The name of a model means nothing to the other agent.
+#[test]
+fn another_agent_starts_with_its_default_model_and_the_same_instructions() {
+    let mut office = ready_office();
+    assert!(office.change_role(IMPLEMENTER, with_model(&office, IMPLEMENTER, "opus")));
+    let before = office.assignment_of(IMPLEMENTER).unwrap().clone();
+
+    assert!(
+        !office.change_agent(IMPLEMENTER, before.agent),
+        "it is the same one"
+    );
+    assert_eq!(office.assignment_of(IMPLEMENTER), Some(&before));
+    assert!(office.change_agent(IMPLEMENTER, AgentKind::Gemini));
+    let after = office.assignment_of(IMPLEMENTER).unwrap();
+    assert_eq!(after.agent, AgentKind::Gemini);
+    assert_eq!(after.model, None);
+    assert_eq!(after.instructions, before.instructions);
+
+    begin(&mut office);
+    assert!(!office.change_agent(IMPLEMENTER, AgentKind::Claude));
+}
+
+#[test]
+fn the_instructions_go_back_to_the_ones_of_the_program() {
+    let mut office = ready_office();
+    for role in office.roles() {
+        let original = office.assignment_of(role).unwrap().clone();
+        assert!(office.has_original_instructions(role));
+        let edited = RoleAssignment {
+            instructions: "mine".to_owned(),
+            ..original.clone()
+        };
+        assert!(office.change_role(role, edited));
+        assert!(!office.has_original_instructions(role));
+        assert!(office.restore_instructions(role));
+        assert_eq!(office.assignment_of(role), Some(&original));
+    }
+}
+
 #[test]
 fn the_look_can_change_at_any_time() {
     let mut office = running_office();

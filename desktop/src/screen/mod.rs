@@ -17,6 +17,7 @@ mod notice_strip;
 mod office_map;
 mod office_people;
 mod office_view;
+mod person_adjustments;
 mod person_messages;
 mod person_panel;
 mod pixel_frame;

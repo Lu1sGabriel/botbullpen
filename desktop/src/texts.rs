@@ -47,6 +47,15 @@ pub const NO_MESSAGES: &str =
     "Ainda não há mensagens. O que este agente disser e fizer aparece aqui.";
 pub const USED_A_TOOL: &str = "Usou uma ferramenta:";
 
+pub const ADJUSTMENTS_ARE_LOCKED: &str = "Os ajustes ficam travados durante a execução.";
+pub const AGENT: &str = "Agente";
+pub const MODEL: &str = "Modelo";
+pub const MODEL_EXPLAINED: &str = "Vazio usa o modelo padrão do agente.";
+pub const INSTRUCTIONS: &str = "Instruções";
+pub const RESTORE_INSTRUCTIONS: &str = "Voltar ao texto original";
+pub const GEMINI_ALWAYS_HAS_CONNECTORS: &str = "O Gemini sempre carrega os conectores da sua conta, que chegam a serviços externos. Não há como \
+     desligar isso aqui.";
+
 pub const FIRST_RUN_TITLE: &str = "Enviar este projeto aos agentes?";
 pub const ACCEPT_AND_START: &str = "Enviar e começar";
 pub const CANCEL: &str = "Cancelar";
@@ -244,6 +253,30 @@ pub fn renewals_text(windows: &[QuotaWindow], zone: &TimeZone, now: Timestamp) -
 #[must_use]
 pub fn choose_another_agent(role: Role) -> String {
     format!("Escolher outro agente para o {}", role_name(role))
+}
+
+/// The same agent on both sides of a review.
+#[must_use]
+pub fn implements_and_reviews(agent: AgentKind) -> String {
+    format!(
+        "O {} implementa e revisa nesta equipe. Com agentes diferentes, um confere o trabalho do outro.",
+        agent_name(agent)
+    )
+}
+
+#[must_use]
+pub fn remove_role(role: Role) -> String {
+    format!("Remover o {}", role_name(role))
+}
+
+/// Why the last one of a kind has no button to remove it.
+#[must_use]
+pub fn last_of_its_kind(role: Role) -> Option<&'static str> {
+    match role {
+        Role::Orchestrator => None,
+        Role::Implementer(_) => Some("A equipe precisa de pelo menos um implementador."),
+        Role::Reviewer(_) => Some("A equipe precisa de pelo menos um revisor."),
+    }
 }
 
 /// The first line of the messages, when the oldest ones are not there anymore.

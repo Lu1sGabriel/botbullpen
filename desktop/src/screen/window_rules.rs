@@ -13,7 +13,7 @@ use bevy::prelude::*;
 use bevy::window::{PrimaryWindow, RequestRedraw, WindowCloseRequested, WindowFocused};
 use bevy::winit::{UpdateMode, WINIT_WINDOWS, WinitSettings};
 use bevy_egui::EguiPostUpdateSet;
-use botbullpen::agents::AgentMode;
+use botbullpen::agents::{AgentKind, AgentMode};
 use botbullpen::orchestration::{Role, RunFailure};
 use botbullpen::presentation::run_failure;
 
@@ -55,6 +55,9 @@ pub enum UserAction {
     ClosePanel,
     AddImplementer,
     AddReviewer,
+    RemoveRole(Role),
+    ChangeAgent(Role, AgentKind),
+    RestoreInstructions(Role),
     ChangeMode(AgentMode),
 }
 
@@ -266,12 +269,21 @@ fn apply_actions(
             UserAction::EnlargePanel(is_enlarged) => office.enlarge_panel(is_enlarged),
             UserAction::OpenSettings => office.show_panel(Panel::Settings),
             UserAction::ClosePanel => office.close_panel(),
-            // During a run these three change nothing, and the screen does not offer them.
+            // During a run these change nothing, and the screen does not offer them.
             UserAction::AddImplementer => {
                 office.add_implementer();
             }
             UserAction::AddReviewer => {
                 office.add_reviewer();
+            }
+            UserAction::RemoveRole(role) => {
+                office.remove_role(role);
+            }
+            UserAction::ChangeAgent(role, agent) => {
+                office.change_agent(role, agent);
+            }
+            UserAction::RestoreInstructions(role) => {
+                office.restore_instructions(role);
             }
             UserAction::ChangeMode(mode) => {
                 office.change_mode(mode);

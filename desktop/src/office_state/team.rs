@@ -41,7 +41,7 @@ impl OfficeState {
         }
     }
 
-    /// A model without a name is the default of the agent.
+    /// The single way for a role to change. A model without a name is the default of the agent.
     pub fn change_role(&mut self, role: Role, mut assignment: RoleAssignment) -> bool {
         if self.is_running() {
             return false;
@@ -56,6 +56,49 @@ impl OfficeState {
             self.desks.forget_limit_of(role);
         }
         true
+    }
+
+    /// The model goes back to the default one, because the name of the other belongs to the agent that left.
+    pub fn change_agent(&mut self, role: Role, agent: AgentKind) -> bool {
+        self.assignment_of(role)
+            .is_some_and(|current| current.agent != agent)
+            && self.edit_role(role, |assignment| {
+                assignment.agent = agent;
+                assignment.model = None;
+            })
+    }
+
+    pub fn restore_instructions(&mut self, role: Role) -> bool {
+        let original = original_instructions(role);
+        self.edit_role(role, |assignment| assignment.instructions = original)
+    }
+
+    #[must_use]
+    pub fn has_original_instructions(&self, role: Role) -> bool {
+        self.assignment_of(role)
+            .is_some_and(|assignment| assignment.instructions == original_instructions(role))
+    }
+
+    fn edit_role(&mut self, role: Role, edit: impl FnOnce(&mut RoleAssignment)) -> bool {
+        let Some(mut assignment) = self.assignment_of(role).cloned() else {
+            return false;
+        };
+        edit(&mut assignment);
+        self.change_role(role, assignment)
+    }
+
+    /// Whether the agent of this role also works on the other side, and so an agent would review the work of the same
+    /// one.
+    #[must_use]
+    pub fn implements_and_reviews(&self, role: Role) -> bool {
+        let team = &self.settings.team;
+        let other_side = match role {
+            Role::Orchestrator => return false,
+            Role::Implementer(_) => &team.reviewers,
+            Role::Reviewer(_) => &team.implementers,
+        };
+        self.assignment_of(role)
+            .is_some_and(|own| other_side.iter().any(|other| other.agent == own.agent))
     }
 
     pub fn add_implementer(&mut self) -> bool {
@@ -211,6 +254,27 @@ impl OfficeState {
             Role::Implementer(number) => team.implementers.get_mut(number.checked_sub(1)?),
             Role::Reviewer(number) => team.reviewers.get_mut(number.checked_sub(1)?),
         }
+    }
+}
+
+/// The ones that the program brings.
+fn original_instructions(role: Role) -> String {
+    let RunSettings {
+        orchestrator,
+        implementers,
+        reviewers,
+        ..
+    } = RunSettings::default();
+    let first = |roles: Vec<RoleAssignment>| {
+        roles
+            .into_iter()
+            .next()
+            .map_or_default(|role| role.instructions)
+    };
+    match role {
+        Role::Orchestrator => orchestrator.instructions,
+        Role::Implementer(_) => first(implementers),
+        Role::Reviewer(_) => first(reviewers),
     }
 }
 

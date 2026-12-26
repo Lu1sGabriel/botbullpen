@@ -7,6 +7,7 @@ use botbullpen::orchestration::Role;
 use super::UserAction;
 use super::office_people::{Person, people};
 use super::office_view::status_icon;
+use super::person_adjustments::adjustments;
 use super::person_messages::messages;
 use super::pixel_frame::PixelButton;
 use super::theme::{SMALL_TEXT_SIZE, Tokens};
@@ -40,7 +41,7 @@ pub(super) fn person_panel(
     }
     match tab {
         PersonTab::Messages => messages(ui, office.messages_of(role), role, tokens),
-        PersonTab::Adjustments => {}
+        PersonTab::Adjustments => adjustments(ui, office, role, tokens, actions),
     }
 }
 
