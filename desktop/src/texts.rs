@@ -155,6 +155,18 @@ pub(crate) const APPROVAL_SENT: &str = "Resposta enviada: permitir.";
 pub(crate) const DENIED: &str = "Negado por você.";
 pub(crate) const DENIED_BY_THE_STOP: &str = "Negado, porque a execução está parando.";
 
+pub(crate) const SETTINGS_WERE_BROKEN: &str = "O arquivo das suas configurações estava estragado. Tudo voltou ao padrão: confira a equipe, que \
+     está no modo automático. O arquivo antigo ficou guardado em:";
+pub(crate) const SETTINGS_WERE_BROKEN_WITHOUT_A_COPY: &str = "O arquivo das suas configurações está estragado. Tudo voltou ao padrão: confira a equipe, que está \
+     no modo automático. Se não der para tirar o arquivo do caminho, nada do que você mudar será guardado.";
+pub(crate) const SETTINGS_ARE_UNREADABLE: &str = "Não deu para ler as suas configurações. Outro programa pode estar usando o arquivo. Tudo está no \
+     padrão, com o modo automático, e nada é guardado até a leitura funcionar. Quando ela funcionar, o \
+     que está no arquivo entra no lugar do que você mudar agora.";
+pub(crate) const SETTINGS_ARE_OF_A_NEWER_VERSION: &str = "As suas configurações são de uma versão mais nova do BotBullpen, e o arquivo fica como está. Tudo \
+     está no padrão, com o modo automático, e nada do que você mudar aqui será guardado.";
+pub(crate) const NO_DATA_FOLDER: &str = "O sistema não disse onde fica a sua pasta de dados. Nada do que você mudar aqui será guardado.";
+pub(crate) const SETTINGS_WERE_NOT_SAVED: &str = "Não deu para guardar as suas configurações. Se você fechar agora, o que mudou se perde. O motivo:";
+
 pub(crate) const PROJECT_DID_NOT_OPEN: &str = "Este projeto não abriu: ";
 pub(crate) const PROJECT_IS_NOT_KEPT: &str = "O caminho deste projeto tem caracteres que não dá para guardar. Ele vale só até você fechar o \
      programa:";

@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use botbullpen::agents::{AgentKind, QuotaWindow};
+use botbullpen::agents::{AgentError, AgentKind, QuotaWindow};
 use botbullpen::orchestration::SnapshotError;
 use botbullpen::program_check::{AgentCheck, CheckStatus, ProgramCheck};
 
@@ -49,11 +49,31 @@ impl ShownStatus {
     }
 }
 
+/// What the user can do about a problem. The program never does it alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WhatToDo {
+    Install,
+    Update,
+    SignIn,
+}
+
+impl WhatToDo {
+    fn about(status: &CheckStatus) -> Option<Self> {
+        match status {
+            CheckStatus::Problem(AgentError::ProgramNotFound) => Some(Self::Install),
+            CheckStatus::Problem(AgentError::UnsupportedVersion { .. }) => Some(Self::Update),
+            CheckStatus::Problem(AgentError::LoginRequired) => Some(Self::SignIn),
+            CheckStatus::Ready | CheckStatus::Problem(_) | CheckStatus::Unknown(_) => None,
+        }
+    }
+}
+
 /// What a check found about one program. The limits of an agent are in [`OfficeState::limits_of`].
 pub struct ShownProgram {
     /// `None` when the program did not tell it.
     pub version: Option<CleanText>,
     pub status: ShownStatus,
+    pub what_to_do: Option<WhatToDo>,
 }
 
 impl ShownProgram {
@@ -61,8 +81,19 @@ impl ShownProgram {
         let ProgramCheck { version, status } = check;
         Self {
             version: version.as_deref().map(CleanText::name),
+            what_to_do: WhatToDo::about(&status),
             status: ShownStatus::of_program(status),
         }
+    }
+
+    /// The core tells the problems of Git with the errors of an agent. The one of a missing program has other words.
+    fn of_git(check: ProgramCheck) -> Self {
+        let is_missing = check.status == CheckStatus::Problem(AgentError::ProgramNotFound);
+        let mut program = Self::new(check);
+        if is_missing {
+            program.status = ShownStatus::of_project(Err(SnapshotError::GitNotFound));
+        }
+        program
     }
 
     fn has_problem(&self) -> bool {
@@ -244,7 +275,7 @@ impl OfficeState {
     /// When it finds the Git that the check of the folder did not find, that check is dropped, and the caller
     /// begins another one.
     pub fn git_checked(&mut self, order: &CheckOrder, check: ProgramCheck) {
-        let program = ShownProgram::new(check);
+        let program = ShownProgram::of_git(check);
         let is_found = !program.has_problem();
         if self.checks.git.end(order, program) && is_found && self.checks.is_git_missing {
             self.checks.forget_project();

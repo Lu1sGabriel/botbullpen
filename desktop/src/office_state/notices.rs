@@ -61,6 +61,27 @@ impl Notices {
         }
     }
 
+    /// Whatever else waits, this one is never left out. It takes the place of an older one that offers the same.
+    pub(super) fn tell_about_settings(
+        &mut self,
+        message: CleanMessage,
+        action: Option<NoticeAction>,
+    ) {
+        if let Some(action) = &action {
+            self.forget_action(action);
+        }
+        self.waiting.push_back(Notice {
+            message,
+            action,
+            is_about_the_settings: true,
+        });
+    }
+
+    pub(super) fn forget_action(&mut self, action: &NoticeAction) {
+        self.waiting
+            .retain(|notice| notice.action.as_ref() != Some(action));
+    }
+
     pub(super) fn forget_the_ones_of_the_last_run(&mut self) {
         self.waiting.retain(|notice| notice.is_about_the_settings);
     }

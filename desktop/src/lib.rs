@@ -13,6 +13,8 @@ pub mod permission_queue;
 pub mod pixel_art;
 pub mod run_bridge;
 pub mod screen;
+pub mod settings_keeper;
+
 #[cfg(test)]
 mod test_folder;
 pub mod texts;

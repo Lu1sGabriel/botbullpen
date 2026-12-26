@@ -284,3 +284,45 @@ fn the_folders_have_a_text_to_draw() {
         "C:/\\u{430}/runs"
     );
 }
+
+#[test]
+fn a_problem_comes_with_what_to_do() {
+    let old = || AgentError::UnsupportedVersion {
+        found: Some("2.1.1".to_owned()),
+        minimum: "2.1.295",
+    };
+    for (status, expected) in [
+        (not_installed(), Some(WhatToDo::Install)),
+        (CheckStatus::Problem(old()), Some(WhatToDo::Update)),
+        (
+            CheckStatus::Problem(AgentError::LoginRequired),
+            Some(WhatToDo::SignIn),
+        ),
+        (CheckStatus::Ready, None),
+        (CheckStatus::Unknown(AgentError::NotReadyInTime), None),
+    ] {
+        let mut office = ready_office();
+        check_agent(&mut office, AgentKind::Claude, status);
+        let CheckState::Done(found) = office.agent_check(AgentKind::Claude) else {
+            panic!("the check ended");
+        };
+        assert_eq!(found.what_to_do, expected);
+    }
+}
+
+/// Git is not an agent, and its problem has its own words.
+#[test]
+fn a_git_that_is_missing_is_called_by_its_name() {
+    let mut office = ready_office();
+    let order = office.begin_git_check();
+    office.git_checked(&order, program(not_installed()));
+
+    let CheckState::Done(found) = office.git_check() else {
+        panic!("the check ended");
+    };
+    assert!(matches!(
+        &found.status,
+        ShownStatus::Problem(reason) if reason.text().starts_with("o Git não foi encontrado")
+    ));
+    assert_eq!(found.what_to_do, Some(WhatToDo::Install));
+}

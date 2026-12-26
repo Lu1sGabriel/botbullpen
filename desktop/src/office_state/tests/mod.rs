@@ -8,6 +8,7 @@ mod panel;
 mod permissions;
 mod project;
 mod run;
+mod settings_file;
 mod team;
 
 use std::collections::BTreeSet;

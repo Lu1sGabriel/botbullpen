@@ -10,6 +10,7 @@ mod notices;
 mod outcome;
 mod project_choice;
 mod requests;
+mod settings_file;
 mod team;
 #[cfg(test)]
 pub(crate) mod tests;
@@ -24,12 +25,13 @@ use botbullpen::agents::{AgentEvent, AgentKind, PermissionId, QuotaWindow};
 use botbullpen::orchestration::{Role, RunEvent, RunReport, RunSettings, SettingsError, WorkOrder};
 use botbullpen::presentation::Message;
 
-pub use checks::{CheckOrder, CheckState, ShownProgram, ShownStatus};
+pub use checks::{CheckOrder, CheckState, ShownProgram, ShownStatus, WhatToDo};
 pub use desks::DeskStatus;
 pub(crate) use desks::moment;
 pub use notices::NoticeAction;
 pub use outcome::{ListsState, OutcomeKind, OutcomeView, ShownEvidence, ShownReview};
 pub use project_choice::ProjectChoice;
+pub use settings_file::{SettingsKeeping, SettingsTrouble};
 
 use self::checks::{Checks, PerAgent};
 use self::correction::{RejectedWork, RunEnd};
@@ -179,6 +181,7 @@ struct BeforeStart {
 /// The state of the whole window.
 pub struct OfficeState {
     settings: UserSettings,
+    settings_keeping: SettingsKeeping,
     /// The projects whose notice was accepted since the program opened.
     informed_now: HashSet<PathBuf>,
     project: Option<Folder>,
@@ -221,6 +224,7 @@ impl OfficeState {
         let project = settings.recent_projects.first().cloned().map(Folder::new);
         Self {
             settings,
+            settings_keeping: SettingsKeeping::default(),
             informed_now: HashSet::new(),
             project,
             choice: ProjectChoice::Nothing,
@@ -427,6 +431,11 @@ impl OfficeState {
     pub fn confirm_close(&mut self, now: Instant) -> CancelRun {
         self.closing_since.get_or_insert(now);
         self.stop(now)
+    }
+
+    /// Something stopped the window from closing, and the user has to see it.
+    pub fn stay_open(&mut self) {
+        self.closing_since = None;
     }
 
     /// Whether to offer closing before the agents end: they are taking too long since the user confirmed.
