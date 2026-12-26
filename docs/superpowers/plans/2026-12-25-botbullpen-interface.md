@@ -461,3 +461,28 @@ What the documentation of these versions says (checked on 2026-12-25):
 - [ ] README: how to open the window, what it shows, the known limits. `CLAUDE.md` of the project: the new situation and the two packages. Measure and record the size of the release program and the time of a clean build.
 - [ ] Whole-branch review by a fresh agent that did not implement anything, against the spec and this plan. Fix what is confirmed.
 - [ ] Commit `docs: documenta a interface e o roteiro de teste`. Tell the user what was not tested.
+
+---
+
+## O que mudou na execução
+
+O plano acima ficou como foi escrito. Onde ele difere do código, vale o código. O que mais confunde quem lê depois:
+
+- **O escritório.** As mesas como cartões (`office_scene.rs`) deram lugar a um escritório vivo em pixel art, pelo desenho
+  `docs/superpowers/specs/2026-12-26-botbullpen-pixel-office-design.md`. As regras ficam em `desktop/src/office_life/`, a
+  arte em `desktop/src/pixel_art/` e o desenho na tela em `living_office.rs`, `pixel_scene.rs` e vizinhos, em
+  `desktop/src/screen/`.
+- **O aviso sobre trabalho reprovado.** O texto final é "O trabalho reprovado antes não entra na revisão deste pedido.
+  Confira se ele ainda está no projeto." (`REJECTED_WORK_IS_LEFT_OUT`, em `texts.rs`): o programa não sabe se o trabalho
+  continua lá.
+- **`LoadedSettings`** tem cinco casos: `Found`, `Missing`, `Broken { copy }`, `NewerVersion` e `Unreadable`. O `copy` é
+  opcional, porque renomear o arquivo pode falhar.
+- **`PermissionQueue`** começa escondida, e nada é permitido antes de `visible_again`. Também são novos `does_not_fit`,
+  `moved` e `when_to_allow`.
+- **`OfficeState`** é uma pasta (`office_state/`). `receive` recebe só o evento, sem a hora, e `new` não olha o disco: um
+  projeto que sumiu é contado depois da conferência.
+- **`StartRefusal`** também tem `ChoosingProject`, `Closing` e `ProjectWithProblem`.
+- **`allow_input`** virou `allow_inputs`, em `screen/mouse_clicks_on_allow.rs`.
+- **As configurações** são gravadas só pelo `SettingsKeeper` (`settings_keeper.rs`), 1 segundo depois da última mudança.
+- **O aviso na barra de tarefas** não foi feito: precisa do `winit` como dependência direta, o que depende de aprovação
+  do usuário.
