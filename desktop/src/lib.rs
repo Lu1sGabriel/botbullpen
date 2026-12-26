@@ -8,6 +8,7 @@ pub mod failure_log;
 pub mod messages;
 pub mod office_life;
 pub mod office_state;
+pub mod office_style;
 pub mod open_folder;
 pub mod permission_queue;
 pub mod pixel_art;

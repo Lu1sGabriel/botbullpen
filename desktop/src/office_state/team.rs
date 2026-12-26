@@ -8,6 +8,7 @@ use botbullpen::orchestration::{Role, RoleAssignment, RunSettings};
 
 use super::{Folder, OfficeState, Panel};
 use crate::clean_text::{CleanMessage, CleanText};
+use crate::office_style::OfficeStyle;
 use crate::texts;
 use crate::user_settings::{ThemeChoice, UserSettings};
 
@@ -160,6 +161,11 @@ impl OfficeState {
 
     pub fn change_reduce_motion(&mut self, is_reduced: bool) {
         self.settings.reduce_motion = is_reduced;
+    }
+
+    /// Only how it is drawn, so it can change in the middle of a run.
+    pub fn change_office_style(&mut self, style: OfficeStyle) {
+        self.settings.office_style = style;
     }
 
     /// The path that the user configured. `None` searches for the program.

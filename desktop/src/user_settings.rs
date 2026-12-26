@@ -13,6 +13,8 @@ use std::{env, fs, mem, process};
 use botbullpen::orchestration::RunSettings;
 use serde::{Deserialize, Serialize};
 
+use crate::office_style::OfficeStyle;
+
 const FILE_NAME: &str = "settings.json";
 
 /// The format that this program writes. A file of a newer version may have choices that this program
@@ -20,7 +22,7 @@ const FILE_NAME: &str = "settings.json";
 ///
 /// In every future version, `version` stays a whole number at the first level of the JSON, and the file
 /// stays within [`LARGEST_FILE_BYTES`]. Otherwise an older program takes a good file for a damaged one.
-const CURRENT_VERSION: u32 = 1;
+const CURRENT_VERSION: u32 = 2;
 
 /// Far more than any real file, whose largest texts are the instructions of the agents.
 const LARGEST_FILE_BYTES: usize = 1024 * 1024;
@@ -45,6 +47,7 @@ pub struct UserSettings {
     pub version: u32,
     pub theme: ThemeChoice,
     pub reduce_motion: bool,
+    pub office_style: OfficeStyle,
     /// The agent of each role, and also the mode and the connectors.
     pub team: RunSettings,
     /// At most 8, the newest first, without repetition: see [`remember_project`](Self::remember_project).
@@ -63,6 +66,7 @@ impl Default for UserSettings {
             version: CURRENT_VERSION,
             theme: ThemeChoice::default(),
             reduce_motion: false,
+            office_style: OfficeStyle::default(),
             team: RunSettings::default(),
             recent_projects: Vec::new(),
             informed_projects: Vec::new(),
@@ -323,6 +327,7 @@ mod tests {
         let mut settings = UserSettings {
             theme: ThemeChoice::Dark,
             reduce_motion: true,
+            office_style: OfficeStyle::GamerStudio,
             informed_projects: vec![PathBuf::from("C:/projects/ação")],
             claude_path: Some(PathBuf::from("C:/programs/claude.exe")),
             ..UserSettings::default()
@@ -505,7 +510,7 @@ mod tests {
     #[test]
     fn a_file_of_a_newer_version_stays_as_it_is() {
         // The unknown agent would be a damaged file in the current version.
-        let newer = json!({"version": 2, "team": {"orchestrator": {"agent": "Codex"}}}).to_string();
+        let newer = json!({"version": 3, "team": {"orchestrator": {"agent": "Codex"}}}).to_string();
         let folder = folder_with(newer.as_bytes());
 
         assert_eq!(load(folder.path()), LoadedSettings::NewerVersion);
@@ -522,6 +527,27 @@ mod tests {
             load_json(&json!({"version": 0})),
             LoadedSettings::Found(UserSettings::default())
         );
+    }
+
+    /// Before the styles there was only one look, and the file said nothing about it.
+    #[test]
+    fn a_file_from_before_the_styles_opens_with_the_first_one_and_loses_nothing() {
+        let old = json!({
+            "version": 1,
+            "theme": "Dark",
+            "reduce_motion": true,
+            "recent_projects": ["C:/projects/site"],
+            "claude_path": "C:/programs/claude.exe",
+        });
+        let expected = UserSettings {
+            theme: ThemeChoice::Dark,
+            reduce_motion: true,
+            office_style: OfficeStyle::Startup,
+            recent_projects: vec![PathBuf::from("C:/projects/site")],
+            claude_path: Some(PathBuf::from("C:/programs/claude.exe")),
+            ..UserSettings::default()
+        };
+        assert_eq!(load_json(&old), LoadedSettings::Found(expected));
     }
 
     #[test]
