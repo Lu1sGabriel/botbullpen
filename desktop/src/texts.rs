@@ -60,6 +60,12 @@ pub(crate) const DATA_FOLDER_DID_NOT_OPEN: &str =
     "Não deu para abrir a pasta do registro de falhas:";
 pub(crate) const NO_FAILURE_LOG: &str =
     "Não achei a sua pasta de dados, e por isso não há registro de falhas.";
+/// In a window of the system, because the one of the program is not there: it did not open, or it closed by itself.
+pub const PROGRAM_FAILED: &str = "O BotBullpen parou por causa de uma falha. Se havia agentes trabalhando, eles também pararam, e o que \
+     já tinham mudado continua no projeto.";
+pub const WHERE_THE_FAILURE_IS: &str = "O lugar da falha está neste arquivo, sem nenhum texto seu:";
+pub const FAILURE_LOG_DID_NOT_START: &str =
+    "Não deu para começar o registro de falhas. O programa vai abrir assim mesmo. O motivo:";
 pub const SETTINGS_ARE_NOT_KEPT: &str = "O que você mudar vale só até fechar o programa.";
 pub const SETTINGS_WAIT_FOR_THE_FILE: &str = "O arquivo das configurações não pôde ser lido, e o que você mudar não é guardado. Quando a leitura funcionar, \
      o que está no arquivo entra no lugar do que você mudar agora. Só o projeto escolhido e o modo manual ficam.";

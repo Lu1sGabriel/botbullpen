@@ -14,7 +14,7 @@ use std::time::SystemTime;
 
 use jiff::Timestamp;
 
-const FILE_NAME: &str = "botbullpen.log";
+pub const FILE_NAME: &str = "botbullpen.log";
 const OLD_FILE_NAME: &str = "botbullpen.old.log";
 
 /// Above this size, the file becomes the old one.
