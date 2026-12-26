@@ -115,7 +115,8 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   acessibilidade. `allow_inputs` lê só os eventos do botão principal do mouse, na ordem, e um toque na tela só cancela.
 - O clique é julgado contra o cartão do quadro anterior (`LastCard`), que é o que o usuário via quando apertou: o lugar,
   o pedido e se estava liberado. `request_shown` só vale a partir do segundo quadro seguido com o mesmo pedido.
-- O `id` do pedido entra no `id` de tudo que está no cartão: foco, rolagem e aperto nunca passam para o seguinte.
+- O `id` do pedido entra no `id` de tudo que está no cartão: foco, rolagem e aperto nunca passam para o seguinte. O de
+  "Negar" é fixo, e não o automático do egui: o foco e o clique atravessam a troca entre o cartão inteiro e o curto.
 - O texto rola por linhas inteiras, para "o fim apareceu" ser exato também com 1 MB. A linha partida termina em `↩`, em
   uma coluna só do programa, e tem a própria legenda. O `¬` e o `\u{...}` são só dos códigos. Um agente não consegue
   escrever `↩` nem `¬`: o `strict_text` troca os dois por código.

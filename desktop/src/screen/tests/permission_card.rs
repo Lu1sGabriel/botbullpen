@@ -93,6 +93,12 @@ impl DrawnWindow {
         self.mouse(place, false);
     }
 
+    fn has_the_focus(&self, button: &str) -> bool {
+        let place = self.drawn.place_of(button);
+        let focus = self.screen.place_of_the_focus();
+        focus.is_some_and(|focus| place.is_some_and(|place| focus.contains_rect(place)))
+    }
+
     fn sees(&self, words: &str) -> bool {
         self.drawn.place_of(words).is_some()
     }
@@ -635,7 +641,16 @@ const PARTS_OF_THE_CARD: [&str; 9] = [
     texts::DENY,
 ];
 
+/// The card of [`crowded`] fits, and with a notice it does not.
+const ZOOM_WITHOUT_SPACE_FOR_A_NOTICE: f32 = 1.15;
+
 impl DrawnWindow {
+    /// Nobody saw it, and a notice tells that.
+    fn end_a_request_of_another_agent(&mut self) {
+        let gone = self.ask(WHO, "Bash", "x");
+        self.receive(WHO, AgentEvent::PermissionEnded(gone.id));
+    }
+
     fn zoom(&mut self, factor: f32) {
         self.screen.zoom(factor);
         self.show();
@@ -716,13 +731,9 @@ fn a_card_that_stops_fitting_loses_its_time_and_the_click() {
             "notice",
             |window| {
                 window.window.act(UserAction::DismissNotice);
-                window.zoom(1.15);
+                window.zoom(ZOOM_WITHOUT_SPACE_FOR_A_NOTICE);
             },
-            |window| {
-                // Another agent, whose request nobody saw.
-                let gone = window.ask(WHO, "Bash", "x");
-                window.receive(WHO, AgentEvent::PermissionEnded(gone.id));
-            },
+            DrawnWindow::end_a_request_of_another_agent,
             |window| window.window.act(UserAction::DismissNotice),
         ),
         (
@@ -775,6 +786,53 @@ fn a_card_that_stops_fitting_loses_its_time_and_the_click() {
         asked.assert_waits();
         window.click_at(allow);
         asked.assert_received(Decision::Allow);
+    }
+}
+
+/// "Negar" is the same button in the whole card and in the short one, and another one for each request.
+#[test]
+fn the_focus_and_a_click_on_deny_cross_the_two_cards() {
+    for starts_whole in [true, false] {
+        // Here the notice decides whether the card fits, and "Negar" stays where it is.
+        let (mut window, asked) = crowded();
+        window.zoom(ZOOM_WITHOUT_SPACE_FOR_A_NOTICE);
+        if starts_whole {
+            window.window.act(UserAction::DismissNotice);
+            window.show();
+        }
+        let swap = |window: &mut DrawnWindow, to_whole: bool| {
+            if to_whole {
+                window.window.act(UserAction::DismissNotice);
+            } else {
+                window.end_a_request_of_another_agent();
+            }
+            window.show();
+            assert_eq!(window.sees("O pedido não cabe"), !to_whole);
+        };
+        assert_eq!(window.sees("O pedido não cabe"), !starts_whole);
+        for _ in 0..60 {
+            if window.has_the_focus(texts::DENY) {
+                break;
+            }
+            window.press(Key::Tab);
+        }
+        assert!(window.has_the_focus(texts::DENY));
+        swap(&mut window, !starts_whole);
+        assert!(window.has_the_focus(texts::DENY), "{starts_whole}");
+
+        let deny = window.place_of(texts::DENY);
+        window.mouse(deny, true);
+        swap(&mut window, starts_whole);
+        asked.assert_waits();
+        let next = window.ask(WHO, "Bash", "rm a.txt");
+        window.mouse(deny, false);
+        asked.assert_received(Decision::Deny);
+
+        window.show();
+        assert!(window.sees("Orquestrador pede permissão"));
+        assert!(!window.has_the_focus(texts::DENY));
+        window.press(Key::Enter);
+        next.assert_waits();
     }
 }
 

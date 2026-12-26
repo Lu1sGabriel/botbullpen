@@ -631,7 +631,10 @@ fn deny_button(ui: &mut Ui, place: Rect, tokens: &Tokens) -> bool {
     let button = PixelButton::new(texts::DENY, tokens)
         .still()
         .fills(place.size());
-    let response = ui.put(place, button);
+    // The automatic id counts what was drawn before it, and the short card draws less: the focus and a click would be lost
+    // when one card takes the place of the other. This one still has the id of the request inside.
+    let own_id = UiBuilder::new().id(ui.id().with("deny")).max_rect(place);
+    let response = ui.scope_builder(own_id, |ui| ui.add(button)).inner;
     let is_key = |event: &Event| {
         matches!(
             event,
