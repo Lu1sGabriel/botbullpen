@@ -50,8 +50,9 @@ O que ela mostra e faz:
 - **Equipe:** o orquestrador, os implementadores e os revisores. Clique em uma pessoa para ver as mensagens dela e mudar
   o agente, o modelo e as instruções. "+ Mais um" acrescenta alguém.
 - **Pedido:** escreva embaixo e clique em "Começar". No primeiro uso de cada projeto, a janela pergunta antes de enviar.
-- **Balões:** mostram o que cada agente está fazendo e o começo do que ele disse. O texto inteiro fica no painel da pessoa.
-  Os balões só com desenho são enfeite. Dá para esconder todos nas configurações.
+- **Balões:** mostram o que cada agente está fazendo e o começo do que ele disse. O texto inteiro fica no painel da pessoa:
+  de um comando, o balão mostra só o programa, porque o resto pode ter uma senha. Os desenhos são enfeite, menos o `!`, o
+  `x` e o sono, que são avisos. As configurações escondem os balões, menos os avisos.
 - **Pedido de permissão:** a pessoa levanta a mão. Leia o texto até o fim: só então "Permitir" funciona, e só com o mouse.
   "Negar" funciona sempre, também com o teclado.
 - **Parar tudo:** para os agentes e mostra o resultado.

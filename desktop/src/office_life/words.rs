@@ -20,7 +20,8 @@ pub enum Words {
     Doing {
         /// Of the program.
         action: &'static str,
-        /// From the agent: the file, the command or what it searches. Empty when it did not tell.
+        /// From the agent: the file, the program that runs or the site. Empty when it did not tell, or when it could be
+        /// something that not everybody who sees the screen may read.
         what: CleanText,
     },
     /// Everything is from the agent.
@@ -37,17 +38,64 @@ impl fmt::Debug for Words {
     }
 }
 
-/// What the summary of a tool is, as the core tells it.
+/// What the summary of a tool is, as the core tells it. Any of them may carry a secret, and a balloon is seen by whoever
+/// looks at the screen, so only a part with a known form gets there. The panel of the person has the whole text.
 #[derive(Clone, Copy)]
 enum Summary {
-    File,
-    /// A search, with the folder after it when there is one.
+    Path,
+    /// A path too, or a title that the agent wrote.
+    PathOrTitle,
+    /// The names of files that are searched, with the folder after it when there is one.
     Pattern,
-    /// The same, for words that are searched inside of the files.
-    Text,
-    /// A command, or the title that the agent gives to what it does.
-    Line,
+    Command,
+    Address,
+    /// Nothing of it has a known form.
+    FreeText,
 }
+
+/// What is told about a tool.
+struct KnownTool {
+    /// Before the part of the summary that can be shown.
+    action: &'static str,
+    /// When no part of it can be shown.
+    whole_action: &'static str,
+    summary: Summary,
+}
+
+/// The programs whose name can be in a balloon, each one with the second words that can go with it. The name of any other
+/// one could be a path, a password or the beginning of a script.
+const PROGRAMS: [(&str, &[&str]); 24] = [
+    (
+        "cargo",
+        &["build", "check", "clippy", "doc", "fmt", "run", "test"],
+    ),
+    ("git", &["add", "commit", "diff", "log", "show", "status"]),
+    ("npm", &["ci", "install", "test"]),
+    ("pnpm", &["install", "test"]),
+    ("yarn", &["install", "test"]),
+    ("npx", &[]),
+    ("node", &[]),
+    ("deno", &["test"]),
+    ("bun", &["test"]),
+    ("python", &[]),
+    ("python3", &[]),
+    ("pytest", &[]),
+    ("pip", &["install"]),
+    ("go", &["build", "test"]),
+    ("dotnet", &["build", "test"]),
+    ("mvn", &["test"]),
+    ("gradle", &["build", "test"]),
+    ("make", &[]),
+    ("docker", &["build"]),
+    ("ls", &[]),
+    ("cat", &[]),
+    ("grep", &[]),
+    ("rg", &[]),
+    ("curl", &[]),
+];
+
+/// No ending of a file that people know is longer.
+const LONGEST_ENDING: usize = 5;
 
 impl Words {
     /// `None` when there is nothing to read in it.
@@ -58,26 +106,26 @@ impl Words {
 
     /// A tool that is not known has its own name, because nobody knows what it does.
     pub(super) fn doing(agent: AgentKind, tool: &CleanText, summary: &CleanText) -> Self {
-        let Some((action, kind)) = known_tool(agent, tool.as_str()) else {
-            return Self::Doing {
-                action: texts::USING,
-                what: tool.shortened(first_line),
+        let Some(known) = known_tool(agent, tool.as_str()) else {
+            let name = Some(tool.as_str()).filter(|name| is_the_name_of_a_tool(name));
+            let what = tool.shortened(|_| name.map(as_one_word).unwrap_or_default());
+            let action = if name.is_some() {
+                texts::USING
+            } else {
+                texts::USING_A_TOOL
             };
+            return Self::Doing { action, what };
         };
-        let what = summary.shortened(|summary| match kind {
-            Summary::File => first_line(name_of_the_file(summary)),
-            Summary::Pattern => first_line(without_the_folder(summary)),
-            Summary::Text => {
-                let searched = first_line(without_the_folder(summary));
-                if searched.is_empty() {
-                    searched
-                } else {
-                    format!("\"{searched}\"")
-                }
-            }
-            Summary::Line => first_line(summary),
-        });
-        Self::Doing { action, what }
+        let part = known.summary.part_that_can_be_shown(summary.as_str());
+        let action = if part.is_some() {
+            known.action
+        } else {
+            known.whole_action
+        };
+        Self::Doing {
+            action,
+            what: summary.shortened(|_| part.unwrap_or_default()),
+        }
     }
 
     /// How much there is to read.
@@ -89,35 +137,72 @@ impl Words {
     }
 }
 
+impl Summary {
+    fn part_that_can_be_shown(self, summary: &str) -> Option<String> {
+        match self {
+            Self::Path => name_of_the_file(summary).map(as_one_word),
+            Self::PathOrTitle if summary.contains(char::is_whitespace) => None,
+            Self::PathOrTitle => name_of_the_file(summary).map(as_one_word),
+            Self::Pattern => ending_of_the_files(summary).map(|ending| format!("*.{ending}")),
+            Self::Command => known_command(summary),
+            Self::Address => host_of(summary).map(as_one_word),
+            Self::FreeText => None,
+        }
+    }
+}
+
 /// The tools that the adapters of the core know: the names of Claude, and for Gemini the kinds of its protocol, which the
 /// core tells when a tool call has no name.
-fn known_tool(agent: AgentKind, name: &str) -> Option<(&'static str, Summary)> {
-    Some(match (agent, name) {
-        (AgentKind::Claude, "Read") | (AgentKind::Gemini, "read") => {
-            (texts::READING, Summary::File)
+fn known_tool(agent: AgentKind, name: &str) -> Option<KnownTool> {
+    use AgentKind::{Claude, Gemini};
+    let path = if agent == Claude {
+        Summary::Path
+    } else {
+        Summary::PathOrTitle
+    };
+    let (action, whole_action, summary) = match (agent, name) {
+        (Claude, "Read") | (Gemini, "read") => (texts::READING, texts::READING_A_FILE, path),
+        (Claude, "Write") => (texts::WRITING, texts::WRITING_A_FILE, path),
+        (Claude, "Edit") | (Gemini, "edit") => (texts::EDITING, texts::EDITING_A_FILE, path),
+        (Gemini, "delete") => (texts::DELETING, texts::DELETING_A_FILE, path),
+        (Gemini, "move") => (texts::MOVING, texts::MOVING_A_FILE, Summary::FreeText),
+        (Claude, "Bash") | (Gemini, "execute") => {
+            (texts::RUNNING, texts::RUNNING_A_COMMAND, Summary::Command)
         }
-        (AgentKind::Claude, "Write") => (texts::WRITING, Summary::File),
-        (AgentKind::Claude, "Edit") | (AgentKind::Gemini, "edit") => {
-            (texts::EDITING, Summary::File)
-        }
-        (AgentKind::Claude, "Bash") | (AgentKind::Gemini, "execute") => {
-            (texts::RUNNING_A_COMMAND, Summary::Line)
-        }
-        (AgentKind::Claude, "Glob") => (texts::SEARCHING, Summary::Pattern),
-        (AgentKind::Claude, "Grep") => (texts::SEARCHING, Summary::Text),
-        (AgentKind::Gemini, "search") => (texts::SEARCHING, Summary::Line),
-        (AgentKind::Gemini, "delete") => (texts::DELETING, Summary::File),
-        (AgentKind::Gemini, "move") => (texts::MOVING, Summary::Line),
-        (AgentKind::Gemini, "fetch") => (texts::FETCHING, Summary::Line),
+        (Claude, "Glob") => (
+            texts::SEARCHING,
+            texts::SEARCHING_FOR_FILES,
+            Summary::Pattern,
+        ),
+        // Who looks for a leaked password searches for the password.
+        (Claude, "Grep") | (Gemini, "search") => (
+            texts::SEARCHING,
+            texts::SEARCHING_FOR_A_TEXT,
+            Summary::FreeText,
+        ),
+        (Gemini, "fetch") => (texts::FETCHING, texts::FETCHING_A_PAGE, Summary::Address),
         _ => return None,
+    };
+    Some(KnownTool {
+        action,
+        whole_action,
+        summary,
     })
 }
 
-/// The last part of a path. A title with other words, which Gemini may give, stays whole.
-fn name_of_the_file(summary: &str) -> &str {
-    let is_a_title = summary.contains(' ') && !summary.contains(['/', '\\']);
-    if is_a_title || summary.starts_with('{') {
-        return summary;
+/// A longer text may be there when a server of tools gives the names.
+fn is_the_name_of_a_tool(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .chars()
+            .all(|letter| letter.is_alphanumeric() || "_-.:/".contains(letter))
+}
+
+/// The last part of a path. `None` when it has what the name of a file almost never has, and an address, a command or an
+/// input without a known form do.
+fn name_of_the_file(summary: &str) -> Option<&str> {
+    if summary.starts_with('{') || summary.contains("://") {
+        return None;
     }
     let path = summary.trim_end_matches(['/', '\\']);
     let start = path
@@ -127,42 +212,76 @@ fn name_of_the_file(summary: &str) -> &str {
             *letter == '/' || (*letter == '\\' && !path[*index..].starts_with("\\u{"))
         })
         .map_or(0, |(index, bar)| index + bar.len_utf8());
-    &path[start..]
+    let name = &path[start..];
+    let is_a_name =
+        !name.is_empty() && !name.contains(|letter: char| "=?&;|<>\"'`$:%\n".contains(letter));
+    is_a_name.then_some(name)
 }
 
-/// The core tells the folder of a search after it, inside of parentheses. A pattern may have parentheses of its own, so
-/// only what is surely a path leaves.
-fn without_the_folder(summary: &str) -> &str {
-    summary
-        .strip_suffix(')')
-        .and_then(|summary| summary.rsplit_once(" ("))
-        .filter(|(_, folder)| folder.contains(['/', '\\']) && !folder.contains('\n'))
-        .map_or(summary, |(pattern, _)| pattern)
+/// Of a search such as `**/*.rs`. The core may tell the folder after it, inside of parentheses.
+fn ending_of_the_files(summary: &str) -> Option<&str> {
+    let pattern = summary.split_whitespace().next()?;
+    let name = pattern.rsplit(['/', '\\']).next()?;
+    let ending = name.strip_prefix("*.")?;
+    let is_an_ending = (1..=LONGEST_ENDING).contains(&ending.len())
+        && ending.bytes().all(|byte| byte.is_ascii_alphanumeric());
+    is_an_ending.then_some(ending)
 }
 
-fn first_line(text: &str) -> String {
-    let mut lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
+/// Only words of [`PROGRAMS`], whatever comes after them.
+fn known_command(command: &str) -> Option<String> {
+    let mut words = command.lines().next()?.split_whitespace();
+    let first = words.next()?;
+    let (program, seconds) = PROGRAMS.iter().find(|(name, _)| *name == first)?;
+    let second = words.next().filter(|second| seconds.contains(second));
+    Some(match second {
+        Some(second) => format!("{program} {second}"),
+        None => (*program).to_owned(),
+    })
+}
+
+/// The name of the computer in the first address, without the user, the password, the path and what comes after it.
+fn host_of(summary: &str) -> Option<&str> {
+    let address = summary.split_whitespace().find_map(|word| {
+        word.strip_prefix("https://")
+            .or_else(|| word.strip_prefix("http://"))
+    })?;
+    let place = address.split(['/', '?', '#']).next()?;
+    let host_and_port = place.rsplit('@').next()?;
+    let host = match host_and_port.rsplit_once(':') {
+        Some((host, port)) if port.bytes().all(|byte| byte.is_ascii_digit()) => host,
+        _ => host_and_port,
+    };
+    let is_a_host = (host == "localhost" || host.contains('.'))
+        && host
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b".-".contains(&byte));
+    is_a_host.then_some(host)
+}
+
+fn as_one_word(text: &str) -> String {
     let mut short = FewWords::default();
-    for word in lines.next().unwrap_or_default().split_whitespace() {
-        if !short.add(word) {
-            return short.cut();
-        }
-    }
-    if lines.next().is_some() {
-        short.cut()
-    } else {
+    if short.add(text) {
         short.text
+    } else {
+        short.cut()
     }
 }
 
 /// The first sentence. A title of Markdown alone would tell little, so it only counts when there is nothing else.
 fn beginning_of_the_text(text: &str) -> String {
-    let without_titles = first_sentence(text, |line| line.starts_with('#'));
+    let without_titles = first_sentence(text, is_a_title);
     if without_titles.is_empty() {
         first_sentence(text, |_| false)
     } else {
         without_titles
     }
+}
+
+/// `#123` is not one, but the number of something.
+fn is_a_title(line: &str) -> bool {
+    let words = line.trim_start_matches('#');
+    words.len() < line.len() && (words.is_empty() || words.starts_with(' '))
 }
 
 fn first_sentence(text: &str, is_left_out: impl Fn(&str) -> bool) -> String {
@@ -211,13 +330,35 @@ fn is_only_a_drawing(line: &str) -> bool {
     line.starts_with("```") || (line.len() > 2 && line.bytes().all(|byte| b"-*_=".contains(&byte)))
 }
 
-/// Without what Markdown puts around a word. Between grave accents everything counts, as in `**/*.rs`.
+/// Without what Markdown puts around a word. Between grave accents everything counts, as in `**/*.rs`, and outside of them
+/// two asterisks beside a bar or between two letters are not a mark either.
 fn without_marks(word: &str) -> String {
+    const MARK: &str = "**";
     if word.contains('`') {
-        word.replace('`', "")
-    } else {
-        word.trim_start_matches('#').replace("**", "")
+        return word.replace('`', "");
     }
+    if word.bytes().all(|byte| byte == b'#') {
+        return String::new();
+    }
+    let mut text = String::with_capacity(word.len());
+    let mut rest = word;
+    while let Some((before, after)) = rest.split_once(MARK) {
+        text.push_str(before);
+        let sides = [text.chars().next_back(), after.chars().next()];
+        let is_in_a_path = sides
+            .iter()
+            .flatten()
+            .any(|side| ['/', '\\', '*'].contains(side));
+        let is_between_letters = sides
+            .iter()
+            .all(|side| side.is_some_and(char::is_alphanumeric));
+        if is_in_a_path || is_between_letters {
+            text.push_str(MARK);
+        }
+        rest = after;
+    }
+    text.push_str(rest);
+    text
 }
 
 fn ends_a_sentence(word: &str) -> bool {
@@ -307,28 +448,32 @@ mod tests {
             ),
             (Claude, "Edit", "web/app.css", "Editando app.css"),
             (Claude, "Bash", "cargo test", "Rodando cargo test"),
-            (
-                Claude,
-                "Bash",
-                "cat <<'FIM'\num\nFIM",
-                "Rodando cat <<'FIM'…",
-            ),
-            (Claude, "Glob", "**/*.rs", "Procurando **/*.rs"),
-            (Claude, "Grep", "senha", "Procurando \"senha\""),
-            (
-                Claude,
-                "Grep",
-                "senha (C:\\site\\src)",
-                "Procurando \"senha\"",
-            ),
-            // This one is a part of what it searches.
-            (Claude, "Grep", "fn (a|b)", "Procurando \"fn (a|b)\""),
+            (Claude, "Bash", "git push --force", "Rodando git"),
+            (Claude, "Bash", "npm test -- --watch", "Rodando npm test"),
+            (Claude, "Bash", "cat <<'FIM'\num\nFIM", "Rodando cat"),
+            (Claude, "Glob", "**/*.rs", "Procurando *.rs"),
+            (Claude, "Glob", "*.rs (C:\\site\\src)", "Procurando *.rs"),
+            (Claude, "Glob", "**/*", "Procurando arquivos "),
+            (Claude, "Grep", "login", "Procurando um texto "),
             (Gemini, "read", "src/login.rs", "Lendo login.rs"),
             (Gemini, "edit", "src/login.rs", "Editando login.rs"),
             (Gemini, "delete", "src/velho.rs", "Apagando velho.rs"),
+            (Gemini, "move", "a.rs -> b.rs", "Movendo um arquivo "),
             (Gemini, "execute", "cargo test", "Rodando cargo test"),
-            (Gemini, "search", "senha", "Procurando senha"),
-            (Gemini, "read", "Ler o arquivo", "Lendo Ler o arquivo"),
+            (Gemini, "search", "login", "Procurando um texto "),
+            (
+                Gemini,
+                "fetch",
+                "https://docs.rs/egui/latest",
+                "Buscando docs.rs",
+            ),
+            (
+                Gemini,
+                "fetch",
+                "Ler http://localhost:8080/a",
+                "Buscando localhost",
+            ),
+            (Gemini, "read", "Ler o arquivo", "Lendo um arquivo "),
             // The names of one are not the ones of the other, and what is not known only has its name.
             (Gemini, "Read", "x", "Usando Read"),
             (
@@ -338,15 +483,119 @@ mod tests {
                 "Usando mcp__shell__run",
             ),
             (Gemini, "think", "algo", "Usando think"),
-            (Claude, "Read", "", "Lendo "),
-            (
-                Claude,
-                "Read",
-                "{\"path\":\"a/b\"}",
-                "Lendo {\"path\":\"a/b\"}",
-            ),
+            (Claude, "Read", "", "Lendo um arquivo "),
+            (Claude, "Read", "{\"path\":\"a/b\"}", "Lendo um arquivo "),
         ] {
             assert_eq!(doing(agent, tool, summary), expected);
+        }
+    }
+
+    /// Whoever sees the screen reads a balloon, and only the panel has the whole command.
+    #[test]
+    fn no_secret_gets_to_a_balloon() {
+        use AgentKind::{Claude, Gemini};
+        const SECRET: &str = "sk-Inventado123";
+        let commands = [
+            format!("TOKEN={SECRET} curl https://site.com"),
+            format!("{SECRET}"),
+            format!("{SECRET} --help"),
+            format!("\"{SECRET}\" test"),
+            format!("'cargo' {SECRET}"),
+            format!("/home/{SECRET}/run.sh"),
+            format!("C:\\{SECRET}\\cargo test"),
+            format!("cargo {SECRET}"),
+            format!("cargo test {SECRET}"),
+            format!("cargo --token {SECRET} publish"),
+            format!("git clone https://eu:{SECRET}@site.com/a"),
+            format!("git -c http.extraHeader={SECRET} fetch"),
+            format!("git commit -m {SECRET}"),
+            format!("curl --password {SECRET}"),
+            format!("curl -H \"Authorization: {SECRET}\" x"),
+            format!("cargo;{SECRET}"),
+            format!("cargo\n{SECRET}"),
+            format!("\n{SECRET}"),
+            format!("$env:TOKEN='{SECRET}'; npm test"),
+            format!("export TOKEN={SECRET}"),
+            format!("echo {SECRET} | docker login"),
+            format!("{{\"other\":\"{SECRET}\"}}"),
+        ];
+        let addresses = [
+            format!("https://eu:{SECRET}@site.com/a"),
+            format!("https://{SECRET}@site.com"),
+            format!("https://eu:12/{SECRET}@site.com"),
+            format!("https://site.com/{SECRET}"),
+            format!("https://site.com?token={SECRET}"),
+            format!("https://site.com#{SECRET}"),
+            format!("https://site.com:80{SECRET}/"),
+            format!("https://site.com\\{SECRET}"),
+            format!("Buscar {SECRET} em https://site.com"),
+            format!("{SECRET}"),
+            format!("site.com/{SECRET}"),
+        ];
+        let searches = [
+            format!("{SECRET}"),
+            format!("**/{SECRET}*"),
+            format!("*.{SECRET}"),
+            format!("*.rs (C:\\{SECRET})"),
+            format!("{SECRET}/*.rs"),
+            format!("{SECRET} (C:\\site)"),
+        ];
+        let files = [
+            format!("C:\\{SECRET}\\login.rs"),
+            format!("https://site.com/{SECRET}"),
+            format!("a/login.rs?token={SECRET}"),
+            format!("a/TOKEN={SECRET}"),
+            format!("{{\"path\":\"{SECRET}\"}}"),
+        ];
+        let titles = [
+            format!("Ler com a senha {SECRET}"),
+            format!("{SECRET} -> login.rs"),
+        ];
+        let tools_and_summaries = [
+            (Claude, &["Bash"][..], &commands[..]),
+            (Gemini, &["execute"], &commands),
+            (Gemini, &["fetch"], &addresses),
+            (Claude, &["Glob", "Grep"], &searches),
+            (Gemini, &["search"], &searches),
+            (Claude, &["Read", "Write", "Edit"], &files),
+            (Gemini, &["read", "edit", "delete", "move"], &files),
+            (
+                Gemini,
+                &[
+                    "read", "edit", "delete", "move", "search", "fetch", "execute",
+                ],
+                &titles,
+            ),
+            (Claude, &["mcp__shell__run", "WebFetch"], &commands),
+        ];
+        for (agent, tools, summaries) in tools_and_summaries {
+            for tool in tools {
+                for summary in summaries {
+                    let shown = doing(agent, tool, summary);
+                    assert!(!shown.contains("nventado"), "{tool} {summary}: {shown}");
+                }
+            }
+        }
+        assert_eq!(
+            doing(Gemini, &format!("run TOKEN={SECRET}"), ""),
+            "Usando uma ferramenta "
+        );
+    }
+
+    /// What is not of the form that is expected says what is done, in words of the program.
+    #[test]
+    fn a_command_that_is_not_known_has_no_word_of_the_agent() {
+        for command in [
+            "",
+            "  ",
+            "./run.sh",
+            "A=1 cargo test",
+            "\"cargo\" test",
+            "Cargo test",
+        ] {
+            for (agent, tool) in [(AgentKind::Claude, "Bash"), (AgentKind::Gemini, "execute")] {
+                assert_eq!(doing(agent, tool, command), "Rodando um comando ");
+            }
         }
     }
 
@@ -382,6 +631,18 @@ mod tests {
             ("## **Só um título**", "Só um título"),
             ("Mudei **só** o `app.css`.", "Mudei só o app.css."),
             ("Veja `**/*.rs` e nada mais", "Veja **/*.rs e nada mais"),
+            (
+                "Mudei src/**/*.rs e src/**, só",
+                "Mudei src/**/*.rs e src/**, só",
+            ),
+            (
+                "**Pronto**, (**já**) **\"foi\"** ok",
+                "Pronto, (já) \"foi\" ok",
+            ),
+            ("São 2**3 casos", "São 2**3 casos"),
+            ("#123 está corrigido", "#123 está corrigido"),
+            ("Corrigi o #123.", "Corrigi o #123."),
+            ("Um # sozinho", "Um sozinho"),
             ("---\n```rust\nfn main() {}\n```", "fn main() {}"),
             (" \n\t\n", ""),
             ("```", ""),

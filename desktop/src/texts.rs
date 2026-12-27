@@ -51,8 +51,7 @@ pub const LESS_MOVEMENT: &str = "Menos movimento";
 pub const BALLOONS: &str = "Balões";
 pub const BALLOONS_ARE_SHOWN: &str = "Mostrar";
 pub const BALLOONS_ARE_HIDDEN: &str = "Esconder";
-pub const BALLOONS_EXPLAINED: &str =
-    "As palavras são do que cada agente contou. Os desenhos são só enfeite.";
+pub const BALLOONS_EXPLAINED: &str = "As palavras são do que cada agente contou, e os desenhos são enfeite. O !, o x e o sono são avisos: aparecem sempre.";
 pub const SEARCH_FOR_THE_PROGRAM: &str = "Procurar sozinho";
 pub const PROGRAMS_EXPLAINED: &str = "Vazio procura sozinho. Para usar outro, escreva o caminho completo do arquivo do programa, fora da pasta do \
      projeto.";
@@ -99,17 +98,27 @@ pub const NO_MESSAGES: &str =
     "Ainda não há mensagens. O que este agente disser e fizer aparece aqui.";
 pub const USED_A_TOOL: &str = "Usou uma ferramenta:";
 
-// What comes before a file, a command or a name in a balloon.
+// What comes before a file, a program or a site in a balloon, and what is said when it cannot be shown there.
 pub const READING: &str = "Lendo";
+pub const READING_A_FILE: &str = "Lendo um arquivo";
 pub const WRITING: &str = "Escrevendo";
+pub const WRITING_A_FILE: &str = "Escrevendo um arquivo";
 pub const EDITING: &str = "Editando";
-pub const RUNNING_A_COMMAND: &str = "Rodando";
-pub const SEARCHING: &str = "Procurando";
+pub const EDITING_A_FILE: &str = "Editando um arquivo";
 pub const DELETING: &str = "Apagando";
+pub const DELETING_A_FILE: &str = "Apagando um arquivo";
 pub const MOVING: &str = "Movendo";
+pub const MOVING_A_FILE: &str = "Movendo um arquivo";
+pub const RUNNING: &str = "Rodando";
+pub const RUNNING_A_COMMAND: &str = "Rodando um comando";
+pub const SEARCHING: &str = "Procurando";
+pub const SEARCHING_FOR_FILES: &str = "Procurando arquivos";
+pub const SEARCHING_FOR_A_TEXT: &str = "Procurando um texto";
 pub const FETCHING: &str = "Buscando";
+pub const FETCHING_A_PAGE: &str = "Buscando uma página";
 /// A tool that the program does not know.
 pub const USING: &str = "Usando";
+pub const USING_A_TOOL: &str = "Usando uma ferramenta";
 
 pub const ADJUSTMENTS_ARE_LOCKED: &str = "Os ajustes ficam travados durante a execução.";
 pub const AGENT: &str = "Agente";
