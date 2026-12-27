@@ -34,7 +34,7 @@ cargo run --release -p botbullpen-desktop --example demo
 - [ ] **2.2** Clique em "Escolher pasta" e escolha uma pasta que não seja um projeto do Git. → Um aviso amarelo diz que o
   projeto não abriu e por quê. O projeto de antes continua escolhido.
 - [ ] **2.3** Crie uma pasta com um projeto do Git (comando abaixo) e escolha essa pasta. → O nome dela aparece na barra
-  de cima.
+  de cima. Não feche a janela até o 6.11: a demonstração esquece as pastas ao fechar.
 
   ```powershell
   git init "$env:TEMP\projeto-de-teste"
@@ -103,10 +103,18 @@ A execução para no Implementador 1, que levanta a mão. Há dois pedidos segui
 - [ ] **6.7** Clique em "Mandar corrigir". → Embaixo aparecem o pedido original, travado, e a crítica do revisor, que você
   pode mudar. Clique em "Começar".
 - [ ] **6.8** Espere. → "Aprovado".
-- [ ] **6.9** Faça um pedido novo e espere ser reprovado. No lugar de corrigir, escreva outro pedido. → Embaixo aparece: "O
-  trabalho reprovado antes não entra na revisão deste pedido."
-- [ ] **6.10** Comece uma execução e clique em "Parar tudo". → "Parado", com o aviso de que pode haver trabalho pela metade.
-- [ ] **6.11** Comece outra execução e espere o pedido de permissão. Feche o painel com Esc e abra de novo com um clique na
+- [ ] **6.9** Faça um pedido novo, negue os pedidos de permissão que aparecerem e espere ser reprovado. No lugar
+  de corrigir, escreva outro pedido. → Embaixo aparece: "O trabalho reprovado antes não entra na revisão deste pedido."
+- [ ] **6.10** Comece uma execução. Se aparecer um pedido de permissão, negue. Clique em "Parar tudo". →
+  "Parado", com o aviso de que pode haver trabalho pela metade.
+- [ ] **6.11** Sem fechar a janela desde o 2.3, apague a pasta criada nele (comando abaixo). Escolha-a no menu "Recentes". →
+  Um aviso diz que a pasta não existe, e o projeto da demonstração continua escolhido. "Tirar da lista" a remove do menu.
+
+  ```powershell
+  Remove-Item -Recurse -Force "$env:TEMP\projeto-de-teste"
+  ```
+
+- [ ] **6.12** Comece outra execução e espere o pedido de permissão. Feche o painel com Esc e abra de novo com um clique na
   pessoa. Feche com um clique no céu e abra outra vez. → Nada é permitido nem negado. Com o painel fechado, a mesa diz
   "Precisa de você", e o mesmo pedido volta com o clique. Termine com "Parar tudo".
 
@@ -118,8 +126,8 @@ A execução para no Implementador 1, que levanta a mão. Há dois pedidos segui
 
 ### 8. Tela
 
-- [ ] **8.1** Abra na menor janela, com o tema claro (comando abaixo), e faça uma execução até o fim. → Nada fica fora da
-  janela, e dá para permitir.
+- [ ] **8.1** Abra na menor janela, com o tema claro (comando abaixo), e faça uma execução até o fim. No primeiro pedido
+  de permissão, só confira os botões. Depois, negue todos. → Nada fica fora da janela, e "Permitir" acende.
 
   ```powershell
   cargo run --release -p botbullpen-desktop --example demo -- --size 1024x640 --light
@@ -152,14 +160,7 @@ Solte o mouse. Tab avança, Shift+Tab volta, Enter ou Espaço aperta. O controle
 
 ### 10. Casos ruins
 
-- [ ] **10.1** Feche a pasta do teste 2.3 em outros programas e apague-a (comando abaixo). Escolha-a no menu "Recentes". →
-  Um aviso diz que a pasta não existe. "Tirar da lista" a remove do menu.
-
-  ```powershell
-  Remove-Item -Recurse -Force "$env:TEMP\projeto-de-teste"
-  ```
-
-- [ ] **10.2** Tire as fotos das telas de configuração (comando abaixo) e abra as que começam com
+- [ ] **10.1** Tire as fotos das telas de configuração (comando abaixo) e abra as que começam com
   `configuracoes-arquivo`. → Cada uma explica o que houve com o arquivo (estragado, não lido, de versão mais nova) e
   o que será guardado.
 
@@ -170,7 +171,11 @@ Solte o mouse. Tab avança, Shift+Tab volta, Enter ou Espaço aperta. O controle
 ## Parte 2: com os agentes de verdade
 
 Antes, tenha o Claude Code e o Gemini (`agy`) instalados e com login. Esta parte usa a pasta `botbullpen-teste`, ao lado
-da pasta do BotBullpen. Não use um projeto importante.
+da pasta do BotBullpen. Não use um projeto importante. Se ela ainda não existe, crie:
+
+```powershell
+git init ..\botbullpen-teste
+```
 
 ### 11. Abrir e conferir
 
@@ -205,8 +210,9 @@ Se nenhum pedido aparecer em 12.3, as suas configurações do Claude já liberam
 
 ### 13. Casos ruins
 
-- [ ] **13.1** Desligue a internet, clique em "Conferir de novo" e tente uma execução. → A janela continua respondendo, e a
-  execução termina com um motivo que dá para entender. Ligue a internet de novo.
+- [ ] **13.1** Clique na engrenagem e em "Ver a conferência". Desligue a internet, clique em "Conferir de novo" e tente uma
+  execução. → A janela continua respondendo, e a execução termina com um motivo que dá para entender. Ligue a internet de
+  novo.
 - [ ] **13.2** Feche o programa. Guarde uma cópia das suas configurações e estrague o arquivo, com os dois comandos
   abaixo. Abra o programa. → Um aviso diz que o arquivo estava estragado, que tudo voltou ao padrão e onde está o antigo.
 
@@ -231,27 +237,29 @@ Se nenhum pedido aparecer em 12.3, as suas configurações do Claude já liberam
 
 ### 26/12/2026: Parte 1, feita pelo Claude
 
-No Windows 11, com a tela em 100 %, na compilação final (`--release`). O mouse e o teclado foram simulados, com mensagens
-enviadas só para a janela da demonstração. "Passou" quer dizer que o resultado foi visto na janela.
+No Windows 11, com a tela em 100 %. O mouse e o teclado foram simulados, com mensagens enviadas só para a janela da
+demonstração. "Passou" quer dizer que o resultado foi visto na janela.
+
+Foram duas compilações da demonstração, com `--release`: a do commit `d84f613`, nos passos 2.1, 2.2, 2.6 e 3.1 a 3.4, e a do
+`b0f1cf8`, nos outros. Entre os dois commits só mudou um teste. O que veio depois do `b0f1cf8` não foi visto aqui.
 
 | Passos | Resultado | Observação |
 |---|---|---|
 | 1.1 a 1.4 | Passou | |
-| 2.1 a 2.6 | Passou | A pasta foi escolhida na janela de verdade do Windows |
+| 2.1 a 2.6 | Passou | |
 | 3.1 a 3.8 | Passou | |
 | 4.1 e 4.2 | Passou | |
 | 5.1 a 5.7 | Passou | Em 5.3 e 5.4, os arquivos da pasta também foram conferidos |
 | 6.1 a 6.3 | Passou | |
 | 6.4 | Não feito à mão | Trocaria o que você tinha copiado. O teste automático `copy_gives_the_whole_tab_as_it_is_kept` confere o texto |
 | 6.5 | Não feito nesta data | Abriu a pasta certa com um clique de verdade em uma etapa anterior |
-| 6.6 a 6.10 | Passou | |
+| 6.6 a 6.11 | Passou | 2.3 a 2.5 e 6.9 a 6.11 foram feitos de novo, na ordem e na mesma janela |
 | 7.1 a 7.3 | Passou | |
 | 8.1 a 8.5 | Passou | Execução inteira em 1024x640, nos dois temas |
 | 8.6 | Não feito | A escala do Windows não foi mudada. No lugar, uma cópia temporária da demonstração teve a escala 1,5 forçada na própria janela, e 5.3 e 6.1 passaram. Falta fazer com o Windows em 150 % |
 | 8.7 | Não feito | O tema do Windows não foi mudado |
 | 9.1 a 9.4 | Passou | Em 1024x640, com o maior zoom |
-| 10.1 | Passou | A pasta foi renomeada, não apagada |
-| 10.2 | Passou | |
+| 10.1 | Passou | |
 
 Também com a janela da demonstração, fora dos passos: um arquivo de configurações preso por outro programa, um estragado e
 um de versão mais nova, com a janela aberta. A janela avisou do primeiro e do último. O estragado foi guardado com outro
@@ -264,7 +272,7 @@ clique duplo.
 ### 26/12/2026: passos novos da Parte 1, feitos pelo Claude
 
 Depois da tabela acima, a janela passou a abrir maximizada, ganhou a tela cheia e outros jeitos de fechar o painel. Entraram os
-passos 1.5, 3.9 a 3.13 e 6.11, e o 1.1 mudou. Mesmo computador e mesmo jeito de testar: 100 %, `--release`, mensagens só para a
+passos 1.5, 3.9 a 3.13 e 6.12, e o 1.1 mudou. Mesmo computador e mesmo jeito de testar: 100 %, `--release`, mensagens só para a
 janela da demonstração. Os outros passos não foram repetidos por inteiro.
 
 | Passos | Resultado | Observação |
@@ -273,11 +281,11 @@ janela da demonstração. Os outros passos não foram repetidos por inteiro.
 | 1.4 e 1.5 | Passou | Restaurada, tem 1280x800 por dentro. Minimizada e aberta de novo, volta maximizada. Os botões foram trocados por ordens do Windows com o mesmo efeito |
 | 3.9 | Passou | Também abrindo já em tela cheia (`--full-screen`) e ligando com a janela pequena: ao desligar, fica maximizada |
 | 3.10 a 3.13 | Passou | Também com o painel ampliado, um menu e uma pergunta abertos |
-| 6.11 | Passou | Nenhum arquivo da pasta mudou. A janela estava sem o foco do Windows, então "Permitir" ficou apagado o tempo todo |
+| 6.12 | Passou | Nenhum arquivo da pasta mudou. A janela estava sem o foco do Windows, então "Permitir" ficou apagado o tempo todo |
 
 Não deu para ver na janela: permitir com um clique depois de fechar e abrir o painel, porque a janela não recebeu o foco. Os
 testes `closing_never_answers_a_request_and_a_click_brings_it_back` e `after_closing_the_end_of_the_request_has_to_be_seen_again`
-conferem isso. Confira você mesmo no passo 6.11: abra o painel de novo e clique em "Permitir".
+conferem isso. Confira você mesmo no passo 6.12: abra o painel de novo e clique em "Permitir".
 
 ### Parte 2
 
