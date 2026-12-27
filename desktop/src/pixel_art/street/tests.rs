@@ -772,6 +772,18 @@ fn nothing_stands_between_the_door_and_the_street() {
     }
 }
 
+#[test]
+fn the_light_on_the_ground_has_the_color_of_the_style_of_the_office() {
+    let light = Picture::Street(StreetPicture(Kind::LightOfTheOffice(
+        LightOfTheOffice::Side(Direction::SouthEast),
+    )));
+    let looks: HashSet<_> = OfficeStyle::ALL
+        .into_iter()
+        .map(|style| light.paint(style).unwrap().rgba)
+        .collect();
+    assert_eq!(looks.len(), OfficeStyle::ALL.len());
+}
+
 /// Every look that is drawn is there for somebody to see it.
 #[test]
 fn every_car_every_dog_and_every_neighbour_passes() {
