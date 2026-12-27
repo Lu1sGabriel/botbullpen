@@ -9,7 +9,8 @@ use super::people::height_of_head;
 use super::picture::{PartOfThePerson, Picture, Thing};
 use super::shell::{Carpet, FOUNDATION_HEIGHT, Ground, LONGEST_PART, RoomLook};
 use super::sky_view::{
-    SKY_WIDTH, SKYLINE_WIDTH, STARS_SIZE, SkyColors, place_of_cloud, place_of_light,
+    SKY_WIDTH, SKYLINE_WIDTH, STARS_SIZE, SkyColors, opacity_of_light, place_of_cloud,
+    place_of_light,
 };
 use super::{TILE_HEIGHT, TILE_WIDTH};
 use crate::office_life::{
@@ -32,8 +33,8 @@ pub struct PlacedPicture {
 
 const FULL_LIGHT: [f32; 3] = [1.0; 3];
 
-/// Everything behind the office, for a sky of that size in pixels of the art. The positions are from its upper left
-/// corner. It never moves with the office.
+/// The sky, for one of that size in pixels of the art: its lower edge is the line where the ground starts. The positions
+/// are from its upper left corner.
 #[must_use]
 pub fn sky_pictures(sky: &Sky, (width, height): (u32, u32)) -> Vec<PlacedPicture> {
     let colors = SkyColors::of(sky);
@@ -61,7 +62,10 @@ pub fn sky_pictures(sky: &Sky, (width, height): (u32, u32)) -> Vec<PlacedPicture
         SkyLight::Sun => Picture::Sun,
         SkyLight::Moon => Picture::Moon,
     };
-    place(light, place_of_light(sky.light_at, width, height), 1.0);
+    let opacity = opacity_of_light(sky.light_at);
+    if opacity > 0.0 {
+        place(light, place_of_light(sky.light_at, width, height), opacity);
+    }
     for (number, at) in sky.clouds.into_iter().enumerate() {
         let picture = Picture::Cloud { number, colors };
         place(picture, place_of_cloud(at, width, height), 1.0);

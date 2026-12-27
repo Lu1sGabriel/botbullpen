@@ -124,7 +124,7 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - A ampliação é a maior com que o escritório inteiro cabe, e nunca menos de 2 pontos por pixel: menos que isso, os textos
   não cabem nas placas. Ela depende só do espaço e da equipe (`height_at_rest`), nunca do que acontece na execução: os
   pixels não podem mudar de tamanho na frente do usuário. O que não cabe rola: roda, arrastar, barras, setas (sem foco em nada) e Tab.
-- As placas ficam acima das paredes do fundo, onde só há céu, cada uma na própria coluna da tela. As colunas não se tocam:
+- As placas ficam acima das paredes do fundo, onde só há céu e, longe, a rua, cada uma na própria coluna da tela. As colunas não se tocam:
   por isso nenhuma placa cobre outra, um rosto ou um balão, seja qual for a altura dela. Um texto novo na placa aumenta a
   altura, e é cortado na largura.
 - Um balão com palavras fica na coluna de quem fala (na entrega, na de quem recebe), acima da cabeça e do balão de
@@ -144,7 +144,10 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - Quem passa a precisar do usuário, ou então quem está aberto no painel, é trazido para a vista uma vez, e de novo se a
   largura mudar. A altura não conta: um aviso que aparece não pode puxar a vista. Quem acabou de entrar na
   equipe também, para o usuário ver a sala ser montada. Depois disso a vista é do usuário.
-- O céu enche o espaço e não rola. As barras são opacas: o que sobra do escritório passa por trás delas.
+- O céu vai do topo do que rola até a linha do chão, e a rua enche o resto. Os dois rolam com o escritório. Abaixo dele sobra
+  um pedaço de calçada e de rua (`STREET_BELOW`), que conta na ampliação; quando o escritório rola, a rua inteira.
+- O que não aparece da rua sai da memória (`forget_what_is_over`).
+- As barras são opacas: o que sobra do escritório passa por trás delas.
 - Não use `Sprite` na cena: no Bevy 0.20 ele põe cada imagem no lugar de outra com o DirectX 12, que é o que um computador
   sem Vulkan usa ([bevy#26509](https://github.com/bevyengine/bevy/issues/26509)). O `Mesh2d` com `ColorMaterial` sai certo
   nos dois. Um teste impede a volta.
@@ -152,13 +155,15 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   sem copiar para um `let`. Outra função recebe o índice como parâmetro, nunca a struct inteira para lê-lo lá dentro: isso
   também sai errado no DirectX 12 ([wgpu#4564](https://github.com/gfx-rs/wgpu/issues/4564)).
 - Imagens iguais usam o mesmo material. Com um material para cada quadrado, a janela gasta cerca de 100 MB a mais no
-  DirectX 12.
+  DirectX 12. Ele fica guardado junto com a imagem, até ela aparecer com outra cor: o próximo passo de quem anda já tem o seu.
 - O Bevy escolhe o Vulkan sozinho quando os dois existem, então quem desenvolve não vê um defeito do DirectX 12. Mudou o
   Bevy, o wgpu ou o desenho da cena, faça o passo 8.8 do roteiro (`docs/testes/interface-roteiro.md`): nenhum teste
   automático desenha na placa.
-- Uma imagem nova tem de entrar antes de `AssetEventSystems`, ou só aparece no quadro seguinte, que pode demorar segundos.
-- A imagem fica pronta antes do material (`ImagesBeforeMaterials`). O Bevy não garante isso, e um material que vem antes
-  espera o quadro seguinte: a peça some até lá. Outro tipo de material na cena precisa da mesma ordem.
+- O que é novo na cena tem de aparecer no mesmo quadro: o seguinte pode demorar segundos. São três ordens, e o Bevy não garante
+  nenhuma: `show_pictures` antes de `AssetEventSystems` (a imagem), antes de
+  `mark_2d_meshes_as_changed_if_their_materials_changed` (o material de um quadrado que já existe), e a imagem pronta na placa
+  antes do material (`ImagesBeforeMaterials`; um teste pede a ordem errada, e o Bevy tem de recusar). Trocou o tipo do
+  material, troque nos três.
 - A cena só mostra. O cartão de um pedido de permissão nunca depende dela, e nada se mexe em volta dele.
 
 ### Cara de jogo
@@ -193,8 +198,8 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 ### Quadros
 - A janela só desenha quando algo acontece. Quem muda o estado depois do desenho pede outro quadro
   (`RequestRedraw`). O cursor de texto não pisca, porque manteria a janela desenhando.
-- O que se mexe sozinho no escritório é a exceção, e só no ritmo que `Scene::next_frame` pede: a cada quadro
-  `living_office` marca o `frame_alarm`, que chama o mesmo `Wake` das execuções. Minimizada, o pedido é `None`, e nada
+- O que se mexe sozinho no escritório e na rua é a exceção, e só no ritmo que `Scene::next_frame` e
+  `StreetScene::next_frame` pedem: a cada quadro `living_office` marca o `frame_alarm`, que chama o mesmo `Wake` das execuções. Minimizada, o pedido é `None`, e nada
   acorda a janela. A volta de minimizada já é um evento da janela, e desenha um quadro com a hora nova.
 - O padrão do Bevy é para um jogo grande, e `render_settings.rs` o troca. Medido em 26/12/2026, na demonstração parada, em
   1280x800, com uma RTX 4060 Ti e 28 processadores:

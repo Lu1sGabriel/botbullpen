@@ -22,6 +22,9 @@ resposta (`Scene`) diz tudo o que desenhar, em casas da grade, e quando o próxi
 - `ordinary_words.rs`: quais palavras podem aparecer em um balão, e o nome do usuário, que nunca aparece (`UserNames`).
 - `scene.rs`: o que é entregue a quem desenha.
 - `sky.rs`: o céu, só a partir da hora do dia.
+- `street_plan.rs`: a planta da rua, só a partir do contorno do prédio (`building_outline`): lotes, ruas, faixas e calçadas,
+  em passos (16 por casa da grade).
+- `street_life.rs`: `StreetLife`, quem passa na rua e quando. É só decoração, e não conhece papel, execução nem pedido.
 - `rhythm.rs`: todas as velocidades, durações e horas, como constantes.
 - `tests/`: um arquivo por assunto. `long_sequences.rs` roda milhares de sequências que sempre se repetem iguais.
 
@@ -92,4 +95,8 @@ Para testar sem janela o que o usuário vê se mexer, e para a cena nunca contar
   mesa, como no `OfficeState`.
 - Pose, direção ou objeto novo pede imagem nova. `Pose::ALL`, `frames` e `directions` são a lista, e um teste confere que
   toda ela é usada. Quem pergunta se alguém está a caminho usa `Pose::is_walking`, que obriga a pose nova a responder.
-- `next_frame` nunca é menor que `FRAME` (12 por segundo). Animação de quem pode ficar horas igual usa `REST_BEAT`.
+- Na rua passa um veículo por vez, e uma pessoa por vez a pé, em horas alternadas: ninguém está na faixa quando um carro
+  chega. Onde cada um está depende só do relógio e da planta. O número que escolhe a aparência conta só as passagens do
+  mesmo tipo (`Traffic::look`): com o de todas, alguns nunca passariam.
+- A rua só pede quadros enquanto alguém aparece na janela. Com menos movimento ou minimizada, ninguém passa.
+- `Scene::next_frame` nunca é menor que `FRAME` (12 por segundo). Animação de quem pode ficar horas igual usa `REST_BEAT`.

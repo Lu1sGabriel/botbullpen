@@ -22,6 +22,8 @@ mod ordinary_words;
 mod rhythm;
 mod scene;
 mod sky;
+mod street_life;
+mod street_plan;
 #[cfg(test)]
 mod tests;
 mod words;
@@ -41,6 +43,13 @@ pub use look::Pose;
 pub use rhythm::{FRAME, REST_BEAT};
 pub use scene::{Balloon, Character, Door, Entrance, Room, Scene, Spoken, Station};
 pub use sky::{Sky, SkyLight, SkyPhase, SkyPoint};
+pub use street_life::{
+    Passer, PasserKind, Street, StreetLife, StreetMoment, StreetScene, ViewOfTheStreet,
+};
+pub use street_plan::{
+    Block, BuildingOutline, CENTRE_LINE, CROSSING, GUTTER, HORIZON, LANE, Plot, ROAD, SIDEWALK,
+    StreetArea, StreetPlan, Tenant, WALKWAY, Way, building_outline,
+};
 pub use words::Words;
 
 use self::activity::Activity;

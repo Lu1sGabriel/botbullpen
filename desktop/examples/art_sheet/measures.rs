@@ -5,13 +5,16 @@ use std::hint::black_box;
 use std::time::Instant;
 
 use botbullpen::orchestration::Role;
-use botbullpen_desktop::office_life::{Balloon, OfficeFacts, Pose, Scene, Situation, Sky};
+use botbullpen_desktop::office_life::{
+    Balloon, OfficeFacts, Pose, Scene, Situation, Sky, ViewOfTheStreet,
+};
 use botbullpen_desktop::office_style::OfficeStyle;
 use botbullpen_desktop::pixel_art::{
-    PartOfThePerson, Picture, PixelImage, SkyColors, office_pictures,
+    PartOfThePerson, Picture, PixelImage, SkyColors, StreetComposer, office_pictures,
 };
 use jiff::civil::{Time, time};
 
+use crate::scene_painter::quiet_street_of;
 use crate::scenes::scene_of;
 
 const TIMES: u32 = 20;
@@ -42,6 +45,7 @@ pub fn print() {
     measure("the sky of one hour", &sky, OfficeStyle::default());
     for (implementers, reviewers) in [(1, 1), (3, 3), (5, 4)] {
         order(implementers, reviewers);
+        street(implementers, reviewers);
     }
 }
 
@@ -74,6 +78,48 @@ fn order(implementers: usize, reviewers: usize) {
     }
     let milliseconds = start.elapsed().as_secs_f64() * 1000.0 / f64::from(TIMES);
     println!("the list for 1+{implementers}+{reviewers}: {count} pictures, {milliseconds:.3} ms");
+}
+
+/// What a frame pays when the building changes: who stands where is found again, and the ground is painted again.
+fn street(implementers: usize, reviewers: usize) {
+    /// Of a window of 1920x1080 with two pixels for each one of the art.
+    const VIEW: ViewOfTheStreet = ViewOfTheStreet {
+        left: -480,
+        top: -120,
+        right: 480,
+        bottom: 420,
+    };
+    let scene = scene_with(implementers, reviewers, Situation::Working, NOON);
+    let street = quiet_street_of(&scene);
+    let average = |work: &dyn Fn()| {
+        let start = Instant::now();
+        for _ in 0..TIMES {
+            work();
+        }
+        start.elapsed().as_secs_f64() * 1000.0 / f64::from(TIMES)
+    };
+    let list = || StreetComposer::default().pictures(&street, &scene.sky, VIEW);
+    let pictures = list();
+    let of_the_building = average(&|| {
+        black_box(list());
+    });
+    // Each one of them once, as the window does.
+    let ground: HashSet<Picture> = pictures
+        .behind_the_office
+        .iter()
+        .map(|placed| placed.picture)
+        .filter(|picture| matches!(picture, Picture::Street(street) if street.is_ground()))
+        .collect();
+    let of_the_ground = average(&|| {
+        for picture in &ground {
+            black_box(picture.paint(OfficeStyle::default()));
+        }
+    });
+    println!(
+        "the street of a new building, 1+{implementers}+{reviewers}: {of_the_building:.2} ms for the places, \
+         {of_the_ground:.2} ms for {} pieces of the ground",
+        ground.len()
+    );
 }
 
 fn of_people(implementers: usize, reviewers: usize) -> HashSet<Picture> {

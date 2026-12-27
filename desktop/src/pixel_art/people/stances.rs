@@ -36,6 +36,8 @@ pub(super) enum Legs {
     OnFoot([Point; 2]),
     /// How far before the middle of the chair the near foot and the far one are.
     Seated { feet: [i32; 2] },
+    /// On the pedals, which move them: who draws the bicycle draws them too.
+    OnThePedals,
 }
 
 /// What is in the hands, with the place of its upper left corner.
