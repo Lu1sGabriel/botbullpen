@@ -704,6 +704,43 @@ mod tests {
         }
     }
 
+    /// The same colors as in the panel, so nobody takes the words of an agent for the ones of the program.
+    #[test]
+    fn the_words_of_an_agent_have_their_own_colors() {
+        let mut office = SpeakingOffice::new(1, 1, SPACES[1], 1.0);
+        let (outside, panel) = (office.screen.tokens.outside, office.screen.tokens.panel);
+        let outside_edge = office.screen.tokens.outside_edge;
+        office.everybody_says(LONG);
+        let drawn = office.draw();
+        assert_eq!(drawn.color_behind("Vou trocar"), Some(outside));
+        let place = drawn.place_of("Vou trocar").unwrap();
+        let has_the_edge = drawn
+            .fills
+            .iter()
+            .any(|(area, color)| *color == outside_edge && area.contains_rect(place));
+        assert!(has_the_edge);
+
+        for (summary, agent, program) in [
+            ("src/login.rs", Some("login.rs"), "Lendo"),
+            ("", None, "Lendo um arquivo"),
+        ] {
+            office.now += Duration::from_secs(10);
+            office.receive(
+                Role::Orchestrator,
+                AgentEvent::ToolUse {
+                    name: "Read".to_owned(),
+                    summary: summary.to_owned(),
+                },
+            );
+            office.draw();
+            let drawn = office.after(200);
+            assert_eq!(drawn.color_behind(program), Some(panel));
+            if let Some(agent) = agent {
+                assert_eq!(drawn.color_behind(agent), Some(outside));
+            }
+        }
+    }
+
     /// The message has it for who listens, and a balloon is not a button.
     #[test]
     fn a_screen_reader_and_the_mouse_do_not_find_them() {

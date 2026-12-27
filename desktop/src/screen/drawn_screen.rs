@@ -2,8 +2,8 @@
 
 use bevy_egui::egui::accesskit::{Node, NodeId};
 use bevy_egui::egui::{
-    Context, Event, FullOutput, Key, Memory, Modifiers, Order, OutputCommand, PointerButton, Pos2,
-    RawInput, Rect, Shape, Ui, Vec2, ViewportId,
+    Color32, Context, Event, FullOutput, Key, Memory, Modifiers, Order, OutputCommand,
+    PointerButton, Pos2, RawInput, Rect, Shape, Ui, Vec2, ViewportId,
 };
 
 use super::theme::{ActualTheme, Tokens, fonts, tokens};
@@ -29,6 +29,8 @@ pub(super) struct Drawn {
     pub(super) cut_texts: Vec<(String, Rect)>,
     /// Each rectangle, such as a button or a panel.
     pub(super) boxes: Vec<Rect>,
+    /// Each filled piece of them, from the back to the front.
+    pub(super) fills: Vec<(Rect, Color32)>,
     /// Everything that an accessibility tool finds, by its name, or by its words when it is only text.
     pub(super) nodes: Vec<(String, NodeId, Node)>,
     /// What this frame put in the clipboard.
@@ -149,6 +151,19 @@ impl Drawn {
     }
 
     fn add(&mut self, shape: &Shape, visible: Rect) {
+        self.add_fills(shape);
+        self.add_shape(shape, visible);
+    }
+
+    fn add_fills(&mut self, shape: &Shape) {
+        match shape {
+            Shape::Vec(shapes) => shapes.iter().for_each(|shape| self.add_fills(shape)),
+            Shape::Rect(rect) => self.fills.push((rect.rect, rect.fill)),
+            _ => {}
+        }
+    }
+
+    fn add_shape(&mut self, shape: &Shape, visible: Rect) {
         match shape {
             // A frame or a button of ours, which is made of several.
             Shape::Vec(shapes) if shapes.iter().all(|shape| matches!(shape, Shape::Rect(_))) => {
@@ -164,7 +179,7 @@ impl Drawn {
             }
             Shape::Vec(shapes) => {
                 for shape in shapes {
-                    self.add(shape, visible);
+                    self.add_shape(shape, visible);
                 }
             }
             // Who paints its own words gives none to the button.
@@ -194,6 +209,15 @@ impl Drawn {
     pub(super) fn whole_place_of(&self, words: &str) -> Option<Rect> {
         let found = self.cut_texts.iter().find(|(text, _)| text.contains(words));
         found.map(|(_, area)| *area).or(self.place_of(words))
+    }
+
+    /// The color right behind the first text with these words.
+    pub(super) fn color_behind(&self, words: &str) -> Option<Color32> {
+        let place = self.place_of(words)?;
+        let mut from_the_front = self.fills.iter().rev();
+        from_the_front
+            .find(|(area, _)| area.contains_rect(place))
+            .map(|(_, color)| *color)
     }
 
     /// Where the first text with these words is.
