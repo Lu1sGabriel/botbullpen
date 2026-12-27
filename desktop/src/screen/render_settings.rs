@@ -8,6 +8,9 @@ use bevy::prelude::*;
 use bevy::render::RenderPlugin;
 use bevy::render::settings::{MemoryHints, RenderCreation, WgpuFeatures, WgpuSettings};
 
+/// wgpu takes nothing smaller.
+const SMALLEST_BLOCK: u64 = 4 * 1024 * 1024;
+
 pub(super) fn light_on_memory(plugins: PluginGroupBuilder) -> PluginGroupBuilder {
     plugins
         .set(RenderPlugin {
@@ -21,12 +24,21 @@ pub(super) fn light_on_memory(plugins: PluginGroupBuilder) -> PluginGroupBuilder
 
 fn graphics() -> WgpuSettings {
     WgpuSettings {
-        // The other choice reserves blocks of 128 MB before there is anything to put in them.
-        memory_hints: MemoryHints::MemoryUsage,
+        memory_hints: small_blocks_of_memory(),
         // By default Bevy turns on all that the card has, such as ray tracing, and the driver loads what each one needs.
         // The limits stay the ones of the card, so this never asks an old one for more than before.
         disabled_features: Some(WgpuFeatures::all()),
         ..default()
+    }
+}
+
+/// The blocks in which the card gives its memory. In `MemoryUsage`, the choice of wgpu for little memory, each new block has
+/// twice the size of the one before, up to 64 MB: coming back from minimized reserved a whole one for a texture of 8 MB.
+/// Here they never grow. What is larger than a block, as a texture of the whole window, has one of its own size, which goes
+/// away with it.
+fn small_blocks_of_memory() -> MemoryHints {
+    MemoryHints::Manual {
+        suballocated_device_memory_block_size: SMALLEST_BLOCK..SMALLEST_BLOCK,
     }
 }
 
@@ -45,9 +57,16 @@ mod tests {
 
     use super::*;
 
+    /// The first size is the one of the first block, and the last one is how far they grow.
     #[test]
-    fn the_graphics_card_reserves_little_memory() {
-        assert!(matches!(graphics().memory_hints, MemoryHints::MemoryUsage));
+    fn the_graphics_card_reserves_small_blocks_that_never_grow() {
+        let MemoryHints::Manual {
+            suballocated_device_memory_block_size: sizes,
+        } = graphics().memory_hints
+        else {
+            panic!("the blocks of wgpu grow up to 64 MB");
+        };
+        assert_eq!(sizes, SMALLEST_BLOCK..SMALLEST_BLOCK);
     }
 
     #[test]

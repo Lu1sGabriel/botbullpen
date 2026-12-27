@@ -20,6 +20,8 @@ placas e todos os textos.
 - `frame_alarm.rs`: o despertador: uma thread que dorme até a hora do próximo quadro e acorda a janela uma vez. A hora é a
   primeira entre a da cena e a de "Permitir" poder ser liberado (`set_the_alarm`).
 - `frames_until_drawn.rs`: pede outro quadro enquanto a placa de vídeo ainda não consegue desenhar tudo.
+- `minimized_window.rs`: solta as imagens da janela enquanto ela está minimizada.
+- `renderer_without_a_window.rs`: só para testes: o desenho de verdade do Bevy em uma imagem, sem janela.
 - `office_people.rs`: quem está no escritório e o que se mostra de cada um (`people`), e a área que recebe o clique, o
   teclado, a dica e o leitor de tela (`person_area`). Diz também o que um clique em alguém ou em ninguém faz com o painel
   (`click_on_person`, `click_on_nobody`). Não sabe como o escritório é desenhado.
@@ -168,6 +170,8 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - O Bevy escolhe o Vulkan sozinho quando os dois existem, então quem desenvolve não vê um defeito do DirectX 12. Mudou o
   Bevy, o wgpu ou o desenho da cena, faça o passo 8.8 do roteiro (`docs/testes/interface-roteiro.md`): nenhum teste
   automático desenha na placa.
+- Um teste que precisa do desenho de verdade usa `renderer_without_a_window`, que deixa abrir um dispositivo de vídeo por vez.
+  Com dois ao mesmo tempo, o programa de testes às vezes caía dentro do driver. O programa de verdade só abre um.
 - O que é novo na cena tem de aparecer no mesmo quadro: o seguinte pode demorar segundos. São três ordens, e o Bevy não garante
   nenhuma: `show_pictures` antes de `AssetEventSystems` (a imagem), antes de
   `mark_2d_meshes_as_changed_if_their_materials_changed` (o material de um quadrado que já existe), e a imagem pronta na placa
@@ -229,6 +233,18 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   - Um recurso novo do Bevy ou do egui que dependa da placa precisa sair de `disabled_features`. Antes, meça a RAM.
   - Em 2560x1400 a RAM ocupada é 195 MB, e a reservada, 272 MB. Depois de aumentar e diminuir a janela, a reservada fica em
     cerca de 309 MB, sem crescer para sempre. A janela do programa abre maximizada, e esse caminho não foi medido.
+  - Essa tabela é de antes dos blocos pequenos. O wgpu pede a memória da placa em blocos, e no `MemoryUsage` cada bloco novo
+    tem o dobro do anterior, até 64 MB. Voltar de minimizada reservava um inteiro para uma textura de 8 MB. Com blocos de 4 MB,
+    que é o mínimo do wgpu, isso não acontece. Uma textura maior que o bloco tem um só dela, que é devolvido com ela.
+  - O custo dos blocos pequenos é só enquanto a janela muda de tamanho: a mediana de um quadro sobe de 0,7 a 2,4 ms, porque as
+    texturas da tela são pedidas de novo à placa. Blocos fixos de 16 MB não têm esse custo, mas guardam cerca de 30 MB a mais
+    depois disso.
+  - A memória reservada ainda sobe com o uso, em degraus que não vêm desses blocos: até cerca de 25 MB com muitos quadros
+    seguidos. Em até 60 minutos a subida quase parou. Um dia inteiro não foi medido.
+- Minimizada, a janela tem tamanho zero, e o Bevy 0.20 deixa presas a imagem da janela e as texturas da tela inteira. No
+  DirectX 12 isso fechava o programa quando a janela voltava ([bevy#23399](https://github.com/bevyengine/bevy/issues/23399)).
+  `minimized_window` as solta antes de `create_surfaces`. Quando o Bevy tiver a correção
+  ([bevy#27230](https://github.com/bevyengine/bevy/pull/27230)), tire o arquivo e faça o passo 1.5 do roteiro no DirectX 12.
 
 - O `WinitSettings` fica fixo em `reactive_low_power(60 s)`. Mudar a espera a cada quadro faria o winit desenhar um quadro a
   mais por mudança, e o padrão de aplicativo desenha a cada 5 s e a cada movimento do mouse fora da janela.
