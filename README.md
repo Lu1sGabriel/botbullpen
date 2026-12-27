@@ -113,7 +113,7 @@ O que ela mostra e faz:
   tela cheia, o caminho do `claude`, do `agy` e do `codex`, e os conectores.
 
 O teclado faz tudo, menos permitir: Tab, Shift+Tab, Enter e Espaço. Esc fecha o painel ao lado. Ctrl e `+`,
-`-` ou `0` mudam o zoom.
+`-` ou `0` mudam o zoom. Em um monitor grande, as letras já começam maiores.
 
 ### Corrigir um trabalho reprovado
 

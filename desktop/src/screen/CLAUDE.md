@@ -65,7 +65,8 @@ placas e todos os textos.
 - `permission_card.rs`: o pedido de permissão. `request_rows.rs` diz onde cada linha dele quebra, uma vez por largura.
 - `mouse_clicks_on_allow.rs`: o que o mouse fez com "Permitir", e contra qual cartão isso é julgado. É a única entrada que
   pode permitir algo.
-- `zoom_that_fits_the_window.rs`: o zoom da janela toda com Ctrl e `+`, `-` ou `0`, com o limite do tamanho da janela.
+- `zoom_that_fits_the_window.rs`: o zoom da janela toda. Uma janela grande já tem letras maiores (125% ao maximizar em um monitor de
+  2560x1440), até o usuário escolher outro com Ctrl e `+` ou `-`; Ctrl e `0` volta ao da janela. O tamanho da janela é o limite.
 - `mouse_after_zoom.rs`: corrige o lugar do mouse parado quando o zoom ou a escala do monitor muda.
 - `scroll_keys.rs`: a rolagem pelo teclado, que o egui não tem.
 - `dialogs.rs`: o aviso da primeira execução, o fechamento durante uma execução, a troca de projeto com trabalho reprovado e
