@@ -1,6 +1,9 @@
 //! The look of an old game for everything around the office: thick straight lines, a step instead of a round corner, and
 //! buttons that sink.
 
+use std::array;
+
+use bevy_egui::egui::emath::GuiRounding;
 use bevy_egui::egui::text::{LayoutJob, TextFormat};
 use bevy_egui::egui::{
     Align, Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, Response, Sense, Shape, Ui,
@@ -11,8 +14,16 @@ use super::theme::{ButtonColors, SMALL_TEXT_SIZE, TEXT_SIZE, Tokens};
 
 /// How thick each line is, in points.
 const LINE: f32 = 2.0;
-/// The thickness of a frame, on each side.
+/// The thickness of a frame, on each side. Where a point has a part of a pixel, the frame is two of [`line_of`], which may be
+/// a little more.
 pub(super) const FRAME_WIDTH: f32 = 2.0 * LINE;
+
+/// Half of the width of each step of a tail with everything, in lines.
+const STEPS_OF_A_TAIL: [f32; 4] = [4.0, 3.0, 2.0, 1.0];
+/// The shortest tail, in lines: each step is as high as a line.
+pub(super) const SHORTEST_TAIL: f32 = 4.0;
+/// How wide a frame with a tail is at least, in lines, for the tail to be between its corners.
+pub(super) const LEAST_WIDTH_WITH_A_TAIL: f32 = 2.0 * (2.0 + STEPS_OF_A_TAIL[0]);
 
 /// The colors of a frame, from the outside to the inside.
 #[derive(Debug, Clone, Copy)]
@@ -39,21 +50,25 @@ pub(super) fn tail_of_a_frame(
     point: Pos2,
     colors: FrameColors,
 ) -> Shape {
-    /// Half of the width of each step with everything, in lines.
-    const STEPS: [f32; 4] = [4.0, 3.0, 2.0, 1.0];
+    /// What each step gets of a tail that is longer than the shortest one: most of it is thin.
+    const SHARES: [f32; 4] = [0.1, 0.2, 0.3, 0.4];
     let line = line_of(painter);
-    let farthest = 2.0 * line + STEPS[0] * line;
+    let pixels_per_point = painter.pixels_per_point();
+    let farthest = LEAST_WIDTH_WITH_A_TAIL / 2.0 * line;
+    // Not with `clamp`, which panics in a frame that is narrower than the tail.
     let x = point
         .x
-        .clamp(area.left() + farthest, area.right() - farthest);
-    // Longer steps when the point is farther.
-    let height = ((point.y - area.bottom()) / 4.0).max(line);
+        .min(area.right() - farthest)
+        .max(area.left() + farthest)
+        .round_to_pixels(pixels_per_point);
+    let longer = (point.y - area.bottom() - SHORTEST_TAIL * line).max(0.0);
+    let heights = SHARES.map(|share| (line + share * longer).round_to_pixels(pixels_per_point));
     let layer = |lines_around: f32, color| {
         let mut top = area.bottom() - lines_around.max(1.0) * line;
         let mut bottom = area.bottom();
-        STEPS.map(|step| {
-            bottom += height;
-            let half = (step - lines_around).max(0.0) * line;
+        array::from_fn::<_, 4, _>(|step| {
+            bottom += heights[step];
+            let half = (STEPS_OF_A_TAIL[step] - lines_around).max(0.0) * line;
             let row = Rect::from_x_y_ranges(x - half..=x + half, top..=bottom);
             top = bottom;
             filled(row, color)
@@ -115,7 +130,7 @@ pub(super) fn border_of_a_bar(painter: &Painter, bar: Rect, side: Align, tokens:
 }
 
 /// The same number of pixels of the monitor everywhere, or the steps would have different sizes.
-fn line_of(painter: &Painter) -> f32 {
+pub(super) fn line_of(painter: &Painter) -> f32 {
     let pixels_per_point = painter.pixels_per_point();
     (LINE * pixels_per_point).round().max(1.0) / pixels_per_point
 }
@@ -323,10 +338,49 @@ impl Widget for PixelButton<'_> {
 
 #[cfg(test)]
 mod tests {
-    use bevy_egui::egui::Key;
+    use bevy_egui::egui::{Key, pos2};
 
     use super::*;
     use crate::screen::drawn_screen::DrawnScreen;
+
+    /// Also of a frame that is too narrow for it, and with the point far to a side: it stays inside, and it never gets
+    /// wider on the way to the point.
+    #[test]
+    fn the_tail_of_a_frame_fits_at_every_scale() {
+        let mut screen = DrawnScreen::new();
+        for scale in [0.2, 1.0, 1.25, 1.3, 1.5, 1.75, 2.0, 2.25, 2.5, 3.0, 4.2] {
+            screen.scale = scale;
+            for width in [1.0, 20.0, 26.0, 30.0, 140.0] {
+                for (x, height) in [(-900.0, 8.0), (0.3, 8.0), (13.0, 70.0), (900.0, -5.0)] {
+                    screen.frame(Vec::new(), |ui, tokens| {
+                        let colors = FrameColors {
+                            outline: tokens.outline,
+                            edge: tokens.edge,
+                            fill: tokens.panel,
+                        };
+                        let area = Rect::from_min_size(Pos2::ZERO, vec2(width, 30.0));
+                        let point = pos2(x, area.bottom() + height);
+                        let tail = tail_of_a_frame(ui.painter(), area, point, colors);
+                        let Shape::Vec(rows) = tail else {
+                            panic!("it has rows");
+                        };
+                        let rows: Vec<Rect> =
+                            rows.iter().map(Shape::visual_bounding_rect).collect();
+                        let of_the_outline = &rows[..4];
+                        for pair in of_the_outline.windows(2) {
+                            assert!(pair[0].width() > pair[1].width());
+                            assert!(pair[1].height() > 0.0);
+                        }
+                        let all = rows.iter().copied().fold(Rect::NOTHING, Rect::union);
+                        if width >= LEAST_WIDTH_WITH_A_TAIL * line_of(ui.painter()) {
+                            assert!(area.x_range().contains(all.left()), "{all} in {area}");
+                            assert!(area.x_range().contains(all.right()), "{all} in {area}");
+                        }
+                    });
+                }
+            }
+        }
+    }
 
     /// It is drawn by us, so what egui gives to every button has to be asked again.
     #[test]

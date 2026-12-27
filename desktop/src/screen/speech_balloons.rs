@@ -16,7 +16,9 @@ use botbullpen::orchestration::Role;
 
 use super::agent_text::drawable;
 use super::office_map::{OfficeMap, PixelSize};
-use super::pixel_frame::{FRAME_WIDTH, FrameColors, pixel_frame, tail_of_a_frame};
+use super::pixel_frame::{
+    FrameColors, LEAST_WIDTH_WITH_A_TAIL, SHORTEST_TAIL, line_of, pixel_frame, tail_of_a_frame,
+};
 use super::theme::Tokens;
 use crate::office_life::{Character, Scene, Spoken, Words};
 use crate::pixel_art::{height_of_head, place_on_the_screen};
@@ -28,11 +30,13 @@ const PADDING: Vec2 = vec2(5.0, 3.0);
 /// Around what the agent told, when there is a verb before it.
 const PADDING_OF_A_CHIP: Vec2 = vec2(3.0, 0.0);
 const SPACE_AFTER_THE_VERB: f32 = 4.0;
-const HEIGHT_OF_THE_TAIL: f32 = 8.0;
 /// Between the words of a messenger and the answer below them.
 const SPACE_OVER_THE_ANSWER: f32 = 2.0;
-/// While it appears or leaves.
-const SMALL: Vec2 = vec2(26.0, 18.0);
+/// While it appears or leaves, in lines of the frame.
+const SMALL: Vec2 = vec2(13.0, 9.0);
+const _: () = assert!(SMALL.x >= LEAST_WIDTH_WITH_A_TAIL);
+/// In pixels of the monitor. The width of a text has the error of a division, and that is not one more pixel.
+const ERROR_OF_A_WIDTH: f32 = 0.1;
 /// Between the point of a balloon and the hair, in pixels of the art.
 const SPACE_OVER_THE_HEAD: f32 = 1.0;
 /// The picture of a drawn balloon around its point, in pixels of the art.
@@ -82,9 +86,10 @@ fn balloons_with_a_place<'a>(
         .chain([map.add_implementer, map.add_reviewer])
         .chain(drawn.map(|character| area_of_a_drawn_one(character, map, pixel)))
         .collect();
+    let tail = SHORTEST_TAIL * line_of(ui.painter());
     let mut balloons = Vec::new();
     for spoken in &scene.spoken {
-        let place = Place::of(spoken, scene, map, pixel);
+        let place = Place::of(spoken, scene, map, pixel, tail);
         let balloon = place.and_then(|place| place.balloon(ui, spoken, &taken, tokens));
         if let Some(balloon) = balloon {
             taken.push(balloon.area);
@@ -104,7 +109,13 @@ struct Place {
 }
 
 impl Place {
-    fn of(spoken: &Spoken, scene: &Scene, map: &OfficeMap, pixel: PixelSize) -> Option<Self> {
+    fn of(
+        spoken: &Spoken,
+        scene: &Scene,
+        map: &OfficeMap,
+        pixel: PixelSize,
+        tail: f32,
+    ) -> Option<Self> {
         let character_of = |role: Role| scene.characters.iter().find(|one| one.role == role);
         let head = top_of_the_head(character_of(spoken.role)?, map, pixel);
         // The answer of the other one comes later, and the words do not move for it.
@@ -117,11 +128,14 @@ impl Place {
         Some(Self {
             column: map.place_of(spoken.beside.unwrap_or(spoken.role))?.column,
             head,
-            bottom: (head.y - HEIGHT_OF_THE_TAIL).min(answer),
+            bottom: (head.y - tail).min(answer),
         })
     }
 
-    /// With one row less where two do not fit.
+    /// With one row less where two do not fit, and `None` where not even one does.
+    ///
+    /// It is measured in pixels of the monitor, so that every line of the frame has the same thickness. A width that does
+    /// not fit is a reason not to show the balloon, and never an error.
     fn balloon<'a>(
         &self,
         ui: &Ui,
@@ -129,16 +143,26 @@ impl Place {
         taken: &[Rect],
         tokens: &Tokens,
     ) -> Option<SpeechBalloon<'a>> {
-        let around = Vec2::splat(FRAME_WIDTH) + PADDING;
-        let width = self.column.width() - 2.0 * around.x;
+        let pixels = ui.painter().pixels_per_point();
+        let around = around_the_words(ui);
+        let least = SMALL * line_of(ui.painter());
+        let left = (self.column.left() * pixels).ceil();
+        let right = (self.column.right() * pixels).floor();
+        let bottom = (self.bottom * pixels).floor();
+        // egui rounds the width that it is asked for to a point, and the place of the last letter to a pixel.
+        let rounding = 1.0 + 1.0 / pixels;
+        let width = (right - left) / pixels - 2.0 * around.x - rounding;
         let rows: &[usize] = if spoken.is_small { &[0] } else { &[2, 1] };
         rows.iter().find_map(|rows| {
             let layout = Layout::of(ui, &spoken.words, width, *rows, tokens);
-            let size = (layout.size + 2.0 * around).max(SMALL).ceil();
-            let left = (self.head.x - size.x / 2.0)
-                .clamp(self.column.left(), self.column.right() - size.x);
-            let corner = pos2(left, self.bottom - size.y);
-            let area = Rect::from_min_size(corner, size);
+            let size = (layout.size + 2.0 * around).max(least) * pixels;
+            let size = (size - Vec2::splat(ERROR_OF_A_WIDTH)).ceil();
+            if left + size.x > right {
+                return None;
+            }
+            let over_the_head = (self.head.x * pixels - size.x / 2.0).round();
+            let corner = pos2(over_the_head.min(right - size.x).max(left), bottom - size.y);
+            let area = Rect::from_min_size(corner, size) / pixels;
             let is_free = ui.clip_rect().contains_rect(area)
                 && !taken.iter().any(|other| other.intersects(area));
             is_free.then_some(SpeechBalloon {
@@ -149,6 +173,11 @@ impl Place {
             })
         })
     }
+}
+
+/// Between the end of a balloon and its words.
+fn around_the_words(ui: &Ui) -> Vec2 {
+    Vec2::splat(2.0 * line_of(ui.painter())) + PADDING
 }
 
 impl SpeechBalloon<'_> {
@@ -165,7 +194,7 @@ impl SpeechBalloon<'_> {
         let painter = ui.painter();
         painter.add(pixel_frame(painter, self.area, colors));
         painter.add(tail_of_a_frame(painter, self.area, self.head, colors));
-        let corner = self.area.min + Vec2::splat(FRAME_WIDTH) + PADDING;
+        let corner = self.area.min + around_the_words(ui);
         self.layout.paint(ui, corner, tokens);
     }
 }
@@ -205,59 +234,61 @@ struct Piece {
 impl Layout {
     /// Without rows it is empty.
     fn of(ui: &Ui, words: &Words, width: f32, rows: usize, tokens: &Tokens) -> Self {
-        if rows == 0 {
-            return Self {
+        let lay_out = |text, width, rows| few_rows(ui, text, width, rows, tokens.ink);
+        match words {
+            _ if rows == 0 => Self {
                 pieces: Vec::new(),
                 size: Vec2::ZERO,
-            };
-        }
-        let (action, what) = match words {
-            Words::Said(text) => {
-                let text = few_rows(ui, text.as_str(), width, rows, tokens.ink);
-                return Self {
-                    size: text.size(),
-                    pieces: vec![Piece {
-                        at: Vec2::ZERO,
-                        text,
-                        is_a_chip: false,
-                    }],
-                };
+            },
+            Words::Said(text) => Self::alone(lay_out(text.as_str(), width, rows)),
+            Words::Doing { action, what } if what.as_str().is_empty() => {
+                Self::alone(lay_out(action, width, rows))
             }
-            Words::Doing { action, what } => (*action, what.as_str()),
-        };
-        let verb = few_rows(ui, action, width, 1, tokens.ink);
-        let size_of_the_verb = verb.size();
-        let mut pieces = vec![Piece {
-            at: Vec2::ZERO,
-            text: verb,
-            is_a_chip: false,
-        }];
-        if what.is_empty() {
-            return Self {
-                pieces,
-                size: size_of_the_verb,
-            };
+            Words::Doing { action, what } => {
+                Self::with_a_chip(lay_out(action, width, 1), width, rows, |width| {
+                    lay_out(what.as_str(), width, 1)
+                })
+            }
         }
+    }
+
+    fn alone(text: Arc<Galley>) -> Self {
+        Self {
+            size: text.size(),
+            pieces: vec![Piece {
+                at: Vec2::ZERO,
+                text,
+                is_a_chip: false,
+            }],
+        }
+    }
+
+    /// The verb, and what the agent told beside it, or below it when it is long and there are two rows.
+    fn with_a_chip(
+        verb: Arc<Galley>,
+        width: f32,
+        rows: usize,
+        what_in: impl Fn(f32) -> Arc<Galley>,
+    ) -> Self {
+        let size_of_the_verb = verb.size();
         let beside = size_of_the_verb.x + SPACE_AFTER_THE_VERB;
-        let inside = |width: f32| width - 2.0 * PADDING_OF_A_CHIP.x;
-        let whole = few_rows(ui, what, inside(width), 1, tokens.ink);
+        let inside = |width: f32| (width - 2.0 * PADDING_OF_A_CHIP.x).max(0.0);
+        let whole = what_in(inside(width));
         let is_beside = rows == 1 || (!whole.elided && whole.size().x <= inside(width - beside));
         let (corner, text) = if is_beside {
-            let text = few_rows(ui, what, inside(width - beside), 1, tokens.ink);
-            (vec2(beside, 0.0), text)
+            (vec2(beside, 0.0), what_in(inside(width - beside)))
         } else {
             (vec2(0.0, size_of_the_verb.y + 1.0), whole)
         };
         let chip = text.size() + 2.0 * PADDING_OF_A_CHIP;
-        pieces.push(Piece {
+        let mut layout = Self::alone(verb);
+        layout.size = size_of_the_verb.max(corner + chip);
+        layout.pieces.push(Piece {
             at: corner + PADDING_OF_A_CHIP,
             text,
             is_a_chip: true,
         });
-        Self {
-            pieces,
-            size: size_of_the_verb.max(corner + chip),
-        }
+        layout
     }
 
     fn paint(self, ui: &Ui, corner: Pos2, tokens: &Tokens) {
@@ -289,6 +320,8 @@ fn few_rows(ui: &Ui, text: &str, width: f32, rows: usize, color: Color32) -> Arc
             max_rows: rows,
             ..TextWrapping::default()
         };
+        // Otherwise a line may be wider than the size that is told.
+        job.round_output_to_gui = false;
         ui.painter().layout_job(job)
     };
     let whole = lay_out(text.clone().into_owned());
@@ -341,8 +374,19 @@ mod tests {
 
     impl SpeakingOffice {
         fn new(implementers: usize, reviewers: usize, space: Vec2, zoom: f32) -> Self {
+            Self::at_scale(1.0, (implementers, reviewers), space, zoom)
+        }
+
+        /// `space` is in points without the zoom, as the size of a window is.
+        fn at_scale(
+            scale: f32,
+            (implementers, reviewers): (usize, usize),
+            space: Vec2,
+            zoom: f32,
+        ) -> Self {
             let mut screen = DrawnScreen::new();
             screen.window = space;
+            screen.scale = scale;
             screen.zoom(zoom);
             let project = PathBuf::from("C:/projects/site");
             let mut state = OfficeState::new(UserSettings {
@@ -463,6 +507,11 @@ mod tests {
                         .filter(|person| person.balloon.is_some())
                         .map(|person| area_of_a_drawn_one(person, &map, pixel))
                         .collect(),
+                    faces: scene
+                        .characters
+                        .iter()
+                        .map(|person| face_of(person, &map, pixel))
+                        .collect(),
                     plates: map.people.iter().map(|person| person.plate).collect(),
                     columns: map
                         .people
@@ -476,20 +525,37 @@ mod tests {
         }
     }
 
+    /// The hair and the face, below the space that a balloon leaves.
+    fn face_of(person: &Character, map: &OfficeMap, pixel: PixelSize) -> Rect {
+        let top = top_of_the_head(person, map, pixel);
+        let size = vec2(12.0, 14.0) * pixel.points;
+        Rect::from_min_size(top - vec2(size.x / 2.0, 0.0), size)
+    }
+
     struct Places {
         balloons: Vec<(Role, Rect)>,
         drawn: Vec<Rect>,
+        faces: Vec<Rect>,
         plates: Vec<Rect>,
         columns: Vec<(Role, Rect)>,
         space: Rect,
     }
 
     impl Places {
+        fn assert_that_who_is_seen_speaks(&self, case: &str) {
+            for (role, column) in &self.columns {
+                let is_seen = self.space.contains_rect(*column);
+                let speaks = self.balloons.iter().any(|(who, _)| who == role);
+                assert!(speaks || !is_seen, "{role} is silent: {case}");
+            }
+        }
+
         fn assert_that_nothing_is_covered(&self) {
             for (index, (role, area)) in self.balloons.iter().enumerate() {
                 assert!(self.space.contains_rect(*area), "{role} is cut: {area}");
                 let others = self.balloons[index + 1..].iter().map(|(_, other)| other);
-                for other in others.chain(&self.drawn).chain(&self.plates) {
+                let around = self.drawn.iter().chain(&self.plates).chain(&self.faces);
+                for other in others.chain(around) {
                     assert!(!area.intersects(*other), "{role} covers something");
                 }
             }
@@ -507,13 +573,43 @@ mod tests {
                     places.assert_that_nothing_is_covered();
                     let whole = office.state.roles().len();
                     let case = format!("{implementers}+{reviewers} in {space} at {zoom}");
-                    for (role, column) in &places.columns {
-                        let is_seen = places.space.contains_rect(*column);
-                        let speaks = places.balloons.iter().any(|(who, _)| who == role);
-                        assert!(speaks || !is_seen, "{role} is silent: {case}");
-                    }
+                    places.assert_that_who_is_seen_speaks(&case);
                     if (implementers, reviewers) == (1, 1) {
                         assert_eq!(places.balloons.len(), whole, "{case}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// The lines are whole pixels of the monitor, so their size in points changes with each scale of Windows and each
+    /// zoom, and with it what fits in a column.
+    #[test]
+    fn every_scale_and_zoom_has_its_balloons() {
+        let mut texts: Vec<String> = [1, 9, 15, 18, 21, 23, 75]
+            .map(|letters| LONG.chars().take(letters).collect())
+            .into();
+        texts.extend(["W".repeat(9), "W".repeat(60), "i".repeat(24)]);
+        for scale in [1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 3.0] {
+            for zoom in [0.2, 0.5, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4, 2.4] {
+                for space in SPACES {
+                    let case = format!("{scale} x {zoom} in {space}");
+                    let mut office = SpeakingOffice::at_scale(scale, (1, 1), space, zoom);
+                    for role in office.state.roles() {
+                        office.receive(role, AgentEvent::Started { model: None });
+                    }
+                    for text in &texts {
+                        for role in office.state.roles() {
+                            office.say(role, text);
+                        }
+                        // Small, whole, and gone before the next one.
+                        for wait in [0, 200] {
+                            office.after(wait);
+                            let places = office.places();
+                            places.assert_that_nothing_is_covered();
+                            places.assert_that_who_is_seen_speaks(&format!("{case}: {text}"));
+                        }
+                        office.now += Duration::from_secs(10);
                     }
                 }
             }

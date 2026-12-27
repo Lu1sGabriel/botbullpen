@@ -3,7 +3,7 @@
 use bevy_egui::egui::accesskit::{Node, NodeId};
 use bevy_egui::egui::{
     Context, Event, FullOutput, Key, Memory, Modifiers, Order, OutputCommand, PointerButton, Pos2,
-    RawInput, Rect, Shape, Ui, Vec2,
+    RawInput, Rect, Shape, Ui, Vec2, ViewportId,
 };
 
 use super::theme::{ActualTheme, Tokens, fonts, tokens};
@@ -16,6 +16,8 @@ pub(super) struct DrawnScreen {
     pub(super) tokens: Tokens,
     /// Without the zoom.
     pub(super) window: Vec2,
+    /// The one that the user chooses in Windows, such as 1.25.
+    pub(super) scale: f32,
 }
 
 /// What one frame drew.
@@ -44,6 +46,7 @@ impl DrawnScreen {
             context,
             tokens,
             window: LEAST_WINDOW,
+            scale: 1.0,
         }
     }
 
@@ -61,7 +64,7 @@ impl DrawnScreen {
         events: Vec<Event>,
         mut draw: impl FnMut(&mut Ui, &Tokens),
     ) -> Drawn {
-        let input = RawInput {
+        let mut input = RawInput {
             screen_rect: Some(Rect::from_min_size(
                 Pos2::ZERO,
                 self.window / self.context.zoom_factor(),
@@ -69,6 +72,8 @@ impl DrawnScreen {
             events,
             ..RawInput::default()
         };
+        let viewport = input.viewports.entry(ViewportId::ROOT).or_default();
+        viewport.native_pixels_per_point = Some(self.scale);
         let output = self.context.run_ui(input, |ui| draw(ui, &self.tokens));
         let drawn = Drawn::of(&output);
         output.drop_without_applying_deltas();
