@@ -3,14 +3,17 @@
 use std::sync::Arc;
 
 use bevy_egui::egui::text::{LayoutJob, TextWrapping};
-use bevy_egui::egui::{Align2, Color32, FontId, Galley, Rect, Response, Ui, Vec2, pos2, vec2};
+use bevy_egui::egui::{
+    Align2, Color32, CursorIcon, FontId, Galley, Rect, Response, Sense, Ui, Vec2, WidgetInfo,
+    WidgetType, pos2, vec2,
+};
 use botbullpen::orchestration::Role;
 
 use crate::office_state::DeskStatus;
 use crate::screen::UserAction;
 use crate::screen::agent_text::drawable;
 use crate::screen::lettering::name_font;
-use crate::screen::office_map::{OfficeMap, PixelSize};
+use crate::screen::office_map::{FreeRoom, OfficeMap, PixelSize};
 use crate::screen::office_people::{Person, person_area};
 use crate::screen::panel_slide;
 use crate::screen::pixel_frame::{FRAME_WIDTH, FrameColors, PixelButton, pixel_frame};
@@ -186,6 +189,67 @@ fn write_agent_to_change(
     ui.painter().galley(text.min, galley, agent.color);
     let button = both.with_min_x(both.right() - button);
     another_agent_button(ui, button, role, tokens, actions);
+}
+
+/// The same sign as the one of who works beside it. Tells whether the user wants somebody there.
+pub(super) fn plate_of_a_free_room(
+    ui: &mut Ui,
+    room: &FreeRoom,
+    map: &OfficeMap,
+    pixel: PixelSize,
+    tokens: &Tokens,
+    is_enabled: bool,
+) -> bool {
+    let what_it_does = match room.role {
+        Role::Reviewer(_) => texts::ADD_REVIEWER,
+        _ => texts::ADD_IMPLEMENTER,
+    };
+    let name = format!("{}: {what_it_does}", texts::FREE_ROOM);
+    let sense = |ui: &mut Ui| {
+        let response = ui.allocate_rect(room.button, Sense::click());
+        response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, is_enabled, &name));
+        response
+    };
+    let response = ui
+        .add_enabled_ui(is_enabled, sense)
+        .inner
+        .on_hover_cursor(CursorIcon::PointingHand)
+        .on_disabled_hover_text(texts::ONLY_AFTER_THE_RUN);
+    if response.gained_focus() {
+        response.scroll_to_me(None);
+    }
+    if !ui.is_rect_visible(room.button) {
+        return response.clicked();
+    }
+    let plate = &tokens.plate;
+    let edge = if response.has_focus() {
+        plate.focus
+    } else if response.hovered() && is_enabled {
+        plate.ink
+    } else {
+        plate.edge
+    };
+    legs(ui, room.button, map, pixel, tokens);
+    let painter = ui.painter();
+    let colors = FrameColors {
+        outline: plate.outline,
+        edge,
+        fill: plate.fill,
+    };
+    painter.add(pixel_frame(painter, room.button, colors));
+    let color = if is_enabled {
+        plate.ink
+    } else {
+        plate.ink_muted
+    };
+    let area = room.button.shrink2(PADDING_OF_A_PLATE);
+    let next = write_line(ui, &small_line(ui, texts::FREE_ROOM, plate.ink_muted), area);
+    write_line(
+        ui,
+        &small_line(ui, what_it_does, color),
+        area.with_min_y(next),
+    );
+    response.clicked()
 }
 
 /// What the frame of a plate tells. The keyboard comes first: without it nobody knows where Enter goes.

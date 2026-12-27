@@ -120,8 +120,10 @@ pub const REQUEST_IS_LOCKED: &str = "O pedido fica travado durante a execução.
 pub const DEFAULT_MODEL: &str = "Modelo padrão";
 /// After the name of the agent, on a name plate.
 pub const WITH_DEFAULT_MODEL: &str = "(padrão)";
-pub const ADD_IMPLEMENTER: &str = "Mais um implementador";
-pub const ADD_REVIEWER: &str = "Mais um revisor";
+/// On the plate of the room of the next one, with what a click on it does.
+pub const FREE_ROOM: &str = "Sala livre";
+pub const ADD_IMPLEMENTER: &str = "+ Implementador";
+pub const ADD_REVIEWER: &str = "+ Revisor";
 pub const CHANGE: &str = "Trocar";
 /// Of somebody who waits for the work out of the office, with the room still dark.
 pub const NOT_HERE_YET: &str = "Ainda não chegou";

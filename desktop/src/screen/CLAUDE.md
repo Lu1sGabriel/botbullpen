@@ -178,7 +178,9 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   mais estreita (uma data longe tem o ano e fica sem a hora), e um teste mede as letras de verdade.
 - A coluna inteira (placa e mesa) é o clique e o foco de uma pessoa, também quando ela não está no escritório. Quem anda ou
   faz uma pausa também recebe clique onde é visto, sem foco.
-- O botão "+ Mais um" fica sobre a sala livre de cada lado, no lugar da placa (`OfficeMap::free_rooms`).
+- A sala livre de cada lado tem uma placa como as outras, "Sala livre" e "+ Revisor" (`OfficeMap::free_rooms`,
+  `plate_of_a_free_room`). Ela é o botão. Durante a execução ela continua igual, com as letras mais claras, e diz ao passar o
+  mouse por que não dá.
 - Quem passa a precisar do usuário, ou então quem está aberto no painel, é trazido para a vista uma vez, e de novo se a
   largura mudar. A altura não conta: um aviso que aparece não pode puxar a vista. Quem acabou de entrar na
   equipe também, para o usuário ver a sala ser montada. Depois disso a vista é do usuário.

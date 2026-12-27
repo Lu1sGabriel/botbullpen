@@ -70,7 +70,7 @@ cargo run --release -p botbullpen-desktop --example demo
   não liga nada. "Ligar os conectores" liga, e a barra de cima mostra "Conectores ligados".
 - [ ] **3.4** Clique em "Desligados". → O aviso some da barra, sem pergunta.
 - [ ] **3.5** Na barra de cima, troque para "Manual" e volte para "Automático". → O nome do modo muda.
-- [ ] **3.6** Clique em "+ Mais um implementador", sobre a sala livre. → A sala passa a ser do Implementador 2, com a placa
+- [ ] **3.6** Clique na placa "Sala livre, + Implementador". → A sala passa a ser do Implementador 2, com a placa
   dele, e outra sala livre é montada ao lado. Ninguém está na sala ainda: ele chega quando tiver trabalho.
 - [ ] **3.7** Clique no Implementador 2, em "Ajustes" e em "Gemini". → A placa dele passa a dizer Gemini.
 - [ ] **3.8** Clique em "Remover o implementador 2". → A sala fica livre de novo, com o botão, e a última é desmontada.
