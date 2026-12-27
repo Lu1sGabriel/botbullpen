@@ -175,6 +175,26 @@ A execução para no Implementador 1, que levanta a mão. Há dois pedidos segui
   ```powershell
   cargo run --release -p botbullpen-desktop --example demo -- --less-movement
   ```
+- [ ] **8.10** Abra com o DirectX 12 (comandos abaixo) e repita o 1.5. → Volta igual as três vezes, e a janela nunca fecha sozinha.
+  Deixe esta janela aberta até o 8.13.
+
+  ```powershell
+  $env:WGPU_BACKEND = "dx12"
+  cargo run --release -p botbullpen-desktop --example demo
+  ```
+
+- [ ] **8.11** Bloqueie a tela (tecla Windows e L), espere um minuto e entre de novo. → O escritório está inteiro, e as pessoas
+  continuam se mexendo.
+- [ ] **8.12** Suspenda o computador (Iniciar, Ligar/Desligar, Suspender), espere um minuto e ligue de novo. → O mesmo do 8.11, e
+  o céu combina com a hora.
+- [ ] **8.13** Em Configurações, Sistema, Tela, troque a resolução e depois a escala. Volte cada uma ao valor de antes. → A cada
+  troca a janela se ajusta: nada cortado, nada preto, e os cliques acertam o lugar.
+- [ ] **8.14** Feche a janela, rode os comandos abaixo e repita do 8.11 ao 8.13, agora com o Vulkan. → O mesmo.
+
+  ```powershell
+  Remove-Item Env:WGPU_BACKEND
+  cargo run --release -p botbullpen-desktop --example demo
+  ```
 
 ### 9. Só com o teclado
 
