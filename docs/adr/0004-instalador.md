@@ -68,6 +68,29 @@ Fontes: [Microsoft, as três formas](https://learn.microsoft.com/cpp/windows/dep
 [Cargo, configuração](https://doc.rust-lang.org/1.101.0/cargo/reference/config.html) e
 [Rust, Windows aceitos](https://doc.rust-lang.org/1.101.0/rustc/platform-support/windows-msvc.html).
 
+## O nome de quem compila
+O compilador guarda no programa o caminho de cada arquivo de código, para as mensagens de falha. Sem cuidado, `C:\Users\<nome>` ia mais
+de 1.200 vezes no `.exe`, para todo mundo, e podia chegar ao registro de falhas de quem usa.
+
+**Escolhido:** `trim-paths = "object"` no `[profile.release]` do `Cargo.toml`, estável desde o Rust 1.101, que é o do projeto. Uma
+linha, igual em qualquer computador. A mensagem continua com o arquivo e a linha: `desktop\src\main.rs`,
+`/cargo/registry/<código>/<pacote>/src/...`, `/rustc/<versão>/library/...`.
+
+| Alternativa | Por que não |
+|---|---|
+| `--remap-path-prefix` no script | Os caminhos mudam em cada computador, e o jeito comum de passá-lo (`RUSTFLAGS`) anula o `crt-static` |
+| `-Zlocation-detail=none` | Só na versão instável do Rust, e a mensagem perderia o arquivo e a linha |
+
+Só vale no perfil `release`: o de desenvolvimento continua com os caminhos completos, para o depurador. Por isso o
+`codex_diagnosis.exe`, que vai para outra pessoa sem instalador, também é compilado com `--release`.
+
+`installer/check-personal-paths.ps1` procura a pasta do usuário no `.exe` pronto, em UTF-8 e em UTF-16, e o instalador não é feito se
+ela estiver lá. Ele existe porque o `trim-paths` só conhece os caminhos que o compilador escreve: uma biblioteca ou um `build.rs` pode
+gravar um por outro caminho.
+
+Fontes: [Cargo, `trim-paths`](https://doc.rust-lang.org/1.101.0/cargo/reference/profiles.html#trim-paths) e
+[rustc, `--remap-path-prefix`](https://doc.rust-lang.org/1.101.0/rustc/remap-source-paths.html).
+
 ## Ícone do programa
 O `build.rs` do pacote `desktop/` escreve um arquivo de recursos do Windows (`.res`) com o ícone, o nome e a versão, e o entrega
 ao ligador do Visual Studio, que já o entende. São cerca de 280 linhas nossas, só com a biblioteca padrão.

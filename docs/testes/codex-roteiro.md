@@ -33,10 +33,19 @@ Você precisa do `codex_diagnosis.exe`. Peça o arquivo a quem mandou este rotei
 BotBullpen, crie-o nessa pasta:
 
 ```powershell
-cargo build --example codex_diagnosis
+cargo build --release --example codex_diagnosis
 ```
 
-→ Ele fica em `target\debug\examples\codex_diagnosis.exe`.
+→ Ele fica em `target\release\examples\codex_diagnosis.exe`.
+
+Se for mandar o arquivo para outra pessoa, confira antes que ele abre em um Windows limpo e que não leva o nome da sua pasta:
+
+```powershell
+installer\check-imports.ps1 target\release\examples\codex_diagnosis.exe
+installer\check-personal-paths.ps1 target\release\examples\codex_diagnosis.exe
+```
+
+→ Nenhum dos dois escreve nada.
 
 Guarde o caminho dele, trocando o texto entre aspas pelo caminho no seu computador:
 
