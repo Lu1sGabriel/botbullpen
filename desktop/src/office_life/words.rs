@@ -108,7 +108,7 @@ impl Words {
     pub(super) fn doing(agent: AgentKind, tool: &CleanText, summary: &CleanText) -> Self {
         let Some(known) = known_tool(agent, tool.as_str()) else {
             let name = Some(tool.as_str()).filter(|name| is_the_name_of_a_tool(name));
-            let what = tool.shortened(|_| name.map(as_one_word).unwrap_or_default());
+            let what = tool.shortened(|_| name.map_or_default(as_one_word));
             let action = if name.is_some() {
                 texts::USING
             } else {
@@ -140,9 +140,9 @@ impl Words {
 impl Summary {
     fn part_that_can_be_shown(self, summary: &str) -> Option<String> {
         match self {
-            Self::Path => name_of_the_file(summary).map(as_one_word),
+            // A title is a sentence.
             Self::PathOrTitle if summary.contains(char::is_whitespace) => None,
-            Self::PathOrTitle => name_of_the_file(summary).map(as_one_word),
+            Self::Path | Self::PathOrTitle => name_of_the_file(summary).map(as_one_word),
             Self::Pattern => ending_of_the_files(summary).map(|ending| format!("*.{ending}")),
             Self::Command => known_command(summary),
             Self::Address => host_of(summary).map(as_one_word),
@@ -503,7 +503,7 @@ mod tests {
         const SECRET: &str = "sk-Inventado123";
         let commands = [
             format!("TOKEN={SECRET} curl https://site.com"),
-            format!("{SECRET}"),
+            SECRET.to_owned(),
             format!("{SECRET} --help"),
             format!("\"{SECRET}\" test"),
             format!("'cargo' {SECRET}"),
@@ -535,11 +535,11 @@ mod tests {
             format!("https://site.com:80{SECRET}/"),
             format!("https://site.com\\{SECRET}"),
             format!("Buscar {SECRET} em https://site.com"),
-            format!("{SECRET}"),
+            SECRET.to_owned(),
             format!("site.com/{SECRET}"),
         ];
         let searches = [
-            format!("{SECRET}"),
+            SECRET.to_owned(),
             format!("**/{SECRET}*"),
             format!("*.{SECRET}"),
             format!("*.rs (C:\\{SECRET})"),
