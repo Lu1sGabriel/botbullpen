@@ -276,6 +276,55 @@ fn a_cancel_empties_the_queue_and_waits_for_who_is_running() {
     assert!(next(&mut office).is_none(), "the others too");
 }
 
+/// Whatever a cancelled check says: neither "it failed" nor "it is there" would be true.
+#[test]
+fn a_cancel_during_the_check_after_an_installation_leaves_it_not_checked() {
+    for check in [
+        Some(SetupCheck::NoAnswerYet),
+        Some(SetupCheck::NotInstalled),
+        Some(installed(Account::Unknown)),
+        None,
+    ] {
+        let mut office = ready_office();
+        let now = install_all(&mut office);
+        let order = next(&mut office).unwrap();
+        office.installation_ended(order.program, &ended(Ok(())));
+        assert!(office.next_setup_check().is_some());
+        let is_cancelling_the_check = |office: &OfficeState, program| {
+            let introduction = office.introduction().unwrap();
+            introduction.is_cancelling_the_check_of(program)
+        };
+        assert!(!is_cancelling_the_check(&office, order.program));
+
+        let _ = office.confirm_close(now);
+        assert!(is_cancelling_the_check(&office, order.program));
+        assert!(!is_cancelling_the_check(&office, SetupProgram::Git));
+        assert!(!office.should_close(), "something still runs");
+
+        office.setup_checked(order.program, check, now);
+        assert!(office.should_close());
+        let row = row(&office, order.program);
+        assert_eq!(row.install, InstallProgress::NotChecked);
+        assert!(row.state == SetupState::CheckCancelled);
+        assert!(!row.has_failed() && row.was_cancelled());
+        assert!(office.next_setup_check().is_none(), "it began again");
+        assert!(next(&mut office).is_none());
+    }
+}
+
+/// The installer ended by itself in the moment of the cancel.
+#[test]
+fn a_check_that_begins_during_the_cancel_is_cancelled_too() {
+    let mut office = ready_office();
+    install_all(&mut office);
+    let order = next(&mut office).unwrap();
+    office.cancel_installation();
+    office.installation_ended(order.program, &ended(Ok(())));
+    assert!(office.next_setup_check().is_some());
+    let introduction = office.introduction().unwrap();
+    assert!(introduction.is_cancelling_the_check_of(order.program));
+}
+
 #[test]
 fn a_run_and_an_installation_exclude_each_other() {
     let mut office = ready_office();

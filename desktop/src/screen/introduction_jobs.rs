@@ -219,6 +219,14 @@ impl IntroductionJobs {
             }
             has_begun = true;
         }
+        // After the loop above, because the check of what is being cancelled may have begun there.
+        if let Some(introduction) = office.introduction() {
+            let checks = self.checks.iter().flatten();
+            checks
+                .filter(|check| introduction.is_cancelling_the_check_of(check.program))
+                .filter_map(|check| check.result.as_ref())
+                .for_each(Background::cancel);
+        }
         has_begun
     }
 

@@ -52,8 +52,9 @@ Cada protocolo tem um adaptador que traduz as próprias mensagens para os evento
 - Um programa que responde não espera nada a mais. Um que trava é esperado por até um minuto em cada pergunta, o mesmo prazo
   que uma execução dá ao agente para ficar pronto: com 10 segundos, um computador ocupado fazia a tela dizer que o programa não
   responde. Os limites de uso do Claude e do Codex, que são só informação, continuam com 10.
-- Por isso nunca na thread da tela. Enquanto espera, a tela diz "Conferindo...", e dá para iniciar uma execução ou, na introdução,
-  "Deixar para depois". O cancelamento encerra na hora.
+- Por isso nunca na thread da tela. Enquanto espera, a tela diz "Conferindo...", e uma execução pode começar. A exceção é a
+  conferência que termina uma instalação: ela conta como instalação, então segura a execução e o fechamento. Nela, "Cancelar"
+  ou "Cancelar e fechar" encerra a espera na hora, e o programa fica como "Não conferido".
 - Não há segunda tentativa: "Conferir de novo" já existe, e repetir sozinho só dobraria a espera por um programa travado.
 - Os dados da conta não saem dela: do `claude auth status` só se lê `loggedIn`, e nenhum texto de um programa,
   nem o erro do leitor de JSON, entra no resultado.

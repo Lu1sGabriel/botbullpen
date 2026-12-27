@@ -70,6 +70,9 @@ Para testar, sem abrir uma janela, cada sequência que o usuário ou o núcleo p
 - O instalador dizer que terminou não basta: o programa só conta como instalado depois de achado e de responder. Uma falha
   continua falha enquanto ele não responde.
 - Quem cancela espera: a linha só deixa de instalar quando o trabalho dela terminou de verdade.
+- A conferência que termina uma instalação é parte dela: também recusa uma execução, segura o fechamento e é cancelada junto
+  (`is_cancelling_the_check_of`). Aí a linha fica como "Não conferido" (`InstallProgress::NotChecked` e
+  `SetupState::CheckCancelled`), que não é falha nem começa de novo sozinha. As outras conferências não seguram ninguém e seguem.
 - `is_introduction_unfinished` fica ligado entre abrir a introdução no primeiro uso e sair dela. Assim, quem fecha o programa no
   meio a encontra de novo. `set_panel` desliga.
 - Caminho cru (`project`, `record_folder`) é só para abrir ou comparar. Para desenhar: `project_text`,

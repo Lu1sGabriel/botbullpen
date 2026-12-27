@@ -245,7 +245,8 @@ Não feche esse terminal: a janela fecha junto.
 - [ ] **11.1** Abra o programa pela primeira vez neste computador. → A introdução abre sozinha. Em "Programas", o que já
   existe diz "Pronto" ou "Sem sessão", e o que falta diz "Falta instalar". Nada é instalado antes do seu clique.
 - [ ] **11.1.1** Se faltar algum, clique em "Instalar tudo". → Uma linha por programa, um de cada vez. Um que falhar diz o
-  motivo e não para os outros. **Nenhum instalador de verdade foi rodado nos testes: este passo é a primeira vez.**
+  motivo e não para os outros. **Nenhum instalador de verdade foi rodado nos testes: este passo é a primeira vez.** Quem
+  cancela enquanto a linha diz "Conferindo..." não espera: ela passa para "Não conferido", e não para "Não instalou".
 - [ ] **11.1.2** Em "Entrar", clique no botão de um programa. → Abre uma janela do próprio programa, e o navegador. Termine por
   lá e feche a janela. → A linha passa para "Com sessão" sozinha.
 - [ ] **11.1.3** Feche a introdução e volte por Configurações, "Preparar os programas". → Ela abre em "Programas", e não oferece

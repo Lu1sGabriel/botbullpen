@@ -13,8 +13,9 @@ use crate::process_tree::ProcessTree;
 
 /// How long the check of a program waits for each answer. The real ones took less than half a second for the version and
 /// 4 for the usage limits, but a computer that is compiling made them take more than 10. It is as long as a run waits for
-/// its agent to be ready, so the check does not give up on a program that a run would accept. Nobody is held by it: the
-/// screen says that it is checking, a run can begin and a cancel ends the wait.
+/// its agent to be ready, so the check does not give up on a program that a run would accept. The screen says that it is
+/// checking, and a run does not wait for it. Only the check that ends an installation holds a run and the closing, as the
+/// installation does, and there the cancel, or the closing itself, ends the wait at once.
 pub(crate) const LONGEST_ANSWER: Duration = Duration::from_secs(60);
 
 /// A longer answer is not one of the questions of this program.
