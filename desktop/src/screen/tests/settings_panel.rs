@@ -2,12 +2,14 @@
 
 use std::sync::mpsc::channel;
 
-use bevy_egui::egui::vec2;
+use bevy_egui::egui::accesskit::Role as NodeRole;
+use bevy_egui::egui::{MouseWheelUnit, TouchPhase, vec2};
 use botbullpen::agents::AgentKind;
 
 use super::*;
 use crate::office_state::{NoticeAction, SettingsTrouble};
 use crate::office_style::OfficeStyle;
+use crate::screen::drawn_screen::LEAST_WINDOW;
 use crate::user_settings::ThemeChoice;
 
 fn panel() -> DrawnWindow {
@@ -20,7 +22,7 @@ fn panel() -> DrawnWindow {
 /// In a window where all of it can be seen without scrolling.
 fn whole_panel() -> DrawnWindow {
     let mut window = panel();
-    window.screen.window = vec2(1280.0, 1400.0);
+    window.screen.window = vec2(1280.0, 1600.0);
     window.frame(Vec::new());
     window.frame(Vec::new());
     window
@@ -66,7 +68,7 @@ fn click_button(window: &mut DrawnWindow, words: &str) {
 
 #[test]
 fn the_appearance_changes_with_one_click() {
-    let mut window = panel();
+    let mut window = whole_panel();
     click_button(&mut window, texts::DARK_THEME);
     click_button(&mut window, texts::LESS_MOVEMENT);
     click_button(&mut window, texts::BALLOONS_ARE_HIDDEN);
@@ -86,6 +88,72 @@ fn the_appearance_changes_with_one_click() {
     assert!(!settings.reduce_motion);
     assert!(settings.show_balloons);
     assert!(!settings.full_screen);
+}
+
+#[test]
+fn the_animations_in_another_program_change_with_one_click() {
+    let mut window = panel();
+    let do_stop = |window: &mut DrawnWindow| {
+        window
+            .window
+            .office()
+            .settings()
+            .stop_animations_in_another_program
+    };
+    assert!(!do_stop(&mut window), "off until the user asks for it");
+    click_button(&mut window, texts::ANIMATIONS_STOP);
+    assert!(do_stop(&mut window));
+    assert!(!window.window.office().settings().reduce_motion);
+    click_button(&mut window, texts::ANIMATIONS_GO_ON);
+    assert!(!do_stop(&mut window));
+}
+
+/// A screen reader may go from button to button, without the title above them.
+#[test]
+fn the_buttons_about_another_program_say_all_of_it_to_the_screen_reader() {
+    let window = panel();
+    for name in [
+        "Continuar as animações quando você estiver em outro programa",
+        "Parar as animações quando você estiver em outro programa",
+    ] {
+        let (_, node) = window.drawn.node(name).expect(name);
+        assert_eq!(node.role(), NodeRole::Button, "{name}");
+    }
+}
+
+/// In the smallest window, where the panel is narrow and has to scroll.
+#[test]
+fn no_text_about_the_movement_is_cut_in_the_smallest_window() {
+    let mut window = panel();
+    assert_eq!(window.screen.window, LEAST_WINDOW);
+    let mut missing: Vec<&str> = vec![
+        texts::IN_ANOTHER_PROGRAM,
+        texts::ANIMATIONS_GO_ON,
+        texts::ANIMATIONS_STOP,
+        texts::IN_ANOTHER_PROGRAM_EXPLAINED,
+        texts::BALLOONS,
+        texts::BALLOONS_ARE_SHOWN,
+        texts::BALLOONS_ARE_HIDDEN,
+        texts::BALLOONS_EXPLAINED,
+    ];
+    let middle = window.place_of(texts::THEME);
+    window.frame(vec![Event::PointerMoved(middle)]);
+    for _ in 0..200 {
+        // A text that the edge of the panel cuts is seen whole after some more of the scroll.
+        let is_whole = |words: &str| {
+            let mut cut = window.drawn.cut_texts.iter();
+            let mut whole = window.drawn.texts.iter();
+            whole.any(|(text, _)| text == words) && !cut.any(|(text, _)| text == words)
+        };
+        missing.retain(|words| !is_whole(words));
+        window.frame(vec![Event::MouseWheel {
+            unit: MouseWheelUnit::Point,
+            delta: vec2(0.0, -20.0),
+            phase: TouchPhase::Move,
+            modifiers: Modifiers::NONE,
+        }]);
+    }
+    assert_eq!(missing, Vec::<&str>::new());
 }
 
 /// Also during a run: it changes only the drawing.

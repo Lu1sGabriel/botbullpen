@@ -238,3 +238,21 @@ mod with_the_mouse {
         assert!(is_at_rest(&mut window.window));
     }
 }
+
+/// The dialog takes the focus from the window, and it is not another program.
+#[test]
+fn the_office_moves_behind_the_dialog_of_the_program() {
+    let mut window = window();
+    window.act(UserAction::StopAnimationsInAnotherProgram(true));
+    window.settle();
+    let (answer, _count) = dialog_of_the_test(&mut window);
+    window.act(UserAction::PickProject);
+    window.focus(false);
+    window.frame();
+    assert!(!window.stands_still());
+
+    answer.send(None).unwrap();
+    window.run_until(is_at_rest);
+    window.frame();
+    assert!(window.stands_still(), "now the user is in another program");
+}

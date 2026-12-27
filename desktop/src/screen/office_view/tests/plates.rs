@@ -104,6 +104,7 @@ fn the_renewal_is_never_cut() {
                     now: Instant::now(),
                     time_of_day: time(12, 0, 0, 0),
                     is_minimized: false,
+                    is_stopped_for_now: false,
                 },
             );
             let pixel = PixelSize::that_fits(Vec2::ZERO, scale, |_| Vec2::splat(1.0));

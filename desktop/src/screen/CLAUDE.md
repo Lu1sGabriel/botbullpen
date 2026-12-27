@@ -15,10 +15,14 @@ placas e todos os textos.
 - `theme.rs`: cores, espaços, durações e fontes dos dois temas.
 - `top_bar.rs`, `request_bar.rs`, `notice_strip.rs`: as barras e a faixa de avisos. A barra do pedido também é onde se
   prepara uma correção e onde fica "Ver resultado", a volta ao resultado que foi fechado.
-- `living_office.rs`: guarda o `OfficeLife`, dá a ele os fatos, a hora e se a janela está minimizada, e marca o despertador
-  para o próximo quadro. `TimeOfDay` é a hora do céu, que a demonstração troca.
+- `living_office.rs`: guarda o `OfficeLife`, dá a ele os fatos, a hora e se a janela está minimizada, procura uma tela cheia por
+  cima dela, e marca o despertador para o próximo quadro. `TimeOfDay` é a hora do céu, que a demonstração troca.
 - `frame_alarm.rs`: o despertador: uma thread que dorme até a hora do próximo quadro e acorda a janela uma vez. A hora é a
   primeira entre a da cena e a de "Permitir" poder ser liberado (`set_the_alarm`).
+- `when_to_animate.rs`: se o escritório se mexe (`animation`) e o que é uma tela cheia que cobre o monitor (`is_covered_by`). Só
+  regras, com uma tabela de casos.
+- `window_in_front.rs`: pergunta ao Windows qual janela está na frente e o lugar de um monitor. O único `unsafe` do programa
+  (ADR 0005).
 - `frames_until_drawn.rs`: pede outro quadro enquanto a placa de vídeo ainda não consegue desenhar tudo.
 - `minimized_window.rs`: solta as imagens da janela enquanto ela está minimizada.
 - `renderer_without_a_window.rs`: só para testes: o desenho de verdade do Bevy em uma imagem, sem janela.
@@ -214,6 +218,50 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - O que se mexe sozinho no escritório e na rua é a exceção, e só no ritmo que `Scene::next_frame` e
   `StreetScene::next_frame` pedem: a cada quadro `living_office` marca o `frame_alarm`, que chama o mesmo `Wake` das execuções. Minimizada, o pedido é `None`, e nada
   acorda a janela. A volta de minimizada já é um evento da janela, e desenha um quadro com a hora nova.
+- Perder o foco não para nada: o usuário deixa o escritório no segundo monitor. `when_to_animate.rs` decide, nesta ordem:
+
+  | Situação | O que acontece | O que acorda a janela |
+  |---|---|---|
+  | Minimizada | Nada se mexe | O Windows avisa a volta |
+  | "Menos movimento" | Tudo parado, e o céu muda por minuto. Depois do fim, a equipe some sem despedida | O minuto |
+  | Em outro programa, com a opção de parar ligada | O mesmo, mas ninguém vai embora | O foco que volta, ou o minuto |
+  | Uma tela cheia de outro programa cobre o monitor | Tudo parado, ninguém vai embora, e um quadro por segundo para olhar se ela acabou | O despertador |
+  | Todo o resto, também atrás de uma janela maximizada | Se mexe | A cena |
+
+  - O Windows não avisa quando uma tela cheia começa ou termina, então a janela olha (`look_for_a_full_screen`), no máximo uma vez
+    por segundo (`BETWEEN_LOOKS`), e só em um quadro que já ia ser desenhado. Coberta, só isso marca o despertador: nem a cena, nem a rua.
+  - Uma decisão só para tudo o que se mexe: escritório, rua, céu, balões, o escritório da introdução e as transições do egui leem
+    `has_less_movement` depois de `live` o decidir (`LivingOffice::has_less_movement`). Nada do que é desenhado lê `reduce_motion`
+    direto. O teste das transições do egui está em `tests/mouse_after_zoom.rs`, a única janela de teste com o egui de verdade.
+  - Coberta, a cena recebe também `is_minimized`, para não pedir quadro. E todos ficam no próprio lugar, porque o que está desenhado
+    tem até um segundo quando a tela cheia acaba, e quem estivesse no caminho pularia na frente do usuário.
+  - Uma parada que acaba (`Animation::is_stopped_for_now`: a tela cheia, ou a opção com outro programa na frente) nunca faz alguém
+    sumir. Quem estava indo embora volta para o próprio lugar, e a despedida recomeça, com os 15 s dela, quando o escritório volta a
+    se mexer. "Menos movimento" não acaba, então vale mais que as duas: com ele, também sob uma tela cheia, a equipe some sem despedida.
+  - Nunca chame `size()` nem `name()` de um `MonitorHandle` do winit 0.30: se o monitor saiu entre duas chamadas, o programa cai.
+    Use `place_of_monitor`, que nesse caso devolve `None`. Sem resposta do Windows, nada está coberto e as animações seguem.
+  - O tempo entre os olhares e o que é uma tela cheia são fixos no código: são mecanismo. A opção é do usuário.
+  - Parado na frente do usuário é igual a "Menos movimento", e não uma cena congelada: a execução continua desenhando quadros, e
+    quem parasse no meio de um andar pularia a cada mensagem.
+  - Pedido, erro e fim acordam a janela pelo `Wake` da execução, que não passa por nada disso (`tests/when_nobody_looks.rs`).
+  - Medido em 27/12/2026, na demonstração em 1280x800, com a equipe de 5+5 em repouso e a de 25+25 com todos trabalhando
+    (`--team 25x25 --everybody works`). Processador, com um núcleo igual a 100 %:
+
+    | Situação | Vulkan, repouso | Vulkan, trabalho | DirectX 12, repouso | DirectX 12, trabalho | Quadros por segundo |
+    |---|---|---|---|---|---|
+    | Com o foco | 0,2 % | 4,1 % | 0,2 % | 3,4 % | 0,2 em repouso, 7 no trabalho |
+    | Sem o foco | 0,3 % | 4,4 % | 0,2 % | 3,4 % | os mesmos |
+    | Coberta por uma tela cheia | 0,6 % | 1,1 % | 0,4 % | 0,7 % | 1 |
+    | Sem o foco, com a opção de parar | 0,2 % | 0,2 % | 0,1 % | 0,1 % | nenhum em 15 s |
+    | Minimizada | 0,1 % | 0,2 % | 0,1 % | 0,1 % | nenhum em 15 s |
+
+  - Em repouso, a cena à vista desenha um quadro a cada 5 s. Por isso, coberta e em repouso, a janela gasta um pouco mais do que à
+    vista: é o preço de perceber em um segundo que a tela cheia acabou.
+  - Para medir, não tire foto da janela com `PrintWindow`: cada foto manda uma mensagem que a acorda, e ela parece se mexer sob a
+    tela cheia. Copie da tela.
+  - Limites: só a janela da frente conta. Um filme em tela cheia em um monitor, com o usuário trabalhando no outro, não é
+    percebido, e o escritório se mexe atrás dele. Com a janela entre dois monitores, vale o que tem a maior parte dela. O Explorer em
+    tela cheia não conta.
 - O padrão do Bevy é para um jogo grande, e `render_settings.rs` o troca. Medido em 26/12/2026, na demonstração parada, em
   1280x800, com uma RTX 4060 Ti e 28 processadores:
 
@@ -366,4 +414,4 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   tuplas. `Resource`, `Component` e `Message` podem ser derivados.
 - Dentro de `ui.input(|input| ...)` não chame nada do `Context`: o egui espera por ele mesmo e a janela trava.
 - O `EventLoopProxyWrapper` não é `Clone`: clone o que está dentro.
-- O Bevy não avisa que a janela foi minimizada, e no Windows não dá para saber que outra a cobriu.
+- O Bevy não avisa que a janela foi minimizada, nem que outra a cobriu.

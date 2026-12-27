@@ -34,6 +34,7 @@ thiserror = "2.0.24"
 [lints]
 workspace = true
 
+# `desktop/Cargo.toml` has a copy, with one exception. A change here goes there too.
 [workspace.lints.rust]
 unsafe_code = "forbid"
 

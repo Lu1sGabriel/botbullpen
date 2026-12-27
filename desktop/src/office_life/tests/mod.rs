@@ -9,6 +9,7 @@ mod life;
 mod long_sequences;
 mod movement;
 mod sky;
+mod stop_for_now;
 
 use std::time::{Duration, Instant};
 
@@ -54,6 +55,7 @@ struct TestOffice {
     milliseconds: u64,
     facts: OfficeFacts,
     is_minimized: bool,
+    is_stopped_for_now: bool,
 }
 
 impl TestOffice {
@@ -65,6 +67,7 @@ impl TestOffice {
             milliseconds: 0,
             facts,
             is_minimized: false,
+            is_stopped_for_now: false,
         };
         office.draw();
         office
@@ -82,8 +85,11 @@ impl TestOffice {
             now: self.start + Duration::from_millis(self.milliseconds),
             time_of_day: NOON,
             is_minimized: self.is_minimized,
+            is_stopped_for_now: self.is_stopped_for_now,
         };
-        self.life.update(self.facts.clone(), &moment)
+        let mut facts = self.facts.clone();
+        facts.has_less_movement |= self.is_stopped_for_now;
+        self.life.update(facts, &moment)
     }
 
     /// Without any time in between.

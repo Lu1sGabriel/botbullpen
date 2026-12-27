@@ -23,8 +23,8 @@ const FILE_NAME: &str = "settings.json";
 /// In every future version, `version` stays a whole number at the first level of the JSON, and the file
 /// stays within [`LARGEST_FILE_BYTES`]. Otherwise an older program takes a good file for a damaged one.
 ///
-/// 2: `full_screen`. 3: `office_style`, `codex_path` and the agent Codex. 4: `show_balloons` and
-/// `is_introduction_unfinished`.
+/// 2: `full_screen`. 3: `office_style`, `codex_path` and the agent Codex. 4: `show_balloons`,
+/// `is_introduction_unfinished` and `stop_animations_in_another_program`.
 const CURRENT_VERSION: u32 = 4;
 
 /// Far more than any real file, whose largest texts are the instructions of the agents.
@@ -54,6 +54,8 @@ pub struct UserSettings {
     pub version: u32,
     pub theme: ThemeChoice,
     pub reduce_motion: bool,
+    /// While the user works in another program, the office on the screen stands still.
+    pub stop_animations_in_another_program: bool,
     /// Over the heads of the people, with what they do and say.
     pub show_balloons: bool,
     /// Without the frame of the window and over the bar of the system. Off, the window opens maximized.
@@ -83,6 +85,7 @@ impl Default for UserSettings {
             version: CURRENT_VERSION,
             theme: ThemeChoice::default(),
             reduce_motion: false,
+            stop_animations_in_another_program: false,
             show_balloons: true,
             full_screen: false,
             office_style: OfficeStyle::default(),
@@ -357,6 +360,7 @@ mod tests {
         let mut settings = UserSettings {
             theme: ThemeChoice::Dark,
             reduce_motion: true,
+            stop_animations_in_another_program: true,
             show_balloons: false,
             full_screen: true,
             office_style: OfficeStyle::GamerStudio,
@@ -606,6 +610,7 @@ mod tests {
         let mut expected = UserSettings {
             theme: ThemeChoice::Dark,
             reduce_motion: true,
+            stop_animations_in_another_program: false,
             full_screen: false,
             office_style: OfficeStyle::Startup,
             recent_projects: vec![project.clone()],
@@ -635,11 +640,66 @@ mod tests {
         let mut expected = UserSettings {
             theme: ThemeChoice::Light,
             reduce_motion: true,
+            stop_animations_in_another_program: false,
             full_screen: true,
             office_style: OfficeStyle::Startup,
             recent_projects: vec![project.clone()],
             informed_projects: vec![project],
             gemini_path: Some("C:/programs/agy.exe".into()),
+            ..UserSettings::default()
+        };
+        expected.team.mode = AgentMode::Manual;
+        assert_eq!(load_json(&before), LoadedSettings::Found(expected));
+    }
+
+    /// Only who tested the program between two of its fronts has such a file.
+    #[test]
+    fn a_file_without_the_stop_in_another_program_keeps_the_rest_of_its_version() {
+        let before = json!({
+            "version": 4,
+            "theme": "Light",
+            "reduce_motion": true,
+            "show_balloons": false,
+            "is_introduction_unfinished": true,
+            "gemini_path": "C:/programs/agy.exe",
+        });
+        let expected = UserSettings {
+            theme: ThemeChoice::Light,
+            reduce_motion: true,
+            stop_animations_in_another_program: false,
+            show_balloons: false,
+            is_introduction_unfinished: true,
+            gemini_path: Some("C:/programs/agy.exe".into()),
+            ..UserSettings::default()
+        };
+        assert_eq!(load_json(&before), LoadedSettings::Found(expected));
+    }
+
+    /// What the program wrote before the user could stop the animations in another program.
+    #[test]
+    fn a_file_of_the_third_version_opens_with_everything_that_it_has() {
+        let before = json!({
+            "version": 3,
+            "theme": "Dark",
+            "reduce_motion": false,
+            "full_screen": true,
+            "office_style": "Corporate",
+            "team": {"mode": "Manual"},
+            "recent_projects": ["C:/projects/site"],
+            "informed_projects": ["C:/projects/site"],
+            "claude_path": null,
+            "gemini_path": null,
+            "codex_path": "C:/programs/codex.exe",
+        });
+        let project = PathBuf::from("C:/projects/site");
+        let mut expected = UserSettings {
+            theme: ThemeChoice::Dark,
+            stop_animations_in_another_program: false,
+            full_screen: true,
+            office_style: OfficeStyle::Corporate,
+            recent_projects: vec![project.clone()],
+            informed_projects: vec![project],
+            codex_path: Some("C:/programs/codex.exe".into()),
             ..UserSettings::default()
         };
         expected.team.mode = AgentMode::Manual;

@@ -173,11 +173,13 @@ fn the_look_can_change_at_any_time() {
 
     office.change_theme(ThemeChoice::Dark);
     office.change_reduce_motion(true);
+    office.change_stop_animations_in_another_program(true);
     office.change_full_screen(true);
     office.change_office_style(OfficeStyle::Corporate);
 
     assert_eq!(office.settings().theme, ThemeChoice::Dark);
     assert!(office.settings().reduce_motion);
+    assert!(office.settings().stop_animations_in_another_program);
     assert!(office.settings().full_screen);
     assert_eq!(office.settings().office_style, OfficeStyle::Corporate);
 }

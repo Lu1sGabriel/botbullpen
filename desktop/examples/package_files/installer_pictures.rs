@@ -76,6 +76,7 @@ fn scene() -> Scene {
         now: start + Duration::from_secs(seconds),
         time_of_day: time(10, 40, 0, 0),
         is_minimized: false,
+        is_stopped_for_now: false,
     };
     let mut life = OfficeLife::default();
     life.update(facts(Situation::Waiting), &moment(0));

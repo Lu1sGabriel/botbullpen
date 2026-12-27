@@ -78,6 +78,7 @@ impl TalkingOffice {
             now: self.start + Duration::from_millis(self.milliseconds),
             time_of_day: NOON,
             is_minimized: self.is_minimized,
+            is_stopped_for_now: false,
         };
         self.life.listen(&self.state);
         self.life.update(facts_of(&self.state), &moment)
