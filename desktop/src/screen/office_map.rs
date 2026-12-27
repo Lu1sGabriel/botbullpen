@@ -302,6 +302,7 @@ mod tests {
             rejected_by: Vec::new(),
             may_be_corrected: false,
             has_less_movement: false,
+            has_balloons: true,
         }
     }
 

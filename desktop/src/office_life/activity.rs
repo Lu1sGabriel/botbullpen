@@ -9,7 +9,7 @@ use botbullpen::orchestration::Role;
 
 use super::break_spots::Spot;
 use super::floor_plan::{Direction, GridPoint, Route, Tile, place_of};
-use super::rhythm::{HANDING_OVER_TIME, HURRY, LONGEST_WALK};
+use super::rhythm::{CONVERSATION_TIME, HANDING_OVER_TIME, HURRY, LONGEST_WALK};
 
 /// The times are the ones of the clock of the office. Somebody without an activity is not in the office.
 #[derive(Debug, Clone, PartialEq)]
@@ -24,6 +24,7 @@ pub(super) enum Activity {
     HandingOver {
         to: Role,
         since: Duration,
+        until: Duration,
     },
     OnABreak {
         spot: Spot,
@@ -237,11 +238,12 @@ impl Activity {
         }
     }
 
-    /// The activity of `role` at that moment, after every one that already ended. `None` when they left the office.
-    pub(super) fn at(self, role: Role, clock: Duration) -> Option<Self> {
+    /// The activity of `role` at that moment, after every one that already ended. `None` when they left the office. With
+    /// balloons, who takes the sheet to somebody also talks.
+    pub(super) fn at(self, role: Role, clock: Duration, has_balloons: bool) -> Option<Self> {
         let mut current = self;
         while current.end().is_some_and(|end| end <= clock) {
-            current = current.next(role)?;
+            current = current.next(role, has_balloons)?;
         }
         Some(current)
     }
@@ -251,12 +253,11 @@ impl Activity {
         match self {
             Self::AtTheDesk => None,
             Self::Walking { walk, .. } => Some(walk.end()),
-            Self::HandingOver { since, .. } => Some(*since + HANDING_OVER_TIME),
-            Self::OnABreak { until, .. } => Some(*until),
+            Self::HandingOver { until, .. } | Self::OnABreak { until, .. } => Some(*until),
         }
     }
 
-    fn next(self, role: Role) -> Option<Self> {
+    fn next(self, role: Role, has_balloons: bool) -> Option<Self> {
         let end = self.end();
         match (self, end) {
             (Self::HandingOver { to, .. }, Some(end)) => Some(Self::go_back(role, to, end)),
@@ -268,7 +269,16 @@ impl Activity {
                 walk: Walk::new(way.reversed(), end),
             }),
             (Self::Walking { errand, walk }, Some(end)) => match errand {
-                Errand::Deliver { to } => Some(Self::HandingOver { to, since: end }),
+                Errand::Deliver { to } => Some(Self::HandingOver {
+                    to,
+                    since: end,
+                    until: end
+                        + if has_balloons {
+                            CONVERSATION_TIME
+                        } else {
+                            HANDING_OVER_TIME
+                        },
+                }),
                 Errand::TakeABreak { spot, until } => Some(Self::OnABreak {
                     spot,
                     since: end,
@@ -315,6 +325,36 @@ impl Activity {
             } => *then,
             _ => None,
         }
+    }
+
+    /// Nobody talks to an empty chair. A messenger waits for a listener who already comes to it, and only leaves the sheet
+    /// there when the listener is somewhere else.
+    pub(super) fn talk_later_or_never(&mut self, is_coming: bool, clock: Duration) {
+        let Self::HandingOver { since, until, .. } = self else {
+            return;
+        };
+        if is_coming {
+            *until = clock + until.saturating_sub(*since);
+            *since = clock;
+        } else {
+            *until = (*until).min(clock.max(*since + HANDING_OVER_TIME));
+        }
+    }
+
+    /// From the street or from somewhere in the office, to stay there.
+    pub(super) fn is_coming_to_the_desk(&self) -> bool {
+        matches!(
+            self,
+            Self::Walking {
+                errand: Errand::Enter { then: None } | Errand::Return { then: None, .. },
+                ..
+            }
+        )
+    }
+
+    /// Whether they are not on the way to somewhere, nor with somebody else.
+    pub(super) fn is_at_rest(&self) -> bool {
+        matches!(self, Self::AtTheDesk | Self::OnABreak { .. })
     }
 
     /// When they get up again.

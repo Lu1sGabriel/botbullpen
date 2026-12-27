@@ -348,7 +348,7 @@ fn the_doors_carpets_and_signs_are_seen_in_every_style() {
         ] {
             seen(picture, style);
         }
-        for kind in [Balloon::Exclamation, Balloon::Cross, Balloon::Sleep] {
+        for kind in Balloon::ALL {
             seen(Picture::Balloon(kind), style);
         }
     }

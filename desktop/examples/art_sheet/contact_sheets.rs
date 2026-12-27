@@ -271,6 +271,14 @@ pub fn people() -> Stage {
     stage
 }
 
+pub fn balloons(style: OfficeStyle) -> Stage {
+    let mut sheet = Sheet::new(style, 270, 34);
+    for (index, kind) in (0..).zip(Balloon::ALL) {
+        sheet.put(Picture::Balloon(kind), (12 + index * 24, 27));
+    }
+    sheet.stage
+}
+
 pub fn objects(style: OfficeStyle) -> Stage {
     let mut sheet = Sheet::new(style, 960, 660);
     let front = Direction::SouthEast;
@@ -373,8 +381,7 @@ fn doors_and_signs(sheet: &mut Sheet) {
     sheet.put_thing(Thing::Entrance, (250, 480));
     sheet.put(Picture::PadlockOfTheDesk, (300, 482));
     sheet.put(Picture::BuildingSite, (342, 476));
-    let balloons = [Balloon::Exclamation, Balloon::Cross, Balloon::Sleep];
-    for (index, kind) in (0..).zip(balloons) {
+    for (index, kind) in (0..).zip(Balloon::ALL) {
         sheet.put(Picture::Balloon(kind), (384 + index * 28, 482));
     }
 }

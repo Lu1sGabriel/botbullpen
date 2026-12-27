@@ -27,6 +27,7 @@ placas e todos os textos.
   cada pessoa e dos botões `+`.
 - `office_view/`: a parte do egui: `mod.rs` junta tudo e recebe os cliques, `name_plates.rs` são as placas, e `scrolling.rs` é
   qual parte se vê: a rolagem, e trazer para a vista quem precisa do usuário.
+- `speech_balloons.rs`: os balões com palavras. Só pinta: quem fala e até quando é do `office_life`.
 - `pixel_scene.rs`: a parte do Bevy: põe a lista de `pixel_art` em quadrados (`Mesh2d`), no lugar que `office_view` disse
   (`OfficeView`). Pinta cada imagem na primeira vez e guarda. Solta as do estilo anterior, as do
   céu de outra hora e as de quem saiu da vista. A luz fica na cor do quadrado, e não no material: assim uma sala escura usa
@@ -129,6 +130,13 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - As placas ficam acima das paredes do fundo, onde só há céu e, longe, a rua, cada uma na própria coluna da tela. As colunas não se tocam:
   por isso nenhuma placa cobre outra, um rosto ou um balão, seja qual for a altura dela. Um texto novo na placa aumenta a
   altura, e é cortado na largura.
+- Um balão com palavras fica na coluna de quem fala (na entrega, na de quem recebe), acima da cabeça e do balão de
+  resposta. Se cobriria uma placa, um botão `+`, outro balão ou sairia da vista, tenta uma linha só, e senão não aparece.
+- A largura de um balão é contada em pixels inteiros do monitor, com a linha de verdade (`line_of`): 2 pontos são 3 pixels em
+  125%. O que não cabe na coluna não aparece. Nada de `f32::clamp` com limites calculados: ele fecha o programa quando o
+  mínimo passa do máximo. Um teste percorre as escalas do Windows e os zooms.
+- Balão não recebe clique, foco nem leitor de tela: a mensagem inteira está no painel. A parte do agente tem as cores de
+  `agent_text`. Nas palavras do programa ("Lendo"), as do painel.
 - Em 1024x640, todas as pessoas da equipe de quem começa (1 + 2) e os botões `+` aparecem sem rolar. Só a parte comum passa da
   borda de baixo. Um teste confere, com as barras de verdade.
 - O modelo padrão fica na linha do agente. O que o usuário escolheu tem a própria linha.

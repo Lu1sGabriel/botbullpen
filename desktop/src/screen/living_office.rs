@@ -99,6 +99,7 @@ fn live(
     mut living: ResMut<LivingOffice>,
 ) {
     let now = Instant::now();
+    living.life.listen(&office.0);
     let facts = OfficeFacts::of(&office.0, Timestamp::now());
     let is_street_still = facts.has_less_movement || is_minimized.0;
     let scene = living.life.update(

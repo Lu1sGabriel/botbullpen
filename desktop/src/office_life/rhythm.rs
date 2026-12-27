@@ -19,6 +19,27 @@ pub(super) const HABIT_TIME: Duration = Duration::from_secs(20);
 pub(super) const CELEBRATION_TIME: Duration = Duration::from_secs(4);
 /// The messenger stops beside the desk to deliver the sheet.
 pub(super) const HANDING_OVER_TIME: Duration = Duration::from_millis(700);
+/// How long the messenger stays there when the two talk, and what who gets the sheet does meanwhile: listens, thinks, and
+/// answers.
+pub(super) const CONVERSATION_TIME: Duration = Duration::from_millis(4_200);
+pub(super) const LISTENS_AFTER: Duration = Duration::from_millis(700);
+pub(super) const ANSWER_AFTER: Duration = Duration::from_millis(2_200);
+
+/// Words in a balloon stay for as long as it takes to read them, between these two limits.
+pub(super) const READING_TIME_OF_A_LETTER: Duration = Duration::from_millis(65);
+pub(super) const SHORTEST_READING_TIME: Duration = Duration::from_millis(2_200);
+pub(super) const LONGEST_READING_TIME: Duration = Duration::from_secs(6);
+/// When an agent tells many things one right after the other, each one that is shown stays at least this long. A sentence
+/// takes longer to read than the name of a file.
+pub(super) const LEAST_TIME_OF_AN_ACTION: Duration = Duration::from_millis(1_200);
+pub(super) const LEAST_TIME_OF_A_SENTENCE: Duration = Duration::from_millis(2_800);
+/// Words that could not be shown until then are not of now anymore.
+pub(super) const LONGEST_WAIT_OF_WORDS: Duration = Duration::from_secs(5);
+
+/// In each part of this many [`REST_BEAT`]s, at most one person who waits has a drawn balloon.
+pub(super) const SMALL_TALK_BEATS: u32 = 3;
+pub(super) const SMALL_TALK_TIME: Duration = Duration::from_secs(3);
+
 /// Between two pieces of a room that is built or taken apart.
 pub(super) const PIECE_TIME: Duration = Duration::from_millis(200);
 

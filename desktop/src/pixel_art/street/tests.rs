@@ -12,13 +12,14 @@ use super::painter::FULL_LIGHT;
 use super::plants::Tree;
 use super::*;
 use crate::office_life::{
-    LANE, Moment, OfficeFacts, OfficeLife, Scene, Situation, StreetLife, StreetMoment, Way,
-    building_outline,
+    LANE, Moment, OfficeFacts, OfficeLife, Pose, Scene, Situation, StreetArea, StreetLife,
+    StreetMoment, Way, building_outline,
 };
 use crate::office_state::OutcomeKind;
 use crate::office_style::OfficeStyle;
 use crate::pixel_art::canvas::Canvas;
 use crate::pixel_art::composition::office_pictures;
+use crate::pixel_art::height_of_head;
 use crate::pixel_art::palette::{Ink, Tone};
 use crate::pixel_art::picture::{PartOfThePerson, Picture};
 
@@ -54,6 +55,7 @@ fn buildings() -> impl Iterator<Item = BuildingOutline> {
                 rejected_by: Vec::new(),
                 may_be_corrected: false,
                 has_less_movement: true,
+                has_balloons: true,
             };
             let moment = Moment {
                 now: Instant::now(),
@@ -82,6 +84,7 @@ fn buildings_of_a_growing_team() -> Vec<BuildingOutline> {
             rejected_by: Vec::new(),
             may_be_corrected: false,
             has_less_movement: false,
+            has_balloons: true,
         };
         let moment = Moment {
             now: start + Duration::from_millis(tenth * 100),
@@ -560,6 +563,62 @@ fn the_office_is_between_what_is_behind_it_and_what_is_before_it() {
     }
 }
 
+/// The highest pixel that is seen of each column, from the anchor.
+fn roof_of(image: &PixelImage) -> Vec<(i32, i32)> {
+    let width = usize::try_from(image.width).unwrap();
+    let from_the_anchor = |place: usize, anchor| i32::try_from(place).unwrap() - anchor;
+    (0..width)
+        .filter_map(|column| {
+            let (all, _) = image.rgba.as_chunks::<4>();
+            let mut pixels = all.iter().skip(column).step_by(width);
+            let row = pixels.position(|pixel| pixel[3] > 0)?;
+            let across = from_the_anchor(column, image.anchor.0);
+            Some((across, from_the_anchor(row, image.anchor.1)))
+        })
+        .collect()
+}
+
+/// The street before the office is drawn over the balloons of the people, and an exclamation mark cannot be behind a
+/// hedge or a bus. Whoever stands at the edge of the floor has the lowest one.
+#[test]
+fn nothing_of_the_street_covers_a_balloon() {
+    let head = height_of_head(Pose::Sleeping);
+    let mut roofs = HashMap::new();
+    let smallest = buildings().next().unwrap();
+    let plan = StreetPlan::around(smallest);
+    let with_passers = PASSERS_BY_SIZE.into_iter().flat_map(|kind| {
+        ways_of(kind, &plan).into_iter().flat_map(move |way| {
+            let steps = (-320..=320).step_by(40);
+            steps.map(move |steps| with(smallest, kind, &way, steps))
+        })
+    });
+    let mut compared = 0;
+    for scene in buildings().map(quiet).chain(with_passers) {
+        let BuildingOutline { right, front, .. } = scene.now.building;
+        let along_the_front = (-8..right).step_by(4).map(|a| (a, front));
+        let along_the_side = (-8..front).step_by(4).map(|b| (right, b));
+        let people: Vec<(i32, i32)> = along_the_front
+            .chain(along_the_side)
+            .map(|(a, b)| (a - b, i32::midpoint(a, b)))
+            .collect();
+        for placed in pictures(&scene, NOON, WIDEST).before_the_office {
+            let picture = of_the_street(&placed);
+            let roof = roofs
+                .entry(picture)
+                .or_insert_with(|| painted(picture).map_or_default(|image| roof_of(&image)));
+            for (x, y) in &people {
+                let beside = |across: i32| (x - 7..x + 13).contains(&(placed.at.0 + across));
+                let highest = roof.iter().filter(|(across, _)| beside(*across));
+                let highest = highest.map(|(_, up)| placed.at.1 + up).min();
+                let is_free = highest.is_none_or(|top| top >= y - head);
+                assert!(is_free, "{picture:?} covers {x}, {y}");
+                compared += usize::from(highest.is_some());
+            }
+        }
+    }
+    assert!(compared > 0);
+}
+
 /// From 1024x640 to 3840x2160 and to a very wide window, at the start and at the end of the scrolling.
 #[test]
 fn the_ground_has_no_hole_and_only_the_pieces_that_are_seen() {
@@ -845,6 +904,7 @@ fn who_comes_and_leaves(implementers: usize, reviewers: usize) -> Vec<Scene> {
         rejected_by: Vec::new(),
         may_be_corrected: false,
         has_less_movement: false,
+        has_balloons: true,
     };
     (0..900_u64)
         .map(|frame| {

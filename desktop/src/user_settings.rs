@@ -23,8 +23,8 @@ const FILE_NAME: &str = "settings.json";
 /// In every future version, `version` stays a whole number at the first level of the JSON, and the file
 /// stays within [`LARGEST_FILE_BYTES`]. Otherwise an older program takes a good file for a damaged one.
 ///
-/// 2: `full_screen`. 3: `office_style`, `codex_path` and the agent Codex.
-const CURRENT_VERSION: u32 = 3;
+/// 2: `full_screen`. 3: `office_style`, `codex_path` and the agent Codex. 4: `show_balloons`.
+const CURRENT_VERSION: u32 = 4;
 
 /// Far more than any real file, whose largest texts are the instructions of the agents.
 const LARGEST_FILE_BYTES: usize = 1024 * 1024;
@@ -49,6 +49,8 @@ pub struct UserSettings {
     pub version: u32,
     pub theme: ThemeChoice,
     pub reduce_motion: bool,
+    /// Over the heads of the people, with what they do and say.
+    pub show_balloons: bool,
     /// Without the frame of the window and over the bar of the system. Off, the window opens maximized.
     pub full_screen: bool,
     /// A style that this program does not know is only a look: it never costs the user the other choices.
@@ -74,6 +76,7 @@ impl Default for UserSettings {
             version: CURRENT_VERSION,
             theme: ThemeChoice::default(),
             reduce_motion: false,
+            show_balloons: true,
             full_screen: false,
             office_style: OfficeStyle::default(),
             team: RunSettings::default(),
@@ -346,6 +349,7 @@ mod tests {
         let mut settings = UserSettings {
             theme: ThemeChoice::Dark,
             reduce_motion: true,
+            show_balloons: false,
             full_screen: true,
             office_style: OfficeStyle::GamerStudio,
             informed_projects: vec![PathBuf::from("C:/projects/ação")],
@@ -553,6 +557,19 @@ mod tests {
         );
     }
 
+    /// The versions before the fourth one did not have the balloons.
+    #[test]
+    fn a_file_without_the_balloons_keeps_everything_and_has_them() {
+        let old = json!({"version": 3, "theme": "Dark", "reduce_motion": true});
+        let expected = UserSettings {
+            theme: ThemeChoice::Dark,
+            reduce_motion: true,
+            show_balloons: true,
+            ..UserSettings::default()
+        };
+        assert_eq!(load_json(&old), LoadedSettings::Found(expected));
+    }
+
     /// What the program wrote before the full screen, the styles and Codex existed, when there was only one look.
     #[test]
     fn a_file_of_the_first_version_opens_with_everything_that_it_has() {
@@ -617,7 +634,7 @@ mod tests {
         let folder = TestFolder::new();
         save(folder.path(), &UserSettings::default()).unwrap();
         let stored: Value = serde_json::from_str(&stored_text(folder.path())).unwrap();
-        assert_eq!(stored["version"], 3);
+        assert_eq!(stored["version"], 4);
     }
 
     #[test]

@@ -77,6 +77,7 @@ pub enum UserAction {
     CheckAgain,
     ChangeTheme(ThemeChoice),
     ReduceMotion(bool),
+    ShowBalloons(bool),
     /// Or back to a maximized window.
     FullScreen(bool),
     ChangeOfficeStyle(OfficeStyle),
@@ -383,6 +384,7 @@ pub(super) fn apply_actions(
             UserAction::CheckAgain => office.check_everything_again(),
             UserAction::ChangeTheme(theme) => office.change_theme(theme),
             UserAction::ReduceMotion(is_reduced) => office.change_reduce_motion(is_reduced),
+            UserAction::ShowBalloons(are_shown) => office.change_show_balloons(are_shown),
             UserAction::FullScreen(is_full) => office.change_full_screen(is_full),
             UserAction::ChangeOfficeStyle(style) => office.change_office_style(style),
             UserAction::AskForConnectors if office.is_running() => {}

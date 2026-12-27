@@ -18,6 +18,11 @@ resposta (`Scene`) diz tudo o que desenhar, em casas da grade, e quando o próxi
 - `room_work.rs`: montar e desmontar uma sala, peça por peça.
 - `break_spots.rs`: onde alguém faz uma pausa na parte de todos, e o caminho até lá. Os lugares saem dos próprios móveis.
 - `look.rs`: a pose, a tela do computador e o balão de cada situação, e o ritmo de cada animação.
+- `balloons.rs`: quem tem balão agora, qual e por quanto tempo: palavras, conversa na entrega da folha e o assunto
+  de quem espera. `OfficeLife::listen(&office)` lê as mensagens novas, antes de cada `update`.
+- `words.rs`: as palavras de um balão, tiradas de uma mensagem: "Lendo login.rs", ou a primeira frase do agente.
+- `code_in_a_text.rs`: tira as linhas e os trechos de código do que o agente escreveu, antes de `words.rs` escolher a frase.
+- `ordinary_words.rs`: quais palavras podem aparecer em um balão, e o nome do usuário, que nunca aparece (`UserNames`).
 - `scene.rs`: o que é entregue a quem desenha.
 - `sky.rs`: o céu, só a partir da hora do dia.
 - `street_plan.rs`: a planta da rua, só a partir do contorno do prédio (`building_outline`): lotes, ruas, faixas e calçadas,
@@ -48,7 +53,7 @@ Para testar sem janela o que o usuário vê se mexer, e para a cena nunca contar
   correção depois de um "reprovado", também quando ela falha ou é parada e "Mandar corrigir" volta. Os outros se despedem e saem `FAREWELL_TIME` depois do fim. Esse tempo não passa com a
   janela minimizada: o usuário acharia um escritório vazio sem ter visto quem trabalhou.
 - Pedido de permissão, falha, parada e limite nunca esperam alguém chegar: a pessoa está na própria sala no mesmo quadro,
-  esteja onde estiver. O balão só aparece no próprio lugar.
+  esteja onde estiver. O balão de aviso só aparece no próprio lugar.
 - Quem só espera faz uma pausa de vez em quando na parte de todos, nunca dois no mesmo lugar, e volta na hora se for
   chamado. Fica a no máximo 40 passos da própria porta (`FARTHEST_BREAK`), para ninguém atravessar um escritório enorme nem o
   caminho ser procurado nele inteiro. O orquestrador só durante uma execução: fora dela, o usuário pode querer falar com ele.
@@ -72,6 +77,44 @@ Para testar sem janela o que o usuário vê se mexer, e para a cena nunca contar
   única em 100%, e renova na mesma hora que a mesa mostra. Na dúvida, ou depois dessa hora, o boneco só dorme. A sala da
   revisão é de todos: a porta dela só tranca quando todos os revisores estão assim.
 - "Lendo" só com o nome de uma ferramenta que o núcleo conhece, e só se for a última coisa que o agente contou.
+- Palavra em balão só vem do que o agente contou. O que é inventado é só desenho (`Balloon`). O que o modelo pensa não
+  chega ao programa: nenhum texto da tela chama um balão de pensamento.
+- Ordem dos balões: o que é verdade sobre a pessoa (`!`, `x`, sono), a conversa, as palavras e, por último, o assunto de
+  quem espera. Com um pedido de permissão aberto, só ficam os primeiros, e o que foi dito nesse tempo não aparece depois.
+- Ferramenta recusada ou agente que terminou: o "Rodando" some na hora. Quem entrega a folha
+  só fala com a pessoa na mesa: espera quem está voltando ou chegando da rua, e para quem não está lá só deixa a folha.
+- Quem anda, também na rua, não tem balão: o que o agente contou no caminho está no painel. Quem faz uma pausa pode ter só o
+  de enfeite.
+- Quem olha a tela lê um balão, e um comando pode ter uma senha. Da parte livre de uma ferramenta só aparece o que tem forma
+  conhecida: o nome do arquivo, `*.rs` de uma busca de arquivos, o programa e a segunda palavra que estão em `PROGRAMS`, e o
+  site de um endereço. O resto vira palavras do programa: "Rodando um comando". O painel continua mostrando tudo.
+- Da fala de um agente só aparece a palavra que com certeza é comum; qualquer outra vira "…". Nunca faça o contrário, uma lista
+  do que é perigoso: ela não tem fim, e duas correções falharam assim. Comum é: palavra só de letras (com hífen ou apóstrofo),
+  número de até quatro algarismos (ou data e hora exatas), `entrada/saída`, `UTF-8`, nome de arquivo com final
+  conhecido (`ENDINGS`) e, entre crases, nome com `_`. De um caminho fica só o arquivo, e de um endereço, só o site.
+  Forma nova só entra se um segredo não puder ter a mesma forma.
+- Palavras vizinhas podem ser um segredo só. Os algarismos de números lado a lado são somados, com qualquer marca ou palavra
+  de até duas letras no meio: só `12 de 340` passa. Três palavras do mesmo tamanho (de 3 a 8 letras), uma delas impossível de
+  falar, são uma chave em grupos.
+- Chave só de letras: consoantes demais em seguida, um par que não existe em português nem em inglês
+  (`PAIRS_WITH_A_RARE_ONE`) ou maiúsculas demais. O teste exige que 95% dos textos sorteados de 16 letras sumam. Se uma
+  palavra de verdade sumir, o par dela entra na lista, e o teste diz se ainda sobra o bastante.
+- Um comando pode ter só palavras comuns, então as marcas de código também contam: bloco, linha que começa com quatro espaços ou
+  tabulação, trecho entre crases com espaço e linha com sinal de código (`SIGNS_OF_CODE`: `$ `, ` = `, `&&`, `|`, JSON)
+  nunca aparecem. Na dúvida, o texto acaba antes da primeira marca.
+- Frase com tantos "…" quanto palavras não diz nada: vale a próxima. Sem outra, não há balão de palavras.
+- O nome do usuário (`USERNAME` e a pasta de `USERPROFILE` e `HOME`, lidos uma vez) nunca aparece, nem no balão de uma
+  ferramenta. Vale como palavra inteira ou parte de uma com hífen, com ou sem acento. Se ele é uma palavra comum, ela some de
+  todos os balões.
+- Limites aceitos: segredo que é uma palavra comum; comando de palavras comuns no meio de uma frase, sem nenhuma marca
+  ("Rodei docker login fulano"); chave só de letras que se consegue falar, curta, ou em grupos de tamanhos diferentes; nome
+  do usuário colado em outra palavra (`LuisApp`). E o contrário: some a frase que começa com "set " ou tem ` = `, e o nome de
+  arquivo com data.
+- Ferramenta nova no núcleo entra em `known_tool`. A que falta lá aparece como "Usando uma ferramenta", nunca
+  com o próprio nome: quem dá o nome é o servidor da ferramenta, e ele pode ter o nome de um cliente.
+- Mudou a equipe, os balões esquecem as palavras: os papéis trocam de número, e ninguém diz o que outro agente disse.
+- Com menos movimento, o desenho que é só enfeite não aparece. `!`, `x` e sono ficam.
+- `Words` nunca imprime o texto no `Debug`: uma `Scene` pode ser impressa, e a fala de um agente não.
 - Os fatos só dizem quantos são: ao remover o implementador 1 de 3, quem sai de cena é o último, e os estados mudam de
   mesa, como no `OfficeState`.
 - Pose, direção ou objeto novo pede imagem nova. `Pose::ALL`, `frames` e `directions` são a lista, e um teste confere que

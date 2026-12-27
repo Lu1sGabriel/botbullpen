@@ -11,12 +11,15 @@
 //! ```
 
 mod activity;
+mod balloons;
 mod break_spots;
+mod code_in_a_text;
 mod common_area;
 mod facts;
 mod floor_plan;
 mod furniture;
 mod look;
+mod ordinary_words;
 mod rhythm;
 mod room_work;
 mod scene;
@@ -25,6 +28,7 @@ mod street_life;
 mod street_plan;
 #[cfg(test)]
 mod tests;
+mod words;
 
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -40,7 +44,7 @@ pub use floor_plan::{Direction, GridPoint, GridRect, RoomKind, Tile, Window};
 pub use furniture::{Object, ObjectKind, Screen};
 pub use look::Pose;
 pub use rhythm::{FRAME, REST_BEAT};
-pub use scene::{Balloon, Character, Door, Entrance, Occupancy, Room, Scene, Station};
+pub use scene::{Balloon, Character, Door, Entrance, Occupancy, Room, Scene, Spoken, Station};
 pub use sky::{Sky, SkyLight, SkyPhase, SkyPoint};
 pub use street_life::{
     Passer, PasserKind, SeenPart, Street, StreetLife, StreetMoment, StreetScene,
@@ -49,8 +53,10 @@ pub use street_plan::{
     Block, BuildingOutline, CENTRE_LINE, CROSSING, GUTTER, HORIZON, LANE, Plot, ROAD, SIDEWALK,
     StreetArea, StreetPlan, Tenant, WALKWAY, Way, building_outline, steps_of,
 };
+pub use words::Words;
 
 use self::activity::Activity;
+use self::balloons::Balloons;
 use self::break_spots::OpenFloor;
 use self::common_area::{floor_of_the_common_area, furniture};
 use self::floor_plan::{Route, corridor, place_of};
@@ -60,7 +66,7 @@ use self::rhythm::{
 };
 use self::room_work::RoomWork;
 use self::scene::{RoomNow, draw};
-use crate::office_state::OutcomeKind;
+use crate::office_state::{OfficeState, OutcomeKind};
 
 /// In tiles from the door of who has it. Nobody crosses a large office for a coffee: there is one closer.
 const FARTHEST_BREAK: u32 = 40;
@@ -94,9 +100,16 @@ pub struct OfficeLife {
     was_minimized: bool,
     /// The last time when somebody could get up for a break, in beats.
     last_break_beat: u128,
+    balloons: Balloons,
 }
 
 impl OfficeLife {
+    /// Reads what the agents told since the last time, for the balloons of the next [`update`](Self::update). Without it
+    /// nobody has words.
+    pub fn listen(&mut self, office: &OfficeState) {
+        self.balloons.listen(office);
+    }
+
     /// What to draw now. The facts count at once: a person whose situation changed is at the own desk in this same frame,
     /// wherever they were walking, except who begins to work, who may still have to get there.
     pub fn update(&mut self, facts: OfficeFacts, moment: &Moment) -> Scene {
@@ -108,6 +121,9 @@ impl OfficeLife {
             self.correct_walks(&facts);
             self.follow_the_end(&facts, moment.is_minimized);
             self.start_breaks(&facts);
+            if facts.has_balloons {
+                self.correct_talks();
+            }
         } else {
             self.people = facts
                 .roles()
@@ -122,7 +138,10 @@ impl OfficeLife {
             self.end_every_movement();
         }
         let mut scene = self.draw(&facts, moment.time_of_day);
-        scene.next_frame = self.next_frame(&scene, &facts, moment);
+        let next_balloon = self
+            .balloons
+            .put_in(&mut scene, &facts, &self.people, self.clock);
+        scene.next_frame = self.next_frame(&scene, &facts, moment, next_balloon);
         self.facts = Some(facts);
         self.was_minimized = moment.is_minimized;
         scene
@@ -134,9 +153,10 @@ impl OfficeLife {
             .clock
             .saturating_add(now.saturating_duration_since(last));
         let clock = self.clock;
+        let has_balloons = self.facts.as_ref().is_some_and(|facts| facts.has_balloons);
         self.people = mem::take(&mut self.people)
             .into_iter()
-            .filter_map(|(role, activity)| Some((role, activity.at(role, clock)?)))
+            .filter_map(|(role, activity)| Some((role, activity.at(role, clock, has_balloons)?)))
             .collect();
         self.works.retain(|_, work| work.end() > clock);
     }
@@ -301,6 +321,26 @@ impl OfficeLife {
         }
     }
 
+    /// For the messengers whose listener is not at the own desk.
+    fn correct_talks(&mut self) {
+        let who = |does_it: fn(&Activity) -> bool| -> HashSet<Role> {
+            let people = self.people.iter();
+            people
+                .filter(|(_, activity)| does_it(activity))
+                .map(|(role, _)| *role)
+                .collect()
+        };
+        let at_the_desk = who(|activity| *activity == Activity::AtTheDesk);
+        let coming = who(Activity::is_coming_to_the_desk);
+        for activity in self.people.values_mut() {
+            if let Some(listener) = activity.visited()
+                && !at_the_desk.contains(&listener)
+            {
+                activity.talk_later_or_never(coming.contains(&listener), self.clock);
+            }
+        }
+    }
+
     /// Some time after the end of a run, everybody who waits for nothing says goodbye and leaves, one after the other. The
     /// time does not pass while nobody can see the window: the user would only find an empty office.
     fn follow_the_end(&mut self, now: &OfficeFacts, is_minimized: bool) {
@@ -443,13 +483,21 @@ impl OfficeLife {
 
     /// When something of the scene changes by itself. It is never sooner than a [`FRAME`], also when the last
     /// frame came a little before its time.
-    fn next_frame(&self, scene: &Scene, facts: &OfficeFacts, moment: &Moment) -> Option<Duration> {
+    fn next_frame(
+        &self,
+        scene: &Scene,
+        facts: &OfficeFacts,
+        moment: &Moment,
+        next_balloon: Option<Duration>,
+    ) -> Option<Duration> {
         if moment.is_minimized {
             return None;
         }
         if facts.has_less_movement {
             let second = moment.time_of_day.second().unsigned_abs();
-            return Some(Duration::from_secs(60 - u64::from(second)));
+            let next_minute = Duration::from_secs(60 - u64::from(second));
+            let next = next_balloon.map_or(next_minute, |next| next.min(next_minute));
+            return Some(next.max(FRAME));
         }
         if !self.works.is_empty() || self.people.values().any(Activity::is_moving) {
             return Some(FRAME);
@@ -467,6 +515,7 @@ impl OfficeLife {
                     .filter_map(Activity::end_of_the_break)
                     .map(|end| end.saturating_sub(self.clock)),
             )
+            .chain(next_balloon)
             .min()
             .unwrap_or(REST_BEAT);
         Some(next.max(FRAME))

@@ -51,6 +51,10 @@ pub const DARK_THEME: &str = "Escuro";
 pub const MOVEMENT: &str = "Movimento";
 pub const WHOLE_MOVEMENT: &str = "Normal";
 pub const LESS_MOVEMENT: &str = "Menos movimento";
+pub const BALLOONS: &str = "Balões";
+pub const BALLOONS_ARE_SHOWN: &str = "Mostrar";
+pub const BALLOONS_ARE_HIDDEN: &str = "Esconder";
+pub const BALLOONS_EXPLAINED: &str = "As palavras são do que cada agente contou, e os desenhos são enfeite. O !, o x e o sono são avisos: aparecem sempre.";
 pub const FULL_SCREEN: &str = "Tela cheia";
 pub const FULL_SCREEN_IS_OFF: &str = "Desligada";
 pub const FULL_SCREEN_IS_ON: &str = "Ligada";
@@ -127,6 +131,30 @@ pub const CLOSE: &str = "Fechar";
 pub const NO_MESSAGES: &str =
     "Ainda não há mensagens. O que este agente disser e fizer aparece aqui.";
 pub const USED_A_TOOL: &str = "Usou uma ferramenta:";
+
+// What comes before a file, a program or a site in a balloon, and what is said when it cannot be shown there.
+pub const READING: &str = "Lendo";
+pub const READING_A_FILE: &str = "Lendo um arquivo";
+pub const READING_A_PAGE: &str = "Lendo uma página da internet";
+pub const WRITING: &str = "Escrevendo";
+pub const WRITING_A_FILE: &str = "Escrevendo um arquivo";
+pub const EDITING: &str = "Editando";
+pub const EDITING_A_FILE: &str = "Editando um arquivo";
+pub const DELETING: &str = "Apagando";
+pub const DELETING_A_FILE: &str = "Apagando um arquivo";
+pub const MOVING: &str = "Movendo";
+pub const MOVING_A_FILE: &str = "Movendo um arquivo";
+pub const RUNNING: &str = "Rodando";
+pub const RUNNING_A_COMMAND: &str = "Rodando um comando";
+pub const SEARCHING: &str = "Procurando";
+pub const SEARCHING_FOR_FILES: &str = "Procurando arquivos";
+pub const SEARCHING_FOR_A_TEXT: &str = "Procurando um texto";
+pub const SEARCHING_THE_WEB: &str = "Pesquisando na internet";
+pub const FETCHING: &str = "Buscando";
+pub const FETCHING_A_PAGE: &str = "Buscando uma página";
+pub const ORGANIZING_THE_TASKS: &str = "Organizando as tarefas";
+/// A tool that the program does not know.
+pub const USING_A_TOOL: &str = "Usando uma ferramenta";
 
 pub const ADJUSTMENTS_ARE_LOCKED: &str = "Os ajustes ficam travados durante a execução.";
 pub const AGENT: &str = "Agente";

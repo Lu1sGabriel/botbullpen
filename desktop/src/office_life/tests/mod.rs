@@ -1,5 +1,6 @@
 //! One group of tests for each question. The helpers of all of them are here.
 
+mod balloons;
 mod breaks;
 mod facts;
 mod floor_plan;
@@ -33,6 +34,7 @@ fn waiting_team(implementers: usize, reviewers: usize) -> OfficeFacts {
         rejected_by: Vec::new(),
         may_be_corrected: false,
         has_less_movement: false,
+        has_balloons: false,
     }
 }
 

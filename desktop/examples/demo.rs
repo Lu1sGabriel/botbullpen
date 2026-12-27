@@ -10,6 +10,7 @@
 //! - `--team 5x4`: that many implementers and reviewers;
 //! - `--style corporate`: how the office looks: `startup`, `corporate` or `gamer`;
 //! - `--size 1024x640`: the size of the window;
+//! - `--scale 1.25`: the scale of Windows, instead of the one of the monitor;
 //! - `--full-screen`: as the user can choose in the settings;
 //! - `--hour 21:30`: the hour in the office, instead of the one of the computer;
 //! - `--day-in 60`: a whole day passes in that many seconds, from that hour;
@@ -17,6 +18,7 @@
 //! - `--run`: starts a run by itself, with agents that work for minutes;
 //! - `--pace 10`: with `--run`, how many seconds the agents wait before each message;
 //! - `--everybody works` or `--everybody walks`: all the team at the same time, which no run does. No agent runs;
+//! - `--busy`: with `--run`, they tell something every second and a half instead;
 //! - `--with-panel`: with `--run`, opens the panel of the first agent;
 //! - `--with-result`: opens the panel of an invented result with the largest diff, and stays at rest;
 //! - `--minimized`: minimizes the window after it opens;
@@ -70,6 +72,13 @@ const MEASURE: Duration = Duration::from_secs(60);
 const AT_WORK_FOR_MINUTES: Pace = Pace {
     before_each_message: Duration::from_secs(40),
     expiry: Duration::from_secs(5),
+    rounds_of_reading: 1,
+};
+/// Longer than the measure, before the first permission request.
+const BUSY_FOR_A_MINUTE: Pace = Pace {
+    before_each_message: Duration::from_millis(1_500),
+    expiry: Duration::from_secs(5),
+    rounds_of_reading: 8,
 };
 
 /// What the whole team does at the same time.
@@ -81,6 +90,7 @@ enum Everybody {
 
 /// Long enough for a sheet to get to the next desk.
 const BEFORE_THE_NEXT_WALK: Duration = Duration::from_secs(4);
+const BEFORE_THE_NEXT_FILE: Duration = Duration::from_secs(3);
 
 /// How long the agents have to leave the project after the window closed.
 const LONGEST_END: Duration = Duration::from_secs(20);
@@ -97,6 +107,7 @@ struct Options {
     team: Option<(usize, usize)>,
     style: OfficeStyle,
     size: Option<Vec2>,
+    scale: Option<f32>,
     hour: Option<Hour>,
     /// In how many seconds a day passes.
     day_in: Option<f64>,
@@ -105,6 +116,7 @@ struct Options {
     is_run: bool,
     pace: Option<Duration>,
     everybody: Option<Everybody>,
+    is_busy: bool,
     has_panel: bool,
     has_result: bool,
     is_minimized: bool,
@@ -148,6 +160,7 @@ impl Options {
                         _ => return Err("--everybody precisa de works ou walks".to_owned()),
                     });
                 }
+                "--busy" => options.is_busy = true,
                 "--with-panel" => options.has_panel = true,
                 "--with-result" => options.has_result = true,
                 "--minimized" => options.is_minimized = true,
@@ -181,6 +194,11 @@ impl Options {
                     let size = arguments.next().and_then(|size| parse_size(&size));
                     options.size = Some(size.ok_or("--size precisa de algo como 1024x640")?);
                 }
+                "--scale" => {
+                    let scale = arguments.next().and_then(|scale| scale.parse().ok());
+                    let scale = scale.filter(|scale| (0.5..=4.0).contains(scale));
+                    options.scale = Some(scale.ok_or("--scale precisa de algo como 1.25")?);
+                }
                 "--screenshots" => {
                     let folder = arguments
                         .next()
@@ -202,7 +220,10 @@ impl Options {
             &self.settings,
             &self.film,
         ];
-        self.size.is_some() || self.is_measure || pictures.into_iter().any(Option::is_some)
+        self.size.is_some()
+            || self.scale.is_some()
+            || self.is_measure
+            || pictures.into_iter().any(Option::is_some)
     }
 }
 
@@ -230,7 +251,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     hide_text_of_panics();
     let options = Options::read(env::args().skip(1))?;
     let project = DemoProject::create()?;
-    let mut pace = if options.is_run {
+    let mut pace = if options.is_busy {
+        BUSY_FOR_A_MINUTE
+    } else if options.is_run {
         AT_WORK_FOR_MINUTES
     } else {
         Pace::default()
@@ -289,13 +312,16 @@ fn open_window(options: &Options, project: &DemoProject, agents: AgentFactory) -
             demo_agents::checks()
         },
     });
+    let (size, scale) = (options.size, options.scale);
     if options.has_fixed_size() {
-        let size = options.size;
         app.add_systems(
             Startup,
             move |mut window: Single<&mut Window, With<PrimaryWindow>>| {
                 // In the place of what the program asked for, which nobody did yet.
                 window.set_maximized(false);
+                if scale.is_some() {
+                    window.resolution.set_scale_factor_override(scale);
+                }
                 if let Some(size) = size {
                     window.resolution.set(size.x, size.y);
                 }
@@ -391,35 +417,44 @@ fn start_without_agents(mut office: ResMut<Office>) {
     }
 }
 
-/// Everybody starts together. To walk, they take the work to the next one again and again.
+/// Everybody starts together, and then reads one file after the other, or takes the work to the next one again and again.
 fn keep_everybody_busy(
     everybody: Everybody,
 ) -> impl FnMut(ResMut<Office>, Res<Time<Real>>, MessageWriter<RequestRedraw>) {
+    let pause = match everybody {
+        Everybody::Works => BEFORE_THE_NEXT_FILE,
+        Everybody::Walks => BEFORE_THE_NEXT_WALK,
+    };
     let mut last = None;
-    let mut finishes = false;
+    let mut times = 0_u32;
     move |mut office, time, mut redraw| {
         let now = time.elapsed();
-        let is_time = last.is_none_or(|last| {
-            everybody == Everybody::Walks && now.saturating_sub(last) >= BEFORE_THE_NEXT_WALK
-        });
-        if !is_time {
+        if last.is_some_and(|last| now.saturating_sub(last) < pause) {
             return;
         }
         last = Some(now);
+        let events = || match everybody {
+            Everybody::Works if times > 0 => vec![AgentEvent::ToolUse {
+                name: "Read".to_owned(),
+                summary: format!("pagina{times}.html"),
+            }],
+            Everybody::Walks if times % 2 == 1 => vec![
+                AgentEvent::Text("Pronto, pode conferir.".to_owned()),
+                AgentEvent::Finished,
+            ],
+            _ => vec![AgentEvent::Started { model: None }],
+        };
         let team = &office.0.settings().team;
         let implementers = (1..=team.implementers.len()).map(Role::Implementer);
         let reviewers = (1..=team.reviewers.len()).map(Role::Reviewer);
         let roles: Vec<Role> = implementers.chain(reviewers).collect();
         for role in roles {
-            let event = if finishes {
-                AgentEvent::Finished
-            } else {
-                AgentEvent::Started { model: None }
-            };
-            let event = RunEvent::Agent { role, event };
-            office.0.receive(BridgeEvent::Run(event));
+            for event in events() {
+                let event = RunEvent::Agent { role, event };
+                office.0.receive(BridgeEvent::Run(event));
+            }
         }
-        finishes = !finishes;
+        times += 1;
         redraw.write(RequestRedraw);
     }
 }

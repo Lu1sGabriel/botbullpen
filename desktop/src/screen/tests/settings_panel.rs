@@ -20,7 +20,7 @@ fn panel() -> DrawnWindow {
 /// In a window where all of it can be seen without scrolling.
 fn whole_panel() -> DrawnWindow {
     let mut window = panel();
-    window.screen.window = vec2(1280.0, 1200.0);
+    window.screen.window = vec2(1280.0, 1400.0);
     window.frame(Vec::new());
     window.frame(Vec::new());
     window
@@ -69,25 +69,29 @@ fn the_appearance_changes_with_one_click() {
     let mut window = panel();
     click_button(&mut window, texts::DARK_THEME);
     click_button(&mut window, texts::LESS_MOVEMENT);
+    click_button(&mut window, texts::BALLOONS_ARE_HIDDEN);
     let settings = window.window.office().settings();
     assert_eq!(settings.theme, ThemeChoice::Dark);
     assert!(settings.reduce_motion);
+    assert!(!settings.show_balloons);
     assert!(!settings.full_screen);
     click_button(&mut window, texts::FULL_SCREEN_IS_ON);
     assert!(window.window.office().settings().full_screen);
     click_button(&mut window, texts::THEME_OF_THE_SYSTEM);
     click_button(&mut window, texts::WHOLE_MOVEMENT);
+    click_button(&mut window, texts::BALLOONS_ARE_SHOWN);
     click_button(&mut window, texts::FULL_SCREEN_IS_OFF);
     let settings = window.window.office().settings();
     assert_eq!(settings.theme, ThemeChoice::System);
     assert!(!settings.reduce_motion);
+    assert!(settings.show_balloons);
     assert!(!settings.full_screen);
 }
 
 /// Also during a run: it changes only the drawing.
 #[test]
 fn the_style_of_the_office_changes_with_one_click() {
-    let mut window = panel();
+    let mut window = whole_panel();
     let style = |window: &mut DrawnWindow| window.window.office().settings().office_style;
     assert_eq!(style(&mut window), OfficeStyle::Startup);
     click_button(&mut window, texts::GAMER_STYLE);

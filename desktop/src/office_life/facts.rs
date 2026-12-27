@@ -38,6 +38,10 @@ pub enum Situation {
 /// because the scene has to compare it with the one before, and because a test can write any of them in a line,
 /// also the ones that only a strange run would cause.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each one is another fact, and any of them can be true with any other"
+)]
 pub struct OfficeFacts {
     pub orchestrator: Situation,
     pub implementers: Vec<Situation>,
@@ -51,6 +55,7 @@ pub struct OfficeFacts {
     /// stopped.
     pub may_be_corrected: bool,
     pub has_less_movement: bool,
+    pub has_balloons: bool,
 }
 
 impl OfficeFacts {
@@ -78,6 +83,7 @@ impl OfficeFacts {
             // The criticism is already in the bar, or "Mandar corrigir" is there.
             may_be_corrected: office.can_correct() || office.request_under_correction().is_some(),
             has_less_movement: office.settings().reduce_motion,
+            has_balloons: office.settings().show_balloons,
         }
     }
 

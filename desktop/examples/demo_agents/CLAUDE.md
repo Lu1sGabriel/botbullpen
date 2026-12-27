@@ -7,7 +7,7 @@ Um projeto temporário e agentes que seguem um roteiro, para experimentar a jane
 - `mod.rs`: `DemoProject`, um repositório Git novo na pasta temporária do sistema, apagado no fim, com as
   configurações e os agentes da demonstração.
 - `conversation.rs`: como um agente fala, pede permissão e espera. O cancelamento interrompe qualquer espera.
-- `script.rs`: o que cada papel diz e faz. Um pedido novo é reprovado, e a correção dele é aprovada.
+- `script.rs`: o que cada papel diz e faz, com frases curtas, que cabem nos balões. Um pedido novo é reprovado, e a correção dele é aprovada.
 
 ## Por que existe
 Para ver mensagens, pedidos, limite esgotado, reprovação e correção sem gastar a cota dos agentes de verdade.

@@ -25,6 +25,7 @@ use super::office_map::{OfficeMap, PixelSize};
 use super::office_people::{click_on_nobody, click_on_person, people};
 use super::pixel_frame::PixelButton;
 use super::pixel_scene::OfficeView;
+use super::speech_balloons::speech_balloons;
 use super::theme::Tokens;
 use crate::office_life::{Character, Scene, building_outline};
 use crate::office_state::OfficeState;
@@ -100,6 +101,7 @@ pub(super) fn office(
                         actions.push(action);
                     }
                 }
+                speech_balloons(ui, scene, &map, pixel, tokens);
             });
     });
 }

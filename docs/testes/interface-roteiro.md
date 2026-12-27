@@ -53,6 +53,7 @@ cargo run --release -p botbullpen-desktop --example demo
 - [ ] **3.1** Na engrenagem, clique em "Claro" e em "Escuro". → As cores dos painéis mudam na hora. Perto de um segundo
   depois, aparece "Salvo".
 - [ ] **3.2** Clique em "Menos movimento". → As pessoas e as nuvens param de se mexer sozinhas. Volte para "Normal".
+  Em "Balões", clique em "Esconder" e depois em "Mostrar". → Some e volta o que aparece de vez em quando sobre quem espera.
 - [ ] **3.3** Em "Conectores dos implementadores", clique em "Ligados". → Uma pergunta explica o custo. "Cancelar" ou Esc
   não liga nada. "Ligar os conectores" liga, e a barra de cima mostra "Conectores ligados".
 - [ ] **3.4** Clique em "Desligados". → O aviso some da barra, sem pergunta.
@@ -78,10 +79,15 @@ cargo run --release -p botbullpen-desktop --example demo
 - [ ] **4.1** Escreva qualquer pedido e clique em "Começar". → Na primeira vez no projeto, uma pergunta diz para onde vão
   o pedido e as mudanças. Clique em "Enviar e começar".
 - [ ] **4.2** Olhe. → O Orquestrador trabalha primeiro, na mesa grande, de frente para você. Depois o Implementador 1 sai
-  de trás da casa ao lado, anda pela calçada, entra pela porta, vai até a sala dele e a luz acende. O pedido, o modo e o projeto ficam travados, e "Parar tudo" acende.
-- [ ] **4.3** Espere o fim e olhe por meio minuto. → Quem terminou acena, sai pela porta e vai embora pela calçada, um de cada vez. O Orquestrador
-  fica. Durante a execução, quem espera às vezes senta, joga ou toma um café, e volta.
-  Depois de um "reprovado", ficam também os implementadores e quem reprovou, e todos ficam depois de uma correção parada. A sala vazia ainda abre com um clique.
+  de trás da casa ao lado, anda pela calçada, entra pela porta, vai até a sala dele e a luz acende. O pedido, o modo e o
+  projeto ficam travados, e "Parar tudo" acende.
+- [ ] **4.3** Olhe os balões. → O Orquestrador diz o que faz ("Lendo LEIAME.txt") e o que escreveu. Quando ele leva a folha
+  ao Implementador 1, os dois se encontram na mesa, o começo do plano aparece no balão, e o outro responde com um desenho.
+  De um comando aparece só o programa ("Rodando git diff"); o comando inteiro está no painel da pessoa.
+- [ ] **4.4** Espere o fim e olhe por meio minuto. → Quem terminou acena, sai pela porta e vai embora pela calçada, um de cada
+  vez. O Orquestrador fica. Durante a execução, quem espera às vezes senta, joga ou toma um café, e volta.
+  Depois de um "reprovado", ficam também os implementadores e quem reprovou, e todos ficam depois de uma correção parada. A
+  sala vazia ainda abre com um clique.
 
 ### 5. Permissão
 
