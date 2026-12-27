@@ -10,6 +10,9 @@ resposta (`Scene`) diz tudo o que desenhar, em casas da grade, e quando o próxi
 - `mod.rs`: `OfficeLife`. Compara os fatos de antes com os de agora e decide quem começa a andar.
 - `facts.rs`: `OfficeFacts`, a cópia pequena do `OfficeState` que a cena mostra.
 - `floor_plan.rs`: a grade, o lugar de cada papel e os caminhos.
+- `common_area.rs`: a parte de todos, no canto vazio do L. Uma célula de 5x4 casas por implementador e por revisor, cada
+  uma de um tipo (`AreaKind`).
+- `furniture.rs`: os móveis (`ObjectKind`): quantas casas ocupam, para que lado olham e se ficam na parede.
 - `activity.rs`: andar, entregar a folha, montar e desmontar a sala. Cada atividade sabe quando acaba e o que vem depois.
 - `look.rs`: a pose, a tela do computador e o balão de cada situação, e o ritmo de cada animação.
 - `balloons.rs`: quem tem balão agora, qual e por quanto tempo: palavras, conversa na entrega da folha e o assunto
@@ -30,8 +33,18 @@ Para testar sem janela o que o usuário vê se mexer, e para a cena nunca contar
   se comemora com `Approved`.
 - Nada aqui muda o `OfficeState`, nem decide, atrasa ou esconde um pedido de permissão. A execução nunca espera um andar.
 - O lugar de um papel depende só do papel. Quem entra ou sai não move ninguém. A equipe não tem limite de tamanho.
+- A cena não sabe qual é o estilo do escritório: planta, pessoas e estados são os mesmos em todos.
+- O prédio tem no mínimo 11x12 casas, para caber uma célula da parte comum. Não dá para ser menor com mais gente: cada mesa
+  precisa do seu pedaço de parede no fundo, para a janela e a placa.
+- `Scene.bounds` é o prédio inteiro, já com a sala que está sendo montada; `Scene.built`, só o que tem piso.
+- Todo móvel com frente (`ObjectKind::front`) olha para uma casa livre, de dentro do escritório, onde alguém chega. Um teste
+  confere todas as equipes até 10 papéis.
+- A sala do orquestrador é a do chefe: mesa de reunião, duas cadeiras de visita, poltrona, porta e parede próprias. Só a
+  aparência diz isso: ele continua só lendo e planejando.
+- Os enfeites de cada sala são uma lista (`decorations_of`), que aceita mais peças.
 - Caminho são cantos fixos: a faixa livre da sala, a porta e o corredor. Um móvel novo não pode ficar na faixa, na porta,
-  na cadeira, no lugar da visita nem no da janela, nem nas casas logo à frente de onde alguém fica.
+  na cadeira, no lugar da visita nem no da janela, nem nas casas logo à frente de onde alguém fica. Só a mesa baixa do
+  orquestrador fica à frente dele, e um teste confere que ela não cobre o rosto nem as mãos.
 - Só parede com janela pode ser alta: as outras ficam na frente de alguma coisa.
 - Toda atividade acaba sozinha, também depois de uma hora sem quadros ou de o relógio voltar. O relógio interno só avança.
 - O que parece acaso vem do tempo e do papel. Nada de `now()` nem de número aleatório.

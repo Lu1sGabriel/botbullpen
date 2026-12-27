@@ -14,26 +14,60 @@ acompanha e confere tudo com o mouse. Há também um exemplo de console, usado p
   em cada tarefa: com uma mais antiga, ou que não dê para ler, a tarefa termina com erro. O Claude só
   informa a versão depois de receber o pedido, então o texto do pedido já foi enviado a ele.
 - Antigravity CLI (`agy`), instalado e com login feito (testado na 1.6.4).
+- Codex CLI (`codex`) 0.180.0 ou mais novo, só se você quiser usá-lo em algum papel. **Ainda não testado com uma conta de
+  verdade.** Precisa ser o `codex.exe` do instalador oficial; o do `npm` não é achado. Versões de teste (alpha e beta) são
+  recusadas. Quem tem conta pode testar com [este roteiro](docs/testes/codex-roteiro.md).
 - Git. A pasta do projeto precisa estar em um repositório Git.
 - Rust. A versão certa vem do `rust-toolchain.toml`.
-- Windows. Nos outros sistemas nada foi testado.
-- Para a janela, uma tela com pelo menos 1024x640 (já descontada a escala do Windows) e placa de vídeo que o Bevy
-  aceite. Só foi testada em um computador.
+- Windows 10 ou 11, de 64 bits. Só foi testado no 11. Nos outros sistemas nada foi testado.
+- Para a janela, uma tela com pelo menos 1024x640 (já descontada a escala do Windows) e placa de vídeo com
+  Vulkan ou DirectX 12. Com os dois, o Bevy usa o Vulkan. Só foi testada em um computador, com uma placa NVIDIA e uma
+  Intel.
 - Para compilar a janela, tempo e espaço em disco. Do zero, em um computador com 28 threads, a compilação final levou 7
   minutos e ocupou 1,5 GB; a de desenvolvimento, menos de 2 minutos e 6 GB.
 
 Cada execução gasta cota das suas contas. O pedido, o plano e as mudanças nos arquivos são enviados
 aos serviços dos agentes.
 
+## Instalar no Windows
+
+Quem só quer usar o programa não precisa do Rust: basta o arquivo `BotBullpen-Setup-<versão>.exe`. Também não precisa instalar o
+Visual C++ nem o .NET. Os outros requisitos acima continuam valendo.
+
+1. Abra o arquivo. O programa não tem assinatura digital, porque um certificado custa dinheiro. Por isso o Windows pode mostrar
+   uma tela azul, "O Windows protegeu o computador". Só continue se o arquivo veio de quem você conhece: clique em **Mais informações**
+   e depois em **Executar assim mesmo**. A cada versão nova o aviso pode voltar.
+2. Avance até o fim. Ele instala só para você, sem senha de administrador, e cria o atalho no menu Iniciar. O da área de
+   trabalho é opcional.
+
+Em um computador da empresa, ou com o Controle Inteligente de Aplicativos do Windows 11 ligado, o Windows pode bloquear sem dar a
+opção de continuar.
+
+- **Atualizar:** abra o instalador da versão nova, por cima. Com o BotBullpen aberto, ele pede para você fechar, e nunca fecha
+  sozinho.
+- **Desinstalar:** em "Aplicativos instalados", do Windows. Ele pergunta se apaga também as suas configurações. O normal é não.
+
+### Gerar o instalador
+
+Precisa do [Inno Setup](https://jrsoftware.org/isdl.php) 6.7 ou mais novo, só para isso. No PowerShell, na pasta do BotBullpen:
+
+```powershell
+pwsh installer/build.ps1
+```
+
+O arquivo fica em `target/installer`. A versão é a do `desktop/Cargo.toml`. Se a variável `RUSTFLAGS` existir, o script para e
+explica: ela mudaria o programa. O porquê de cada escolha está em
+[docs/adr/0004-instalador.md](docs/adr/0004-instalador.md).
+
 ## A janela
 
-Na pasta do BotBullpen, no PowerShell:
+Para abrir sem instalar, na pasta do BotBullpen, no PowerShell:
 
 ```powershell
 cargo run --release -p botbullpen-desktop
 ```
 
-Não feche o terminal: a janela fecha junto, sem esperar os agentes.
+Não feche esse terminal: a janela fecha junto, sem esperar os agentes. O programa instalado não tem terminal.
 
 Para experimentar sem gastar cota, com agentes de mentira em uma pasta temporária:
 
@@ -41,27 +75,34 @@ Para experimentar sem gastar cota, com agentes de mentira em uma pasta temporár
 cargo run --release -p botbullpen-desktop --example demo
 ```
 
+Ela abre maximizada. A tela cheia é uma opção das configurações, desligada no começo.
+
 O que ela mostra e faz:
 
 - **Projeto:** você escolhe a pasta na barra de cima, e os últimos 8 ficam no menu. A pasta precisa estar em um
   repositório Git.
-- **Conferência:** se o Claude, o Gemini e o Git estão instalados, com versão que serve e com login. Com problema certo,
-  "Começar" não funciona e a tela diz o que fazer. O que não deu para conferir é só um aviso.
+- **Conferência:** se o Claude, o Gemini, o Codex e o Git estão instalados, com versão que serve e com login. Com problema certo,
+  "Começar" não funciona e a tela diz o que fazer. O problema de um agente que ninguém da equipe usa não impede nada. O que não deu para conferir é só um aviso.
 - **Equipe:** o orquestrador, os implementadores e os revisores. Clique em uma pessoa para ver as mensagens dela e mudar
-  o agente, o modelo e as instruções. "+ Mais um" acrescenta alguém.
+  o agente, o modelo e as instruções. Clique nela de novo, ou no escritório vazio, para fechar o painel. "+ Mais um"
+  acrescenta alguém.
 - **Pedido:** escreva embaixo e clique em "Começar". No primeiro uso de cada projeto, a janela pergunta antes de enviar.
 - **Balões:** mostram o que cada agente está fazendo e o começo do que ele disse. O texto inteiro fica no painel da pessoa:
   de um comando, o balão mostra só o programa, porque o resto pode ter uma senha. Da fala, o que não é palavra comum (código,
   pastas, chaves, o seu nome de usuário) vira "…". Os desenhos são enfeite, menos o `!`, o `x` e o sono, que são avisos. As
   configurações escondem os balões, menos os avisos.
 - **Pedido de permissão:** a pessoa levanta a mão. Leia o texto até o fim: só então "Permitir" funciona, e só com o mouse.
-  "Negar" funciona sempre, também com o teclado.
+  "Negar" funciona sem ler tudo, e também com o teclado. Só não vale no meio segundo depois de outra resposta: assim, um
+  clique duplo não nega o pedido seguinte. Fechar o painel não responde: o pedido continua esperando, e um clique na pessoa
+  o traz de volta.
 - **Parar tudo:** para os agentes e mostra o resultado.
 - **Resultado:** aprovado, reprovado ou sem revisão, com o que nenhum revisor viu, o que mudou no Git, o diff, o plano, as
   revisões e o resumo do implementador.
-- **Configurações** (a engrenagem): tema, menos movimento, balões, o caminho do `claude` e do `agy`, e os conectores.
+- **Configurações** (a engrenagem): tema, estilo do escritório (Startup, Corporativo ou Gamer), menos movimento, balões,
+  tela cheia, o caminho do `claude`, do `agy` e do `codex`, e os conectores.
 
-O teclado faz tudo, menos permitir: Tab, Shift+Tab, Enter e Espaço. Ctrl e `+`, `-` ou `0` mudam o zoom.
+O teclado faz tudo, menos permitir: Tab, Shift+Tab, Enter e Espaço. Esc fecha o painel ao lado. Ctrl e `+`,
+`-` ou `0` mudam o zoom.
 
 ### Corrigir um trabalho reprovado
 
@@ -76,9 +117,12 @@ arquivos, mas não dá mais para corrigi-lo por ali, e ele fica fora da próxima
 
 Em `%APPDATA%\BotBullpen`:
 
-- `settings.json`: as suas escolhas. Nunca tem pedido, texto de agente nem senha. Um arquivo estragado é guardado como
+- `settings.json`: as suas escolhas. Uma versão do programa sem o Codex não abre o arquivo desta: ela avisa, usa o padrão e
+  não o muda. Nunca tem pedido, texto de agente nem senha. Um arquivo estragado é guardado como
   `settings.broken.json`, e a janela avisa quando abre.
-- `botbullpen.log`: quando o programa abriu e onde ele falhou, sem o texto da falha.
+- `botbullpen.log`: quando o programa abriu e onde ele falhou, sem o texto da falha. Se a janela fechar por causa de uma falha,
+  uma mensagem do Windows diz isso e onde está este arquivo. Se o programa não abrir porque nenhuma placa de vídeo serve, a
+  mensagem diz isso e como atualizar o driver.
 
 ### Limites da janela
 
@@ -149,8 +193,11 @@ novo quando inicia.
   agente já liberam continua sem pergunta.
 
 O orquestrador e o revisor são sempre só leitura. O modo vale só para o implementador. Servidores MCP
-(conectores) ficam desligados no Claude. Na janela, você pode ligá-los para os implementadores: eles gastam mais cota e
-chegam a serviços externos.
+(conectores) ficam desligados no Claude e no Codex. Na janela, você pode ligá-los para os implementadores: eles gastam mais cota e
+chegam a serviços externos. No modo automático, o próprio agente pode aprovar o uso de um conector, sem o seu clique. No modo
+manual, o Claude pede o clique; no Codex, o pedido de um conector é negado, e só funciona o que ele faz sem pedir. Com os
+conectores ligados, os plugins instalados no seu Codex também podem ser usados, e um deles pode usar o computador e o navegador.
+O Gemini sempre carrega os conectores da sua conta.
 
 ## Onde fica o registro
 
@@ -248,15 +295,37 @@ de regras, skills, workflows em `.md` e arquivos comuns como `README.md`. Nem qu
 cada início do `agy`. A mensagem diz qual é o arquivo, que pode ser inofensivo: tire-o dessas pastas, ou use
 o Claude no papel do Gemini.
 
-**Onde os programas são procurados:** `claude`, `agy` e `git`, no `PATH` (os dois primeiros, também na pasta
+**O Codex, ainda não testado com uma conta de verdade:**
+
+- No Windows, ele só roda com a proteção (sandbox) dele pronta. No Windows 11 atualizado, o programa liga a do próprio sistema
+  só para a tarefa. Nos outros, configure-a no Codex pela
+  [página oficial](https://learn.chatgpt.com/docs/windows/windows-sandbox).
+- Só leitura quer dizer que ele não escreve. Ele ainda pode **ler o disco inteiro**, também arquivos de segredo, e o que lê vai
+  para a OpenAI.
+- Ele não orquestra nem revisa se você tem regras próprias em `.codex\rules`: uma regra que libera um comando valeria também
+  na tarefa só de leitura.
+- **Os hooks do seu próprio Codex continuam valendo para quem implementa.** Um deles, como o `PermissionRequest`, pode responder
+  antes do BotBullpen e permitir um pedido **sem o seu clique**. Quem orquestra e revisa roda sem eles e sem o programa do
+  `notify`, porque os dois rodam fora da proteção.
+- **Um comando que você permite pode rodar fora da proteção do Codex**: pode mexer em qualquer pasta sua e usar a internet. O
+  próprio pedido avisa. Permita só o que você entende.
+- Antes de cada tarefa, ele precisa confirmar que as opções que o BotBullpen desliga estão mesmo desligadas. Se uma versão nova
+  mudar o nome de uma delas, nada roda, e a mensagem diz qual foi.
+- Ele não pode chamar outros agentes, porque eles trabalhariam sem aparecer no escritório. Se chamar um, a tarefa para com um
+  erro.
+- Um projeto com uma pasta `.codex` ou `.agents\plugins`, a não ser com arquivos comuns como `README.md`, é recusado.
+- No modo manual, ele pergunta antes de cada mudança e de cada comando que escreve ou usa a rede. Pedido de rede é sempre
+  negado, porque a resposta valeria para mais de um.
+
+**Onde os programas são procurados:** `claude`, `agy`, `codex` e `git`, no `PATH` (os três primeiros, também na pasta
 do instalador), nunca dentro do repositório do projeto nem por um atalho que passe por ele. Vale o
 repositório mais externo: se a sua pasta pessoal inteira for um repositório Git, os programas instalados nela
-não são achados. Na janela, você pode informar o caminho do `claude` e do `agy` nas configurações, fora da pasta do
+não são achados. Na janela, você pode informar o caminho do `claude`, do `agy` e do `codex` nas configurações, fora da pasta do
 projeto. O do `git`, não. O exemplo de console não tem essa opção.
 
-**Variáveis de ambiente:** os agentes não recebem as que começam com `CLAUDE`, `ANTHROPIC`, `AI_AGENT` e
-`HERDR`, inclusive `ANTHROPIC_API_KEY`: use o login do próprio `claude`. As exceções são `CLAUDE_CONFIG_DIR` e
-`CLAUDE_CODE_GIT_BASH_PATH`.
+**Variáveis de ambiente:** os agentes não recebem as que começam com `CLAUDE`, `ANTHROPIC`, `CODEX`, `AI_AGENT` e
+`HERDR`, inclusive `ANTHROPIC_API_KEY`: use o login do próprio programa. As exceções são `CLAUDE_CONFIG_DIR`,
+`CLAUDE_CODE_GIT_BASH_PATH`, `CODEX_HOME`, `CODEX_SQLITE_HOME` e `CODEX_CA_CERTIFICATE`.
 
 **Outros:**
 
@@ -292,9 +361,12 @@ projeto. O do `git`, não. O exemplo de console não tem essa opção.
 
 ## Dependências
 
+As licenças de tudo o que vai dentro do programa instalado estão na pasta `licencas`, ao lado dele. Na janela, elas abrem em
+Configurações, "Abrir a pasta das licenças".
+
 O motivo de cada uma, o que ela traz junto e as alternativas estão em
 [docs/adr/0002-dependencias.md](docs/adr/0002-dependencias.md). As da janela, no pacote `desktop/`
-(Bevy, `bevy_egui`, `rfd` e `jiff`), estão em
+(Bevy, `bevy_egui`, `rfd`, `jiff` e `winit`), estão em
 [docs/adr/0003-dependencias-da-interface.md](docs/adr/0003-dependencias-da-interface.md). As do núcleo são:
 
 - `serde`, `serde_json`: o JSON dos protocolos dos agentes.

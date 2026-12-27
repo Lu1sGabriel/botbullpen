@@ -572,7 +572,8 @@ mod tests {
     #[test]
     fn everybody_can_speak_at_the_same_time_and_nothing_is_covered() {
         for space in SPACES {
-            for zoom in [1.0, 1.4] {
+            // A larger office does not fit in the space.
+            for (zoom, is_small_team_seen) in [(1.0, true), (1.4, false)] {
                 for (implementers, reviewers) in [(1, 1), (2, 2), (3, 3), (8, 8)] {
                     let mut office = SpeakingOffice::new(implementers, reviewers, space, zoom);
                     office.everybody_says(LONG);
@@ -581,7 +582,7 @@ mod tests {
                     let whole = office.state.roles().len();
                     let case = format!("{implementers}+{reviewers} in {space} at {zoom}");
                     places.assert_that_who_is_seen_speaks(&case);
-                    if (implementers, reviewers) == (1, 1) {
+                    if is_small_team_seen && (implementers, reviewers) == (1, 1) {
                         assert_eq!(places.balloons.len(), whole, "{case}");
                     }
                 }
@@ -688,7 +689,7 @@ mod tests {
             "Pronto \u{1f9d1}\u{200d}\u{1f4bb} 漢字 \u{7}\u{1b}[31m fim",
             "a\tb e c\rd\u{2028}e",
         ] {
-            let mut office = SpeakingOffice::new(1, 1, SPACES[0], 1.4);
+            let mut office = SpeakingOffice::new(1, 1, SPACES[0], 1.0);
             office.everybody_says(text);
             let drawn = office.draw();
             let places = office.places();

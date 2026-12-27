@@ -652,7 +652,7 @@ pub(super) const QUIFF_BACK: Placed = (
 pub(super) const BLAZER_FRONT: Rows = &[
     "....wwww..",
     "...TwaawT.",
-    "...TwaawT.",
+    ".yyTwaawT.",
     "....TaaT..",
     ".....TT...",
     ".....T....",

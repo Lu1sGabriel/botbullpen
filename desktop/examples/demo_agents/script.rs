@@ -222,7 +222,7 @@ fn limits(kind: AgentKind, five_hour_percent: u8, weekly_percent: u8) -> AgentEv
             .checked_add(SignedDuration::from_hours(hours))
             .ok()?;
         match kind {
-            AgentKind::Claude => u64::try_from(time.as_second())
+            AgentKind::Claude | AgentKind::Codex => u64::try_from(time.as_second())
                 .ok()
                 .map(ResetTime::UnixSeconds),
             AgentKind::Gemini => Some(ResetTime::Iso8601(format!("{time:.0}"))),

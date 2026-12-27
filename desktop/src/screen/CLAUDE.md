@@ -1,13 +1,17 @@
 # Módulo `screen`
 
 ## O que é
-A janela: o Bevy desenha o escritório vivo, em sprites, e o egui desenha as barras, os diálogos, as placas e todos os
-textos.
+A janela: o Bevy desenha o escritório vivo, uma imagem em cada quadrado, e o egui desenha as barras, os diálogos, as
+placas e todos os textos.
 
 ## O que faz
 - `mod.rs`: `ScreenPlugin`, com os plugins do Bevy, o tema e a ordem de cada quadro.
+- `render_settings.rs`: como o Bevy usa a placa de vídeo e as threads, com pouca memória.
 - `window_rules.rs`: o que não desenha: lê a execução, acompanha o foco, aplica o que o usuário fez (`UserAction`) e
   fecha o programa. Os testes (`tests.rs`) rodam estes sistemas sem janela.
+- `window_size.rs`: como a janela abre (maximizada, sem aparecer pequena antes) e a tela cheia.
+- `escape_key.rs`: o que Esc faz com o painel, e para onde o foco do teclado vai depois.
+- `window_icon.rs`: o ícone da janela, no tamanho exato da barra de título e da barra de tarefas em cada escala.
 - `theme.rs`: cores, espaços, durações e fontes dos dois temas.
 - `top_bar.rs`, `request_bar.rs`, `notice_strip.rs`: as barras e a faixa de avisos. A barra do pedido também é onde se
   prepara uma correção e onde fica "Ver resultado", a volta ao resultado que foi fechado.
@@ -15,20 +19,25 @@ textos.
   para o próximo quadro. `TimeOfDay` é a hora do céu, que a demonstração troca.
 - `frame_alarm.rs`: o despertador: uma thread que dorme até a hora do próximo quadro e acorda a janela uma vez. A hora é a
   primeira entre a da cena e a de "Permitir" poder ser liberado (`set_the_alarm`).
+- `frames_until_drawn.rs`: pede outro quadro enquanto a placa de vídeo ainda não consegue desenhar tudo.
 - `office_people.rs`: quem está no escritório e o que se mostra de cada um (`people`), e a área que recebe o clique, o
-  teclado, a dica e o leitor de tela (`person_area`). Não sabe como o escritório é desenhado.
+  teclado, a dica e o leitor de tela (`person_area`). Diz também o que um clique em alguém ou em ninguém faz com o painel
+  (`click_on_person`, `click_on_nobody`). Não sabe como o escritório é desenhado.
 - `office_map.rs`: só contas, testadas para todo tamanho de equipe: a ampliação (`PixelSize`), o lugar de cada placa, de
   cada pessoa e dos botões `+`.
 - `office_view.rs`: a parte do egui: a rolagem, as placas, os cliques, e trazer para a vista quem precisa do usuário.
 - `speech_balloons.rs`: os balões com palavras. Só pinta: quem fala e até quando é do `office_life`.
 - `pixel_scene.rs`: a parte do Bevy: põe a lista de `pixel_art` nos sprites, no lugar que `office_view` disse
   (`OfficeView`). Pinta cada imagem na primeira vez e guarda.
+- `pixel_scene.rs`: a parte do Bevy: põe a lista de `pixel_art` em quadrados (`Mesh2d`), no lugar que `office_view` disse
+  (`OfficeView`). Pinta cada imagem na primeira vez e guarda. Outro estilo solta todas as do anterior.
 - `pixel_frame.rs`: a cara de jogo do que é do egui: a moldura (`pixel_frame`), a borda das barras, o canto cortado de um
   campo e o botão que afunda (`PixelButton`).
 - `side_panel.rs`: o lugar do painel, ao lado do escritório ou no lugar dele (ampliado), com "Ampliar" e "Fechar". Cada
   tipo de painel desenha o próprio conteúdo.
 - `check_panel.rs`: a conferência: cada programa e a pasta, com o que foi achado e o que fazer.
-- `settings_panel.rs`: o que o usuário escolhe para o programa inteiro.
+- `settings_panel.rs`: o que o usuário escolhe para o programa inteiro. `style_cards.rs`: a escolha do estilo do escritório,
+  com a miniatura de cada um.
 - `panel_parts.rs`: as partes comuns dos painéis: a primeira linha, a rolagem, títulos, avisos, campos e botões.
 - `program_checks.rs`: roda as conferências em outras threads. `CheckSource` diz quem responde.
 - `project_menu.rs`: o botão do projeto, na barra de cima, e o menu dele. `project_picker.rs`: a janela de pastas do sistema
@@ -39,7 +48,7 @@ textos.
   corrigir" e "Abrir a pasta do registro".
 - `long_text.rs`: o desenho de um texto de fora que pode ser enorme. Só as linhas visíveis são montadas.
 - `diff_view.rs`: de que tipo é cada linha de um diff. `wrapped_rows.rs`: onde cada linha de um texto quebra.
-- `folder_opening.rs`: abre em outra thread a pasta do registro ou a do registro de falhas. Só a falha volta, como aviso.
+- `folder_opening.rs`: abre em outra thread a pasta do registro, a do registro de falhas ou a das licenças, que só existe ao lado do programa instalado. Só a falha volta, como aviso.
 - `person_panel.rs`: as abas das pessoas, `Mensagens` e `Ajustes`, ampliar e fechar.
 - `person_messages.rs`: as mensagens de uma pessoa. Só as que aparecem são montadas.
 - `person_adjustments.rs`: agente, modelo e instruções de um papel. Durante a execução, só leitura.
@@ -76,6 +85,41 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - Um evento nunca é impresso nem registrado. O `LogPlugin` só mostra erros, e só na compilação de desenvolvimento: os
   avisos do Bevy trazem as teclas digitadas. No programa final ele fica desligado.
 
+### Tamanho da janela
+- O Bevy não cria uma janela já maximizada: ele pede isso ao sistema no fim do primeiro quadro. Por isso ela nasce com
+  `visible: false` e aparece nesse mesmo quadro, já no tamanho certo. Mostrar em um quadro seguinte faz a janela piscar:
+  o winit 0.30.13 mostra uma janela escondida para maximizá-la e a esconde de novo (`WindowFlags::apply_diff`). No mesmo
+  quadro ela ainda some por 10 a 40 ms, já maximizada, e o Bevy 0.20.1 não oferece outro caminho.
+- A tela cheia é sempre `BorderlessFullscreen`, nunca a exclusiva. Ao sair dela, o modo muda e a janela é maximizada no mesmo
+  quadro: o Bevy aplica nessa ordem. Sem o segundo pedido, o Windows voltaria ao tamanho de antes, que pode ser o pequeno.
+- 1280x800 é o tamanho de quando o usuário restaura a janela. Quem precisa de um tamanho exato (fotos e medida da
+  demonstração) pede `set_maximized(false)` no `Startup`, antes de o pedido chegar ao sistema.
+
+### Fechar o painel
+- Um clique em quem está aberto, na placa, na mesa ou andando, fecha. No escritório vazio, fecha só o painel de uma pessoa: o
+  usuário pode ler um resultado olhando o escritório. O nome de quem está aberto, nas abas do painel, não fecha.
+- `empty_part` é um widget do egui que vem antes de todos os outros do escritório: quem está por cima recebe o clique. Arrastar,
+  a roda e o zoom não são cliques para o egui. Um botão `+` desligado não recebe clique nenhum, por isso o lugar dele é
+  conferido à parte.
+- O segundo clique de um clique duplo não conta: o painel muda a largura do escritório, e ele cairia em outra coisa. Quando um
+  quadro demorado recebe os dois juntos, vale um. Uma tecla segurada também não conta.
+- Um clique duplo tem até 500 ms, o padrão do Windows, e não os 300 ms do egui. O valor é o `LEAST_TIME_ON_SCREEN` da fila de
+  pedidos, posto em `prepare`, que os testes também usam. Um segundo clique de propósito antes disso é ignorado. A opção vale
+  para a janela inteira: nos campos e nos textos, o clique duplo que seleciona uma palavra tem o mesmo tempo, e o triplo, que
+  seleciona a linha, tem 1 s desde o primeiro. No escritório, o triplo do egui não serve: ele conta também um clique muito
+  depois do último, se o penúltimo, em qualquer lugar, foi há menos de 1 s. Por isso `is_right_after_another_click` mede só
+  desde o último.
+- Um pedido de permissão abre a pessoa sozinho, e nada fecha um pedido que o usuário ainda não viu. `seen_panel` guarda o painel
+  e o pedido do quadro anterior e os de quando o botão do mouse foi apertado. "Fechar", Esc, a pessoa e o escritório vazio
+  só fecham se nada novo apareceu desde então. Um jeito novo de fechar também precisa perguntar a ele.
+- Com o pedido de uma pessoa fora da vista (em "Ajustes", por exemplo), o clique nela traz o pedido, em vez de fechar.
+- Com um menu aberto, o clique fora só fecha o menu.
+- Esc faz uma coisa por vez: diálogo, menu, campo com o foco (só perde o foco) e, por último, o painel, de qualquer tipo. O
+  egui tira o foco antes de o quadro começar, então `remember_the_field` guarda no quadro anterior se havia um campo. Uma tecla
+  segurada só vale uma vez.
+- Depois de Esc, o foco vai para o que abre aquele painel: a pessoa, a engrenagem (configurações e conferência) ou "Ver
+  resultado". Nunca para algo que permite ou começa.
+
 ### Escritório
 - Cada pixel da arte é um número inteiro de pixels do monitor, e a origem também cai em um inteiro, com qualquer escala do
   Windows. A imagem usa `ImageSampler::nearest`. Sem isso aparecem emendas entre as casas.
@@ -92,8 +136,8 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   mínimo passa do máximo. Um teste percorre as escalas do Windows e os zooms.
 - Balão não recebe clique, foco nem leitor de tela: a mensagem inteira está no painel. A parte do agente tem as cores de
   `agent_text`. Nas palavras do programa ("Lendo"), as do painel.
-- A equipe de quem começa (1 + 2) cabe inteira em 1024x640, com menos de 5 pontos de folga. Um teste confere, com as
-  barras de verdade.
+- Em 1024x640, todas as pessoas da equipe de quem começa (1 + 2) e os botões `+` aparecem sem rolar. Só a parte comum passa da
+  borda de baixo. Um teste confere, com as barras de verdade.
 - O modelo padrão fica na linha do agente. O que o usuário escolheu tem a própria linha.
 - Com o limite esgotado, só o modelo sai da placa: o agente fica ao lado do "Trocar", e a renovação entra acima deles.
   Nada disso é cortado nem fica a menos de 3 pontos da moldura: `texts::renewal_lines` só tem linhas que cabem na placa
@@ -103,7 +147,20 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   largura mudar. A altura não conta: um aviso que aparece não pode puxar a vista. Quem acabou de entrar na
   equipe também, para o usuário ver a sala ser montada. Depois disso a vista é do usuário.
 - O céu enche o espaço e não rola. As barras são opacas: o que sobra do escritório passa por trás delas.
+- Não use `Sprite` na cena: no Bevy 0.20 ele põe cada imagem no lugar de outra com o DirectX 12, que é o que um computador
+  sem Vulkan usa ([bevy#26509](https://github.com/bevyengine/bevy/issues/26509)). O `Mesh2d` com `ColorMaterial` sai certo
+  nos dois. Um teste impede a volta.
+- Até o Bevy usar o wgpu 31, que tem a correção do naga, um shader nosso lê `vertex.instance_index` só na função de entrada e
+  sem copiar para um `let`. Outra função recebe o índice como parâmetro, nunca a struct inteira para lê-lo lá dentro: isso
+  também sai errado no DirectX 12 ([wgpu#4564](https://github.com/gfx-rs/wgpu/issues/4564)).
+- Imagens iguais usam o mesmo material. Com um material para cada quadrado, a janela gasta cerca de 100 MB a mais no
+  DirectX 12.
+- O Bevy escolhe o Vulkan sozinho quando os dois existem, então quem desenvolve não vê um defeito do DirectX 12. Mudou o
+  Bevy, o wgpu ou o desenho da cena, faça o passo 8.8 do roteiro (`docs/testes/interface-roteiro.md`): nenhum teste
+  automático desenha na placa.
 - Uma imagem nova tem de entrar antes de `AssetEventSystems`, ou só aparece no quadro seguinte, que pode demorar segundos.
+- A imagem fica pronta antes do material (`ImagesBeforeMaterials`). O Bevy não garante isso, e um material que vem antes
+  espera o quadro seguinte: a peça some até lá. Outro tipo de material na cena precisa da mesma ordem.
 - A cena só mostra. O cartão de um pedido de permissão nunca depende dela, e nada se mexe em volta dele.
 
 ### Cara de jogo
@@ -132,7 +189,7 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   a conta de novo quando um ponto muda de tamanho, para todos os botões. Vale também com o mouse coberto por um aviso do
   sistema: ele pode voltar ao mesmo lugar sem movimento nenhum. Um teste disso tem de passar pelas mensagens da janela,
   como em `tests/mouse_after_zoom.rs`: um `egui::Event` pronto não mostra o defeito.
-- O egui conta em pontos, e os sprites do Bevy em pixels lógicos: com zoom os dois são diferentes. `pixel_scene.rs` faz a
+- O egui conta em pontos, e o Bevy em pixels lógicos: com zoom os dois são diferentes. `pixel_scene.rs` faz a
   conta (`units_of_a_pixel`).
 
 ### Quadros
@@ -141,8 +198,32 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - O que se mexe sozinho no escritório é a exceção, e só no ritmo que `Scene::next_frame` pede: a cada quadro
   `living_office` marca o `frame_alarm`, que chama o mesmo `Wake` das execuções. Minimizada, o pedido é `None`, e nada
   acorda a janela. A volta de minimizada já é um evento da janela, e desenha um quadro com a hora nova.
+- O padrão do Bevy é para um jogo grande, e `render_settings.rs` o troca. Medido em 26/12/2026, na demonstração parada, em
+  1280x800, com uma RTX 4060 Ti e 28 processadores:
+
+  | | RAM ocupada | Memória reservada | Memória da placa | Threads |
+  |---|---|---|---|---|
+  | Padrão do Bevy | 266 MB | 506 MB | 250 MB | 61 |
+  | `MemoryHints::MemoryUsage` e uma thread por tipo de trabalho | 262 MB | 314 MB | 86 MB | 36 |
+  | E nenhum recurso opcional da placa (`disabled_features`), como está hoje | 193 MB | 239 MB | 73 MB | 36 a 37 |
+
+  - **O que baixa a RAM é tirar os recursos da placa.** O Bevy liga todos os que ela tem. O traçado de raios e as malhas
+    (`mesh shaders`), medidos juntos, fazem o driver da NVIDIA ocupar cerca de 67 MB. Na placa integrada da Intel, tirar todos
+    os recursos rende 36 MB, e tirar só esses dois não rende nada.
+  - O custo: sem as listas de texturas (`binding arrays`), materiais diferentes não entram no mesmo lote, e há mais chamadas de
+    desenho. A mediana de um quadro foi de 1,9 para 2,0 ms, dentro do ruído.
+  - Os limites continuam os da placa. Não use `priority: WebGPU` nem `WebGL2`: elas pedem limites fixos, e uma placa abaixo deles
+    faz o programa fechar ao abrir. Limite também não custa memória.
+  - Um recurso novo do Bevy ou do egui que dependa da placa precisa sair de `disabled_features`. Antes, meça a RAM.
+  - Em 2560x1400 a RAM ocupada é 195 MB, e a reservada, 272 MB. Depois de aumentar e diminuir a janela, a reservada fica em
+    cerca de 309 MB, sem crescer para sempre. A janela do programa abre maximizada, e esse caminho não foi medido.
+
 - O `WinitSettings` fica fixo em `reactive_low_power(60 s)`. Mudar a espera a cada quadro faria o winit desenhar um quadro a
   mais por mudança, e o padrão de aplicativo desenha a cada 5 s e a cada movimento do mouse fora da janela.
+- O Bevy compila os shaders em outras threads, deixa fora do quadro o que não ficou pronto e não avisa ninguém. Ele só força
+  5 quadros ao abrir. Sem `frames_until_drawn`, a janela dormia preta, ou sem o escritório, até algo acontecer. Ele olha
+  `PipelineCache::waiting_pipelines` no fim de cada quadro e chama o `Wake`, então vale também para um material novo com a
+  janela aberta. Um shader que nunca carregasse manteria a janela desenhando: hoje todos vêm dentro do programa.
 - Um quadro lê até 128 eventos da execução. Se chegou ao limite, pede outro.
 - `request_repaint_after` do egui faz a janela desenhar sem parar até o tempo passar: só para esperas curtas.
 - Enquanto o programa espera para fechar, há um quadro por segundo, para a oferta de "Fechar mesmo assim" aparecer.
@@ -197,7 +278,7 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 
 ### Pedidos de permissão
 - `follow_visibility` é o único lugar que chama `requests_hidden` e `requests_visible_again`, pelo foco, pela janela
-  minimizada e pelos diálogos. Outro painel ou aba, o próprio estado percebe. O cartão só acrescenta `request_shown`,
+  minimizada e pelos diálogos. O painel fechado, outro painel ou aba, o próprio estado percebe. O cartão só acrescenta `request_shown`,
   `request_does_not_fit` e os eventos do ponteiro.
 - "Permitir" não é um botão para o egui: é um lugar (`Sense::hover`), sem foco e sem ação de clique para um programa de
   acessibilidade. `allow_inputs` lê só os eventos do botão principal do mouse, na ordem, e um toque na tela só cancela.

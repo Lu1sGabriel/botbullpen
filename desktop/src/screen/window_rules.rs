@@ -32,6 +32,7 @@ use crate::office_state::{
     BridgeEvent, CancelRun, CloseAnswer, NoticeAction, OfficeState, Panel, PersonTab,
     ProjectChoice, ResultTab, StartOrder, StartRefusal,
 };
+use crate::office_style::OfficeStyle;
 use crate::run_bridge::RunHandle;
 use crate::settings_keeper::{Leaving, SettingsKeeper};
 use crate::user_settings::ThemeChoice;
@@ -77,6 +78,9 @@ pub enum UserAction {
     ChangeTheme(ThemeChoice),
     ReduceMotion(bool),
     ShowBalloons(bool),
+    /// Or back to a maximized window.
+    FullScreen(bool),
+    ChangeOfficeStyle(OfficeStyle),
     /// Opens the notice of what they cost and reach. Only its answer turns them on.
     AskForConnectors,
     TurnConnectorsOn,
@@ -85,6 +89,8 @@ pub enum UserAction {
     ReadSettingsAgain,
     /// Shows the folder of the log of failures.
     OpenDataFolder,
+    /// Shows the folder with the notices of the licenses, which the installer puts next to the program.
+    OpenLicensesFolder,
     /// Or back to its place beside the office.
     EnlargePanel(bool),
     ClosePanel,
@@ -379,6 +385,8 @@ pub(super) fn apply_actions(
             UserAction::ChangeTheme(theme) => office.change_theme(theme),
             UserAction::ReduceMotion(is_reduced) => office.change_reduce_motion(is_reduced),
             UserAction::ShowBalloons(are_shown) => office.change_show_balloons(are_shown),
+            UserAction::FullScreen(is_full) => office.change_full_screen(is_full),
+            UserAction::ChangeOfficeStyle(style) => office.change_office_style(style),
             UserAction::AskForConnectors if office.is_running() => {}
             UserAction::AskForConnectors => dialog.0 = Some(Dialog::Connectors),
             UserAction::TurnConnectorsOn => {
@@ -391,6 +399,7 @@ pub(super) fn apply_actions(
             }
             UserAction::ReadSettingsAgain => read_the_settings_again(office, &mut keeper),
             UserAction::OpenDataFolder => folder_opening.open_data_folder(),
+            UserAction::OpenLicensesFolder => folder_opening.open_licenses_folder(),
             UserAction::ClosePanel => office.close_panel(),
             UserAction::PressAllow(id) => office.allow_pressed(id, Instant::now()),
             // The state tells in the messages what became of the two answers.

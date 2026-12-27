@@ -1,12 +1,17 @@
 //! Opens the window with the agents of the demonstration, which spend no quota and change only a temporary
 //! folder: `cargo run -p botbullpen-desktop --example demo`.
 //!
+//! The window opens maximized, as the one of the program. With `--size`, with the pictures and with the measure it has a
+//! fixed size, which is 1280x800 when no other one is given.
+//!
 //! Options, all of them for this example only:
 //! - `--light` or `--dark`: the theme, instead of the one of the system;
 //! - `--large-team`: three implementers and three reviewers;
-//! - `--team 2x2`: that many implementers and reviewers;
+//! - `--team 5x4`: that many implementers and reviewers;
+//! - `--style corporate`: how the office looks: `startup`, `corporate` or `gamer`;
 //! - `--size 1024x640`: the size of the window;
 //! - `--scale 1.25`: the scale of Windows, instead of the one of the monitor;
+//! - `--full-screen`: as the user can choose in the settings;
 //! - `--hour 21:30`: the hour in the office, instead of the one of the computer;
 //! - `--day-in 60`: a whole day passes in that many seconds, from that hour;
 //! - `--less-movement`: as the user can choose in the settings;
@@ -48,6 +53,7 @@ use botbullpen::orchestration::Role;
 use botbullpen_desktop::agent_factory::AgentFactory;
 use botbullpen_desktop::failure_log::hide_text_of_panics;
 use botbullpen_desktop::office_state::Phase;
+use botbullpen_desktop::office_style::OfficeStyle;
 use botbullpen_desktop::screen::{AgentSource, Office, ScreenPlugin, TimeOfDay, UserAction};
 use botbullpen_desktop::user_settings::{LoadedSettings, ThemeChoice, UserSettings};
 use jiff::civil::Time as Hour;
@@ -83,14 +89,16 @@ const LONGEST_END: Duration = Duration::from_secs(20);
 struct Options {
     theme: ThemeChoice,
     has_large_team: bool,
-    /// Implementers and reviewers.
+    /// How many implementers and reviewers.
     team: Option<(usize, usize)>,
+    style: OfficeStyle,
     size: Option<Vec2>,
     scale: Option<f32>,
     hour: Option<Hour>,
     /// In how many seconds a day passes.
     day_in: Option<f64>,
     has_less_movement: bool,
+    is_full_screen: bool,
     is_run: bool,
     is_busy: bool,
     has_panel: bool,
@@ -112,7 +120,17 @@ impl Options {
                 "--light" => options.theme = ThemeChoice::Light,
                 "--dark" => options.theme = ThemeChoice::Dark,
                 "--large-team" => options.has_large_team = true,
+                "--team" => {
+                    let team = arguments.next().and_then(|team| parse_team(&team));
+                    options.team = Some(team.ok_or("--team precisa de algo como 5x4")?);
+                }
+                "--style" => {
+                    let style = arguments.next().and_then(|style| parse_style(&style));
+                    options.style =
+                        style.ok_or("--style precisa de startup, corporate ou gamer")?;
+                }
                 "--less-movement" => options.has_less_movement = true,
+                "--full-screen" => options.is_full_screen = true,
                 "--run" => options.is_run = true,
                 "--busy" => options.is_busy = true,
                 "--with-panel" => options.has_panel = true,
@@ -144,10 +162,6 @@ impl Options {
                     let folder = arguments.next().ok_or("--settings precisa de uma pasta")?;
                     options.settings = Some(folder.into());
                 }
-                "--team" => {
-                    let team = arguments.next().and_then(|team| parse_team(&team));
-                    options.team = Some(team.ok_or("--team precisa de algo como 2x2")?);
-                }
                 "--size" => {
                     let size = arguments.next().and_then(|size| parse_size(&size));
                     options.size = Some(size.ok_or("--size precisa de algo como 1024x640")?);
@@ -168,17 +182,41 @@ impl Options {
         }
         Ok(options)
     }
+
+    /// Whatever has to be compared with another time needs the same size.
+    fn has_fixed_size(&self) -> bool {
+        let pictures = [
+            &self.screenshots,
+            &self.panels,
+            &self.results,
+            &self.settings,
+            &self.film,
+        ];
+        self.size.is_some()
+            || self.scale.is_some()
+            || self.is_measure
+            || pictures.into_iter().any(Option::is_some)
+    }
+}
+
+fn parse_team(team: &str) -> Option<(usize, usize)> {
+    let (implementers, reviewers) = team.split_once('x')?;
+    let count = |text: &str| text.parse().ok().filter(|count| *count > 0);
+    Some((count(implementers)?, count(reviewers)?))
+}
+
+fn parse_style(style: &str) -> Option<OfficeStyle> {
+    match style {
+        "startup" => Some(OfficeStyle::Startup),
+        "corporate" => Some(OfficeStyle::Corporate),
+        "gamer" => Some(OfficeStyle::GamerStudio),
+        _ => None,
+    }
 }
 
 fn parse_size(size: &str) -> Option<Vec2> {
     let (width, height) = size.split_once('x')?;
     Some(Vec2::new(width.parse().ok()?, height.parse().ok()?))
-}
-
-fn parse_team(team: &str) -> Option<(usize, usize)> {
-    let (implementers, reviewers) = team.split_once('x')?;
-    let team = (implementers.parse().ok()?, reviewers.parse().ok()?);
-    (team.0 > 0 && team.1 > 0).then_some(team)
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -215,16 +253,18 @@ fn settings(project: &DemoProject, options: &Options) -> UserSettings {
     let mut settings = project.settings();
     settings.theme = options.theme;
     settings.reduce_motion = options.has_less_movement;
+    settings.full_screen = options.is_full_screen;
+    settings.office_style = options.style;
+    if let Some((implementers, reviewers)) = options.team {
+        let team = &mut settings.team;
+        team.implementers = vec![team.implementers[0].clone(); implementers];
+        team.reviewers = vec![team.reviewers[0].clone(); reviewers];
+    }
     if options.has_large_team {
         let team = &mut settings.team;
         team.implementers = vec![team.implementers[0].clone(); 3];
         team.reviewers.push(team.reviewers[0].clone());
         team.implementers_use_mcp_servers = true;
-    }
-    if let Some((implementers, reviewers)) = options.team {
-        let team = &mut settings.team;
-        team.implementers = vec![team.implementers[0].clone(); implementers];
-        team.reviewers.resize(reviewers, team.reviewers[0].clone());
     }
     settings
 }
@@ -242,17 +282,21 @@ fn open_window(options: &Options, project: &DemoProject, agents: AgentFactory) -
         },
     });
     let (size, scale) = (options.size, options.scale);
-    app.add_systems(
-        Startup,
-        move |mut window: Single<&mut Window, With<PrimaryWindow>>| {
-            if scale.is_some() {
-                window.resolution.set_scale_factor_override(scale);
-            }
-            if let Some(size) = size {
-                window.resolution.set(size.x, size.y);
-            }
-        },
-    );
+    if options.has_fixed_size() {
+        app.add_systems(
+            Startup,
+            move |mut window: Single<&mut Window, With<PrimaryWindow>>| {
+                // In the place of what the program asked for, which nobody did yet.
+                window.set_maximized(false);
+                if scale.is_some() {
+                    window.resolution.set_scale_factor_override(scale);
+                }
+                if let Some(size) = size {
+                    window.resolution.set(size.x, size.y);
+                }
+            },
+        );
+    }
     app.insert_resource(time_of_day(options));
     if options.is_run {
         app.add_systems(Update, start_a_run);

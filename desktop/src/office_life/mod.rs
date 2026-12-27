@@ -13,8 +13,10 @@
 mod activity;
 mod balloons;
 mod code_in_a_text;
+mod common_area;
 mod facts;
 mod floor_plan;
+mod furniture;
 mod look;
 mod ordinary_words;
 mod rhythm;
@@ -31,13 +33,13 @@ use std::time::{Duration, Instant};
 use botbullpen::orchestration::Role;
 use jiff::civil::{Time, time};
 
+pub use common_area::{Area, AreaKind};
 pub use facts::{OfficeFacts, Situation};
 pub use floor_plan::{Direction, GridPoint, GridRect, RoomKind, Tile, Window};
+pub use furniture::{Object, ObjectKind, Screen};
 pub use look::Pose;
 pub use rhythm::{FRAME, REST_BEAT};
-pub use scene::{
-    Balloon, Character, Door, Object, ObjectKind, Room, Scene, Screen, Spoken, Station,
-};
+pub use scene::{Balloon, Character, Door, Entrance, Room, Scene, Spoken, Station};
 pub use sky::{Sky, SkyLight, SkyPhase, SkyPoint};
 pub use words::Words;
 

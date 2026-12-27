@@ -130,7 +130,8 @@ impl OfficeState {
     }
 
     /// The tab where the card of the current request is.
-    pub(super) fn panel_shows_current_request(&self) -> bool {
+    #[must_use]
+    pub fn panel_shows_current_request(&self) -> bool {
         self.requests
             .current()
             .is_some_and(|request| self.panel == panel_of_request(request.role))

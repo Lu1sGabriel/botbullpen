@@ -96,7 +96,9 @@ fn the_back_of_the_chair_is_in_front_of_who_faces_the_desk() {
                 facing: person.facing
             }
         );
-        assert_eq!(chair.kind.is_in_front_of_the_person(), is_in_front);
+        let has_the_back_to_the_screen =
+            matches!(person.facing, Direction::NorthWest | Direction::NorthEast);
+        assert_eq!(has_the_back_to_the_screen, is_in_front);
     }
 }
 
@@ -159,7 +161,7 @@ fn the_lamps_are_on_only_while_it_is_dark() {
             .objects
             .iter()
             .filter_map(|object| match object.kind {
-                ObjectKind::Lamp { is_on } => Some(is_on),
+                ObjectKind::Lamp { is_on, .. } => Some(is_on),
                 _ => None,
             })
             .collect();

@@ -60,6 +60,16 @@ impl Stage {
         all
     }
 
+    /// Only that part: where it starts, and how large it is.
+    pub fn part(&self, (left, top): (i32, i32), (width, height): (i32, i32)) -> Self {
+        let mut part = Self::new(width, height);
+        part.pixels = (top..top + height)
+            .flat_map(|y| (left..left + width).map(move |x| (x, y)))
+            .map(|(x, y)| self.pixels[usize::try_from(y * self.width + x).unwrap_or_default()])
+            .collect();
+        part
+    }
+
     pub fn enlarged(&self, scale: i32) -> Self {
         let mut large = Self::new(self.width * scale, self.height * scale);
         large.pixels = (0..large.height)

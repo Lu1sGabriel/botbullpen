@@ -52,10 +52,14 @@ enum Summary {
     Path,
     /// A path too, or a title that the agent wrote.
     PathOrTitle,
+    /// One or more, with ", " between them.
+    Paths,
     /// The names of files that are searched, with the folder after it when there is one.
     Pattern,
     Command,
     Address,
+    /// Of a tool, after the one of its server when there is one.
+    ToolName,
     /// Nothing of it has a known form.
     FreeText,
 }
@@ -158,18 +162,33 @@ impl Summary {
             Self::Path | Self::PathOrTitle => Some(last_name(summary))
                 .filter(|name| is_a_file(name))
                 .map(as_one_word),
+            Self::Paths => {
+                let mut names = summary.split(", ").map(last_name);
+                let is_only_one = names.clone().count() == 1;
+                let name = as_one_word(names.find(|name| is_a_file(name))?);
+                Some(if is_only_one {
+                    name
+                } else {
+                    format!("{name} {LEFT_OUT}")
+                })
+            }
             Self::Pattern => ending_of_the_files(summary).map(|ending| format!("*.{ending}")),
             Self::Command => known_command(summary),
             Self::Address => site_of(summary).map(as_one_word),
+            Self::ToolName => summary
+                .rsplit(": ")
+                .next()
+                .filter(|name| is_the_name_of_a_tool(name))
+                .map(as_one_word),
             Self::FreeText => None,
         }
     }
 }
 
-/// The tools that the adapters of the core know: the names of Claude, and for Gemini the kinds of its protocol, which the
-/// core tells when a tool call has no name.
+/// The tools that the adapters of the core know: the names of Claude, the kinds of item of Codex, and for Gemini the kinds
+/// of its protocol, which the core tells when a tool call has no name.
 fn known_tool(agent: AgentKind, name: &str) -> Option<KnownTool> {
-    use AgentKind::{Claude, Gemini};
+    use AgentKind::{Claude, Codex, Gemini};
     let path = if agent == Claude {
         Summary::Path
     } else {
@@ -181,7 +200,9 @@ fn known_tool(agent: AgentKind, name: &str) -> Option<KnownTool> {
         (Claude, "Edit") | (Gemini, "edit") => (texts::EDITING, texts::EDITING_A_FILE, path),
         (Gemini, "delete") => (texts::DELETING, texts::DELETING_A_FILE, path),
         (Gemini, "move") => (texts::MOVING, texts::MOVING_A_FILE, Summary::FreeText),
-        (Claude, "Bash") | (Gemini, "execute") => {
+        (Codex, "fileChange") => (texts::EDITING, texts::EDITING_A_FILE, Summary::Paths),
+        (Codex, "imageView") => (texts::READING, texts::READING_A_FILE, Summary::Path),
+        (Claude, "Bash") | (Codex, "commandExecution") | (Gemini, "execute") => {
             (texts::RUNNING, texts::RUNNING_A_COMMAND, Summary::Command)
         }
         (Claude, "Glob") => (
@@ -195,6 +216,14 @@ fn known_tool(agent: AgentKind, name: &str) -> Option<KnownTool> {
             texts::SEARCHING_FOR_A_TEXT,
             Summary::FreeText,
         ),
+        (Codex, "webSearch") => (
+            texts::SEARCHING,
+            texts::SEARCHING_THE_WEB,
+            Summary::FreeText,
+        ),
+        (Codex, "mcpToolCall" | "dynamicToolCall") => {
+            (texts::USING, texts::USING_A_TOOL, Summary::ToolName)
+        }
         (Gemini, "fetch") => (texts::FETCHING, texts::FETCHING_A_PAGE, Summary::Address),
         _ => return None,
     };
@@ -459,6 +488,40 @@ mod tests {
             (Claude, "Read", "{\"path\":\"a/b\"}", "Lendo um arquivo "),
         ] {
             assert_eq!(doing(agent, tool, summary), expected);
+        }
+    }
+
+    #[test]
+    fn each_tool_of_codex_has_its_short_line() {
+        for (tool, summary, expected) in [
+            ("commandExecution", "cargo test", "Rodando cargo test"),
+            ("commandExecution", "docker login casa", "Rodando docker"),
+            ("commandExecution", "", "Rodando um comando "),
+            (
+                "fileChange",
+                r"C:\meu site\src\login.rs",
+                "Editando login.rs",
+            ),
+            ("fileChange", "a/login.rs, b/tela.rs", "Editando login.rs …"),
+            ("fileChange", "a/x=9, b/tela.rs", "Editando tela.rs …"),
+            ("fileChange", "a/x=9, b/x=8", "Editando um arquivo "),
+            ("fileChange", "", "Editando um arquivo "),
+            ("imageView", r"C:\site\tela.png", "Lendo tela.png"),
+            ("webSearch", "a senha é casa", "Pesquisando na internet "),
+            ("mcpToolCall", "github: create_issue", "Usando create_issue"),
+            ("mcpToolCall", "x: xkcdqwrtyplm", "Usando uma ferramenta "),
+            ("dynamicToolCall", "open_page", "Usando open_page"),
+            ("dynamicToolCall", "", "Usando uma ferramenta "),
+        ] {
+            assert_eq!(doing(AgentKind::Codex, tool, summary), expected);
+        }
+        let user = user("/home/joana");
+        for (tool, summary) in [
+            ("fileChange", "a/joana.rs, b/x.rs"),
+            ("mcpToolCall", "joana: joana"),
+        ] {
+            let shown = doing_with(&user, AgentKind::Codex, tool, summary);
+            assert!(!shown.contains("joana"), "{shown}");
         }
     }
 
@@ -1048,6 +1111,34 @@ mod tests {
         }
     }
 
+    const SECRETS: [&str; 16] = [
+        "sk-Inventado123456",
+        "hunter2hunter2",
+        "aB3dE5fG7hJ9kL1m",
+        "f81d4fae7dec11d0",
+        "wJalrXUtnFEMIbPxRfiCYzEXAMPLE",
+        "xkcdqwrtyplmnbvz",
+        "QWERTYUIOPASDFGHJKLZ",
+        "xkcd qwrt yplm nbvz",
+        "XKCD QWRT YPLM NBVZ",
+        "9876543210",
+        "4111 1111 1111 1111",
+        "482 913",
+        "482.913",
+        "123.456.789-01",
+        "98765-4321",
+        "(11) 98765 4321",
+    ];
+
+    /// Each one in a line of its own, as somebody types it.
+    const LINES_OF_CODE: [&str; 5] = [
+        "$ docker login casaverde",
+        "PS C:\\> docker login casaverde",
+        "export SENHA=casaverde",
+        "{\"login\": \"casaverde\"}",
+        "docker login casaverde && docker push",
+    ];
+
     /// Always the same numbers, so that a failure happens again.
     struct Dice(u64);
 
@@ -1079,32 +1170,6 @@ mod tests {
         ];
         const SPACES: [&str; 12] = [
             " ", " ", " ", "\n", "\n\n", "\t", "    ", "\n- ", "\n> ", "\n    ", "\n```\n", "\n1. ",
-        ];
-        const SECRETS: [&str; 16] = [
-            "sk-Inventado123456",
-            "hunter2hunter2",
-            "aB3dE5fG7hJ9kL1m",
-            "f81d4fae7dec11d0",
-            "wJalrXUtnFEMIbPxRfiCYzEXAMPLE",
-            "xkcdqwrtyplmnbvz",
-            "QWERTYUIOPASDFGHJKLZ",
-            "xkcd qwrt yplm nbvz",
-            "XKCD QWRT YPLM NBVZ",
-            "9876543210",
-            "4111 1111 1111 1111",
-            "482 913",
-            "482.913",
-            "123.456.789-01",
-            "98765-4321",
-            "(11) 98765 4321",
-        ];
-        // Each one in a line of its own, as somebody types it.
-        const LINES_OF_CODE: [&str; 5] = [
-            "$ docker login casaverde",
-            "PS C:\\> docker login casaverde",
-            "export SENHA=casaverde",
-            "{\"login\": \"casaverde\"}",
-            "docker login casaverde && docker push",
         ];
         const NAMES: [&str; 7] = [
             "Joana",
@@ -1152,8 +1217,17 @@ mod tests {
                     dice.one_of(&WORDS),
                 ]);
             }
-            let tool = dice.one_of(&["Read", "Bash", "Glob", "Grep", "WebFetch", "fetch", "read"]);
-            let agent = [AgentKind::Claude, AgentKind::Gemini][dice.throw(2)];
+            let (agent, tool) = [
+                (AgentKind::Claude, "Read"),
+                (AgentKind::Claude, "Bash"),
+                (AgentKind::Claude, "Glob"),
+                (AgentKind::Claude, "Grep"),
+                (AgentKind::Gemini, "read"),
+                (AgentKind::Gemini, "fetch"),
+                (AgentKind::Codex, "commandExecution"),
+                (AgentKind::Codex, "fileChange"),
+                (AgentKind::Codex, "mcpToolCall"),
+            ][dice.throw(9)];
             let said = said_with(&user, &text);
             shown_texts += usize::from(!said.is_empty());
             for shown in [said, doing_with(&user, agent, tool, &text)] {

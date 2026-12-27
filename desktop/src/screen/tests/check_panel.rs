@@ -52,9 +52,15 @@ fn what_is_ready_says_its_version() {
     let window = panel_with(everything_ready());
     let ready = window.drawn.texts.iter();
     let ready = ready.filter(|(text, _)| text.contains(texts::READY));
-    assert_eq!(ready.count(), 4, "Claude, Gemini, Git and the folder");
+    assert_eq!(
+        ready.count(),
+        5,
+        "Claude, Gemini, Codex, Git and the folder"
+    );
     assert!(sees(&window, "1.2.3"));
     assert!(sees(&window, &texts::tested_version(TESTED_GEMINI_VERSION)));
+    assert!(sees(&window, texts::CODEX_IS_NOT_TESTED));
+    assert!(sees(&window, "da 0.180.0 em diante"));
 }
 
 #[test]
@@ -76,6 +82,12 @@ fn each_problem_says_what_to_do_and_the_command_is_only_copied() {
             "claude auth login",
         ),
         (AgentKind::Gemini, AgentError::LoginRequired, "agy login"),
+        (AgentKind::Codex, AgentError::LoginRequired, "codex login"),
+        (
+            AgentKind::Codex,
+            AgentError::SandboxNotReady,
+            "https://learn.chatgpt.com/docs/windows/windows-sandbox",
+        ),
     ] {
         let mut window = panel_with(answer(kind, &CheckStatus::Problem(error)));
         assert!(sees(&window, texts::HAS_PROBLEM) && sees(&window, to_copy));

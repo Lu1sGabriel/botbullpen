@@ -130,6 +130,7 @@ impl<Script: Fn(&Call) -> Answer + Send + Sync> Agent for ScriptedAgent<Script> 
             (AgentKind::Gemini, _) => REVIEWER,
             (AgentKind::Claude, AgentAccess::CanEdit) => Role::Implementer(1),
             (AgentKind::Claude, AgentAccess::ReadOnly) => ORCHESTRATOR,
+            (AgentKind::Codex, _) => panic!("Codex is not in the default team"),
         };
         (self.script)(&Call {
             role,
@@ -851,6 +852,12 @@ fn the_attributes_of_the_user_do_not_reach_the_demonstration() {
     fs::write(folder.path().join("git/attributes"), attributes).unwrap();
 
     run_the_demonstration_with("XDG_CONFIG_HOME", folder.path());
+}
+
+/// The clock may tell the same time twice.
+#[test]
+fn two_demonstrations_at_the_same_time_have_their_own_folders() {
+    assert_ne!(DemoProject::folder_name(1), DemoProject::folder_name(1));
 }
 
 /// Windows ignores the case of the names of the variables.
