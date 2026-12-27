@@ -30,16 +30,8 @@ pub fn paint_with(
     let horizon = (origin.1 + HORIZON).max(0);
     let sky = (width.unsigned_abs(), horizon.unsigned_abs());
     draw(&mut stage, style, sky_pictures(&scene.sky, sky), (0, 0));
-    let street = StreetScene {
-        before: None,
-        now: Street {
-            building: building_outline(scene),
-            passers,
-            presence: 1.0,
-        },
-        slow_frame: 0,
-        next_frame: None,
-    };
+    let mut street = quiet_street_of(scene);
+    street.now.passers = passers;
     let view = ViewOfTheStreet {
         left: -origin.0,
         top: -origin.1,
@@ -51,6 +43,20 @@ pub fn paint_with(
     draw(&mut stage, style, office_pictures(scene, style), origin);
     draw(&mut stage, style, street.before_the_office, origin);
     stage
+}
+
+/// The one around that office, where nobody passes.
+pub fn quiet_street_of(scene: &Scene) -> StreetScene {
+    StreetScene {
+        before: None,
+        now: Street {
+            building: building_outline(scene),
+            passers: Vec::new(),
+            presence: 1.0,
+        },
+        slow_frame: 0,
+        next_frame: None,
+    }
 }
 
 fn draw(stage: &mut Stage, style: OfficeStyle, pictures: Vec<PlacedPicture>, origin: (i32, i32)) {

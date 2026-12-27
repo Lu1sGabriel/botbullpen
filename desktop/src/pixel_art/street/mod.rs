@@ -196,7 +196,6 @@ impl StreetPicture {
         Self(kind)
     }
 
-    #[cfg(test)]
     #[must_use]
     pub fn is_ground(self) -> bool {
         matches!(self.0, Kind::Ground { .. })
