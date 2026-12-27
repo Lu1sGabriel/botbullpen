@@ -21,7 +21,7 @@ const TASKBAR_SIDE: f32 = 24.0;
 /// Sets the icon when the window opens and when it goes to a display with another scale. Each size is a drawing of its
 /// own, so the window gets the exact one that Windows shows.
 pub(super) fn follow_the_scale(
-    window: Single<(Entity, &Window), (With<PrimaryWindow>, Changed<Window>)>,
+    window: Single<(Entity, &Window), With<PrimaryWindow>>,
     log: Option<Res<LogOfTheWindow>>,
     mut last_side: Local<u32>,
     _main_thread: NonSendMarker,
