@@ -35,6 +35,9 @@ const NOT_NEEDED: [&str; 7] = [
     "thread/tokenUsage/updated",
 ];
 
+/// How the messages of Codex start.
+pub(super) const MESSAGE_STARTS: &[&str] = &[r#"{"id""#, r#"{"method""#];
+
 /// What only identifies a request, or offers more than one approval, which this program never gives. Any
 /// other field is shown, also one that is not known here.
 const NOT_SHOWN: [&str; 11] = [

@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use super::protocol::{
-    MINIMUM_VERSION, arguments, decision_response, initialize_params, parse_result,
+    MESSAGE_STARTS, MINIMUM_VERSION, arguments, decision_response, initialize_params, parse_result,
     refusal_response, request, version_of,
 };
 use super::trace::CodexTrace;
@@ -47,8 +47,14 @@ impl Connection {
         cancel: &CancelToken,
     ) -> Result<(Self, PathBuf), AgentError> {
         let arguments = arguments(loads_connectors);
-        let process =
-            JsonLinesProcess::start_with_grace(program, &arguments, folder, cancel, EXIT_GRACE)?;
+        let process = JsonLinesProcess::start_with_grace(
+            program,
+            &arguments,
+            folder,
+            MESSAGE_STARTS,
+            cancel,
+            EXIT_GRACE,
+        )?;
         let mut connection = Self {
             process,
             trace: trace.clone(),

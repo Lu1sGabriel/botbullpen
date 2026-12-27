@@ -11,7 +11,7 @@ use std::time::Instant;
 
 use serde_json::Value;
 
-use super::protocol::user_message;
+use super::protocol::{MESSAGE_STARTS, user_message};
 use crate::agents::adapter::USAGE_LIMIT;
 use crate::agents::types::whole_percent;
 use crate::agents::{
@@ -60,7 +60,7 @@ pub(crate) fn read_claude_usage(
     // is much smaller than the buffer of the input, so it does not wait for the CLI to read it.
     let deadline = Instant::now() + USAGE_LIMIT;
     let arguments = USAGE_ARGUMENTS.map(str::to_owned);
-    let mut process = JsonLinesProcess::start(program, &arguments, folder, cancel)?;
+    let mut process = JsonLinesProcess::start(program, &arguments, folder, MESSAGE_STARTS, cancel)?;
     process.send(&user_message("/usage"))?;
     while Instant::now() < deadline {
         let remaining = deadline.saturating_duration_since(Instant::now());

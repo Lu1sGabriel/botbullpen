@@ -201,9 +201,14 @@ fn leave_hanging_child(lock: &str) -> io::Result<()> {
 fn own_an_agent(lock: &str) -> io::Result<()> {
     let arguments = ["hang".to_owned(), lock.to_owned()];
     let cancel = CancelToken::new();
-    let mut agent =
-        JsonLinesProcess::start(&env::current_exe()?, &arguments, &env::temp_dir(), &cancel)
-            .map_err(io::Error::other)?;
+    let mut agent = JsonLinesProcess::start(
+        &env::current_exe()?,
+        &arguments,
+        &env::temp_dir(),
+        &[],
+        &cancel,
+    )
+    .map_err(io::Error::other)?;
     agent.receive().map_err(io::Error::other)?;
     print_message(&json!({ "type": "ready" }))?;
     thread::sleep(LONGEST_HANG);

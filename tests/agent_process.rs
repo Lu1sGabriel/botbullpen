@@ -21,6 +21,7 @@ use common::TemporaryFolder;
 
 const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake_agent");
 const DEADLINE: Duration = Duration::from_secs(5);
+const MESSAGE_STARTS: &[&str] = &[r#"{"jsonrpc""#, r#"{"type""#];
 /// Enough for the other thread to be blocked. The tests also pass when it is not blocked yet.
 const TIME_TO_BLOCK: Duration = Duration::from_millis(200);
 
@@ -30,8 +31,14 @@ fn start(arguments: &[&str], cancel: &CancelToken) -> JsonLinesProcess {
 
 fn start_in(folder: &Path, arguments: &[&str], cancel: &CancelToken) -> JsonLinesProcess {
     let arguments: Vec<String> = arguments.iter().map(ToString::to_string).collect();
-    JsonLinesProcess::start(Path::new(FAKE_AGENT), &arguments, folder, cancel)
-        .expect("the fake agent should start")
+    JsonLinesProcess::start(
+        Path::new(FAKE_AGENT),
+        &arguments,
+        folder,
+        MESSAGE_STARTS,
+        cancel,
+    )
+    .expect("the fake agent should start")
 }
 
 /// Fails the test instead of letting it hang when `work` blocks forever.
@@ -492,8 +499,15 @@ fn start_with_grace(
 ) -> JsonLinesProcess {
     let arguments: Vec<String> = arguments.iter().map(ToString::to_string).collect();
     let program = Path::new(FAKE_AGENT);
-    JsonLinesProcess::start_with_grace(program, &arguments, &env::temp_dir(), cancel, exit_grace)
-        .expect("the fake agent should start")
+    JsonLinesProcess::start_with_grace(
+        program,
+        &arguments,
+        &env::temp_dir(),
+        MESSAGE_STARTS,
+        cancel,
+        exit_grace,
+    )
+    .expect("the fake agent should start")
 }
 
 /// The fake agent ends by itself when its input closes.
@@ -595,6 +609,7 @@ fn does_not_start_after_a_cancel() {
         Path::new(FAKE_AGENT),
         &["echo".to_owned()],
         &env::temp_dir(),
+        MESSAGE_STARTS,
         &cancel,
     );
 
@@ -606,7 +621,13 @@ fn reports_a_missing_program() {
     let folder = TemporaryFolder::new();
     let program = folder.path().join("missing.exe");
 
-    let result = JsonLinesProcess::start(&program, &[], folder.path(), &CancelToken::new());
+    let result = JsonLinesProcess::start(
+        &program,
+        &[],
+        folder.path(),
+        MESSAGE_STARTS,
+        &CancelToken::new(),
+    );
 
     assert!(matches!(result, Err(AgentError::ProgramNotFound)));
 }
@@ -616,7 +637,13 @@ fn a_missing_working_folder_is_not_a_missing_program() {
     let folder = TemporaryFolder::new();
     let missing = folder.path().join("missing");
 
-    let result = JsonLinesProcess::start(Path::new(FAKE_AGENT), &[], &missing, &CancelToken::new());
+    let result = JsonLinesProcess::start(
+        Path::new(FAKE_AGENT),
+        &[],
+        &missing,
+        MESSAGE_STARTS,
+        &CancelToken::new(),
+    );
 
     assert!(matches!(result, Err(AgentError::Spawn(_))));
 }

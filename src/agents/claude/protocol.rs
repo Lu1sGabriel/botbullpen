@@ -11,6 +11,9 @@ use crate::agents::{
     AgentAccess, AgentError, AgentMode, AgentTask, Notice, QuotaWindow, ResetTime, WindowKind,
 };
 
+/// How a message may start, as [`JsonLinesProcess::start`](crate::agents::JsonLinesProcess::start) needs it.
+pub(super) const MESSAGE_STARTS: &[&str] = &[r#"{"jsonrpc""#, r#"{"type""#];
+
 pub(super) const AUTOMATIC_MODE: &str = "auto";
 /// The mode that the screen of Claude Code calls "manual".
 pub(super) const MANUAL_MODE: &str = "default";

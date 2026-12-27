@@ -83,7 +83,7 @@ mais um adaptador, sem refazer a sequência.
 - `AgentEvent::Notice` é o que o usuário deve saber e que não encerra a execução: nova tentativa do
   serviço, outro modelo no lugar, limite atingido, ferramenta que falhou, aviso do agente. A falha de uma
   ferramenta já negada não se repete, e o motivo leva só os primeiros 500 caracteres.
-- Troca de modo de permissão no meio do turno é erro no Claude e no Gemini. O Codex não a avisa.
+- Troca de modo de permissão no meio do turno é erro.
 - Os erros e o motivo de uma ferramenta bloqueada (`BlockReason`) levam variantes, não textos de tela (a
   tradução fica na interface). `AgentEvent::Failed` leva o próprio `AgentError`.
 - O processo termina no cancelamento e no `Drop`. No Windows ele fica em um Job Object (`process-wrap`),
@@ -108,7 +108,8 @@ mais um adaptador, sem refazer a sequência.
   última linha maior que isso fica o fim, sem a primeira palavra: ela pode ser um pedaço desse endereço,
   que o adaptador não reconheceria.
 - Linha de até 16 MiB; acima disso é erro. Linha que não começa com `{` é ignorada, a não ser que tenha o
-  começo de uma mensagem (`{"jsonrpc"`, `{"type"`, `{"id"` ou `{"method"`) depois de outro texto. Essa, e a que começa e não
+  começo de uma mensagem depois de outro texto. Cada adaptador diz como as mensagens do seu agente começam (`MESSAGE_STARTS`):
+  o começo de um não pode encerrar a execução de outro. Essa linha, e a que começa e não
   é JSON válido é erro: ela podia ser o fim do turno, e ignorá-la travaria a execução. Metade de um
   caractere (`\ud83d` sozinho) vira o caractere de substituição (`json_text.rs`).
 - O agente não herda as variáveis `CLAUDE*`, `ANTHROPIC*` (inclusive `ANTHROPIC_API_KEY`), `CODEX*`, `AI_AGENT*` e
