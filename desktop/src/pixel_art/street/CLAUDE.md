@@ -12,7 +12,7 @@ Quem passa e onde cada lote fica vêm do `office_life` (`street_life.rs` e `stre
 - `arrangement.rs`: o que fica em pé e onde, contado dos lotes, das ruas e das calçadas. Também diz quem é desenhado antes.
 - `ground.rs`: o chão como uma função do lugar. Cada pedaço é pintado sozinho, e dois pedaços vizinhos sempre combinam.
 - `vehicles.rs`, `animals.rs`, `plants.rs`, `furniture.rs`, `houses.rs`: um arquivo por assunto.
-- `lights.rs`: a luz do poste, dos faróis e do escritório no chão.
+- `lights.rs`: a luz do poste, dos faróis e do escritório no chão. A do escritório tem a cor do estilo escolhido.
 - `voxels.rs`: como um modelo de cubos vira imagem, com a face, a luz e a direção certas.
 - `tests.rs`: o que vale para todo tamanho de escritório.
 
@@ -30,6 +30,9 @@ Para o escritório ficar em um lugar, e não solto no céu, sem ninguém de fora
 - O que dá luz tem uma segunda imagem, sem as cores da hora. Ela só entra com pouca luz do dia (`LIGHTS_ON`).
 - **Memória:** só fica guardado o que aparece na janela, e os quatro quadros de quem passa. O resto é pintado de novo quando
   volta. Uma imagem que muda com o tempo entra em `in_any_frame`, ou a janela a pinta em todo quadro.
+- Cada luz ou opacidade diferente pede um material novo na placa. O que muda com o lugar (a névoa e a luz ao lado do
+  escritório) muda em poucos níveis (`part_in_levels`), ou quem anda ganharia um material por quadro.
+- Da porta até a rua o caminho fica livre e reto, na largura da porta. Um teste confere em todo tamanho de prédio.
 - Descobrir o que está em volta de um prédio, e pôr em ordem, demora mais que um quadro. `StreetComposer` guarda a rua inteira
   em ordem até o prédio mudar. Rolar só escolhe o que aparece.
 - Quando a esquina muda, o que havia onde agora é escritório some na hora. O resto da rua antiga some aos poucos.

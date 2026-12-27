@@ -147,14 +147,15 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   sem copiar para um `let`. Outra função recebe o índice como parâmetro, nunca a struct inteira para lê-lo lá dentro: isso
   também sai errado no DirectX 12 ([wgpu#4564](https://github.com/gfx-rs/wgpu/issues/4564)).
 - Imagens iguais usam o mesmo material. Com um material para cada quadrado, a janela gasta cerca de 100 MB a mais no
-  DirectX 12.
+  DirectX 12. Ele fica guardado junto com a imagem, até ela aparecer com outra cor: o próximo passo de quem anda já tem o seu.
 - O Bevy escolhe o Vulkan sozinho quando os dois existem, então quem desenvolve não vê um defeito do DirectX 12. Mudou o
   Bevy, o wgpu ou o desenho da cena, faça o passo 8.8 do roteiro (`docs/testes/interface-roteiro.md`): nenhum teste
   automático desenha na placa.
 - O que é novo na cena tem de aparecer no mesmo quadro: o seguinte pode demorar segundos. São três ordens, e o Bevy não garante
   nenhuma: `show_pictures` antes de `AssetEventSystems` (a imagem), antes de
   `mark_2d_meshes_as_changed_if_their_materials_changed` (o material de um quadrado que já existe), e a imagem pronta na placa
-  antes do material (`ImagesBeforeMaterials`; um teste pede a ordem errada, e o Bevy tem de recusar). Trocou o tipo do material, troque nos três.
+  antes do material (`ImagesBeforeMaterials`; um teste pede a ordem errada, e o Bevy tem de recusar). Trocou o tipo do
+  material, troque nos três.
 - A cena só mostra. O cartão de um pedido de permissão nunca depende dela, e nada se mexe em volta dele.
 
 ### Cara de jogo
