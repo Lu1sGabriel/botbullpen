@@ -43,7 +43,12 @@ Para testar sem janela o que o usuário vê se mexer, e para a cena nunca contar
   quem espera. Com um pedido de permissão aberto, só ficam os primeiros, e o que foi dito nesse tempo não aparece depois.
 - Ferramenta recusada ou agente que terminou: o "Rodando" some na hora. Quem entrega a folha
   só fala com a pessoa na mesa: espera quem está voltando, e para quem saiu só deixa a folha.
+- Quem olha a tela lê um balão, e um comando pode ter uma senha. Da parte livre de uma ferramenta só aparece o que tem forma
+  conhecida: o nome do arquivo, `*.rs` de uma busca de arquivos, o programa e a segunda palavra que estão em `PROGRAMS`, e o
+  site de um endereço. O resto vira palavras do programa: "Rodando um comando". O painel continua mostrando tudo.
 - Ferramenta nova no núcleo entra em `known_tool`. A que falta lá aparece com o próprio nome.
+- Mudou a equipe, os balões esquecem as palavras: os papéis trocam de número, e ninguém diz o que outro agente disse.
+- Com menos movimento, o desenho que é só enfeite não aparece. `!`, `x` e sono ficam.
 - `Words` nunca imprime o texto no `Debug`: uma `Scene` pode ser impressa, e a fala de um agente não.
 - Os fatos só dizem quantos são: ao remover o implementador 1 de 3, quem sai de cena é o último, e os estados mudam de
   mesa, como no `OfficeState`.

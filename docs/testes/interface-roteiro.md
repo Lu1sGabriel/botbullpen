@@ -65,7 +65,8 @@ cargo run --release -p botbullpen-desktop --example demo
 - [ ] **4.2** Olhe. → O Orquestrador trabalha primeiro, depois o Implementador 1. O pedido, o modo e o projeto ficam
   travados, e "Parar tudo" acende.
 - [ ] **4.3** Olhe os balões. → O Orquestrador diz o que faz ("Lendo LEIAME.txt") e o que escreveu. Quando ele leva a folha
-  ao Implementador 1, o começo do plano aparece no balão, e o outro responde com um desenho.
+  ao Implementador 1, o começo do plano aparece no balão, e o outro responde com um desenho. De um comando aparece só o
+  programa ("Rodando git diff"); o comando inteiro está no painel da pessoa.
 
 ### 5. Permissão
 

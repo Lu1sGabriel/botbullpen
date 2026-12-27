@@ -87,6 +87,9 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   altura, e é cortado na largura.
 - Um balão com palavras fica na coluna de quem fala (na entrega, na de quem recebe), acima da cabeça e do balão de
   resposta. Se cobriria uma placa, um botão `+`, outro balão ou sairia da vista, tenta uma linha só, e senão não aparece.
+- A largura de um balão é contada em pixels inteiros do monitor, com a linha de verdade (`line_of`): 2 pontos são 3 pixels em
+  125%. O que não cabe na coluna não aparece. Nada de `f32::clamp` com limites calculados: ele fecha o programa quando o
+  mínimo passa do máximo. Um teste percorre as escalas do Windows e os zooms.
 - Balão não recebe clique, foco nem leitor de tela: a mensagem inteira está no painel. A parte do agente tem as cores de
   `agent_text`. Nas palavras do programa ("Lendo"), as do painel.
 - A equipe de quem começa (1 + 2) cabe inteira em 1024x640, com menos de 5 pontos de folga. Um teste confere, com as
