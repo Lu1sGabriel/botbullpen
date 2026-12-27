@@ -1,5 +1,6 @@
 //! The diagnosis that a friend of the user sends back, with `src/bin/fake_agent.rs` in the place of the Codex CLI.
 
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
@@ -16,7 +17,7 @@ mod common;
 #[path = "../examples/codex_diagnosis.rs"]
 mod codex_diagnosis;
 
-use codex_diagnosis::{check_folder, diagnose, variant_name};
+use codex_diagnosis::{INCOMPLETE, check_folder, diagnose, variant_name};
 use common::TemporaryFolder;
 
 /// In every place where Codex could tell something of the account, of the computer or of the work.
@@ -84,14 +85,15 @@ fn the_diagnosis_has_kinds_and_errors_and_nothing_that_was_said() {
     let program = fake_codex(tools.path(), &planted_script());
     let mut screen = Vec::new();
 
-    let report = diagnose(
+    let saved = saved_texts(
         project.path(),
         &program,
         false,
-        &mut "\npermitir\nnegar\n".as_bytes(),
+        "\npermitir\nnegar\n",
         &mut screen,
     );
 
+    let report = saved.last().expect("a diagnosis");
     for expected in [
         "Versão do Codex: 0.180.0",
         "1. Conferir (não gasta cota): passou",
@@ -149,13 +151,82 @@ fn turn_with_two_requests(last_steps: &[Value]) -> Value {
 fn diagnosis_of(script: &Value, typed: &str) -> String {
     let (tools, project) = (TemporaryFolder::new(), new_project());
     let program = fake_codex(tools.path(), script);
+    let mut saved = saved_texts(project.path(), &program, false, typed, &mut Vec::new());
+    saved.pop().expect("a diagnosis")
+}
+
+/// Everything that would be in the file, one after the other.
+fn saved_texts(
+    folder: &Path,
+    program: &Path,
+    only_checks: bool,
+    typed: &str,
+    screen: &mut Vec<u8>,
+) -> Vec<String> {
+    let saved = RefCell::new(Vec::new());
+    let save = |text: &str| {
+        saved.borrow_mut().push(text.to_owned());
+        Ok(())
+    };
     diagnose(
+        folder,
+        program,
+        only_checks,
+        &mut typed.as_bytes(),
+        screen,
+        &save,
+    )
+    .expect("nothing fails to be saved");
+    saved.into_inner()
+}
+
+/// The person may close the program at any moment, and what was already seen is worth sending.
+#[test]
+fn each_step_is_saved_when_it_ends() {
+    let (tools, project) = (TemporaryFolder::new(), new_project());
+    let program = fake_codex(tools.path(), &turn_with_two_requests(&[]));
+
+    let saved = saved_texts(project.path(), &program, false, "\n", &mut Vec::new());
+
+    let steps = ["1. ", "2. ", "3. ", "4. ", "5. "];
+    assert_eq!(saved.len(), steps.len() + 1);
+    let (last, partial) = saved.split_last().expect("a diagnosis");
+    for (index, text) in partial.iter().enumerate() {
+        for (number, step) in steps.iter().enumerate() {
+            let is_there = text.contains(&format!("\n{step}"));
+            assert_eq!(is_there, number <= index, "{step}: {text}");
+        }
+        assert!(text.ends_with(INCOMPLETE), "{text}");
+    }
+    assert!(!last.contains(INCOMPLETE), "{last}");
+}
+
+/// A person who gives up at the question about the quota.
+#[test]
+fn a_test_that_stops_before_the_tasks_stays_incomplete() {
+    let report = diagnosis_of(&json!({}), "");
+
+    assert!(report.ends_with(INCOMPLETE), "{report}");
+}
+
+/// The quota is not spent for a diagnosis that nobody will have.
+#[test]
+fn nothing_goes_on_when_the_diagnosis_cannot_be_saved() {
+    let (tools, project) = (TemporaryFolder::new(), new_project());
+    let program = fake_codex(tools.path(), &json!({}));
+    let mut screen = Vec::new();
+
+    let result = diagnose(
         project.path(),
         &program,
         false,
-        &mut typed.as_bytes(),
-        &mut Vec::new(),
-    )
+        &mut "\n".as_bytes(),
+        &mut screen,
+        &|_| Err("full".to_owned()),
+    );
+
+    assert_eq!(result, Err("full".to_owned()));
+    assert!(!String::from_utf8_lossy(&screen).contains("2. "));
 }
 
 #[test]
@@ -211,15 +282,11 @@ fn the_check_alone_starts_no_task() {
     for (script, expected) in [(json!({}), "passou"), (script, "erro LoginRequired")] {
         let program = fake_codex(tools.path(), &script);
 
-        let report = diagnose(
-            project.path(),
-            &program,
-            true,
-            &mut "".as_bytes(),
-            &mut Vec::new(),
-        );
+        let saved = saved_texts(project.path(), &program, true, "", &mut Vec::new());
 
+        let report = saved.last().expect("a diagnosis");
         assert!(report.contains(expected), "{report}");
+        assert!(!report.contains(INCOMPLETE), "{report}");
         assert!(!report.contains("thread/start"), "{report}");
     }
 }

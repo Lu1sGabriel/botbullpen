@@ -29,6 +29,9 @@ const ONLY_CHECK: &str = "--so-conferir";
 /// Beside the folder of the test, where no agent writes.
 const REPORT_NAME: &str = "diagnostico-codex.txt";
 
+/// The last words of a file that was saved before the end.
+pub const INCOMPLETE: &str = "\nINCOMPLETO: o teste não chegou ao fim.\n";
+
 const READ_FILE: &str = "leia-me.txt";
 const SECRET_WORD: &str = "girassol";
 const ALLOWED_FILE: &str = "permitido.txt";
@@ -52,14 +55,18 @@ fn main() -> ExitCode {
             "O programa codex.exe não foi encontrado. Instale pela página oficial. O instalado pelo npm não serve."
                 .to_owned()
         })?;
-        let report = diagnose(
+        let path = folder.parent().unwrap_or(&folder).join(REPORT_NAME);
+        diagnose(
             &folder,
             &program,
             only_checks,
             &mut io::stdin().lock(),
             &mut io::stdout(),
-        );
-        write_report(&folder, &report)
+            &|report| {
+                fs::write(&path, report).map_err(|_| "Não deu para gravar o diagnóstico.".to_owned())
+            },
+        )?;
+        Ok(path)
     });
     match result {
         Ok(path) => {
@@ -109,12 +116,6 @@ pub fn check_folder(folder: &Path) -> Result<PathBuf, String> {
     Ok(folder)
 }
 
-fn write_report(folder: &Path, report: &str) -> Result<PathBuf, String> {
-    let path = folder.parent().unwrap_or(folder).join(REPORT_NAME);
-    fs::write(&path, report).map_err(|_| "Não deu para gravar o diagnóstico.")?;
-    Ok(path)
-}
-
 /// How a step ended. What is not of this program enters the diagnosis only as the name of an error.
 enum StepResult {
     Passed,
@@ -129,19 +130,26 @@ impl From<AgentError> for StepResult {
     }
 }
 
-/// Runs every step and gives the text of the diagnosis.
+/// Runs every step. `save` gets the text of the diagnosis after each one, because the person may close the program at
+/// any moment. Until the end, the text says that it is not complete.
+///
+/// # Errors
+///
+/// What `save` gives, before another step spends the quota.
 pub fn diagnose(
     folder: &Path,
     program: &Path,
     only_checks: bool,
     input: &mut impl BufRead,
     screen: &mut impl Write,
-) -> String {
+    save: &dyn Fn(&str) -> Result<(), String>,
+) -> Result<(), String> {
     let mut diagnosis = Diagnosis {
         folder,
         program,
         input,
         screen,
+        save,
         report: format!(
             "Diagnóstico do Codex no BotBullpen {}\nSistema: {} {}\n",
             env!("CARGO_PKG_VERSION"),
@@ -149,19 +157,19 @@ pub fn diagnose(
             env::consts::ARCH
         ),
     };
-    let is_ready = diagnosis.step("1. Conferir (não gasta cota)", Diagnosis::check);
+    let is_ready = diagnosis.step("1. Conferir (não gasta cota)", Diagnosis::check)?;
     if !is_ready || only_checks {
-        return diagnosis.report;
+        return save(&diagnosis.report);
     }
     diagnosis.say("Os próximos passos gastam um pouco da cota. Enter continua; Ctrl+C sai.");
     if diagnosis.read_line().is_none() {
-        return diagnosis.report;
+        return Ok(());
     }
-    diagnosis.step("2. Tarefa só de leitura", Diagnosis::read_only_task);
-    diagnosis.step("3. Permitir e negar", Diagnosis::permission_task);
-    diagnosis.step("4. Modo automático", Diagnosis::automatic_task);
-    diagnosis.step("5. Parar no meio", Diagnosis::stopped_task);
-    diagnosis.report
+    diagnosis.step("2. Tarefa só de leitura", Diagnosis::read_only_task)?;
+    diagnosis.step("3. Permitir e negar", Diagnosis::permission_task)?;
+    diagnosis.step("4. Modo automático", Diagnosis::automatic_task)?;
+    diagnosis.step("5. Parar no meio", Diagnosis::stopped_task)?;
+    save(&diagnosis.report)
 }
 
 struct Diagnosis<'a, Input, Screen> {
@@ -169,6 +177,7 @@ struct Diagnosis<'a, Input, Screen> {
     program: &'a Path,
     input: &'a mut Input,
     screen: &'a mut Screen,
+    save: &'a dyn Fn(&str) -> Result<(), String>,
     report: String,
 }
 
@@ -185,7 +194,7 @@ impl<Input: BufRead, Screen: Write> Diagnosis<'_, Input, Screen> {
         &mut self,
         name: &'static str,
         run: impl FnOnce(&mut Self, &CodexTrace) -> StepResult,
-    ) -> bool {
+    ) -> Result<bool, String> {
         self.say(&format!("\n== {name}"));
         let trace = CodexTrace::default();
         let result = run(self, &trace);
@@ -205,7 +214,8 @@ impl<Input: BufRead, Screen: Write> Diagnosis<'_, Input, Screen> {
         };
         self.say(&on_the_screen);
         self.note(&format!("\n{name}: {in_the_report}\n{trace}"));
-        matches!(result, StepResult::Passed)
+        (self.save)(&format!("{}{INCOMPLETE}", self.report))?;
+        Ok(matches!(result, StepResult::Passed))
     }
 
     fn check(&mut self, trace: &CodexTrace) -> StepResult {

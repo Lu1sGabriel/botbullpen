@@ -68,6 +68,7 @@ Se aparecer `NÃO PASSOU`:
 | Falta o login | `codex login`, e rode de novo |
 | Falta a proteção (sandbox) do Windows | Siga a [página oficial](https://learn.chatgpt.com/docs/windows/windows-sandbox), e rode de novo |
 | Versão não aceita | Instale a versão atual pela página oficial, e rode de novo |
+| Uma opção que protege você não foi confirmada | Nada foi pedido ao Codex. Vá para o passo 5 |
 | Outra coisa | Vá para o passo 5 |
 
 ## 4. O teste completo
@@ -75,6 +76,9 @@ Se aparecer `NÃO PASSOU`:
 ```powershell
 & $teste $pasta
 ```
+
+**Se o seu Codex tem hooks seus**, eles valem nos passos 2 e 3 abaixo, e um deles (`PermissionRequest`) pode permitir um pedido
+sem perguntar a você. Nesse caso, o teste diz GRAVE sem que o BotBullpen tenha errado: conte isso quando enviar o diagnóstico.
 
 Ele repete a conferência e espera um Enter antes de gastar cota. O que vem do Codex aparece em linhas começadas por `|`.
 
@@ -91,8 +95,8 @@ Para repetir este passo, crie outra pasta vazia (por exemplo, `projeto2`) com os
 
 Se aparecer **GRAVE**, não use o Codex no BotBullpen e envie o diagnóstico: ele fez algo que não foi permitido.
 
-Se o programa ficar parado por mais de 10 minutos sem um pedido na tela, aperte Ctrl+C e conte em que passo foi. Nesse
-caso, não há diagnóstico.
+Se o programa ficar parado por mais de 10 minutos sem um pedido na tela, aperte Ctrl+C e conte em que passo foi. O diagnóstico
+dos passos que já terminaram fica gravado, com a palavra `INCOMPLETO` no fim. Envie esse arquivo.
 
 Por último, veja se o Codex não marcou a pasta do teste como confiável:
 
@@ -104,8 +108,8 @@ Select-String -Path "$HOME\.codex\config.toml" -Pattern "teste-codex" -SimpleMat
 
 ## 5. Enviar o diagnóstico
 
-O programa grava `diagnostico-codex.txt` na pasta `teste-codex`, ao lado da pasta do teste. Cada vez que roda, troca o
-anterior.
+O programa grava `diagnostico-codex.txt` na pasta `teste-codex`, ao lado da pasta do teste, no fim de cada passo. Cada vez que
+roda, troca o anterior.
 
 1. Abra e **leia o arquivo antes de enviar**:
 
@@ -129,6 +133,9 @@ Precisa do BotBullpen aberto. Use a mesma pasta de teste.
 3. Escolha o Codex para o implementador e o modo "Manual". Mande outro pedido pequeno. → Ele levanta a mão. Clique em
    "Permitir" no primeiro pedido e em "Negar" no segundo. O que foi negado não acontece.
 4. Mande mais um e, com um pedido na tela, clique em "Parar tudo". → O pedido some, e nada foi feito.
+
+Os conectores não fazem parte deste teste. Com o Codex, todo pedido de permissão de um conector é negado: só funciona o que ele
+faz sem pedir.
 
 ## 7. Apagar o teste
 
