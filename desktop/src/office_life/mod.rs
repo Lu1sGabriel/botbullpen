@@ -16,6 +16,7 @@ mod code_in_a_text;
 mod facts;
 mod floor_plan;
 mod look;
+mod path_in_a_text;
 mod rhythm;
 mod scene;
 mod sky;

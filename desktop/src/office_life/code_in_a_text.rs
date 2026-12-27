@@ -1,95 +1,65 @@
 //! Takes the code out of what an agent wrote.
 //!
 //! A balloon is seen by whoever looks at the screen, and a command may have a password. The panel of the person has the
-//! whole text. In doubt it is code: a text that is still coming may not have the end of a block yet.
+//! whole text. This does not understand all of Markdown, and does not have to: where the marks leave a doubt, the text
+//! ends before the first one. It is better to lose a sentence than to show a command.
 
 use std::str::Lines;
 
-/// Where a piece of code was. A [`CleanText`](crate::clean_text::CleanText) never has this character.
+use super::path_in_a_text::{is_a_whole_path, last_name, without_folders};
+
+/// Where something was that is not shown. A [`CleanText`](crate::clean_text::CleanText) never has this character.
 pub(super) const LEFT_OUT: char = '\0';
 
-/// In Markdown a line with this many spaces, after an empty one, is code.
+/// A line with this many spaces is code.
 const SPACES_OF_A_BLOCK: usize = 4;
 /// The least marks that begin a block.
 const MARKS_OF_A_BLOCK: usize = 3;
+/// They begin code too, in the middle of a line.
+const OTHER_MARKS_OF_CODE: [&str; 3] = ["```", "<pre", "<code"];
 /// A longer one with a digit looks more like a key than like `Vec2` or `u128`.
 const LONGEST_NAME_WITH_A_DIGIT: usize = 6;
 /// No ending of a file that people know is longer.
 pub(super) const LONGEST_ENDING: usize = 5;
 
 pub(super) enum Line {
-    /// With [`LEFT_OUT`] in the place of each piece of code that is not a name.
+    /// With [`LEFT_OUT`] in the place of what is not a name.
     Text(String),
-    /// A whole block, once.
+    /// A whole block, or a line of it.
     Block,
 }
 
-/// The line that began a block.
+/// The line before or after a block.
 struct Fence {
     mark: char,
     marks: usize,
-    /// Of the line, before the marks.
-    before: usize,
-    is_in_a_quote: bool,
+    column: usize,
+    /// Only the marks, without a language.
+    is_bare: bool,
 }
 
 pub(super) struct LinesWithoutCode<'a> {
     lines: Lines<'a>,
-    block: Option<Fence>,
-    /// How many grave accents end the piece that began in a line before.
-    piece: Option<usize>,
-    may_begin_with_spaces: bool,
+    blocks_are_in_doubt: bool,
+    is_in_a_block: bool,
+    has_ended: bool,
 }
 
 impl<'a> LinesWithoutCode<'a> {
     pub(super) fn of(text: &'a str) -> Self {
         Self {
             lines: text.lines(),
-            block: None,
-            piece: None,
-            may_begin_with_spaces: true,
+            blocks_are_in_doubt: blocks_are_in_doubt(text),
+            is_in_a_block: false,
+            has_ended: false,
         }
     }
 
-    /// `None` when the whole line is inside of a piece that began before.
-    fn without_pieces(&mut self, line: &str) -> Option<String> {
-        let mut rest = line;
-        if let Some(marks) = self.piece {
-            let (_, after) = split_at_marks(rest, marks)?;
-            self.piece = None;
-            rest = after;
-            if rest.trim().is_empty() {
-                return None;
-            }
-        }
-        let mut text = String::with_capacity(rest.len());
-        while let Some(start) = rest.find('`') {
-            text.push_str(&rest[..start]);
-            let marks = count_of(rest, start, '`');
-            let after = &rest[start + marks..];
-            let Some((code, after)) = split_at_marks(after, marks) else {
-                text.push(LEFT_OUT);
-                if marks >= MARKS_OF_A_BLOCK {
-                    self.block = Some(Fence {
-                        mark: '`',
-                        marks,
-                        before: line.len() - line.trim_start().len(),
-                        is_in_a_quote: line.trim_start().starts_with('>'),
-                    });
-                } else {
-                    self.piece = Some(marks);
-                }
-                return Some(text);
-            };
-            if is_a_plain_name(code) {
-                text.push_str(code);
-            } else {
-                text.push(LEFT_OUT);
-            }
-            rest = after;
-        }
-        text.push_str(rest);
-        Some(text)
+    fn text_of(&mut self, line: &str) -> String {
+        without_pieces(line).unwrap_or_else(|beginning| {
+            self.has_ended = true;
+            beginning
+        })
     }
 }
 
@@ -97,108 +67,181 @@ impl Iterator for LinesWithoutCode<'_> {
     type Item = Line;
 
     fn next(&mut self) -> Option<Line> {
-        loop {
+        while !self.has_ended {
             let line = self.lines.next()?;
-            if let Some(fence) = &self.block {
-                if fence.ends_in(line) {
-                    self.block = None;
-                    self.may_begin_with_spaces = true;
+            if Fence::of(line).is_some() {
+                self.has_ended = self.blocks_are_in_doubt;
+                self.is_in_a_block = !self.is_in_a_block;
+                if self.is_in_a_block {
+                    return Some(Line::Block);
                 }
-                continue;
-            }
-            if let Some(fence) = Fence::that_begins_in(line) {
-                self.block = Some(fence);
-                self.piece = None;
-                return Some(Line::Block);
-            }
-            if line.trim().is_empty() {
-                self.piece = None;
-                self.may_begin_with_spaces = true;
-                return Some(Line::Text(String::new()));
-            }
-            if self.may_begin_with_spaces && begins_with_the_spaces_of_a_block(line) {
-                return Some(Line::Block);
-            }
-            self.may_begin_with_spaces = false;
-            if let Some(text) = self.without_pieces(line) {
-                return Some(Line::Text(text));
+            } else if !self.is_in_a_block {
+                let (rest, is_code) = after_the_marks_of_items(line);
+                return Some(if rest.is_empty() {
+                    Line::Text(String::new())
+                } else if is_code {
+                    Line::Block
+                } else {
+                    Line::Text(self.text_of(line))
+                });
             }
         }
+        None
     }
 }
 
 impl Fence {
-    /// Also inside of a list or a quote, where the marks come after the ones of the item.
-    fn that_begins_in(line: &str) -> Option<Self> {
-        let mut rest = line.trim_start();
-        while let Some(inside) = inside_of_an_item(rest) {
-            rest = inside.trim_start();
-        }
+    fn of(line: &str) -> Option<Self> {
+        let (rest, _) = after_the_marks_of_items(line);
         let mark = rest.chars().next().filter(|mark| "`~".contains(*mark))?;
-        let marks = count_of(rest, 0, mark);
-        // With an end in the same line it is a piece of a sentence.
-        let is_a_piece = mark == '`' && rest[marks..].contains("```");
-        (marks >= MARKS_OF_A_BLOCK && !is_a_piece).then(|| Self {
+        let after = rest.trim_start_matches(mark);
+        let marks = rest.len() - after.len();
+        (marks >= MARKS_OF_A_BLOCK && !after.contains('`')).then(|| Self {
             mark,
             marks,
-            before: line.len() - rest.len(),
-            is_in_a_quote: line.trim_start().starts_with('>'),
+            column: line.trim_end().len() - rest.len(),
+            is_bare: after.is_empty(),
         })
     }
 
-    /// Marks that are farther to the right are a part of the code.
-    fn ends_in(&self, line: &str) -> bool {
-        let rest = line.trim_start_matches(|letter: char| {
-            letter.is_whitespace() || (self.is_in_a_quote && letter == '>')
-        });
-        let before = line.len() - rest.len();
-        let marks = count_of(rest, 0, self.mark);
-        before < self.before + SPACES_OF_A_BLOCK
-            && marks >= self.marks
-            && rest[marks..].trim().is_empty()
+    fn is_the_end_of(&self, first: &Self) -> bool {
+        self.is_bare
+            && (self.mark, self.marks, self.column) == (first.mark, first.marks, first.column)
     }
 }
 
-fn inside_of_an_item(line: &str) -> Option<&str> {
-    let of_a_list = ["- ", "* ", "+ ", ">"]
-        .iter()
-        .find_map(|mark| line.strip_prefix(mark));
-    of_a_list.or_else(|| {
-        let after = line.trim_start_matches(|letter: char| letter.is_ascii_digit());
-        let is_a_number = after.len() < line.len();
-        is_a_number
-            .then(|| {
-                after
-                    .strip_prefix(". ")
-                    .or_else(|| after.strip_prefix(") "))
-            })
-            .flatten()
-    })
+/// Only blocks that end as they begin, one after the other, are clear. More than one and without a language, the text
+/// between two of them could be the block.
+fn blocks_are_in_doubt(text: &str) -> bool {
+    let mut open: Option<Fence> = None;
+    let mut blocks = 0;
+    let mut has_a_bare_one = false;
+    for line in text.lines() {
+        let Some(fence) = Fence::of(line) else {
+            if line.contains("```") {
+                return true;
+            }
+            continue;
+        };
+        open = match open {
+            None => {
+                blocks += 1;
+                has_a_bare_one |= fence.is_bare;
+                Some(fence)
+            }
+            Some(first) if fence.is_the_end_of(&first) => None,
+            Some(_) => return true,
+        };
+    }
+    open.is_some() || (blocks > 1 && has_a_bare_one)
 }
 
-fn begins_with_the_spaces_of_a_block(line: &str) -> bool {
-    let spaces = &line[..line.len() - line.trim_start().len()];
-    spaces.contains('\t') || spaces.len() >= SPACES_OF_A_BLOCK
-}
-
-/// How many of these marks, of one byte each, there are from `start` on.
-fn count_of(text: &str, start: usize, mark: char) -> usize {
-    let rest = &text[start..];
-    rest.len() - rest.trim_start_matches(mark).len()
-}
-
-/// What is before and after the first group of exactly this many grave accents.
-fn split_at_marks(text: &str, marks: usize) -> Option<(&str, &str)> {
-    let mut from = 0;
-    while let Some(found) = text[from..].find('`') {
-        let start = from + found;
-        let count = count_of(text, start, '`');
-        if count == marks {
-            return Some((&text[..start], &text[start + count..]));
+/// After the marks of lists and quotes, and if there is the space of a block of code before or after one of them.
+fn after_the_marks_of_items(line: &str) -> (&str, bool) {
+    let mut rest = line.trim_end();
+    let mut is_code = false;
+    loop {
+        let text = rest.trim_start();
+        let spaces = &rest[..rest.len() - text.len()];
+        is_code |= spaces.contains('\t') || spaces.len() >= SPACES_OF_A_BLOCK;
+        match after_the_mark_of_an_item(text) {
+            Some(inside) => rest = inside,
+            None => return (text, is_code),
         }
-        from = start + count;
     }
-    None
+}
+
+fn after_the_mark_of_an_item(text: &str) -> Option<&str> {
+    if let Some(inside) = text.strip_prefix('>') {
+        return Some(inside.strip_prefix(' ').unwrap_or(inside));
+    }
+    let after_a_number = text.trim_start_matches(|letter: char| letter.is_ascii_digit());
+    let marks: &[&str] = if after_a_number.len() < text.len() {
+        &[". ", ") "]
+    } else {
+        &["- ", "* ", "+ "]
+    };
+    marks
+        .iter()
+        .find_map(|mark| after_a_number.strip_prefix(mark))
+}
+
+/// `Err` has only what comes before the doubt.
+fn without_pieces(line: &str) -> Result<String, String> {
+    let doubt = OTHER_MARKS_OF_CODE
+        .iter()
+        .filter_map(|mark| line.find(mark))
+        .chain(first_piece_in_doubt(line))
+        .min();
+    let mut text = String::with_capacity(line.len());
+    if let Some(end) = doubt {
+        if push_without_folders(&mut text, &line[..end]) {
+            text.push(LEFT_OUT);
+        }
+        return Err(text);
+    }
+    let mut rest = line;
+    while let Some((before, code, after)) = split_at_a_piece(rest) {
+        if !push_without_folders(&mut text, before) {
+            return Err(text);
+        }
+        match name_in_a_piece(code) {
+            Some(name) => text.push_str(name),
+            None => text.push(LEFT_OUT),
+        }
+        rest = after;
+    }
+    if push_without_folders(&mut text, rest) {
+        Ok(text)
+    } else {
+        Err(text)
+    }
+}
+
+/// `false` when the text has to end there.
+fn push_without_folders(text: &mut String, piece: &str) -> bool {
+    let result = without_folders(piece);
+    let (Ok(shown) | Err(shown)) = &result;
+    text.push_str(shown);
+    result.is_ok()
+}
+
+/// Where the first grave accent is, when they are not clearly in pairs.
+fn first_piece_in_doubt(line: &str) -> Option<usize> {
+    let mut rest = line;
+    while let Some((_, code, after)) = split_at_a_piece(rest) {
+        let has_a_space_at_an_end =
+            code.starts_with(char::is_whitespace) || code.ends_with(char::is_whitespace);
+        if code.is_empty() || has_a_space_at_an_end {
+            return line.find('`');
+        }
+        rest = after;
+    }
+    if rest.contains('`') {
+        line.find('`')
+    } else {
+        None
+    }
+}
+
+/// What is before, inside and after the next piece. The groups of marks around it are equal.
+fn split_at_a_piece(text: &str) -> Option<(&str, &str, &str)> {
+    let (before, rest) = text.split_at(text.find('`')?);
+    let inside = rest.trim_start_matches('`');
+    let marks = &rest[..rest.len() - inside.len()];
+    let (code, end) = inside.split_at(inside.find('`')?);
+    let after = end.trim_start_matches('`');
+    (end.len() - after.len() == marks.len()).then_some((before, code, after))
+}
+
+/// Of a whole path only the last one, as in the balloon of a tool.
+fn name_in_a_piece(code: &str) -> Option<&str> {
+    let name = if is_a_whole_path(code) && !code.contains(char::is_whitespace) {
+        last_name(code)?
+    } else {
+        code
+    };
+    is_a_plain_name(name).then_some(name)
 }
 
 /// A file with its folders, a function, a type or a word. A space, an address, an assignment or a key is not one.
@@ -208,26 +251,18 @@ fn is_a_plain_name(code: &str) -> bool {
         Some(bar) => (&code[..bar], &code[bar + 1..]),
         None => ("", code),
     };
-    let mut folders = folders.split(['/', '\\']).enumerate();
     // Two points inside of a folder would be the name of a computer.
-    let are_folders = folders.all(|(index, folder)| {
-        folder.is_empty()
-            || (index == 0 && is_a_drive(folder))
-            || is_a_part_of_a_name(folder.trim_start_matches('.'))
-    });
+    let are_folders = folders
+        .split(['/', '\\'])
+        .all(|folder| is_a_part_of_a_name(folder.trim_start_matches('.')));
     let mut parts = name
         .split("::")
         .flat_map(|part| part.split(['.', '<', '>']));
     are_folders && !code.is_empty() && (is_a_file(name) || parts.all(is_a_part_of_a_name))
 }
 
-fn is_a_drive(folder: &str) -> bool {
-    let letter = folder.strip_suffix(':').unwrap_or_default();
-    letter.len() == 1 && letter.bytes().all(|byte| byte.is_ascii_alphabetic())
-}
-
 /// Its name may have digits, as the ones with a date do.
-fn is_a_file(name: &str) -> bool {
+pub(super) fn is_a_file(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(name, ending)| {
         !name.is_empty()
             && name

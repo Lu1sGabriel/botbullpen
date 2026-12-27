@@ -8,6 +8,7 @@ use std::fmt;
 use botbullpen::agents::AgentKind;
 
 use super::code_in_a_text::{LEFT_OUT, LONGEST_ENDING, Line, LinesWithoutCode};
+use super::path_in_a_text::{after_the_last_bar, is_a_whole_path, last_name};
 use crate::clean_text::CleanText;
 use crate::texts;
 
@@ -202,15 +203,11 @@ fn name_of_the_file(summary: &str) -> Option<&str> {
     if summary.starts_with('{') || summary.contains("://") {
         return None;
     }
-    let path = summary.trim_end_matches(['/', '\\']);
-    let start = path
-        .char_indices()
-        // The code of a character that cannot be seen starts with this bar, and it is a part of the name.
-        .rfind(|(index, letter)| {
-            *letter == '/' || (*letter == '\\' && !path[*index..].starts_with("\\u{"))
-        })
-        .map_or(0, |(index, bar)| index + bar.len_utf8());
-    let name = &path[start..];
+    let name = if is_a_whole_path(summary) {
+        last_name(summary)?
+    } else {
+        after_the_last_bar(summary)
+    };
     let is_a_name =
         !name.is_empty() && !name.contains(|letter: char| "=?&;|<>\"'`$:%\n".contains(letter));
     is_a_name.then_some(name)
@@ -356,6 +353,10 @@ fn without_marks(word: &str) -> String {
     const MARK: &str = "**";
     if word.bytes().all(|byte| byte == b'#') {
         return String::new();
+    }
+    // Alone it is around nothing, as in "2 ** 8".
+    if word.bytes().all(|byte| byte == b'*') {
+        return word.to_owned();
     }
     let mut text = String::with_capacity(word.len());
     let mut rest = word;
@@ -692,6 +693,7 @@ mod tests {
                 "Pronto, (já) \"foi\" ok",
             ),
             ("São 2**3 casos", "São 2**3 casos"),
+            ("2 ** 8 dá 256.", "2 ** 8 dá 256."),
             ("#123 está corrigido", "#123 está corrigido"),
             ("Corrigi o #123.", "Corrigi o #123."),
             ("Um # sozinho", "Um sozinho"),
@@ -715,17 +717,26 @@ mod tests {
                 "Rodei:\n```sh\ncargo test\n```\nTudo passou. Fim.",
                 "Tudo passou.",
             ),
-            (
-                "Rodei:\n\n~~~\nls\n```\nls\n~~~\n\nTudo passou.",
-                "Tudo passou.",
-            ),
+            ("Rodei:\n\n~~~\nls\n~~~\n\nTudo passou.", "Tudo passou."),
             ("Vou mudar isto\n```\na\n```\ne aquilo.", "Vou mudar isto"),
             ("Mudei a tela.\n```\na\n```", "Mudei a tela."),
             ("- ```sh\n  ls\n  ```\n- Tudo passou.", "Tudo passou."),
             ("Rodei:\n\n    ls -la\n\nTudo passou.", "Tudo passou."),
-            ("Uma linha\n    que continua.", "Uma linha que continua."),
+            ("Uma linha\n    que continua.", "Uma linha"),
             ("# Plano\n```\na\n```", "Plano"),
-            ("````\n```\na\n```\nb.\n````\nFim.", "Fim."),
+            // Which one is the end is in doubt, so nothing after the beginning comes.
+            ("````\n```\na\n```\nb.\n````\nFim.", ""),
+            ("Mudei. Veja:\n```\n```sh\na\n```\nb.\n```", "Mudei."),
+            ("Rodei:\n```\na\n```\nb.\n```\nc\n```", ""),
+            ("Use ``` assim.\n\nPronto.\n```\na\n```\nb.", "Use …"),
+            ("## Comando\n    export TOKEN=abc123", "Comando"),
+            ("> Rodei:\n>\n>     export X=abc", ""),
+            (
+                "> Rodei:\n>\n>     export X=abc\n>\n> Tudo passou.",
+                "Tudo passou.",
+            ),
+            ("- Rodei:\n\n\texport X=abc", ""),
+            ("Rodei:\n<pre>export X=abc</pre>", "Rodei: …"),
         ] {
             assert_eq!(said(text), expected, "{text}");
         }
@@ -737,7 +748,7 @@ mod tests {
     fn a_piece_of_code_in_a_sentence_only_stays_when_it_is_a_name() {
         for (text, expected) in [
             ("Mudei `src/login.rs`.", "Mudei src/login.rs."),
-            ("Abri `C:\\site\\login.rs`", "Abri C:\\site\\login.rs"),
+            ("Abri `C:\\site\\login.rs`", "Abri login.rs"),
             (
                 "O `2026-12-27-plano.md` está pronto.",
                 "O 2026-12-27-plano.md está pronto.",
@@ -755,10 +766,172 @@ mod tests {
             ("Abri `site.com/a` ontem", "Abri … ontem"),
             ("Pus `PORTA=80` lá", "Pus … lá"),
             ("A chave é `abcDEF123456`", "A chave é …"),
-            ("Rodei `ls\n-la` e passou.", "Rodei … e passou."),
+            ("Rodei `ls\n-la` e passou.", "Rodei …"),
+            ("Uma ` solta e `export X=abc` aqui.", "Uma …"),
+            ("Uma ` e outra ` e `export X=abc`", "Uma …"),
             ("Rodei `ls -la", "Rodei …"),
             ("`ls -la`. Tudo passou.", "Tudo passou."),
             ("`ls -la`", ""),
+        ] {
+            assert_eq!(said(text), expected, "{text}");
+        }
+    }
+
+    /// The folders have the name of the user. Where a path with spaces ends is only known inside of quotation marks.
+    #[test]
+    fn a_whole_path_only_shows_its_last_name() {
+        for (text, expected) in [
+            (
+                r"Editei `C:\Users\Luis\.ssh\config` agora.",
+                "Editei config agora.",
+            ),
+            ("Veja `/home/joao/projeto/app.rs`.", "Veja app.rs."),
+            (
+                r"Editei C:\Users\Luis\.ssh\config agora.",
+                "Editei config agora.",
+            ),
+            ("Veja /home/joao/projeto/app.rs.", "Veja app.rs."),
+            ("Li ~/.ssh/config e `~/.ssh/known`", "Li config e known"),
+            (r"Li \\server\share\joao\nota.txt hoje", "Li nota.txt hoje"),
+            (
+                r"Li `\\server\share\joao\nota.txt` hoje",
+                "Li nota.txt hoje",
+            ),
+            ("Li file:///C:/Users/Luis/nota.txt hoje", "Li nota.txt hoje"),
+            ("Li `file:///home/joao/nota.txt` hoje", "Li nota.txt hoje"),
+            (
+                r#"Li "C:\Users\Luis Goes\Meus Textos\nota.txt" hoje"#,
+                "Li \"nota.txt\" hoje",
+            ),
+            (r"Li `C:\Users\Luis Goes\nota.txt` hoje", "Li … hoje"),
+            (r"Li C:\Users\Luis Goes\Meus Textos\nota.txt hoje", "Li …"),
+            ("Li /home/dados/Luis Goes/nota.txt hoje", "Li …"),
+            (r"A pasta é C:\Users\Luis.", "A pasta é …"),
+            (r"PS C:\Users\Luis> $env:X = 1", "PS …"),
+            (r"A pasta é C:\Users\Luis Goes agora", "A pasta é …"),
+            ("A pasta é `/home/joao/` agora", "A pasta é … agora"),
+            (
+                r"Movi C:\Users\Luis\a.txt para D:\b\c.txt.",
+                "Movi a.txt para c.txt.",
+            ),
+            (
+                r"Li /c/Users/Luis/a.txt e C:\Users\LUIS~1\b.txt",
+                "Li a.txt e b.txt",
+            ),
+            ("Li ../../home/joao/a.txt", "Li a.txt"),
+            (
+                "Veja [app.rs](/home/joao/app.rs:12) agora",
+                "Veja [app.rs](app.rs:12) agora",
+            ),
+            ("**/home/joao/app.rs** mudou", "app.rs mudou"),
+            ("Li /srv/a.txt?token=abc hoje", "Li … hoje"),
+            (
+                "Mudei src/login.rs e/ou web/app.css",
+                "Mudei src/login.rs e/ou web/app.css",
+            ),
+            ("Use /help em 24/12 às 10:30", "Use /help em 24/12 às 10:30"),
+            (
+                "Veja https://docs.rs/egui/latest",
+                "Veja https://docs.rs/egui/latest",
+            ),
+        ] {
+            assert_eq!(said(text), expected, "{text}");
+        }
+        assert_eq!(
+            doing(AgentKind::Gemini, "read", r"C:\Users\Luis"),
+            "Lendo um arquivo "
+        );
+    }
+
+    /// As they really write, to see that what is harmless goes on appearing.
+    #[test]
+    fn texts_as_agents_write_them() {
+        for (text, expected) in [
+            (
+                "I'll start by reading the project structure.",
+                "I'll start by reading the project structure.",
+            ),
+            (
+                "Perfeito! Agora vou rodar os testes:\n\n```bash\ncargo test --workspace\n```",
+                "Perfeito!",
+            ),
+            (
+                "Agora vou rodar os testes:\n\n```bash\nexport KEY=abc\n```\n\nTodos passaram.",
+                "Todos passaram.",
+            ),
+            (
+                "## Resumo\n\n- **Login**: `src/login.rs` agora usa `Argon2`.\n- Testes: ok",
+                "Login: src/login.rs agora usa Argon2.",
+            ),
+            (
+                "✅ **Tudo pronto!** Os 12 testes passam.",
+                "✅ Tudo pronto!",
+            ),
+            (
+                "1. Criei `C:\\Users\\Luis\\site\\app.css`\n2. Testei",
+                "1. Criei app.css",
+            ),
+            (
+                "O erro está em `parse()` (linha 42), que devolve `None`.",
+                "O erro está em parse() (linha 42), que devolve None.",
+            ),
+            (
+                "Rodei `curl -H \"Authorization: Bearer abc\" https://site.com` e deu 200.",
+                "Rodei … e deu 200.",
+            ),
+            (
+                "Defina a variável:\n\n    $env:API_KEY = \"abc\"\n\nDepois abra o programa.",
+                "Depois abra o programa.",
+            ),
+            (
+                "1. Instale:\n   ```sh\n   npm install\n   ```\n2. Rode:\n   ```sh\n   npm start\n   ```",
+                "",
+            ),
+            (
+                "Aqui está o arquivo:\n```toml\n[a]\nkey = \"abc\"\n```\nE o outro:\n```toml\nb = 1\n```",
+                "",
+            ),
+            (
+                "```diff\n- senha = \"abc\"\n+ senha = env()\n```\nTroquei a senha fixa.",
+                "Troquei a senha fixa.",
+            ),
+            (
+                "> **Nota:** o arquivo `.env` não foi lido.",
+                "Nota: o arquivo .env não foi lido.",
+            ),
+            (
+                "| Arquivo | Estado |\n|---|---|\n| app.rs | ok |",
+                "| Arquivo | Estado | |---|---| | app.rs | ok |",
+            ),
+            (
+                "Salvei em /tmp/claude/relatorio.md, com 3 tabelas.",
+                "Salvei em relatorio.md, com 3 tabelas.",
+            ),
+            (
+                "Working directory: /home/joao/projeto\n\nLet me check.",
+                "Working directory: projeto",
+            ),
+            (
+                "error: could not find `Cargo.toml` in `/home/joao/x` or any parent directory",
+                "error: could not find Cargo.toml in x or any parent directory",
+            ),
+            ("Rodei ```cargo test``` e passou.", "Rodei …"),
+            (
+                "Use `git log -p | grep 'abc'`; depois, `git status`.",
+                "Use …; depois, …",
+            ),
+            (
+                "O caminho \"C:\\Program Files\\Git\\bin\\bash.exe\" existe.",
+                "O caminho \"bash.exe\" existe.",
+            ),
+            (
+                "Fiz 3/4 do trabalho; falta a tela de entrada/saída.",
+                "Fiz 3/4 do trabalho; falta a tela de entrada/saída.",
+            ),
+            (
+                "<details>\n<summary>Comandos</summary>\n\n<code>export X=abc</code>",
+                "<details> <summary>Comandos</summary>",
+            ),
         ] {
             assert_eq!(said(text), expected, "{text}");
         }
