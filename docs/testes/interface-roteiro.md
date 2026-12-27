@@ -150,6 +150,19 @@ A execução para no Implementador 1, que levanta a mão. Há dois pedidos segui
 - [ ] **8.6** No Windows, mude a escala da tela para 150 % (Configurações, Sistema, Tela) e repita 5.3 e 6.1. Depois volte
   ao valor de antes. → Tudo maior, sem borrão, e os cliques acertam o lugar.
 - [ ] **8.7** Com o tema "Do sistema", troque o tema do Windows. → A janela acompanha.
+- [ ] **8.8** A cada atualização do Bevy ou do wgpu, abra uma vez com o DirectX 12 e outra com o Vulkan (comandos abaixo). → O
+  escritório é igual nos dois: pessoas, móveis, paredes e céu nos mesmos lugares, sem faltar nada.
+
+  ```powershell
+  $env:WGPU_BACKEND = "dx12"
+  cargo run --release -p botbullpen-desktop --example demo -- --large-team --hour 12:00 --less-movement
+  $env:WGPU_BACKEND = "vulkan"
+  cargo run --release -p botbullpen-desktop --example demo -- --large-team --hour 12:00 --less-movement
+  Remove-Item Env:WGPU_BACKEND
+  ```
+
+  Este passo é necessário porque nenhum teste automático desenha na placa de vídeo. O Bevy 0.20 usa o wgpu 30, que tem um
+  defeito no DirectX 12: as imagens trocam de lugar. O programa desvia dele, e a correção (do naga) está no wgpu 31.
 
 ### 9. Só com o teclado
 
