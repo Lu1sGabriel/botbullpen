@@ -3,6 +3,7 @@
 
 pub mod introduction;
 
+use botbullpen::agent_installation::CAN_INSTALL;
 use botbullpen::agents::{AgentKind, AgentMode, QuotaWindow, ResetTime, WindowKind};
 use botbullpen::orchestration::{Role, Verdict};
 use botbullpen::presentation::{agent_name, role_name};
@@ -142,40 +143,53 @@ pub const CORRECT_THE_PATH: &str = "O caminho que está nas configurações não
      BotBullpen procurar sozinho.";
 pub const OPEN_THE_SETTINGS: &str = "Abrir as configurações";
 
+/// The button of the introduction when nobody unmarked a program, as it opens.
+const INSTALL_IN_THE_INTRODUCTION: &str = "Não está instalado. O botão “Instalar tudo” fica em:";
 const UPDATE_IN_THE_INTRODUCTION: &str = "A versão é antiga. O botão “Atualizar” fica em:";
 const SIGN_IN_IN_THE_INTRODUCTION: &str = "Falta entrar na conta. O botão “Entrar” fica em:";
 const INSTALL_BY_THE_PAGE: &str =
     "Instale pela página oficial. O endereço, para abrir no navegador:";
+const UPDATE_BY_THE_PAGE: &str = "A versão é antiga, e o BotBullpen ainda não atualiza este programa. A página \
+     oficial explica como. O endereço, para abrir no navegador:";
+const PAGE_OF_GEMINI: &str = "https://antigravity.google/docs/cli/install";
 
-pub const HOW_TO_INSTALL_GIT: HowToRepair = HowToRepair::ByCopying {
-    what: INSTALL_BY_THE_PAGE,
-    to_copy: "https://git-scm.com/downloads",
-};
+pub const HOW_TO_INSTALL_GIT: HowToRepair =
+    how_to_install("https://git-scm.com/downloads", CAN_INSTALL);
+
+/// The page is only for the systems where the introduction does not install.
+const fn how_to_install(page: &'static str, can_install: bool) -> HowToRepair {
+    if can_install {
+        HowToRepair::InTheIntroduction {
+            what: INSTALL_IN_THE_INTRODUCTION,
+        }
+    } else {
+        HowToRepair::ByCopying {
+            what: INSTALL_BY_THE_PAGE,
+            to_copy: page,
+        }
+    }
+}
 
 /// The pages are the ones of the official documentation of each program.
 #[must_use]
 pub fn how_to_repair_agent(kind: AgentKind, what: WhatToDo) -> HowToRepair {
-    let to_copy = match (kind, what) {
-        (_, WhatToDo::CorrectThePath) => return HowToRepair::InTheSettings,
-        (_, WhatToDo::SignIn) => {
-            return HowToRepair::InTheIntroduction {
-                what: SIGN_IN_IN_THE_INTRODUCTION,
-            };
+    match (kind, what) {
+        (_, WhatToDo::CorrectThePath) => HowToRepair::InTheSettings,
+        (_, WhatToDo::SignIn) => HowToRepair::InTheIntroduction {
+            what: SIGN_IN_IN_THE_INTRODUCTION,
+        },
+        (AgentKind::Claude, WhatToDo::Install) => {
+            how_to_install("https://code.claude.com/docs/en/setup", CAN_INSTALL)
         }
-        (AgentKind::Claude, WhatToDo::Update) => {
-            return HowToRepair::InTheIntroduction {
-                what: UPDATE_IN_THE_INTRODUCTION,
-            };
-        }
-        (AgentKind::Claude, WhatToDo::Install) => "https://code.claude.com/docs/en/setup",
-        // The introduction does not update it. No version of it is refused today.
-        (AgentKind::Gemini, WhatToDo::Install | WhatToDo::Update) => {
-            "https://antigravity.google/docs/cli/install"
-        }
-    };
-    HowToRepair::ByCopying {
-        what: INSTALL_BY_THE_PAGE,
-        to_copy,
+        (AgentKind::Claude, WhatToDo::Update) => HowToRepair::InTheIntroduction {
+            what: UPDATE_IN_THE_INTRODUCTION,
+        },
+        (AgentKind::Gemini, WhatToDo::Install) => how_to_install(PAGE_OF_GEMINI, CAN_INSTALL),
+        // The introduction only updates Claude. No version of this one is refused today.
+        (AgentKind::Gemini, WhatToDo::Update) => HowToRepair::ByCopying {
+            what: UPDATE_BY_THE_PAGE,
+            to_copy: PAGE_OF_GEMINI,
+        },
     }
 }
 
@@ -747,6 +761,16 @@ pub(crate) fn request_expired(role: Role) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn where_nothing_can_be_installed_the_address_of_the_page_stays() {
+        let page = "https://example.com";
+        let by_the_page = HowToRepair::ByCopying {
+            what: INSTALL_BY_THE_PAGE,
+            to_copy: page,
+        };
+        assert_eq!(how_to_install(page, false), by_the_page);
+    }
 
     #[test]
     fn a_role_starts_a_line_with_a_capital_letter() {

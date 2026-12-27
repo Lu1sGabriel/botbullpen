@@ -26,8 +26,8 @@ textos.
   campo e o botão que afunda (`PixelButton`).
 - `side_panel.rs`: o lugar do painel, ao lado do escritório ou no lugar dele (ampliado), com "Ampliar" e "Fechar". Cada
   tipo de painel desenha o próprio conteúdo.
-- `check_panel.rs`: a conferência: cada programa e a pasta, com o que foi achado e o que fazer. Atualizar e entrar levam a
-  "Preparar os programas", nunca a um terminal.
+- `check_panel.rs`: a conferência: cada programa e a pasta, com o que foi achado e o que fazer. Instalar, atualizar e
+  entrar levam a "Preparar os programas", nunca a um terminal.
 - `introduction.rs`: a introdução, no lugar do escritório: prepara os programas em cinco passos. `introduction_jobs.rs` roda as
   conferências, a instalação e o login em outras threads (`SetupSource` diz quem faz), e `introduction_scene.rs` desenha quem
   coordena a equipe reagindo a cada passo.
@@ -153,8 +153,9 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 ### Conferência e configurações
 - `begin_what_is_not_checked` é o único lugar que começa uma conferência: tudo que o estado não sabe começa ali, e o que ele
   esqueceu é cancelado. Depois de um caminho novo há 1 segundo de pausa, para não conferir metade do que se digita.
-- Um comando (`claude update`, `agy login`) é só texto para copiar. A conferência nunca executa um, nem abre a
-  página oficial: isso é da introdução.
+- A conferência não instala, não atualiza e não entra em conta: o botão "Preparar os programas" leva à introdução, que faz
+  isso. O endereço de uma página é só texto para copiar, e só aparece para o que a introdução não faz. Nenhum texto manda rodar
+  um comando.
 - "Ver o motivo", abaixo do "Começar", leva a ela. O botão tem o lugar reservado na largura da barra.
 - Ligar os conectores só vale pela resposta do diálogo (`TurnConnectorsOn` com ele aberto). Desligar não pergunta.
 - Um caminho dentro da pasta do projeto é recusado pelo núcleo, e a tela mostra como programa que falta. Com um caminho

@@ -1,5 +1,5 @@
-//! What was found about the programs and the folder, and what the user can do about each problem. The program only checks:
-//! a command is a text to copy, and nothing here installs, updates or signs in.
+//! What was found about the programs and the folder, and what the user can do about each problem. Nothing here installs,
+//! updates or signs in: a button leads to the introduction, which does it, and the address of a page is a text to copy.
 
 use bevy_egui::egui::{Align, Color32, Frame, Label, Layout, Margin, RichText, Stroke, Ui};
 use botbullpen::agents::AgentKind;

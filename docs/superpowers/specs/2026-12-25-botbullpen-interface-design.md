@@ -87,7 +87,7 @@ O aviso de limite que deixa o agente seguir (`Notice::LimitReached`) é só uma 
 
 ### Verificação inicial
 Ao abrir, e por um botão nas configurações, o programa confere Claude, Gemini e Git: instalado, versão aceita
-e, nos agentes, login feito. Cada item mostra o resultado e o que fazer. Atualizar e entrar na conta levam a
+e, nos agentes, login feito. Cada item mostra o resultado e o que fazer. Instalar, atualizar e entrar na conta levam a
 "Preparar os programas" (ver `2026-12-26-botbullpen-introducao-design.md`), e nenhum texto manda abrir um terminal. O
 programa não faz o login: abre o da própria ferramenta. A conferência roda fora da tela, e o usuário pode continuar
 mexendo. Cada item termina em um de três resultados:
