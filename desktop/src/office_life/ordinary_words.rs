@@ -288,7 +288,7 @@ fn is_a_word(text: &str) -> bool {
     parts.len() <= MOST_WORDS_IN_ONE && are_words(&parts)
 }
 
-pub(super) fn are_words(parts: &[&str]) -> bool {
+fn are_words(parts: &[&str]) -> bool {
     parts.iter().all(|part| has_only_letters(part)) && !is_a_key_in_groups(parts)
 }
 

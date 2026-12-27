@@ -9,8 +9,7 @@ use botbullpen::agents::AgentKind;
 
 use super::code_in_a_text::{LineStart, lines_without_code};
 use super::ordinary_words::{
-    UserNames, are_words, is_a_file, is_an_ending, is_only_marks, last_name, ordinary_parts,
-    site_of,
+    UserNames, is_a_file, is_an_ending, is_only_marks, last_name, ordinary_parts, site_of,
 };
 use crate::clean_text::CleanText;
 use crate::texts;
@@ -58,8 +57,6 @@ enum Summary {
     Pattern,
     Command,
     Address,
-    /// Of a tool, after the one of its server when there is one.
-    ToolName,
     /// Nothing of it has a known form.
     FreeText,
 }
@@ -112,7 +109,7 @@ impl Words {
         (!short.as_str().is_empty()).then_some(Self::Said(short))
     }
 
-    /// A tool that is not known has its own name, because nobody knows what it does.
+    /// The name of a tool that is not known is never told: a server of tools gives it, and it may have the one of a client.
     pub(super) fn doing(
         agent: AgentKind,
         tool: &CleanText,
@@ -120,15 +117,10 @@ impl Words {
         user: &UserNames,
     ) -> Self {
         let Some(known) = known_tool(agent, tool.as_str()) else {
-            let name = Some(tool.as_str())
-                .filter(|name| is_the_name_of_a_tool(name) && !user.are_in(name));
-            let what = tool.shortened(|_| name.map_or_default(as_one_word));
-            let action = if name.is_some() {
-                texts::USING
-            } else {
-                texts::USING_A_TOOL
+            return Self::Doing {
+                action: texts::USING_A_TOOL,
+                what: tool.shortened(|_| String::new()),
             };
-            return Self::Doing { action, what };
         };
         let part = known
             .summary
@@ -175,11 +167,6 @@ impl Summary {
             Self::Pattern => ending_of_the_files(summary).map(|ending| format!("*.{ending}")),
             Self::Command => known_command(summary),
             Self::Address => site_of(summary).map(as_one_word),
-            Self::ToolName => summary
-                .rsplit(": ")
-                .next()
-                .filter(|name| is_the_name_of_a_tool(name))
-                .map(as_one_word),
             Self::FreeText => None,
         }
     }
@@ -221,9 +208,13 @@ fn known_tool(agent: AgentKind, name: &str) -> Option<KnownTool> {
             texts::SEARCHING_THE_WEB,
             Summary::FreeText,
         ),
-        (Codex, "mcpToolCall" | "dynamicToolCall") => {
-            (texts::USING, texts::USING_A_TOOL, Summary::ToolName)
-        }
+        // Claude has these two, but the core does not give them to it yet.
+        (Claude, "WebFetch") => (texts::READING, texts::READING_A_PAGE, Summary::FreeText),
+        (Claude, "TodoWrite") => (
+            texts::ORGANIZING_THE_TASKS,
+            texts::ORGANIZING_THE_TASKS,
+            Summary::FreeText,
+        ),
         (Gemini, "fetch") => (texts::FETCHING, texts::FETCHING_A_PAGE, Summary::Address),
         _ => return None,
     };
@@ -232,15 +223,6 @@ fn known_tool(agent: AgentKind, name: &str) -> Option<KnownTool> {
         whole_action,
         summary,
     })
-}
-
-/// A server of tools gives the names, and it may put anything there.
-fn is_the_name_of_a_tool(name: &str) -> bool {
-    let parts: Vec<&str> = name
-        .split(['_', '-', '.', ':', '/'])
-        .filter(|part| !part.is_empty())
-        .collect();
-    !parts.is_empty() && are_words(&parts)
 }
 
 /// Of a search such as `**/*.rs`. The core may tell the folder after it, inside of parentheses.
@@ -475,15 +457,28 @@ mod tests {
                 "Buscando site.com",
             ),
             (Gemini, "read", "Ler o arquivo", "Lendo um arquivo "),
-            // The names of one are not the ones of the other, and what is not known only has its name.
-            (Gemini, "Read", "x", "Usando Read"),
             (
                 Claude,
-                "mcp__shell__run",
-                "{\"command\":\"ls\"}",
-                "Usando mcp__shell__run",
+                "TodoWrite",
+                "{\"todos\":[]}",
+                "Organizando as tarefas ",
             ),
-            (Gemini, "think", "algo", "Usando think"),
+            (
+                Claude,
+                "WebFetch",
+                "{\"url\":\"https://docs.rs\"}",
+                "Lendo uma página da internet ",
+            ),
+            // The names of one are not the ones of the other.
+            (Gemini, "Read", "x", "Usando uma ferramenta "),
+            // The name of a server may be the one of a client.
+            (
+                Claude,
+                "mcp__acme__list_customers",
+                "{\"command\":\"ls\"}",
+                "Usando uma ferramenta ",
+            ),
+            (Gemini, "think", "algo", "Usando uma ferramenta "),
             (Claude, "Read", "", "Lendo um arquivo "),
             (Claude, "Read", "{\"path\":\"a/b\"}", "Lendo um arquivo "),
         ] {
@@ -508,10 +503,12 @@ mod tests {
             ("fileChange", "", "Editando um arquivo "),
             ("imageView", r"C:\site\tela.png", "Lendo tela.png"),
             ("webSearch", "a senha é casa", "Pesquisando na internet "),
-            ("mcpToolCall", "github: create_issue", "Usando create_issue"),
-            ("mcpToolCall", "x: xkcdqwrtyplm", "Usando uma ferramenta "),
-            ("dynamicToolCall", "open_page", "Usando open_page"),
-            ("dynamicToolCall", "", "Usando uma ferramenta "),
+            (
+                "mcpToolCall",
+                "acme: list_customers",
+                "Usando uma ferramenta ",
+            ),
+            ("dynamicToolCall", "open_page", "Usando uma ferramenta "),
         ] {
             assert_eq!(doing(AgentKind::Codex, tool, summary), expected);
         }
@@ -982,6 +979,11 @@ mod tests {
             "senha => casa",
             "docker login && casa",
             "docker login || casa",
+            "senha == casa",
+            "return casa;",
+            "fn senha(",
+            "fn senha() {",
+            "SELECT senha (",
             "echo casa | docker login",
         ] {
             assert_eq!(said(code), "", "{code}");
@@ -1084,9 +1086,6 @@ mod tests {
                 "Buscando uma página ",
             ),
             (Claude, "mcp__luis__run", "", "Usando uma ferramenta "),
-            (Claude, "mcp__a1b2c3__run", "", "Usando uma ferramenta "),
-            (Claude, "xkcdqwrtyplm", "", "Usando uma ferramenta "),
-            (Claude, "abcd_efgh_ijkl", "", "Usando uma ferramenta "),
         ] {
             assert_eq!(doing(agent, tool, summary), expected);
         }

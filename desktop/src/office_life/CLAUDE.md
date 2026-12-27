@@ -83,7 +83,8 @@ Para testar sem janela o que o usuário vê se mexer, e para a cena nunca contar
   ("Rodei docker login fulano"); chave só de letras que se consegue falar, curta, ou em grupos de tamanhos diferentes; nome
   do usuário colado em outra palavra (`LuisApp`). E o contrário: some a frase que começa com "set " ou tem ` = `, e o nome de
   arquivo com data.
-- Ferramenta nova no núcleo entra em `known_tool`. A que falta lá aparece com o próprio nome.
+- Ferramenta nova no núcleo entra em `known_tool`. A que falta lá aparece como "Usando uma ferramenta", nunca
+  com o próprio nome: quem dá o nome é o servidor da ferramenta, e ele pode ter o nome de um cliente.
 - Mudou a equipe, os balões esquecem as palavras: os papéis trocam de número, e ninguém diz o que outro agente disse.
 - Com menos movimento, o desenho que é só enfeite não aparece. `!`, `x` e sono ficam.
 - `Words` nunca imprime o texto no `Debug`: uma `Scene` pode ser impressa, e a fala de um agente não.

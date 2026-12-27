@@ -16,8 +16,11 @@ const MARKS_IN_DOUBT: [&str; 4] = ["```", "~~~", "<pre", "<code"];
 
 /// The beginning of a command that somebody typed.
 const BEGINNINGS_OF_CODE: [&str; 4] = ["$ ", "PS ", "export ", "set "];
-const SIGNS_OF_CODE: [&str; 10] = [
-    " = ", ":=", "=>", "&&", "||", " | ", "\":", "':", "~$ ", "\\> ",
+/// They are also words, so the end of the line has to be the one of code.
+const BEGINNINGS_IN_DOUBT: [&str; 3] = ["return ", "fn ", "SELECT "];
+const ENDS_OF_CODE: [char; 3] = [';', '{', '('];
+const SIGNS_OF_CODE: [&str; 11] = [
+    " = ", " == ", ":=", "=>", "&&", "||", " | ", "\":", "':", "~$ ", "\\> ",
 ];
 
 /// What comes after the marks of lists and quotes.
@@ -83,11 +86,11 @@ impl<'a> LineStart<'a> {
 
 /// Without any mark of Markdown. A sentence that has one of them is lost too.
 fn has_a_sign_of_code(line: &str) -> bool {
+    let begins_with = |beginnings: &[&str]| beginnings.iter().any(|one| line.starts_with(one));
     let is_data = line.starts_with(['{', '[']) && line.contains(['"', '\'']);
     is_data
-        || BEGINNINGS_OF_CODE
-            .iter()
-            .any(|beginning| line.starts_with(beginning))
+        || begins_with(&BEGINNINGS_OF_CODE)
+        || (begins_with(&BEGINNINGS_IN_DOUBT) && line.trim_end().ends_with(ENDS_OF_CODE))
         || SIGNS_OF_CODE.iter().any(|sign| line.contains(sign))
 }
 

@@ -133,6 +133,7 @@ pub const USED_A_TOOL: &str = "Usou uma ferramenta:";
 // What comes before a file, a program or a site in a balloon, and what is said when it cannot be shown there.
 pub const READING: &str = "Lendo";
 pub const READING_A_FILE: &str = "Lendo um arquivo";
+pub const READING_A_PAGE: &str = "Lendo uma página da internet";
 pub const WRITING: &str = "Escrevendo";
 pub const WRITING_A_FILE: &str = "Escrevendo um arquivo";
 pub const EDITING: &str = "Editando";
@@ -149,8 +150,8 @@ pub const SEARCHING_FOR_A_TEXT: &str = "Procurando um texto";
 pub const SEARCHING_THE_WEB: &str = "Pesquisando na internet";
 pub const FETCHING: &str = "Buscando";
 pub const FETCHING_A_PAGE: &str = "Buscando uma página";
+pub const ORGANIZING_THE_TASKS: &str = "Organizando as tarefas";
 /// A tool that the program does not know.
-pub const USING: &str = "Usando";
 pub const USING_A_TOOL: &str = "Usando uma ferramenta";
 
 pub const ADJUSTMENTS_ARE_LOCKED: &str = "Os ajustes ficam travados durante a execução.";
