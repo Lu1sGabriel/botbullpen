@@ -15,8 +15,8 @@ use bevy_egui::egui::{
 pub(super) use self::name_plates::status_icon;
 use self::name_plates::{Plate, legs, plate_and_desk};
 use self::scrolling::{
-    move_with_the_arrows, put_in_the_middle, scroll_bars_over_the_sky, show_who_is_new,
-    show_who_matters_now, start_at_the_orchestrator,
+    STREET_BELOW, move_with_the_arrows, put_in_the_street, scroll_bars_over_the_sky,
+    show_who_is_new, show_who_matters_now, start_at_the_orchestrator,
 };
 use botbullpen::orchestration::Role;
 
@@ -54,7 +54,8 @@ pub(super) fn office(
         };
         let pixel = PixelSize::that_fits(space.size(), ui.pixels_per_point(), |pixel| {
             // Not as the plates are now, or the office would get smaller in the middle of a run.
-            map_with(pixel, |plate| plate.height_at_rest).size
+            let size = map_with(pixel, |plate| plate.height_at_rest).size;
+            size + vec2(0.0, STREET_BELOW * pixel.points)
         });
         let map = map_with(pixel, |plate| plate.height);
         ui.spacing_mut().scroll = scroll_bars_over_the_sky();
@@ -69,11 +70,12 @@ pub(super) fn office(
             .show(ui, |ui| {
                 // Everything has its own place. A space after each thing would only make the office scroll.
                 ui.spacing_mut().item_spacing = Vec2::ZERO;
-                let map = put_in_the_middle(ui, map);
+                let (map, top_of_the_sky) = put_in_the_street(ui, map, pixel);
                 *view = OfficeView {
                     space,
                     pixel,
                     origin: map.origin,
+                    top_of_the_sky,
                 };
                 move_with_the_arrows(ui);
                 start_at_the_orchestrator(ui, &map);
@@ -134,7 +136,7 @@ fn who_is_away(
     actions.extend(click_on_person(&response, &plate.person));
 }
 
-/// The sky, the floor and the city. It has no focus and nothing for a screen reader: Esc and "Fechar" do the same.
+/// The sky, the floor and the street. It has no focus and nothing for a screen reader: Esc and "Fechar" do the same.
 fn empty_part(ui: &Ui, office: &OfficeState, map: &OfficeMap, actions: &mut Vec<UserAction>) {
     let response = ui.interact(ui.clip_rect(), Id::new("empty office"), Sense::CLICK);
     // A button that is off takes no click, and it is still a button for who clicks on it.

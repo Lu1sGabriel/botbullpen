@@ -1,4 +1,4 @@
-//! Every picture of the living office, drawn in the code: the people, the furniture, the rooms and the sky.
+//! Every picture of the living office, drawn in the code: the people, the furniture, the rooms, the street and the sky.
 //!
 //! The art is original. It is written as small grids of letters and isometric shapes, all with the colors of one
 //! [`palette`], and becomes images in memory. There is no file, no Bevy and no clock here: who draws asks for the
@@ -27,6 +27,7 @@ mod shapes;
 mod shell;
 mod signs;
 mod sky_view;
+mod street;
 mod style_sample;
 #[cfg(test)]
 mod tests;
@@ -35,8 +36,7 @@ mod wall_decorations;
 pub use balloons::balloon;
 pub use canvas::PixelImage;
 pub use composition::{
-    Building, OfficeDrawing, PlacedPicture, SeenPart, building, office_pictures,
-    place_on_the_screen, sky_pictures,
+    OfficeDrawing, PlacedPicture, office_pictures, place_on_the_screen, sky_pictures,
 };
 pub use floor_lights::FloorLight;
 pub use people::{PersonPicture, height_of_head, over_a_table, person, screen_light_on_person};
@@ -44,9 +44,10 @@ pub use picture::{PartOfTheChair, PartOfThePerson, Picture, Thing};
 pub use program_icon::{PROGRAM_ICON_SIZES, program_icon};
 pub use shell::{Carpet, FOUNDATION_HEIGHT, Ground, RoomLook};
 pub use sky_view::{
-    SkyColors, TILES_OF_THE_CITY, city_behind_window, cloud, moon, place_of_cloud, place_of_light,
-    sky_gradient, skyline, stars, sun,
+    SkyColors, cloud, moon, opacity_of_light, place_of_cloud, place_of_light, sky_gradient,
+    skyline, stars, sun,
 };
+pub use street::{StreetComposer, StreetPicture, StreetPictures};
 pub use style_sample::style_sample;
 
 /// How wide a tile of the floor is on the screen. It is twice as wide as high.

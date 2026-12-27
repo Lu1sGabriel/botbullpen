@@ -20,7 +20,9 @@ use jiff::civil::time;
 use jiff::tz::TimeZone;
 
 use super::*;
-use crate::office_life::{Moment, OfficeFacts, OfficeLife, Pose};
+use crate::office_life::{
+    HORIZON, Moment, OfficeFacts, OfficeLife, Pose, StreetPlan, building_outline,
+};
 use crate::office_state::{BridgeEvent, Panel, PersonTab};
 use crate::screen::drawn_screen::{Drawn, DrawnScreen};
 use crate::screen::prepare;

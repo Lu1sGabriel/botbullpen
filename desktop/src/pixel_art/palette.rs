@@ -23,7 +23,7 @@ impl Tone {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum Material {
     // Skin.
     Porcelain,
@@ -69,6 +69,28 @@ pub(super) enum Material {
     // Screens and small lights.
     CodeGreen,
     CodePink,
+    // The street. Softer than the office, so that nothing outside asks for attention.
+    Asphalt,
+    Pavement,
+    Kerb,
+    RoadPaint,
+    RoadYellow,
+    Lawn,
+    Leaves,
+    Pine,
+    Petals,
+    Blossom,
+    Water,
+    Clayground,
+    Cream,
+    PaleBlue,
+    Rose,
+    Brick,
+    RoofTile,
+    Panes,
+    CarRed,
+    CarBlue,
+    TailLight,
 
     // The three styles.
     Concrete,
@@ -181,6 +203,27 @@ impl Material {
             Self::Glow => [0xff_fbe0, 0xff_eb9c, 0xff_cc5e, 0xf7_9f3d, 0x7a_3f22],
             Self::CodeGreen => [0xd2_ffd8, 0x86_f2b0, 0x4c_c794, 0x3a_9b83, 0x20_244a],
             Self::CodePink => [0xff_d2e4, 0xff_96bd, 0xdb_6a9f, 0xa8_4e88, 0x20_244a],
+            Self::Asphalt => [0x94_99a8, 0x82_8797, 0x74_7989, 0x63_6879, 0x3d_4153],
+            Self::Pavement => [0xe4_dfd8, 0xd4_cdc7, 0xc4_bcb8, 0xab_a3a5, 0x6a_6270],
+            Self::Kerb => [0xf2_eee7, 0xdf_d9d2, 0xb9_b2b1, 0x97_9095, 0x5f_5869],
+            Self::RoadPaint => [0xf6_f4ee, 0xe6_e4e0, 0xcf_cdce, 0xb0_aeb4, 0x6b_6a78],
+            Self::RoadYellow => [0xf6_dc8c, 0xe8_c566, 0xcb_a750, 0xa8_8745, 0x6b_5434],
+            Self::Lawn => [0xa8_cb8c, 0x96_bd80, 0x86_ae75, 0x70_9a6b, 0x43_6552],
+            Self::Leaves => [0xa5_cd80, 0x79_ad69, 0x58_8f5e, 0x42_7354, 0x25_4840],
+            Self::Pine => [0x86_b98c, 0x5f_9a7b, 0x47_7d6c, 0x36_635d, 0x1f_3e42],
+            Self::Petals => [0xff_eaa0, 0xf4_cf66, 0xdc_ad4c, 0xba_8a42, 0x6e_4c30],
+            Self::Blossom => [0xee_ccdc, 0xd8_aac2, 0xb9_89a8, 0x97_6d8e, 0x57_3f5c],
+            Self::Water => [0xd2_ecf2, 0xa2_d2e2, 0x86_bcd2, 0x6d_a3be, 0x3c_6484],
+            Self::Clayground => [0xd9_a287, 0xc9_8d74, 0xb8_7a66, 0x9c_6659, 0x5c_3a3c],
+            Self::Cream => [0xf6_ebd8, 0xe9_dac0, 0xd2_bfa6, 0xb5_a18e, 0x6b_5a5c],
+            Self::PaleBlue => [0xd0_dfe8, 0xb8_ccd9, 0x9f_b4c6, 0x84_99b0, 0x4a_5c76],
+            Self::Rose => [0xee_d2c6, 0xdf_bbae, 0xc5_9e97, 0xa6_8182, 0x5f_4655],
+            Self::Brick => [0xd8_a591, 0xc3_8876, 0xa8_6f63, 0x8a_5853, 0x4c_2d39],
+            Self::RoofTile => [0xdf_9c7a, 0xcb_8264, 0xb0_6a55, 0x91_544a, 0x52_2d34],
+            Self::Panes => [0xc4_dae8, 0x9b_bad0, 0x7f_a0bb, 0x67_87a5, 0x3d_5272],
+            Self::CarRed => [0xe6_9886, 0xd0_7467, 0xae_5a58, 0x8a_474e, 0x4a_2332],
+            Self::CarBlue => [0x9d_bdda, 0x79_9dc2, 0x5f_82a7, 0x4b_698b, 0x28_3a55],
+            Self::TailLight => [0xff_b0a0, 0xff_7a68, 0xe0_5050, 0xb0_3c48, 0x60_2030],
             Self::Concrete => [0xe9_e9ec, 0xd5_d6db, 0xc3_c5cd, 0xa9_acb9, 0x5b_6073],
             Self::Chalk => [0xff_ffff, 0xf3_f3f4, 0xdc_dde5, 0xbd_c1cf, 0x5c_6078],
             Self::Ebony => [0x75_7a8e, 0x4b_4f61, 0x39_3c4d, 0x2a_2c3b, 0x1a_1a27],

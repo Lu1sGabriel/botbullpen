@@ -9,8 +9,13 @@ use botbullpen::orchestration::Role;
 
 use super::name_plates::Plate;
 use crate::office_state::DeskStatus;
-use crate::screen::office_map::OfficeMap;
+use crate::screen::office_map::{OfficeMap, PixelSize};
 
+/// How much of the street is below the office where there is space for it, in pixels of the art: the sidewalk and the
+/// edge of the road.
+pub(super) const STREET_BELOW: f32 = 36.0;
+/// The same for a larger office than the space, which scrolls: the whole road.
+const STREET_BELOW_WHEN_IT_SCROLLS: f32 = 60.0;
 /// How far one touch on an arrow moves the office.
 const STEP_OF_AN_ARROW: f32 = 48.0;
 
@@ -26,17 +31,23 @@ pub(super) fn scroll_bars_over_the_sky() -> ScrollStyle {
     }
 }
 
-/// An office that is smaller than the space stays in the middle of it. A larger one takes its own size, and scrolls.
-pub(super) fn put_in_the_middle(ui: &mut Ui, map: OfficeMap) -> OfficeMap {
-    let size = map.size.max(ui.available_size());
+/// An office that is smaller than the space stays in the middle of it, with more street below than sky above. A larger one
+/// takes its own size, and scrolls. Tells also where all of this starts.
+pub(super) fn put_in_the_street(ui: &mut Ui, map: OfficeMap, pixel: PixelSize) -> (OfficeMap, f32) {
+    let space = ui.available_size();
+    let mut needed = map.size;
+    if needed.y + STREET_BELOW * pixel.points > space.y {
+        needed.y += STREET_BELOW_WHEN_IT_SCROLLS * pixel.points;
+    }
+    let size = needed.max(space);
     let (_, area) = ui.allocate_space(size);
-    let corner = area.min + (size - map.size) / 2.0;
+    let corner = area.min + (size - needed) * vec2(0.5, 0.25);
     let origin = corner + map.origin.to_vec2();
     // Between two pixels of the monitor every line of the art would be blurred.
     let pixels_per_point = ui.pixels_per_point();
     let rounded = (origin * pixels_per_point).round() / pixels_per_point;
     let by = rounded - map.origin;
-    map.translate(by)
+    (map.translate(by), area.top())
 }
 
 /// With the focus in a field or on a person the arrows already mean something else.

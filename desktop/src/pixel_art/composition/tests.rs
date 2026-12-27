@@ -7,10 +7,12 @@ use jiff::civil::{Time, time};
 use super::furniture_and_people::is_a_chair;
 use super::*;
 use crate::office_life::{
-    Character, Direction, Moment, OfficeFacts, OfficeLife, Pose, Situation, Sky,
+    BuildingOutline, Character, Direction, Moment, OfficeFacts, OfficeLife, Pose, Situation, Sky,
+    building_outline,
 };
 use crate::office_state::OutcomeKind;
-use crate::pixel_art::{PartOfTheChair, PartOfThePerson, PixelImage};
+use crate::pixel_art::drawing_order::TILE;
+use crate::pixel_art::{FOUNDATION_HEIGHT, PartOfTheChair, PartOfThePerson, PixelImage};
 
 const NOON: Time = time(12, 0, 0, 0);
 const NIGHT: Time = time(22, 0, 0, 0);
@@ -387,14 +389,14 @@ fn there_are_boxes_while_a_room_is_built_and_the_street_knows_its_size() {
     assert!(scenes[1..39].iter().any(has_boxes));
     // The whole building from the first frame, and never less than what has a floor.
     for scene in &scenes[1..80] {
-        assert_eq!(building(scene).outline.width, 26);
+        assert_eq!(building_outline(scene).right, 26 * TILE - TILE / 2);
     }
-    assert_eq!(building(&scenes[0]).built.width, 21);
+    assert_eq!(scenes[0].built.width, 21);
     // The floor is the first piece of a room.
-    assert_eq!(building(&scenes[1]).built.width, 26);
+    assert_eq!(scenes[1].built.width, 26);
     for scene in &scenes {
-        let Building { outline, built, .. } = building(scene);
-        assert!(outline.right() >= built.right() && outline.front() >= built.front());
+        let Scene { bounds, built, .. } = scene;
+        assert!(bounds.right() >= built.right() && bounds.front() >= built.front());
     }
 }
 
@@ -407,24 +409,15 @@ fn the_street_gets_the_outline_and_the_entrance_of_every_team() {
         (team(2, 1), 21, 12),
         (team(5, 4), 36, 24),
     ] {
-        let building = building(&scene(&facts, NOON));
-        let outline = GridRect {
-            x: 0,
-            y: 0,
-            width,
-            depth,
+        let scene = scene(&facts, NOON);
+        assert_eq!((scene.built.x, scene.built.y), (0, 0));
+        assert_eq!(scene.built, scene.bounds);
+        let expected = BuildingOutline {
+            right: width * TILE - TILE / 2,
+            front: depth * TILE - TILE / 2,
+            entrance: (56, 88),
         };
-        assert_eq!(building.outline, outline);
-        assert_eq!(building.built, outline);
-        assert_eq!(building.foundation_height, 5);
-        let tiles = GridRect {
-            x: width - 1,
-            y: 4,
-            width: 1,
-            depth: 2,
-        };
-        let side = Direction::SouthEast;
-        assert_eq!(building.entrance, Entrance { tiles, side });
+        assert_eq!(building_outline(&scene), expected);
     }
 }
 
@@ -435,7 +428,7 @@ fn nothing_of_the_building_is_before_its_closer_edges() {
         let mut painted = Painted::new(style);
         for facts in teams() {
             let scene = scene(&facts, NIGHT);
-            let outline = building(&scene).outline;
+            let outline = scene.bounds;
             for placed in office_pictures(&scene, style) {
                 let Some(image) = painted.get(placed.picture) else {
                     continue;
@@ -955,7 +948,12 @@ fn only_what_nobody_sees_is_left_out() {
 /// With a hundred people the window has the work of what is on the screen, not of the whole office.
 #[test]
 fn a_very_large_team_costs_what_is_seen() {
-    let part = SeenPart::around((-256, -80), (256, 240));
+    let part = SeenPart {
+        left: -256,
+        top: -80,
+        right: 256,
+        bottom: 240,
+    };
     let count =
         |team_size| pictures_in(part, &scene(&team(team_size, team_size), NOON), STYLE).len();
     let (large, very_large) = (count(10), count(50));
@@ -965,7 +963,15 @@ fn a_very_large_team_costs_what_is_seen() {
 /// The list is made again when the user scrolls to another part, and not at each pixel.
 #[test]
 fn a_little_scroll_keeps_the_list() {
-    let part = |x: i32| SeenPart::around((x, 0), (x + 400, 300));
+    let part = |x: i32| {
+        let seen = SeenPart {
+            left: x,
+            top: 0,
+            right: x + 400,
+            bottom: 300,
+        };
+        seen.in_large_steps()
+    };
     assert_eq!(part(10), part(30));
     assert_ne!(part(10), part(110));
     let SeenPart { left, right, .. } = part(-10);

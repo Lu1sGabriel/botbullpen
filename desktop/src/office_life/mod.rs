@@ -21,6 +21,8 @@ mod rhythm;
 mod room_work;
 mod scene;
 mod sky;
+mod street_life;
+mod street_plan;
 #[cfg(test)]
 mod tests;
 
@@ -40,6 +42,13 @@ pub use look::Pose;
 pub use rhythm::{FRAME, REST_BEAT};
 pub use scene::{Balloon, Character, Door, Entrance, Occupancy, Room, Scene, Station};
 pub use sky::{Sky, SkyLight, SkyPhase, SkyPoint};
+pub use street_life::{
+    Passer, PasserKind, SeenPart, Street, StreetLife, StreetMoment, StreetScene,
+};
+pub use street_plan::{
+    Block, BuildingOutline, CENTRE_LINE, CROSSING, GUTTER, HORIZON, LANE, Plot, ROAD, SIDEWALK,
+    StreetArea, StreetPlan, Tenant, WALKWAY, Way, building_outline,
+};
 
 use self::activity::Activity;
 use self::break_spots::OpenFloor;

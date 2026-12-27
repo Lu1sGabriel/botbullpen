@@ -172,3 +172,44 @@ fn the_pictures_start_on_a_whole_pixel_of_the_monitor() {
         }
     }
 }
+
+/// Without a scroll, or a new user would not know that the office is somewhere. The people are more important, so they are
+/// whole too, and where the office takes the whole width the road is only a scroll away.
+#[test]
+fn the_smallest_window_opens_with_a_part_of_what_is_outside() {
+    for reviewers in [1, 2] {
+        let mut office = TestOffice::new(1, reviewers, IN_THE_SMALLEST_WINDOW);
+        for role in office.state.roles() {
+            assert!(office.sees(role), "{role:?}");
+        }
+        let its_place = StreetPlan::around(building_outline(&office.scene())).office();
+        let view = office.view.seen_part().unwrap();
+        let (mut all, mut outside) = (0, 0);
+        for y in (view.top..view.bottom).step_by(4) {
+            for x in (view.left..view.right).step_by(4) {
+                let (a, b) = (y + x.div_euclid(2), y - x.div_euclid(2));
+                let is_outside = a >= its_place.a.1 || b >= its_place.b.1 || a.min(b) < 0;
+                all += 1;
+                outside += i32::from(y > HORIZON && is_outside);
+            }
+        }
+        let percent = outside * 100 / all;
+        assert!(percent >= 30, "only {percent}% is the ground outside");
+    }
+}
+
+/// In every larger window: the office only grows as much as leaves space for the street below it.
+#[test]
+fn a_larger_office_never_takes_the_place_of_the_street() {
+    let mut larger = 0;
+    for height in (480_u16..2000).step_by(40) {
+        let mut office = TestOffice::new(1, 2, vec2(3800.0, f32::from(height)));
+        let pixel = office.view.pixel.points;
+        let left_over = office.space().height() - office.map().size.y;
+        if pixel > 2.0 {
+            larger += 1;
+            assert!(left_over >= STREET_BELOW * pixel, "{height}: {left_over}");
+        }
+    }
+    assert!(larger > 20, "only {larger}");
+}

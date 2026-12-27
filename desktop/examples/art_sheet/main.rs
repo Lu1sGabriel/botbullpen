@@ -11,6 +11,7 @@ mod png;
 mod scene_painter;
 mod scenes;
 mod stage;
+mod street_scenes;
 
 use std::error::Error;
 use std::path::PathBuf;
@@ -41,7 +42,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         (OfficeStyle::GamerStudio, "gamer"),
     ] {
         type Paint = fn(OfficeStyle) -> stage::Stage;
-        let pictures: [(&str, Paint, i32); 17] = [
+        let pictures: [(&str, Paint, i32); 18] = [
             ("equipe-1-1-1-dia", scenes::small_team_by_day, 3),
             ("equipe-1-1-1-noite", scenes::small_team_at_night, 3),
             ("equipe-1-3-3-noite", scenes::medium_team_at_night, 2),
@@ -50,6 +51,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             ("equipe-1-5-4-pausas", scenes::breaks, 2),
             ("equipe-1-3-3-saida", scenes::going_home, 2),
             ("mesas-ocupadas", scenes::every_seat_taken, 4),
+            ("rua-equipe-grande", street_scenes::large_office, 1),
             ("sala-nova-manha", scenes::new_room_in_the_morning, 3),
             ("sala-nova-revisor", scenes::new_reviewer, 3),
             ("sala-do-orquestrador", scenes::room_of_the_orchestrator, 6),
@@ -63,6 +65,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         for (what, paint, scale) in pictures {
             write(&format!("{name}-{what}"), &|| paint(style), scale)?;
         }
+    }
+    for (name, hour) in [("dia", 12), ("entardecer", 18), ("noite", 22)] {
+        let street = || street_scenes::small_office(hour);
+        write(&format!("rua-{name}"), &street, 2)?;
+        let street = || street_scenes::everybody(hour);
+        write(&format!("rua-quem-passa-{name}"), &street, 3)?;
     }
     write("por-do-sol", &scenes::sunset, 1)?;
     write("nascer-do-sol", &scenes::sunrise, 1)?;

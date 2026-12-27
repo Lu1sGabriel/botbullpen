@@ -5,10 +5,11 @@
 //!
 //! They are not `Sprite`, which looks like the obvious choice: in Bevy 0.20 its shader puts each picture in the place of
 //! another one on DirectX 12, which is what a computer without Vulkan uses (<https://github.com/bevyengine/bevy/issues/26509>).
-//! A `Sprite` is a mesh with a material too, and the shader of `ColorMaterial` does not have the defect.
+//! A `Sprite` is a mesh with a material too, and the shader of `ColorMaterial` does not have the defect. Bevy also gives
+//! the two to a new sprite in systems that no other one can be put before, so it would be seen only in the next frame,
+//! which may be almost a second away.
 
 use std::collections::{HashMap, HashSet};
-use std::hash::Hash;
 
 use bevy::asset::{AssetEventSystems, RenderAssetUsages};
 use bevy::camera::visibility::NoFrustumCulling;
@@ -19,6 +20,7 @@ use bevy::render::render_asset::prepare_assets;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::render::texture::GpuImage;
 use bevy::render::{Render, RenderApp};
+use bevy::sprite_render::mark_2d_meshes_as_changed_if_their_materials_changed;
 use bevy::window::PrimaryWindow;
 use bevy_egui::EguiPostUpdateSet;
 use bevy_egui::egui::{Pos2, Rect, pos2, vec2};
@@ -26,22 +28,67 @@ use botbullpen::orchestration::Role;
 
 use super::living_office::LivingOffice;
 use super::office_map::PixelSize;
-use crate::office_life::Scene;
+use crate::office_life::{HORIZON, SeenPart};
 use crate::office_style::OfficeStyle;
-use crate::pixel_art::{OfficeDrawing, Picture, PlacedPicture, SeenPart, SkyColors, sky_pictures};
+use crate::pixel_art::{
+    OfficeDrawing, Picture, PlacedPicture, SkyColors, StreetComposer, StreetPicture, sky_pictures,
+};
 
 /// Where the office is in this frame, in points of egui. The screen tells it after it knows the space that the bars
 /// leave.
 #[derive(Resource, Debug, Clone, Copy, PartialEq)]
 pub(super) struct OfficeView {
-    /// What the sky fills.
+    /// What the sky and the street fill.
     pub(super) space: Rect,
     pub(super) pixel: PixelSize,
     /// The center of the tile `(0, 0)`.
     pub(super) origin: Pos2,
+    /// How far up the user can scroll. The sky goes from here to the line where the street starts, and scrolls with it.
+    pub(super) top_of_the_sky: f32,
 }
 
 impl OfficeView {
+    /// `None` before the first frame.
+    pub(super) fn seen_part(&self) -> Option<SeenPart> {
+        let seen = self.space.translate(-self.origin.to_vec2()) / self.pixel.points;
+        if !seen.is_positive() {
+            return None;
+        }
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "a place in a window is far from the limits"
+        )]
+        let in_pixels = |corner: Pos2| (corner.x as i32, corner.y as i32);
+        let (left, top) = in_pixels(seen.min.floor());
+        let (right, bottom) = in_pixels(seen.max.ceil());
+        Some(SeenPart {
+            left,
+            top,
+            right,
+            bottom,
+        })
+    }
+
+    /// How high the sky is in pixels of the art, and where its upper left corner goes.
+    fn sky(&self) -> (u32, Pos2) {
+        #[expect(clippy::cast_precision_loss, reason = "it is a small number")]
+        let horizon = self.origin.y + HORIZON as f32 * self.pixel.points;
+        let height = self.in_pixels(horizon - self.top_of_the_sky);
+        #[expect(clippy::cast_precision_loss, reason = "it is a small number")]
+        let top = horizon - height as f32 * self.pixel.points;
+        (height, pos2(self.space.left(), top))
+    }
+
+    fn in_pixels(&self, length: f32) -> u32 {
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "the size of a window is small, and never negative after `max`"
+        )]
+        let pixels = (length / self.pixel.points).ceil().max(0.0) as u32;
+        pixels
+    }
+
     /// How large a pixel of the art is in the units of Bevy. They are not points of egui: a point also grows with the zoom
     /// of the user, and a unit only with the scale of the monitor.
     fn units_of_a_pixel(&self, window: &Window) -> f32 {
@@ -60,6 +107,7 @@ impl Default for OfficeView {
                 points: 1.0,
             },
             origin: Pos2::ZERO,
+            top_of_the_sky: 0.0,
         }
     }
 }
@@ -74,7 +122,8 @@ pub(super) fn add_pixel_scene(app: &mut App) {
             show_pictures
                 .after(EguiPostUpdateSet::EndPass)
                 .before(TransformSystems::Propagate)
-                // An image that is new in this frame has to be in this same frame: the next one may be seconds away.
+                // What is new in this frame has to be seen in this same frame: the next one may be seconds away.
+                .before(mark_2d_meshes_as_changed_if_their_materials_changed::<ColorMaterial>)
                 .before(AssetEventSystems),
         );
     // A program without a graphics card, such as a test, has no such part.
@@ -106,9 +155,10 @@ struct PaintedPictures {
     images: HashMap<Picture, Option<Painted>>,
 }
 
-#[derive(Clone)]
 struct Painted {
-    image: Handle<Image>,
+    /// Of its image. Equal pictures, such as the tiles of the floor, share it: with one for each square, the window takes
+    /// 100 MB more on DirectX 12. It stays as long as the image, so the next step of somebody who walks makes nothing.
+    material: Handle<ColorMaterial>,
     size: (u32, u32),
     /// From its upper left corner.
     anchor: (i32, i32),
@@ -122,7 +172,12 @@ impl PaintedPictures {
         }
     }
 
-    fn get(&mut self, picture: Picture, images: &mut Assets<Image>) -> Option<Painted> {
+    fn get(
+        &mut self,
+        picture: Picture,
+        images: &mut Assets<Image>,
+        materials: &mut Assets<ColorMaterial>,
+    ) -> Option<&Painted> {
         let style = self.style;
         self.images
             .entry(picture)
@@ -144,16 +199,20 @@ impl PaintedPictures {
                 // Each pixel of the art is one square, without mixing with the ones beside it.
                 image.sampler = ImageSampler::nearest();
                 Some(Painted {
-                    image: images.add(image),
+                    material: materials.add(ColorMaterial {
+                        texture: Some(images.add(image)),
+                        ..default()
+                    }),
                     size,
                     anchor: painted.anchor,
                 })
             })
-            .clone()
+            .as_ref()
     }
 
-    /// The ones of an hour, or of a height of the window, that is over, and the ones of who is not seen anymore. Without
-    /// this a day would leave hundreds of skies in the memory, and every pose of everybody who was ever in the office.
+    /// The skies of an hour, or of a height of the window, that is over: without this a day would leave hundreds of them
+    /// in the memory. Every pose of who is not seen anymore. And what is not seen of the street, which has no end. All of it
+    /// is painted again when it comes back.
     fn forget_what_is_over<'a>(&mut self, now: impl Iterator<Item = &'a PlacedPicture> + Clone) {
         let colors: HashSet<SkyColors> = now
             .clone()
@@ -163,6 +222,10 @@ impl PaintedPictures {
             .clone()
             .filter_map(|placed| role_of(placed.picture))
             .collect();
+        let street: HashSet<StreetPicture> = now
+            .clone()
+            .filter_map(|placed| of_the_street(placed.picture))
+            .collect();
         let height = now.map(|placed| placed.picture).find_map(height_of_sky);
         self.images.retain(|picture, _| {
             let is_of_now = picture
@@ -171,7 +234,15 @@ impl PaintedPictures {
             is_of_now
                 && height_of_sky(*picture).is_none_or(|its_own| Some(its_own) == height)
                 && role_of(*picture).is_none_or(|role| people.contains(&role))
+                && of_the_street(*picture).is_none_or(|its_own| street.contains(&its_own))
         });
+    }
+}
+
+fn of_the_street(picture: Picture) -> Option<StreetPicture> {
+    match picture {
+        Picture::Street(picture) => Some(picture.in_any_frame()),
+        _ => None,
     }
 }
 
@@ -194,20 +265,9 @@ fn role_of(picture: Picture) -> Option<Role> {
 #[derive(Resource, Default)]
 struct PoolOfSquares(Vec<Entity>);
 
-/// The materials of one frame. Equal pictures, such as the tiles of the floor, share one: with one for each picture, the
-/// window takes 100 MB more on DirectX 12.
-type SharedMaterials = HashMap<AssetId<Image>, Handle<ColorMaterial>>;
-
 /// The squares of one frame, by the bits of the light. The light is in the square, and not in the material: there are very
 /// few of them, and a room without light or another hour would need one more material for each picture.
 type SharedSquares = HashMap<[u32; 4], Handle<Mesh>>;
-
-fn material_of(image: &Handle<Image>) -> ColorMaterial {
-    ColorMaterial {
-        texture: Some(image.clone()),
-        ..default()
-    }
-}
 
 /// What multiplies the colors of the picture. Bevy takes the color of a mesh as it is, without the curve of a screen.
 fn light_of(placed: &PlacedPicture) -> [f32; 4] {
@@ -237,10 +297,10 @@ fn show_pictures(
     mut painted: ResMut<PaintedPictures>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<ColorMaterial>>,
-    mut materials_before: Local<SharedMaterials>,
     mut squares_before: Local<SharedSquares>,
     mut pool: ResMut<PoolOfSquares>,
     mut drawing: ResMut<LastDrawing>,
+    mut composer: Local<StreetComposer>,
     mut squares: Query<(
         &mut Mesh2d,
         &mut MeshMaterial2d<ColorMaterial>,
@@ -248,53 +308,50 @@ fn show_pictures(
         &mut Visibility,
     )>,
 ) {
-    let Some(scene) = &living.scene else {
+    let (Some(scene), Some(street), Some(seen)) = (&living.scene, &living.street, view.seen_part())
+    else {
         return;
     };
     painted.follow_style(living.style);
-    let sky = sky_of(scene, &view);
-    let office = drawing.0.follow(scene, living.style, seen_part(&view));
-    painted.forget_what_is_over(sky.iter().chain(office));
-    // The sky stays still, and each of the two has the place from which its positions count.
+    let (height, corner_of_the_sky) = view.sky();
+    let sky = sky_pictures(&scene.sky, (view.in_pixels(view.space.width()), height));
+    let street = composer.pictures(street, &scene.sky, seen);
+    let office = drawing.0.follow(scene, living.style, seen);
+    // The sky has its own place from which its positions count.
+    let outside_and_inside = street
+        .behind_the_office
+        .iter()
+        .chain(office)
+        .chain(&street.before_the_office);
+    painted.forget_what_is_over(sky.iter().chain(outside_and_inside.clone()));
     let pictures = sky
         .iter()
-        .map(|placed| (placed, view.space.min))
-        .chain(office.iter().map(|placed| (placed, view.origin)));
+        .map(|placed| (placed, corner_of_the_sky))
+        .chain(outside_and_inside.map(|placed| (placed, view.origin)));
 
     let units_of_a_pixel = view.units_of_a_pixel(&window);
     let units_of_a_point = units_of_a_pixel / view.pixel.points;
     let corner_of_window = Vec2::new(-window.width() / 2.0, window.height() / 2.0);
     let space = view.space * units_of_a_point;
-    let mut materials_now = SharedMaterials::new();
     let mut squares_now = SharedSquares::new();
     let mut used = 0;
     for (placed, origin) in pictures {
-        let Some(picture) = painted.get(placed.picture, &mut images) else {
+        let Some(picture) = painted.get(placed.picture, &mut images, &mut materials) else {
             continue;
         };
-        let place = place_in_the_window(
-            placed,
-            &picture,
-            origin * units_of_a_point,
-            units_of_a_pixel,
-        );
+        let place =
+            place_in_the_window(placed, picture, origin * units_of_a_point, units_of_a_pixel);
         if !space.intersects(place) {
             continue;
         }
-        let image = &picture.image;
-        let material = MeshMaterial2d(shared(
-            image.id(),
-            &mut materials_now,
-            &mut materials_before,
-            || materials.add(material_of(image)),
-        ));
+        let material = MeshMaterial2d(picture.material.clone());
         let light = light_of(placed);
-        let square = Mesh2d(shared(
-            light.map(f32::to_bits),
-            &mut squares_now,
-            &mut squares_before,
-            || meshes.add(square_from_its_corner(light)),
-        ));
+        let bits = light.map(f32::to_bits);
+        let of_the_last_frame = squares_before.remove(&bits);
+        let square = squares_now.entry(bits).or_insert_with(|| {
+            of_the_last_frame.unwrap_or_else(|| meshes.add(square_from_its_corner(light)))
+        });
+        let square = Mesh2d(square.clone());
         let transform = transform_of(place, corner_of_window, used);
         if let Some(entity) = pool.0.get(used) {
             // Every one of the pool has the four.
@@ -319,7 +376,6 @@ fn show_pictures(
         }
         used += 1;
     }
-    *materials_before = materials_now;
     *squares_before = squares_now;
     for entity in &pool.0[used..] {
         if let Ok((mut its_square, mut its_material, _, mut visibility)) = squares.get_mut(*entity)
@@ -330,49 +386,6 @@ fn show_pictures(
             its_material.set_if_neq(MeshMaterial2d::default());
         }
     }
-}
-
-fn seen_part(view: &OfficeView) -> SeenPart {
-    let in_pixels = |point: Pos2| {
-        let from_the_origin = (point - view.origin) / view.pixel.points;
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "a place in a window is a small number"
-        )]
-        let place = |length: f32| length.floor() as i32;
-        (place(from_the_origin.x), place(from_the_origin.y))
-    };
-    SeenPart::around(in_pixels(view.space.min), in_pixels(view.space.max))
-}
-
-/// One that this frame or the last one already has, or a new one.
-fn shared<Key: Eq + Hash, Kind: Asset>(
-    key: Key,
-    now: &mut HashMap<Key, Handle<Kind>>,
-    before: &mut HashMap<Key, Handle<Kind>>,
-    new: impl FnOnce() -> Handle<Kind>,
-) -> Handle<Kind> {
-    let of_the_last_frame = before.remove(&key);
-    now.entry(key)
-        .or_insert_with(|| of_the_last_frame.unwrap_or_else(new))
-        .clone()
-}
-
-fn sky_of(scene: &Scene, view: &OfficeView) -> Vec<PlacedPicture> {
-    let in_pixels = |length: f32| {
-        #[expect(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "the size of a window is small, and never negative after `max`"
-        )]
-        let pixels = (length / view.pixel.points).ceil().max(0.0) as u32;
-        pixels
-    };
-    let size = (
-        in_pixels(view.space.width()),
-        in_pixels(view.space.height()),
-    );
-    sky_pictures(&scene.sky, size)
 }
 
 /// From its upper left corner, in the units of Bevy.
@@ -413,11 +426,15 @@ mod tests {
 
     use bevy::mesh::VertexAttributeValues;
     use bevy::render::render_asset::RenderAssetPlugin;
+    use bevy::shader::Shader;
     use bevy::sprite_render::ColorMaterialPlugin;
     use jiff::civil::{Time, time};
 
     use super::*;
-    use crate::office_life::{Moment, OfficeFacts, OfficeLife, Situation};
+    use crate::office_life::{
+        Moment, OfficeFacts, OfficeLife, Passer, PasserKind, Situation, StreetLife, StreetMoment,
+        StreetPlan, building_outline,
+    };
     use crate::office_state::OfficeState;
     use crate::user_settings::UserSettings;
 
@@ -435,25 +452,30 @@ mod tests {
             app.add_plugins((MinimalPlugins, AssetPlugin::default()))
                 .init_asset::<Image>()
                 .init_asset::<Mesh>()
-                .init_asset::<ColorMaterial>()
-                .init_resource::<LivingOffice>()
-                .init_resource::<PaintedPictures>()
-                .init_resource::<PoolOfSquares>()
-                .init_resource::<LastDrawing>()
-                .insert_resource(OfficeView {
-                    space: Rect::from_min_size(Pos2::ZERO, vec2(1024.0, 492.0)),
-                    pixel: PixelSize {
-                        physical: 2,
-                        points: 2.0,
-                    },
-                    origin: pos2(500.0, 200.0),
-                })
-                .add_systems(Update, show_pictures);
+                .init_asset::<Shader>()
+                // What Bevy does with a picture, up to the graphics card.
+                .add_plugins(ColorMaterialPlugin)
+                .init_resource::<LivingOffice>();
+            add_pixel_scene(&mut app);
+            app.insert_resource(OfficeView {
+                space: Rect::from_min_size(Pos2::ZERO, vec2(1024.0, 492.0)),
+                pixel: PixelSize {
+                    physical: 2,
+                    points: 2.0,
+                },
+                origin: pos2(500.0, 200.0),
+                top_of_the_sky: 0.0,
+            });
             app.world_mut().spawn((Window::default(), PrimaryWindow));
             Self { app }
         }
 
         fn show(&mut self, implementers: usize, time_of_day: Time) {
+            self.prepare(implementers, time_of_day);
+            self.draw();
+        }
+
+        fn prepare(&mut self, implementers: usize, time_of_day: Time) {
             let mut settings = UserSettings::default();
             let one = settings.team.implementers[0].clone();
             settings.team.implementers = vec![one; implementers];
@@ -474,9 +496,43 @@ mod tests {
                     is_minimized: false,
                 },
             );
-            self.app.world_mut().resource_mut::<LivingOffice>().scene = Some(scene);
+            let street = StreetLife::default().update(
+                building_outline(&scene),
+                &StreetMoment {
+                    now: Instant::now(),
+                    is_still: true,
+                    view: None,
+                },
+            );
+            let mut living = self.app.world_mut().resource_mut::<LivingOffice>();
+            living.scene = Some(scene);
+            living.street = Some(street);
+        }
+
+        /// How many squares the graphics card cannot draw, because they have no form or no picture yet.
+        fn missing(&self) -> usize {
+            let world = self.app.world();
+            let materials = world.resource::<Assets<ColorMaterial>>();
+            let is_missing = |entity: &&Entity| {
+                let entity = world.entity(**entity);
+                let material = entity.get::<MeshMaterial2d<ColorMaterial>>();
+                *entity.get::<Visibility>().unwrap() != Visibility::Hidden
+                    && (!entity.contains::<Mesh2d>()
+                        || material.is_none_or(|material| materials.get(&material.0).is_none()))
+            };
+            self.pool().iter().filter(is_missing).count()
+        }
+
+        /// Somebody passes, or nobody does.
+        fn show_who_passes(&mut self, passers: Vec<Passer>) {
+            let mut living = self.app.world_mut().resource_mut::<LivingOffice>();
+            living.street.as_mut().unwrap().now.passers = passers;
+            self.draw();
+        }
+
+        fn draw(&mut self) {
             self.app.update();
-            // Bevy lets a material go at the start of the next frame, and its image may go only in the one after.
+            // Bevy lets a material go in the next frame, and its image in the one after it.
             self.app.update();
             self.app.update();
         }
@@ -484,6 +540,14 @@ mod tests {
         fn make_the_window_higher(&mut self) {
             let mut view = self.app.world_mut().resource_mut::<OfficeView>();
             view.space.max.y += 100.0;
+            view.origin.y += 25.0;
+        }
+
+        fn scroll_by(&mut self, by: Vec2) {
+            let mut view = self.app.world_mut().resource_mut::<OfficeView>();
+            view.origin += bevy_egui::egui::vec2(by.x, by.y);
+            view.top_of_the_sky += by.y;
+            self.draw();
         }
 
         /// Where the pictures are in the window, from its upper left corner, in the units of Bevy.
@@ -493,7 +557,7 @@ mod tests {
                 .images
                 .iter()
                 .filter(|(picture, _)| is_wanted(**picture))
-                .filter_map(|(_, painted)| Some(painted.as_ref()?.image.id()))
+                .filter_map(|(_, painted)| Some(painted.as_ref()?.material.id()))
                 .collect();
             let mut windows = self.app.world_mut().query::<&Window>();
             let window = windows.single(self.app.world()).unwrap();
@@ -504,15 +568,11 @@ mod tests {
                 &Transform,
                 &Visibility,
             )>();
-            let materials = self.app.world().resource::<Assets<ColorMaterial>>();
             let meshes = self.app.world().resource::<Assets<Mesh>>();
             squares
                 .iter(self.app.world())
                 .filter(|(material, _, _, visibility)| {
-                    **visibility != Visibility::Hidden && {
-                        let texture = materials.get(&material.0).unwrap().texture.as_ref();
-                        wanted.contains(&texture.unwrap().id())
-                    }
+                    **visibility != Visibility::Hidden && wanted.contains(&material.0.id())
                 })
                 .map(|(_, mesh, transform, _)| {
                     let corners = meshes
@@ -543,12 +603,23 @@ mod tests {
                 .collect()
         }
 
+        fn of_the_street(&self) -> HashSet<StreetPicture> {
+            let painted = self.app.world().resource::<PaintedPictures>();
+            painted
+                .images
+                .keys()
+                .filter_map(|picture| of_the_street(*picture))
+                .collect()
+        }
+
         /// Of the pictures of the office, which are kept.
         fn others(&self) -> HashSet<Picture> {
             let painted = self.app.world().resource::<PaintedPictures>();
             let pictures = painted.images.keys().copied();
             pictures
-                .filter(|picture| picture.sky_colors().is_none())
+                .filter(|picture| {
+                    picture.sky_colors().is_none() && of_the_street(*picture).is_none()
+                })
                 .collect()
         }
 
@@ -561,6 +632,18 @@ mod tests {
 
         fn pool(&self) -> Vec<Entity> {
             self.app.world().resource::<PoolOfSquares>().0.clone()
+        }
+
+        fn materials_in_use(&self) -> HashSet<AssetId<ColorMaterial>> {
+            let materials = self.pool().into_iter().map(|entity| {
+                let square = self.app.world().entity(entity);
+                square.get::<MeshMaterial2d<ColorMaterial>>().unwrap().id()
+            });
+            // The one of a hidden square has no image.
+            let of_nobody = Handle::default().id();
+            materials
+                .filter(|material| *material != of_nobody)
+                .collect()
         }
 
         fn count_of_seen(&mut self) -> usize {
@@ -607,9 +690,11 @@ mod tests {
             has_less_movement: false,
         };
         scene.show_facts(everybody_works(3), NOON);
+        scene.draw();
         assert!(who_is_painted(&scene).contains(&Role::Implementer(3)));
 
         scene.show_facts(everybody_works(1), NOON);
+        scene.draw();
         let left = who_is_painted(&scene);
         assert!(left.contains(&Role::Implementer(1)));
         assert!(!left.contains(&Role::Implementer(3)), "{left:?}");
@@ -674,11 +759,13 @@ mod tests {
                         points: 3.0 / (zoom * scale),
                     },
                     origin: origin / zoom,
+                    top_of_the_sky: in_the_window.top() / zoom,
                 };
                 scene.show(1, NOON);
                 let case = format!("zoom {zoom}, scale {scale}, {width}, {x}");
 
-                let skies = scene.places(|picture| height_of_sky(picture).is_some());
+                let skies =
+                    scene.places(|picture| height_of_sky(picture).is_some() || is_ground(picture));
                 for across in 0_u8..=20 {
                     for down in 0_u8..=20 {
                         let part = vec2(f32::from(across), f32::from(down)) / 20.0;
@@ -714,11 +801,12 @@ mod tests {
             view.space = Rect::from_min_size(Pos2::ZERO, size);
             view.origin.x = x;
             scene.show(6, NOON);
-            // The sun goes with the space, and not with the office.
+            // The sun goes with the space, and the street has no end.
             scene.places(|picture| {
-                let is_in_the_sky = picture.sky_colors().is_some()
+                let is_outside = picture.sky_colors().is_some()
+                    || of_the_street(picture).is_some()
                     || matches!(picture, Picture::Sun | Picture::Moon | Picture::Stars);
-                !is_in_the_sky
+                !is_outside
             })
         };
         let everything = vec2(6000.0, 3000.0);
@@ -736,6 +824,76 @@ mod tests {
                 0 < seen && seen < all.len() * 3 / 4,
                 "{seen} of {}",
                 all.len()
+            );
+        }
+    }
+
+    fn is_ground(picture: Picture) -> bool {
+        of_the_street(picture).is_some_and(StreetPicture::is_ground)
+    }
+
+    /// The street has no end, so what is not on the screen anymore cannot stay in the memory.
+    #[test]
+    fn what_is_not_seen_of_the_street_is_released() {
+        let mut scene = TestScene::new();
+        scene.show(1, NOON);
+        let (before, lost) = (scene.of_the_street(), scene.lost_images());
+        let pieces = |scene: &mut TestScene| scene.places(is_ground).len();
+        let count = pieces(&mut scene);
+        for _ in 0..12 {
+            scene.scroll_by(Vec2::new(-300.0, -120.0));
+            let kept = scene.of_the_street();
+            let of_the_ground = kept.iter().filter(|picture| picture.is_ground()).count();
+            assert_eq!(of_the_ground, pieces(&mut scene));
+            assert!(of_the_ground <= count + 6);
+            assert_eq!(scene.lost_images(), lost);
+        }
+        scene.scroll_by(Vec2::new(3600.0, 1440.0));
+        assert_eq!(scene.of_the_street(), before);
+        assert_eq!(scene.lost_images(), lost);
+    }
+
+    #[test]
+    fn who_passed_is_released() {
+        let mut scene = TestScene::new();
+        scene.show(1, NOON);
+        let empty = scene.of_the_street();
+        let building = scene.app.world().resource::<LivingOffice>();
+        let building = building.street.as_ref().unwrap().now.building;
+        let way = StreetPlan::around(building).walkways[0];
+        let walker = |frame: u8| {
+            vec![Passer {
+                kind: PasserKind::Walker(1),
+                heading: way.heading,
+                at: way.at(0),
+                frame,
+            }]
+        };
+        let images = |scene: &TestScene| scene.app.world().resource::<Assets<Image>>().len();
+        let count = images(&scene);
+        for frame in [0, 1, 2, 3, 0, 1] {
+            scene.show_who_passes(walker(frame));
+        }
+        // The four pictures of the steps stay while there is somebody who uses them.
+        assert_eq!(images(&scene), count + 4);
+        scene.show_who_passes(Vec::new());
+        assert_eq!((scene.of_the_street(), images(&scene)), (empty, count));
+    }
+
+    /// The next frame may be a second away, and until then nobody would see who asks for a permission.
+    #[test]
+    fn a_picture_is_seen_in_the_very_frame_in_which_it_comes() {
+        let mut scene = TestScene::new();
+        scene.show(1, NOON);
+        for (implementers, time) in [(3, NOON), (3, DUSK), (1, DUSK), (6, NOON)] {
+            let before = scene.pool().len();
+            scene.prepare(implementers, time);
+            scene.app.update();
+            assert_eq!(
+                scene.missing(),
+                0,
+                "with {before} squares, and then {}",
+                scene.pool().len()
             );
         }
     }
@@ -803,28 +961,22 @@ mod tests {
 
     /// Each material takes memory of the graphics card, and most of the pictures are the same few.
     #[test]
-    fn equal_pictures_share_a_material_and_the_ones_that_no_square_uses_are_released() {
+    fn equal_pictures_share_a_material_and_the_ones_of_another_hour_are_released() {
         let mut scene = TestScene::new();
         for time_of_day in [NOON, DUSK, NOON] {
             scene.show(3, time_of_day);
-            let used: HashSet<_> = scene
-                .pool()
-                .into_iter()
-                .map(|entity| {
-                    let square = scene.app.world().entity(entity);
-                    square.get::<MeshMaterial2d<ColorMaterial>>().unwrap().id()
-                })
-                // The one of a hidden square, which has no image.
-                .filter(|material| *material != Handle::default().id())
-                .collect();
+            let used = scene.materials_in_use();
+            assert!(used.len() < scene.count_of_seen());
+            let painted = scene.app.world().resource::<PaintedPictures>();
+            let count = painted.images.values().flatten().count();
             let materials = scene.app.world().resource::<Assets<ColorMaterial>>();
-            assert_eq!(materials.len(), used.len());
             let images: HashSet<_> = materials
                 .iter()
-                .map(|(_, material)| material.texture.as_ref().unwrap().id())
+                // Bevy has one without an image, for who has none.
+                .filter_map(|(_, material)| Some(material.texture.as_ref()?.id()))
                 .collect();
-            assert_eq!(images.len(), used.len(), "two materials for one image");
-            assert!(used.len() < scene.count_of_seen());
+            assert_eq!(images.len(), count);
+            assert!(materials.len() <= count + 1, "two materials for one image");
         }
     }
 
@@ -841,22 +993,9 @@ mod tests {
         assert!((light_of(&half)[0] - 0.214).abs() < 0.001);
 
         let mut scene = TestScene::new();
-        for time_of_day in [NOON, DUSK, NOON] {
+        let mut lights_of_the_hour = |time_of_day| -> HashSet<[u32; 4]> {
             scene.show(3, time_of_day);
-            let world = scene.app.world_mut();
-            let view = *world.resource::<OfficeView>();
-            let its_scene = world.resource::<LivingOffice>().scene.clone().unwrap();
-            let sky = sky_of(&its_scene, &view);
-            let mut drawing = OfficeDrawing::default();
-            let style = world.resource::<LivingOffice>().style;
-            let office = drawing.follow(&its_scene, style, seen_part(&view));
-            let expected: HashSet<_> = sky
-                .iter()
-                .chain(office)
-                .map(|placed| light_of(placed).map(f32::to_bits))
-                .collect();
-
-            let meshes = world.resource::<Assets<Mesh>>();
+            let meshes = scene.app.world().resource::<Assets<Mesh>>();
             let lights: Vec<_> = meshes
                 .iter()
                 .map(|(_, mesh)| match mesh.attribute(Mesh::ATTRIBUTE_COLOR) {
@@ -871,10 +1010,39 @@ mod tests {
                     other => panic!("{other:?}"),
                 })
                 .collect();
+            assert!((3..40).contains(&lights.len()), "{}", lights.len());
             let different: HashSet<_> = lights.iter().copied().collect();
             assert_eq!(different.len(), lights.len());
-            assert!(different.is_subset(&expected));
-            assert!((3..10).contains(&lights.len()), "{}", lights.len());
+            different
+        };
+        let at_noon = lights_of_the_hour(NOON);
+        assert_ne!(lights_of_the_hour(DUSK), at_noon);
+        // Nothing is left of the other hour.
+        assert_eq!(lights_of_the_hour(NOON), at_noon);
+    }
+
+    /// Making one again at each step takes time and new groups of the graphics card, up to 24 times a second.
+    #[test]
+    fn who_walks_gets_no_new_material_after_the_first_steps() {
+        let mut scene = TestScene::new();
+        scene.show(1, NOON);
+        let building = scene.app.world().resource::<LivingOffice>();
+        let building = building.street.as_ref().unwrap().now.building;
+        let way = StreetPlan::around(building).walkways[0];
+        let mut of_the_first_steps = HashSet::new();
+        for step in 0..12_i32 {
+            scene.show_who_passes(vec![Passer {
+                kind: PasserKind::Walker(1),
+                heading: way.heading,
+                at: way.at(step * 6),
+                frame: u8::try_from(step % 4).unwrap(),
+            }]);
+            let used = scene.materials_in_use();
+            if step < 4 {
+                of_the_first_steps.extend(used);
+            } else {
+                assert!(used.is_subset(&of_the_first_steps), "step {step}");
+            }
         }
     }
 

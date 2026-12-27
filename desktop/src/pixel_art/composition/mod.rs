@@ -15,11 +15,10 @@ pub use sky::sky_pictures;
 use super::drawing_order::{Lighting, Standing, from_back_to_front};
 use super::people::height_of_head;
 use super::picture::{Picture, Thing};
-use super::shell::FOUNDATION_HEIGHT;
 use super::sky_view::SkyColors;
 use super::{TILE_HEIGHT, TILE_WIDTH};
 use crate::office_life::{
-    Entrance, GridPoint, GridRect, Object, ObjectKind, Occupancy, Room, Scene, Tile,
+    GridPoint, GridRect, Object, ObjectKind, Occupancy, Room, Scene, SeenPart, Tile,
 };
 use crate::office_style::OfficeStyle;
 
@@ -40,16 +39,6 @@ const FULL_LIGHT: [f32; 3] = [1.0; 3];
 /// What is left of the light of the hour in a room where nobody is.
 const IN_AN_EMPTY_ROOM: f32 = 0.72;
 
-/// The part of the office that is on the screen, in pixels of the art from the center of the tile `(0, 0)`. A picture that
-/// ends before it is not in the list.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SeenPart {
-    left: i32,
-    top: i32,
-    right: i32,
-    bottom: i32,
-}
-
 impl SeenPart {
     const EVERYTHING: Self = Self {
         left: i32::MIN,
@@ -59,18 +48,18 @@ impl SeenPart {
     };
 
     /// With what is close to it, in large steps: to scroll a little does not change the list.
-    #[must_use]
-    pub fn around((left, top): (i32, i32), (right, bottom): (i32, i32)) -> Self {
+    fn in_large_steps(self) -> Self {
         const STEP: i32 = 64;
+        let before = |place: i32| place.div_euclid(STEP) * STEP;
         Self {
-            left: left.div_euclid(STEP) * STEP,
-            top: top.div_euclid(STEP) * STEP,
-            right: (right.div_euclid(STEP) + 1) * STEP,
-            bottom: (bottom.div_euclid(STEP) + 1) * STEP,
+            left: before(self.left),
+            top: before(self.top),
+            right: before(self.right).saturating_add(STEP),
+            bottom: before(self.bottom).saturating_add(STEP),
         }
     }
 
-    /// Whether something may be seen when its anchor is there.
+    /// Whether something of the office may be seen when its anchor is there.
     fn may_have(self, (x, y): (i32, i32)) -> bool {
         // How far the largest picture goes from its anchor to each side.
         x >= self.left.saturating_sub(REACH.right)
@@ -95,30 +84,6 @@ const REACH: Reach = Reach {
     down: 144,
 };
 
-/// What who draws the street has to know of the building, in tiles of the floor.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Building {
-    /// With every room, also one that is still not there: the street never has to move while it is built. Nothing of the
-    /// building is before the closer edges of these tiles, and the walls at the back are right behind them.
-    pub outline: GridRect,
-    /// The part that already has a floor. The rest is where somebody builds.
-    pub built: GridRect,
-    /// The way in from the sidewalk. It is at the edge of what is built, and nothing is before it.
-    pub entrance: Entrance,
-    /// How many pixels of the art the floor is over the ground outside.
-    pub foundation_height: i32,
-}
-
-#[must_use]
-pub fn building(scene: &Scene) -> Building {
-    Building {
-        outline: scene.bounds,
-        built: scene.built,
-        entrance: scene.entrance(),
-        foundation_height: FOUNDATION_HEIGHT,
-    }
-}
-
 /// The pictures of the last scene, made again only when something of the office is different: the sun may move for hours
 /// without that.
 #[derive(Debug, Default)]
@@ -134,6 +99,7 @@ impl OfficeDrawing {
         style: OfficeStyle,
         seen: SeenPart,
     ) -> &[PlacedPicture] {
+        let seen = seen.in_large_steps();
         let is_the_same = self.of.as_ref().is_some_and(|(last, its_style, its_part)| {
             *its_style == style && *its_part == seen && looks_the_same(last, scene)
         });

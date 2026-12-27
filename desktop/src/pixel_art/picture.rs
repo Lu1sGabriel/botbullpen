@@ -15,6 +15,7 @@ use super::shell::{
 };
 use super::signs::{building_site, highlighted_floor, padlock_of_the_desk};
 use super::sky_view::{SkyColors, cloud, moon, sky_gradient, skyline, stars, sun};
+use super::street::StreetPicture;
 use crate::office_life::{Balloon, Direction, ObjectKind, Pose};
 use crate::office_style::OfficeStyle;
 
@@ -34,6 +35,7 @@ pub enum Picture {
         colors: SkyColors,
     },
     Skyline(SkyColors),
+    Street(StreetPicture),
     WallCorner,
     /// A part of the floor. `size` is how many tiles it has along `x` and `y`, and `phase` where the pattern starts.
     Floor {
@@ -157,6 +159,7 @@ impl Picture {
             Self::Sky { height, colors } => return Some(sky_gradient(height, colors)),
             Self::Stars => return Some(stars()),
             Self::Skyline(colors) => return Some(skyline(colors)),
+            Self::Street(picture) => picture.paint(style),
             Self::Sun => sun(),
             Self::Moon => moon(),
             Self::Cloud { number, colors } => cloud(number, colors),
@@ -215,7 +218,7 @@ impl Picture {
         image.cropped()
     }
 
-    /// The colors of the hour that it already has. When the hour changes, this picture is not needed anymore.
+    /// The colors of the hour that the sky already has. When the hour changes, this picture is not needed anymore.
     #[must_use]
     pub fn sky_colors(self) -> Option<SkyColors> {
         match self {
