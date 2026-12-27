@@ -5,10 +5,15 @@ use std::time::Instant;
 
 use jiff::civil::{Time, time};
 
-use super::arrangement::{Shadow, TREES_OF_A_KIND};
+use super::arrangement::{TREES_OF_A_KIND, on_the_sidewalk};
+use super::houses::LIT_STEPS;
+use super::painter::FULL_LIGHT;
 use super::plants::Tree;
 use super::*;
-use crate::office_life::{LANE, Moment, OfficeFacts, OfficeLife, Situation, Way, building_outline};
+use crate::office_life::{
+    LANE, Moment, OfficeFacts, OfficeLife, Situation, StreetArea, Way, building_outline,
+};
+use crate::pixel_art::canvas::Canvas;
 use crate::pixel_art::palette::{Ink, Tone};
 
 const NOON: Time = time(12, 0, 0, 0);

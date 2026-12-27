@@ -13,33 +13,33 @@ mod furniture;
 mod ground;
 mod houses;
 mod lights;
+mod painter;
 mod plants;
+mod shadows;
 #[cfg(test)]
 mod tests;
 mod vehicles;
 mod voxels;
 
 use self::animals::{LENGTH_OF_THE_LEAD, SIZE_OF_THE_DOG};
-use self::arrangement::{
-    Shadow, Thing, below_the_lamp, coat_of, in_order, is_near, on_the_sidewalk, things_in,
-};
-use self::ground::{Ground, KERB_HEIGHT};
-use self::houses::{House, LIT_STEPS};
+use self::arrangement::{Shadow, Thing, coat_of, in_order, is_near, things_in};
+use self::ground::Ground;
+use self::houses::House;
 use self::lights::LightOfTheOffice;
+use self::painter::{LightOfTheHour, StreetPainter};
 use self::plants::Tree;
+use self::shadows::{shadows_in, with_shadow};
 use self::vehicles::{CARS, Car, SIZE_OF_A_BICYCLE, SIZE_OF_A_CAR, SIZE_OF_THE_BUS, ground_of};
 pub(super) use self::vehicles::{HANDLEBAR, PEDALS, SEAT_OF_THE_BICYCLE, bicycle};
 pub(super) use self::voxels::only_what_gives_light;
-use super::canvas::{Canvas, PixelImage};
+use super::canvas::PixelImage;
 use super::composition::{Picture, PlacedPicture};
 use super::palette::Material;
 use super::people::{LOOKS_OF_NEIGHBOURS, cyclist, light_of_a_cyclist, neighbour};
-use super::sky_view::{
-    HIGHEST_OF_THE_STREET, MIST_WIDTH, SkyColors, TREE_LINE_WIDTH, TREE_LINES, mist, tree_line,
-};
+use super::sky_view::{HIGHEST_OF_THE_STREET, SkyColors, mist, tree_line};
 use crate::office_life::{
-    BuildingOutline, Direction, HORIZON, Passer, PasserKind, Sky, Street, StreetArea, StreetPlan,
-    StreetScene, ViewOfTheStreet,
+    BuildingOutline, Direction, HORIZON, Passer, PasserKind, Sky, Street, StreetPlan, StreetScene,
+    ViewOfTheStreet,
 };
 
 /// The floor of the office is that high over the sidewalk.
@@ -48,9 +48,6 @@ pub const FOUNDATION_HEIGHT: i32 = 5;
 const HIGHEST_PLACE: i32 = HORIZON - HIGHEST_OF_THE_STREET;
 /// The side of a piece of the ground.
 const PIECE: i32 = 256;
-/// With less daylight than this the lights are on.
-const LIGHTS_ON: f64 = 0.62;
-const FULL_LIGHT: [f32; 3] = [1.0; 3];
 
 /// One picture of the street, by what it shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -220,34 +217,6 @@ impl StreetPicture {
     }
 }
 
-/// The light comes from the left, so a shadow goes to the right of what stands on the ground.
-fn is_in_the_shadow(ground: StreetArea, reach: i32, a: i32, b: i32) -> bool {
-    (0..=reach).any(|out| {
-        (ground.a.0..ground.a.1).contains(&(a - out))
-            && (ground.b.0..ground.b.1).contains(&(b - out / 3))
-    })
-}
-
-/// For what moves: its shadow goes with it, where the picture is still empty.
-fn with_shadow(mut canvas: Canvas, to: Direction, size: (i32, i32)) -> Canvas {
-    const REACH: i32 = 6;
-    let ground = ground_of((0, 0), to, size);
-    for (x, y) in canvas.positions() {
-        if canvas.get(x, y).is_none() {
-            let (a, b) = step_at(x, y);
-            if is_in_the_shadow(ground, REACH, a, b) {
-                canvas.set(x, y, Material::Shadow.shade());
-            }
-        }
-    }
-    canvas
-}
-
-/// The step whose upper side is on that pixel, for the ground that has its step `(0, 0)` there.
-fn step_at(x: i32, y: i32) -> (i32, i32) {
-    (y + (x + 1).div_euclid(2), y + (-x).div_euclid(2))
-}
-
 fn piece_of_the_ground(building: BuildingOutline, column: i32, row: i32) -> PixelImage {
     let plan = StreetPlan::around(building);
     let ground = Ground::of(&plan);
@@ -290,75 +259,6 @@ fn piece_of_the_ground(building: BuildingOutline, column: i32, row: i32) -> Pixe
         anchor: (-left, -top),
         rgba,
     }
-}
-
-/// Which pixels are in a shadow, row by row.
-struct ShadowMap {
-    view: ViewOfTheStreet,
-    is_dark: Vec<bool>,
-}
-
-impl ShadowMap {
-    /// Where two shadows meet it is not darker.
-    fn darken(&mut self, area: StreetArea, is_shadow: impl Fn(i32, i32) -> bool) {
-        let ViewOfTheStreet {
-            left,
-            top,
-            right,
-            bottom,
-        } = self.view;
-        for (a, b) in (area.a.0..area.a.1).flat_map(|a| (area.b.0..area.b.1).map(move |b| (a, b))) {
-            // Every pixel shows one of these steps, and the other half of them has the same places.
-            if (a + b) % 2 != 0 || !is_shadow(a, b) {
-                continue;
-            }
-            let (x, y) = on_the_sidewalk((a, b));
-            for x in [x - 1, x] {
-                if (left..right).contains(&x) && (top..bottom).contains(&y) {
-                    let index = (y - top) * (right - left) + x - left;
-                    if let Ok(index) = usize::try_from(index) {
-                        self.is_dark[index] = true;
-                    }
-                }
-            }
-        }
-    }
-}
-
-fn shadows_in(view: ViewOfTheStreet, building: BuildingOutline, things: &[Thing]) -> Vec<bool> {
-    let area = (view.right - view.left) * (view.bottom - view.top);
-    let mut map = ShadowMap {
-        view,
-        is_dark: vec![false; usize::try_from(area).unwrap_or(0)],
-    };
-    let of_a_box = |ground: StreetArea, reach: i32| StreetArea {
-        a: (ground.a.0, ground.a.1 + reach),
-        b: (ground.b.0, ground.b.1 + reach / 3 + 1),
-    };
-    for thing in things {
-        let ground = thing.ground;
-        match thing.shadow {
-            Shadow::None => {}
-            Shadow::Box(reach) => map.darken(of_a_box(ground, reach), |a, b| {
-                is_in_the_shadow(ground, reach, a, b)
-            }),
-            Shadow::Round(radius) => {
-                let middle = (thing.at.0 + radius / 2, thing.at.1 + radius / 6);
-                map.darken(StreetArea::around(middle, radius, radius), |a, b| {
-                    (a - middle.0).pow(2) + (b - middle.1).pow(2) <= radius.pow(2)
-                });
-            }
-        }
-    }
-    // At the right side the building ends with the corridor. After it the yard is open to the sun.
-    let side = StreetArea {
-        a: (building.right - 1, building.right),
-        b: (0, building.entrance.1),
-    };
-    map.darken(of_a_box(side, 7), |a, b| {
-        a >= building.right && is_in_the_shadow(side, 7, a, b)
-    });
-    map.is_dark
 }
 
 /// From what is behind to what is in front. The positions are from the center of the tile `(0, 0)` of the office.
@@ -544,229 +444,6 @@ fn things_of_a_passer(passer: &Passer) -> Vec<Thing> {
             let coat = coat_of(number);
             let dog = Kind::Dog { coat, to, frame };
             vec![walker(number), thing(dog, ahead, SIZE_OF_THE_DOG)]
-        }
-    }
-}
-
-/// Who goes away gets lost in the mist, a little before the line where the ground ends.
-fn clearness(place: (i32, i32)) -> f32 {
-    const FULL_FROM: i32 = 36;
-    #[expect(clippy::cast_precision_loss, reason = "both are small numbers")]
-    let part = (place.1 - HORIZON) as f32 / FULL_FROM as f32;
-    part.clamp(0.0, 1.0)
-}
-
-struct LightOfTheHour {
-    colors: SkyColors,
-    light: [f32; 3],
-    /// Beside the open sides of the office, which give some of theirs.
-    beside_the_office: [f32; 3],
-    are_lights_on: bool,
-    /// How many of the windows of the neighbours are lit.
-    step_of_the_windows: u8,
-}
-
-impl LightOfTheHour {
-    fn of(sky: &Sky) -> Self {
-        const FROM_THE_OFFICE: [f32; 3] = [0.62, 0.56, 0.68];
-        let colors = SkyColors::of(sky);
-        let light = colors.light_outside();
-        let daylight = sky.daylight();
-        let are_lights_on = daylight < LIGHTS_ON;
-        let beside_the_office = if are_lights_on {
-            [0, 1, 2].map(|part| f32::max(light[part], FROM_THE_OFFICE[part]))
-        } else {
-            light
-        };
-        let part = (1.0 - daylight / LIGHTS_ON).max(0.0);
-        #[expect(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "from 0 to the number of the steps"
-        )]
-        let step_of_the_windows = (part * f64::from(LIT_STEPS)).ceil() as u8;
-        Self {
-            colors,
-            light,
-            beside_the_office,
-            are_lights_on,
-            step_of_the_windows,
-        }
-    }
-
-    /// For something that is that far from an open side of the office.
-    fn at(&self, steps: i32) -> [f32; 3] {
-        const REACH: i32 = 48;
-        #[expect(clippy::cast_precision_loss, reason = "both are small numbers")]
-        let part = (REACH - steps).max(0) as f32 / REACH as f32;
-        [0, 1, 2].map(|color| {
-            let (outside, beside) = (self.light[color], self.beside_the_office[color]);
-            outside + (beside - outside) * part
-        })
-    }
-}
-
-/// How far one is from the other, on the side on which they are farther.
-fn steps_between(one: StreetArea, other: StreetArea) -> i32 {
-    [
-        one.a.0 - other.a.1,
-        other.a.0 - one.a.1,
-        one.b.0 - other.b.1,
-        other.b.0 - one.b.1,
-    ]
-    .into_iter()
-    .fold(0, i32::max)
-}
-
-/// Puts the pictures of one street in the two lists.
-struct StreetPainter<'a> {
-    plan: &'a StreetPlan,
-    building: BuildingOutline,
-    view: ViewOfTheStreet,
-    light: &'a LightOfTheHour,
-    presence: f32,
-    pictures: &'a mut StreetPictures,
-}
-
-/// Where each copy of something as wide as that starts, to fill the view.
-fn copies(view: ViewOfTheStreet, width: i32) -> impl Iterator<Item = i32> {
-    (view.left.div_euclid(width)..=(view.right - 1).div_euclid(width))
-        .map(move |column| column * width)
-}
-
-fn on_the_road(at: (i32, i32)) -> (i32, i32) {
-    let (x, y) = on_the_sidewalk(at);
-    (x, y + KERB_HEIGHT)
-}
-
-impl StreetPainter<'_> {
-    fn ground(&mut self, opacity: f32) {
-        let (view, building, light) = (self.view, self.building, self.light);
-        let mut place = |kind, at, light| {
-            self.pictures.behind_the_office.push(PlacedPicture {
-                picture: Picture::Street(StreetPicture(kind)),
-                at,
-                light,
-                opacity,
-            });
-        };
-        let row_of = |y: i32| (y - HORIZON).div_euclid(PIECE);
-        for row in row_of(view.top).max(0)..=row_of(view.bottom - 1) {
-            for left in copies(view, PIECE) {
-                let column = left / PIECE;
-                let kind = Kind::Ground {
-                    building,
-                    column,
-                    row,
-                };
-                place(kind, (0, 0), light.light);
-            }
-        }
-        let colors = light.colors;
-        for left in copies(view, MIST_WIDTH.cast_signed()) {
-            place(Kind::Mist(colors), (left, HORIZON), FULL_LIGHT);
-        }
-        for row in 0..TREE_LINES {
-            for left in copies(view, TREE_LINE_WIDTH.cast_signed()) {
-                let kind = Kind::TreeLine { row, colors };
-                place(kind, (left, HORIZON + 5), FULL_LIGHT);
-            }
-        }
-    }
-
-    /// What the lights of the night paint on it.
-    fn lights_on_the_ground(&mut self, things: &[Standing]) {
-        const TILE: usize = 16;
-        let presence = self.presence;
-        let mut place = |kind, at, part: f32| {
-            self.pictures.behind_the_office.push(PlacedPicture {
-                picture: Picture::Street(StreetPicture(kind)),
-                at,
-                light: FULL_LIGHT,
-                opacity: presence * part,
-            });
-        };
-        let BuildingOutline { right, front, .. } = self.building;
-        let first = self.plan.office().a.0;
-        let (left_side, right_side) = (Direction::SouthWest, Direction::SouthEast);
-        let along_a = (first..right).step_by(TILE).map(|a| (a, front));
-        let along_b = (first..front).step_by(TILE).map(|b| (right, b));
-        for (part, at) in along_a
-            .map(|at| (LightOfTheOffice::Side(left_side), at))
-            .chain(along_b.map(|at| (LightOfTheOffice::Side(right_side), at)))
-            .chain([
-                (LightOfTheOffice::End(left_side), (first, front)),
-                (LightOfTheOffice::End(right_side), (right, first)),
-                (LightOfTheOffice::Corner, (right, front)),
-            ])
-        {
-            place(Kind::LightOfTheOffice(part), on_the_sidewalk(at), 1.0);
-        }
-        for Standing { thing, is_passing } in things {
-            let (to, (nose, _), apart) = match thing.kind {
-                Kind::StreetLamp(to) => {
-                    let below = on_the_sidewalk(below_the_lamp(thing.at, to));
-                    // Close to the line it would light the sky.
-                    if below.1 - lights::REACH_OF_A_POOL >= HORIZON {
-                        place(Kind::PoolOfAStreetLamp, below, 1.0);
-                    }
-                    continue;
-                }
-                Kind::Car(_, to) if *is_passing => (to, SIZE_OF_A_CAR, 7),
-                Kind::Bus(to) => (to, SIZE_OF_THE_BUS, 8),
-                Kind::Cyclist { to, .. } => (to, SIZE_OF_A_BICYCLE, 0),
-                _ => continue,
-            };
-            let at = on_the_road(thing.at);
-            place(Kind::Headlights { to, nose, apart }, at, clearness(at));
-        }
-    }
-
-    fn thing(&mut self, Standing { thing, is_passing }: &Standing) {
-        let BuildingOutline { right, front, .. } = self.building;
-        let ground = thing.ground;
-        let is_before_the_office = ground.a.0 >= right || ground.b.0 >= front;
-        let light = if is_before_the_office {
-            self.light.at(steps_between(ground, self.plan.office()))
-        } else {
-            self.light.light
-        };
-        let (_, from_b, from_a) = self.plan.block_of(thing.at.0, thing.at.1);
-        let at = if from_a.min(from_b) < 0 {
-            on_the_road(thing.at)
-        } else {
-            thing.place()
-        };
-        let list = if is_before_the_office {
-            &mut self.pictures.before_the_office
-        } else {
-            &mut self.pictures.behind_the_office
-        };
-        let opacity = if *is_passing {
-            self.presence * clearness(at)
-        } else {
-            self.presence
-        };
-        let mut place = |kind, light| {
-            list.push(PlacedPicture {
-                picture: Picture::Street(StreetPicture(kind)),
-                at,
-                light,
-                opacity,
-            });
-        };
-        place(thing.kind, light);
-        let own_light = match thing.kind {
-            Kind::House(house) => Kind::LightsOfAHouse(house, self.light.step_of_the_windows),
-            Kind::StreetLamp(to) => Kind::LightOfAStreetLamp(to),
-            // Who parked the car turned its lights off.
-            Kind::Car(car, to) if *is_passing => Kind::LightsOfACar(car, to),
-            Kind::Bus(to) => Kind::LightsOfTheBus(to),
-            Kind::Cyclist { number, to, frame } => Kind::LightOfACyclist { number, to, frame },
-            _ => return,
-        };
-        if self.light.are_lights_on {
-            place(own_light, FULL_LIGHT);
         }
     }
 }
