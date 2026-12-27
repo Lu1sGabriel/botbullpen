@@ -853,6 +853,21 @@ fn a_long_request_of_the_user_can_still_be_read_during_a_run() {
     assert!(after.bottom() <= LEAST_WINDOW.y, "{after}");
 }
 
+/// It was in two short lines in the corner, higher than the field.
+#[test]
+fn why_the_request_is_locked_is_one_line_in_the_middle_of_the_field() {
+    let window = running_with(0, "One more thing to do.");
+    let words = window.drawn.place_of(texts::REQUEST_IS_LOCKED).unwrap();
+    assert!(words.height() < 20.0, "{words}");
+    let field = window.drawn.boxes.iter().filter(|area| {
+        area.left() < 20.0 && area.width() < LEAST_WINDOW.x - 30.0 && area.top() > 500.0
+    });
+    let field = field.copied().reduce(Rect::union).unwrap();
+    let away = words.center().y - field.center().y;
+    assert!(away.abs() < 2.0, "{away}");
+    assert!(field.right() < words.left(), "{field} and {words}");
+}
+
 /// Without the title nobody knows who asks, and without the name of the tool, what for.
 #[test]
 fn a_card_that_does_not_fit_allows_nothing_and_can_be_denied() {
