@@ -6,6 +6,7 @@
 //! - `--large-team`: three implementers and three reviewers;
 //! - `--team 2x2`: that many implementers and reviewers;
 //! - `--size 1024x640`: the size of the window;
+//! - `--scale 1.25`: the scale of Windows, instead of the one of the monitor;
 //! - `--hour 21:30`: the hour in the office, instead of the one of the computer;
 //! - `--day-in 60`: a whole day passes in that many seconds, from that hour;
 //! - `--less-movement`: as the user can choose in the settings;
@@ -85,6 +86,7 @@ struct Options {
     /// Implementers and reviewers.
     team: Option<(usize, usize)>,
     size: Option<Vec2>,
+    scale: Option<f32>,
     hour: Option<Hour>,
     /// In how many seconds a day passes.
     day_in: Option<f64>,
@@ -149,6 +151,11 @@ impl Options {
                 "--size" => {
                     let size = arguments.next().and_then(|size| parse_size(&size));
                     options.size = Some(size.ok_or("--size precisa de algo como 1024x640")?);
+                }
+                "--scale" => {
+                    let scale = arguments.next().and_then(|scale| scale.parse().ok());
+                    let scale = scale.filter(|scale| (0.5..=4.0).contains(scale));
+                    options.scale = Some(scale.ok_or("--scale precisa de algo como 1.25")?);
                 }
                 "--screenshots" => {
                     let folder = arguments
@@ -234,14 +241,18 @@ fn open_window(options: &Options, project: &DemoProject, agents: AgentFactory) -
             demo_agents::checks()
         },
     });
-    if let Some(size) = options.size {
-        app.add_systems(
-            Startup,
-            move |mut window: Single<&mut Window, With<PrimaryWindow>>| {
+    let (size, scale) = (options.size, options.scale);
+    app.add_systems(
+        Startup,
+        move |mut window: Single<&mut Window, With<PrimaryWindow>>| {
+            if scale.is_some() {
+                window.resolution.set_scale_factor_override(scale);
+            }
+            if let Some(size) = size {
                 window.resolution.set(size.x, size.y);
-            },
-        );
-    }
+            }
+        },
+    );
     app.insert_resource(time_of_day(options));
     if options.is_run {
         app.add_systems(Update, start_a_run);
