@@ -15,8 +15,9 @@
 //! ```
 //!
 //! So the place of a role depends only on the role: who comes or goes never moves the others, and no room is
-//! drawn in front of another one. The empty corner of the L is of everybody: see [`common_area`](super::common_area). Inside of every room there is a free lane from the back to the front, and the
-//! door is on it. That is why a path is only a few fixed corners, without any search.
+//! drawn in front of another one. The empty corner of the L is of everybody: see
+//! [`common_area`](super::common_area). Inside of every room there is a free lane from the back to the front, and the door is
+//! on it. That is why a path is only a few fixed corners, without any search.
 
 use botbullpen::orchestration::Role;
 

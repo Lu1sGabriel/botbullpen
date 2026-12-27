@@ -220,8 +220,8 @@ fn assert_everybody_is_on_free_floor(scene: &Scene) {
 }
 
 /// `O` orchestrator, `I` implementer and `R` review room, `.` the floor of everybody, `d` desk, `h` chair, `t` table,
-/// `s` sofa or soft seat, `g` table of a game, `a` tree, `b` phone booth, `o` any other furniture, `w` where who waits stands, `v` where a messenger stops, `D`
-/// the tile inside of a door.
+/// `s` sofa or soft seat, `g` table of a game, `a` tree, `b` phone booth, `o` any other furniture, `w` where who waits
+/// stands, `v` where a messenger stops, `D` the tile inside of a door.
 fn plan_in_text(scene: &Scene) -> String {
     let places: Vec<_> = scene
         .stations
