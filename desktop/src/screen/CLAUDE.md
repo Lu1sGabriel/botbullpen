@@ -142,6 +142,12 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   | Padrão do Bevy | 506 MB | 250 MB | 61 |
   | `MemoryHints::MemoryUsage` e uma thread por tipo de trabalho | 316 MB | 86 MB | 36 |
 
+  - Memória reservada não é RAM ocupada. A RAM ocupada quase não mudou: de 266 para 262 MB.
+  - Aberta já em 2560x1400, a reservada cai cerca de 160 MB, e não 190. A janela do programa abre maximizada, e esse
+    caminho não foi medido.
+  - Depois de aumentar e diminuir a janela, a reservada não volta a 316 MB: fica entre 381 e 446 MB. Ela oscila, sem
+    crescer para sempre. Com o padrão do Bevy, fica perto de 525 MB.
+
 - Não troque o Vulkan pelo DirectX 12 por causa da memória: nesta versão do Bevy, a cena sai errada nele, com os sprites
   fora do lugar. O Bevy escolhe o Vulkan sozinho quando os dois existem. Mudou o Bevy, confira com `WGPU_BACKEND=dx12`.
 - O `WinitSettings` fica fixo em `reactive_low_power(60 s)`. Mudar a espera a cada quadro faria o winit desenhar um quadro a
