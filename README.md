@@ -20,8 +20,9 @@ acompanha e confere tudo com o mouse. Há também um exemplo de console, usado p
 - Git. A pasta do projeto precisa estar em um repositório Git.
 - Rust. A versão certa vem do `rust-toolchain.toml`.
 - Windows 10 ou 11, de 64 bits. Só foi testado no 11. Nos outros sistemas nada foi testado.
-- Para a janela, uma tela com pelo menos 1024x640 (já descontada a escala do Windows) e placa de vídeo que o Bevy
-  aceite. Só foi testada em um computador.
+- Para a janela, uma tela com pelo menos 1024x640 (já descontada a escala do Windows) e placa de vídeo com
+  Vulkan. Sem ele, o Bevy usa o DirectX 12, e nesta versão o desenho do escritório sai errado. Só foi testada em um
+  computador.
 - Para compilar a janela, tempo e espaço em disco. Do zero, em um computador com 28 threads, a compilação final levou 7
   minutos e ocupou 1,5 GB; a de desenvolvimento, menos de 2 minutos e 6 GB.
 

@@ -6,6 +6,7 @@ textos.
 
 ## O que faz
 - `mod.rs`: `ScreenPlugin`, com os plugins do Bevy, o tema e a ordem de cada quadro.
+- `render_settings.rs`: como o Bevy usa a placa de vídeo e as threads, com pouca memória.
 - `window_rules.rs`: o que não desenha: lê a execução, acompanha o foco, aplica o que o usuário fez (`UserAction`) e
   fecha o programa. Os testes (`tests.rs`) rodam estes sistemas sem janela.
 - `window_size.rs`: como a janela abre (maximizada, sem aparecer pequena antes) e a tela cheia.
@@ -173,6 +174,25 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - O que se mexe sozinho no escritório é a exceção, e só no ritmo que `Scene::next_frame` pede: a cada quadro
   `living_office` marca o `frame_alarm`, que chama o mesmo `Wake` das execuções. Minimizada, o pedido é `None`, e nada
   acorda a janela. A volta de minimizada já é um evento da janela, e desenha um quadro com a hora nova.
+- O padrão do Bevy é para um jogo grande, e `render_settings.rs` o troca. Medido em 26/12/2026, na demonstração parada, em
+  1280x800, com uma RTX 4060 Ti e 28 processadores:
+
+  | | RAM ocupada | Memória reservada | Memória da placa | Threads |
+  |---|---|---|---|---|
+  | Padrão do Bevy | 266 MB | 506 MB | 250 MB | 61 |
+  | `MemoryHints::MemoryUsage` e uma thread por tipo de trabalho | 262 MB | 314 MB | 86 MB | 36 |
+  | E nenhum recurso opcional da placa (`disabled_features`), como está hoje | 193 MB | 239 MB | 73 MB | 36 a 37 |
+
+  - **O que baixa a RAM é tirar os recursos da placa.** O Bevy liga todos os que ela tem. Só o traçado de raios faz o driver da
+    NVIDIA ocupar cerca de 67 MB. Na placa integrada da Intel, tirar todos rende 36 MB, e tirar só os raios não rende nada.
+  - Os limites continuam os da placa. Não use `priority: WebGPU` nem `WebGL2`: elas pedem limites fixos, e uma placa abaixo deles
+    faz o programa fechar ao abrir. Limite também não custa memória.
+  - Um recurso novo do Bevy ou do egui que dependa da placa precisa sair de `disabled_features`. Antes, meça a RAM.
+  - Em 2560x1400 a RAM ocupada é 195 MB, e a reservada, 272 MB. Depois de aumentar e diminuir a janela, a reservada fica em
+    cerca de 309 MB, sem crescer para sempre. A janela do programa abre maximizada, e esse caminho não foi medido.
+
+- Não troque o Vulkan pelo DirectX 12 por causa da memória: nesta versão do Bevy, a cena sai errada nele, com os sprites
+  fora do lugar. O Bevy escolhe o Vulkan sozinho quando os dois existem. Mudou o Bevy, confira com `WGPU_BACKEND=dx12`.
 - O `WinitSettings` fica fixo em `reactive_low_power(60 s)`. Mudar a espera a cada quadro faria o winit desenhar um quadro a
   mais por mudança, e o padrão de aplicativo desenha a cada 5 s e a cada movimento do mouse fora da janela.
 - Um quadro lê até 128 eventos da execução. Se chegou ao limite, pede outro.
