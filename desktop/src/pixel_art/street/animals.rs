@@ -21,6 +21,8 @@ pub(super) const LENGTH_OF_THE_LEAD: i32 = 30;
 /// With the lead, that goes from its collar to the hand of who walks behind it. Four frames.
 pub(super) fn dog_on_a_lead(coat: Material, to: Direction, frame: u8) -> Canvas {
     const POINTS: i32 = 40;
+    /// Four times the pixels in its middle.
+    const HANG: i32 = 8;
     let mut canvas = Canvas::new(100, 90, (50, 60));
     canvas.put(&dog(coat, to, frame), false);
     let place = |front: i32, right: i32, h: i32| {
@@ -43,15 +45,17 @@ pub(super) fn dog_on_a_lead(coat: Material, to: Direction, frame: u8) -> Canvas 
     let end = (feet.0 + 9 * (from.0 - feet.0).signum(), feet.1 - 16);
     for point in 0..=POINTS {
         // It hangs a little, and not down to the back of the dog.
-        let hang = point * (POINTS - point) * 2 / (POINTS * POINTS / 4);
-        let x = from.0 + (end.0 - from.0) * point / POINTS;
-        let y = from.1 + (end.1 - from.1) * point / POINTS;
-        canvas.set(x, y + hang, COLOR_OF_THE_LEAD.shade());
+        let hang = HANG * (POINTS - point);
+        let x = from.0 + ((end.0 - from.0) * point).div_euclid(POINTS);
+        // In one division: two of them, each with its own rest, leave gaps in the line.
+        let down = ((end.1 - from.1) * POINTS + hang) * point;
+        let y = from.1 + down.div_euclid(POINTS * POINTS);
+        canvas.set(x, y, COLOR_OF_THE_LEAD.shade());
     }
     canvas
 }
 
-fn dog(coat: Material, to: Direction, frame: u8) -> Canvas {
+pub(super) fn dog(coat: Material, to: Direction, frame: u8) -> Canvas {
     let swing = [2, 0, -2, 0][usize::from(frame % 4)];
     let mut canvas = turned(to, [14, 4, 19], |front, right, h| {
         let side = from_the_middle(right);

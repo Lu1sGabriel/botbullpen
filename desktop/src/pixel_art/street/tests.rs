@@ -631,31 +631,36 @@ fn a_street_that_scrolls_or_changes_is_like_one_that_is_seen_for_the_first_time(
     }
 }
 
-/// It starts at the collar, and the dog is never painted over it.
+/// From the hand, without a gap, over the dog and up to the collar. The head may hide a part of the collar.
 #[test]
-fn the_lead_goes_in_one_piece_from_the_collar_to_the_hand() {
+fn the_lead_goes_in_one_piece_from_the_hand_to_the_collar() {
+    let of_the_lead = |canvas: &Canvas| -> HashSet<(i32, i32)> {
+        let is_it = |ink: Ink| ink.material == animals::COLOR_OF_THE_LEAD;
+        canvas
+            .positions()
+            .filter(|(x, y)| canvas.get(*x, *y).is_some_and(is_it))
+            .collect()
+    };
     for coat in animals::COATS {
         for to in ALL_DIRECTIONS {
             for frame in 0..4 {
-                let dog = animals::dog_on_a_lead(coat, to, frame);
-                let of_the_lead: HashSet<(i32, i32)> = dog
-                    .positions()
-                    .filter(|(x, y)| {
-                        dog.get(*x, *y)
-                            .is_some_and(|ink| ink.material == animals::COLOR_OF_THE_LEAD)
-                    })
-                    .collect();
-                let first = *of_the_lead.iter().next().unwrap();
-                let mut reached = HashSet::from([first]);
-                let mut next = vec![first];
+                let collar = of_the_lead(&animals::dog(coat, to, frame));
+                let lead = of_the_lead(&animals::dog_on_a_lead(coat, to, frame));
+                let hand = *lead.iter().max_by_key(|(x, _)| x.abs()).unwrap();
+                assert!(!collar.contains(&hand));
+                let mut reached = HashSet::from([hand]);
+                let mut next = vec![hand];
                 while let Some((x, y)) = next.pop() {
                     for place in (-1..=1).flat_map(|b| (-1..=1).map(move |a| (x + a, y + b))) {
-                        if of_the_lead.contains(&place) && reached.insert(place) {
+                        if lead.contains(&place) && reached.insert(place) {
                             next.push(place);
                         }
                     }
                 }
-                assert_eq!(reached, of_the_lead, "{coat:?} to {to:?}, frame {frame}");
+                assert!(
+                    !reached.is_disjoint(&collar),
+                    "{coat:?} to {to:?}, frame {frame}"
+                );
             }
         }
     }
