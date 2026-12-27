@@ -80,6 +80,17 @@ pub fn building_outline(scene: &Scene) -> BuildingOutline {
 }
 
 impl BuildingOutline {
+    /// The corridor and the floor of everybody, from where the light goes out to the street. The free room at the end of each
+    /// side is dark. The corridor starts as far from one wall at the back as from the other, and the door is at its end.
+    #[must_use]
+    pub fn lit_part(&self) -> StreetArea {
+        let (door, _) = self.entrance;
+        StreetArea {
+            a: (door, self.right),
+            b: (door, self.front),
+        }
+    }
+
     /// Whether somebody there is on the street, or in the passage from which people come. Between the posts of the door
     /// they already are.
     #[must_use]

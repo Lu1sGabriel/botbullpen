@@ -1026,6 +1026,53 @@ fn nothing_stands_between_the_door_and_the_street() {
     }
 }
 
+/// Nobody is in the free room at the end of each side, so no light comes out of it. After it, the corridor and the floor
+/// of everybody are lit.
+#[test]
+fn no_light_comes_out_of_the_free_rooms() {
+    for building in buildings() {
+        let pictures = pictures_at_night(&quiet(building));
+        let lit = |to| {
+            let side = Kind::LightOfTheOffice(LightOfTheOffice::Side(to));
+            let of_the_side = pictures.behind_the_office.iter();
+            of_the_side
+                .filter(|placed| of_the_street(placed).0 == side)
+                .map(|placed| placed.at)
+                .collect::<Vec<_>>()
+        };
+        let door = building.entrance.0;
+        let along_the_front = (door..building.right).step_by(16);
+        let along_the_front: Vec<_> = along_the_front
+            .map(|a| on_the_sidewalk((a, building.front)))
+            .collect();
+        assert_eq!(lit(Direction::SouthWest), along_the_front);
+        let beside_the_door = (door..building.front).step_by(16);
+        let beside_the_door: Vec<_> = beside_the_door
+            .map(|b| on_the_sidewalk((building.right, b)))
+            .collect();
+        assert_eq!(lit(Direction::SouthEast), beside_the_door);
+
+        let light_of = |is_it: fn(&Kind) -> bool| {
+            let mut placed = pictures.before_the_office.iter();
+            placed
+                .find(|placed| is_it(&of_the_street(placed).0))
+                .unwrap()
+                .light
+        };
+        let first_hedge = light_of(|kind| {
+            matches!(
+                kind,
+                Kind::Hedge {
+                    is_along_a: true,
+                    ..
+                }
+            )
+        });
+        let steps = light_of(|kind| matches!(kind, Kind::Steps { .. }));
+        assert!(steps[0] > first_hedge[0], "{steps:?}, {first_hedge:?}");
+    }
+}
+
 #[test]
 fn the_light_on_the_ground_has_the_color_of_the_style_of_the_office() {
     let light = Picture::Street(StreetPicture(Kind::LightOfTheOffice(

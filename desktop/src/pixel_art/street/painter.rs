@@ -35,7 +35,7 @@ fn clearness(place: (i32, i32)) -> f32 {
 pub(super) struct LightOfTheHour {
     colors: SkyColors,
     light: [f32; 3],
-    /// Beside the open sides of the office, which give some of theirs.
+    /// Beside the lit part of the office, which gives some of its own.
     beside_the_office: [f32; 3],
     pub(super) are_lights_on: bool,
     /// How many of the windows of the neighbours are lit.
@@ -70,7 +70,7 @@ impl LightOfTheHour {
         }
     }
 
-    /// For something that is that far from an open side of the office.
+    /// For something that is that far from the lit part of the office.
     fn at(&self, steps: i32) -> [f32; 3] {
         const REACH: i32 = 48;
         let part = part_in_levels(REACH - steps, REACH);
@@ -169,7 +169,7 @@ impl StreetPainter<'_> {
             });
         };
         let BuildingOutline { right, front, .. } = self.building;
-        let first = self.plan.office().a.0;
+        let first = self.building.lit_part().a.0;
         let (left_side, right_side) = (Direction::SouthWest, Direction::SouthEast);
         let along_a = (first..right).step_by(TILE).map(|a| (a, front));
         let along_b = (first..front).step_by(TILE).map(|b| (right, b));
@@ -222,7 +222,8 @@ impl StreetPainter<'_> {
 
     fn light_on(&self, ground: StreetArea) -> [f32; 3] {
         if self.is_before_the_office(ground) {
-            self.light.at(steps_between(ground, self.office))
+            self.light
+                .at(steps_between(ground, self.building.lit_part()))
         } else {
             self.light.light
         }
