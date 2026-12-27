@@ -294,6 +294,24 @@ fn a_failure_tells_what_to_do_and_only_that_one_is_tried_again() {
 }
 
 #[test]
+fn a_failure_does_not_hold_the_user() {
+    let computer = Arc::new(Computer::empty());
+    computer
+        .failures
+        .lock()
+        .unwrap()
+        .push_back(InstallFailure::NoInternet);
+    let mut window = at_the_programs(&computer);
+    window.click(words::INSTALL_ALL);
+    settle(&mut window);
+
+    window.click(words::CONTINUE);
+    settle(&mut window);
+
+    assert_eq!(step(&mut window), IntroductionStep::SignIn);
+}
+
+#[test]
 fn a_link_opens_only_the_address_of_the_recipe() {
     let computer = Arc::new(Computer {
         has_browser: false,
