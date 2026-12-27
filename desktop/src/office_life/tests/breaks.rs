@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::super::break_spots::{OpenFloor, Pastime, Spot};
-use super::super::floor_plan::place_of;
+use super::super::floor_plan::{Route, place_of};
 use super::*;
 
 fn floor_and_spots(scene: &Scene) -> (OpenFloor, Vec<Spot>) {
@@ -196,7 +196,6 @@ fn a_change_of_the_team_ends_every_break() {
     assert!(station(&scene, role).has(character(&scene, role).at));
 }
 
-/// A break is a small part of the time. The user has to find most people at their desks.
 /// There is a sofa closer to everybody than the one of the other end.
 #[test]
 fn nobody_crosses_a_very_large_office_for_a_break() {
@@ -219,6 +218,40 @@ fn nobody_crosses_a_very_large_office_for_a_break() {
     assert!(breaks > 100, "{breaks}");
 }
 
+/// Everywhere but in two places there is already somebody, who does not go away.
+#[test]
+fn who_finds_no_place_for_a_break_stays_at_the_own_desk() {
+    let mut office = TestOffice::new(working_team(3, 3));
+    let (_, spots) = floor_and_spots(&office.draw());
+    let of_others = (100..).map(Role::Reviewer).zip(&spots[2..]);
+    office.life.people.extend(of_others.map(|(role, spot)| {
+        let break_without_end = Activity::OnABreak {
+            spot: *spot,
+            since: Duration::ZERO,
+            until: Duration::MAX,
+            way: Route::to_the_corridor(&place_of(ORCHESTRATOR), place_of(ORCHESTRATOR).chair),
+        };
+        (role, break_without_end)
+    }));
+
+    let mut most_away = 0;
+    for _ in 0..400 {
+        let scene = office.after(5_000);
+        let taken: Vec<Tile> = office
+            .life
+            .people
+            .values()
+            .filter_map(Activity::spot)
+            .collect();
+        let places: HashSet<Tile> = taken.iter().copied().collect();
+        assert_eq!(places.len(), taken.len(), "two in one place");
+        assert_eq!(scene.characters.len(), 7);
+        most_away = most_away.max(taken.len() + 2 - spots.len());
+    }
+    assert_eq!(most_away, 2, "both free places are used");
+}
+
+/// A break is a small part of the time. The user has to find most people at their desks.
 #[test]
 fn most_of_the_time_everybody_is_at_the_own_desk() {
     let mut office = TestOffice::new(working_team(5, 5));

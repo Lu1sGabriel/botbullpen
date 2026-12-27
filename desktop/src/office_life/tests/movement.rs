@@ -310,7 +310,6 @@ fn who_begins_to_work_comes_in_from_the_street() {
     }
 }
 
-/// One after the other, and the last one still gets there soon.
 /// The door goes to its place with the end of the corridor.
 #[test]
 fn nobody_comes_in_before_the_door_has_its_place() {
@@ -332,6 +331,7 @@ fn nobody_comes_in_before_the_door_has_its_place() {
     assert!(entrance.tiles.contains(place.tile()), "{place:?}");
 }
 
+/// One after the other, and the last one still gets there soon.
 #[test]
 fn many_who_begin_together_come_in_one_after_the_other() {
     let mut office = TestOffice::running(1, 10);

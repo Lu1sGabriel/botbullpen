@@ -652,9 +652,10 @@ fn a_table_is_over_the_legs_of_everybody_who_sits_at_it() {
             let the_table = position(&pictures, |placed| {
                 object_of(placed.picture) == Some(table.kind) && is_at(table.tile)(placed)
             });
-            let legs = pictures.iter().rposition(|placed| {
- matches!(placed.picture, Picture::Person { part, .. } if part != PartOfThePerson::OverATable)
- });
+            let legs = pictures.iter().rposition(|placed| match placed.picture {
+                Picture::Person { part, .. } => part != PartOfThePerson::OverATable,
+                _ => false,
+            });
             assert!(legs.unwrap() < the_table, "{style:?} {who:?}: legs over it");
             assert_the_head_is_seen(&mut painted, &scene, &who);
             if !from_behind(&who) {
