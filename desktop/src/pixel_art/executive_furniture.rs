@@ -47,10 +47,10 @@ pub(super) fn executive_desk(style: OfficeStyle) -> Art {
     top.outline();
     desk.put(&top, false);
     plan_on_paper(&mut desk);
-    let place = on_screen(1, 17, DESK_HEIGHT);
+    let corner = on_screen(1, 17, DESK_HEIGHT);
     match style {
-        OfficeStyle::Startup => rubber_duck(&mut desk, place),
-        OfficeStyle::Corporate => swinging_balls(&mut desk, place),
+        OfficeStyle::Startup => rubber_duck(&mut desk, corner),
+        OfficeStyle::Corporate => swinging_balls(&mut desk, corner),
         OfficeStyle::GamerStudio => {
             let mut light = desk.another();
             turn.light_front(&plate, &mut light, |_, h| {
@@ -62,7 +62,7 @@ pub(super) fn executive_desk(style: OfficeStyle) -> Art {
             turn.light_front(&body, &mut light, |along, h| {
                 is_in_the_crown(along - 8, h - 2).then(|| Material::Glow.shade())
             });
-            game_pad(&mut desk, place);
+            game_pad(&mut desk, corner);
             return Art::with_glow(desk, light);
         }
     }
@@ -328,6 +328,9 @@ fn golf() -> Canvas {
 
 /// The controls of an arcade, won or bought.
 fn golden_stick() -> Art {
+    const BALL: [&str; 7] = [
+        "..yyy..", ".yyyyy.", "yyyyyyy", "yyyyyyy", "yyyyyyy", ".yyyyy.", "..yyy..",
+    ];
     let mut stick = canvas();
     add_box(&mut stick, &cuboid(-6..6, -6..6, 0..11), Material::Ebony);
     add_box(&mut stick, &cuboid(-5..5, -5..5, 11..15), GOLD);
@@ -336,9 +339,6 @@ fn golden_stick() -> Art {
     column.fill(x - 1, y - 9, 2, 9, GOLD.shade());
     column.outline();
     stick.put(&column, false);
-    const BALL: [&str; 7] = [
-        "..yyy..", ".yyyyy.", "yyyyyyy", "yyyyyyy", "yyyyyyy", ".yyyyy.", "..yyy..",
-    ];
     add_grid(&mut stick, &BALL, (x - 4, y - 15), |_| Some(GOLD.base()));
     stick.outline();
     let mut light = stick.another();

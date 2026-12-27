@@ -214,10 +214,8 @@ fn ink_of_the_back(look: &ChairLook, [side, from_bottom, from_top, rim]: [i32; 4
         Back::Tufted if from_bottom % 6 == 3 && side.rem_euclid(5) == 2 => fabric.line(),
         Back::Tufted if from_bottom % 6 == 4 && side.rem_euclid(5) == 2 => fabric.light(),
         Back::Tufted if from_top == 7 => fabric.deep(),
-        Back::Tufted => fabric.base(),
         Back::Shell if rim == 0 || from_top == 0 || from_bottom == 0 => look.frame.base(),
         Back::Shell if from_bottom == 4 && rim > 2 => fabric.shade(),
-        Back::Shell => fabric.base(),
         Back::Ribbed if rim == 0 || from_top == 0 => fabric.light(),
         Back::Ribbed if from_bottom % 5 == 2 => fabric.deep(),
         Back::Ribbed => fabric.shade(),
@@ -227,7 +225,7 @@ fn ink_of_the_back(look: &ChairLook, [side, from_bottom, from_top, rim]: [i32; 4
         Back::Racing if from_top < 5 => Material::Magenta.base(),
         Back::Racing if rim < 2 => Material::Foam.shade(),
         Back::Racing if side == -3 || side == 2 => fabric.shade(),
-        Back::Racing => fabric.base(),
+        Back::Tufted | Back::Shell | Back::Racing => fabric.base(),
     }
 }
 

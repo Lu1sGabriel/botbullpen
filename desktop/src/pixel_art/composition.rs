@@ -1575,10 +1575,11 @@ mod tests {
             for time in [NOON, NIGHT] {
                 for placed in office_pictures(&scene(&facts, time), style) {
                     let may_be_empty = match placed.picture {
-                        // Most things give no light.
-                        Picture::LightOf(_) => true,
-                        // Nothing of it is there from that side, or nobody has the legs there.
-                        Picture::Chair {
+                        // Most things give no light, and not every style has every carpet. Nothing of a chair is there
+                        // from that side, or nobody has the legs there.
+                        Picture::LightOf(_)
+                        | Picture::Carpet { .. }
+                        | Picture::Chair {
                             part: PartOfTheChair::Above,
                             ..
                         }
@@ -1590,8 +1591,6 @@ mod tests {
                             kind: ObjectKind::Lamp { .. },
                             ..
                         }) => style == OfficeStyle::GamerStudio,
-                        // Not every style has every carpet.
-                        Picture::Carpet { .. } => true,
                         _ => false,
                     };
                     // A tube of light has nothing else.

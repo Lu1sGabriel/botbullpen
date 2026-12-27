@@ -1,4 +1,5 @@
-//! A small picture of a style, for the user to choose one: a corner of a room, with somebody at work.
+//! A small picture of a style, for the user to choose one: the corner of an ordinary room, with somebody at work. The one of
+//! the orchestrator is special in every style, and would say less about the rest of the office.
 
 use botbullpen::orchestration::Role;
 use jiff::civil::time;
@@ -15,7 +16,7 @@ const WIDTH: u32 = 108;
 const HEIGHT: u32 = 92;
 /// Where the farthest tile is in it.
 const ORIGIN: (i32, i32) = (44, 58);
-const ROOM: RoomLook = RoomLook::Orchestrator;
+const ROOM: RoomLook = RoomLook::Implementer(0);
 
 /// At noon, whatever the hour is: the colors of the day tell more of a style. The anchor is the upper left corner.
 #[must_use]
@@ -58,7 +59,7 @@ fn pictures() -> Vec<(i32, i32, Picture)> {
         thing(0, 0, wall);
     }
     let object = |kind| Thing::Object { kind, look: 1 };
-    thing(0, 1, object(ObjectKind::TaskBoard));
+    thing(0, 0, object(ObjectKind::WallPiece(0)));
     pictures.push((0, 0, Picture::WallCorner));
     let floor = Picture::Floor {
         ground: Ground::Room,
@@ -87,7 +88,7 @@ fn pictures() -> Vec<(i32, i32, Picture)> {
     }
     let facing = Direction::NorthWest;
     let person = |part| Picture::Person {
-        role: Role::Orchestrator,
+        role: Role::Implementer(1),
         pose: Pose::Typing,
         facing,
         frame: 0,

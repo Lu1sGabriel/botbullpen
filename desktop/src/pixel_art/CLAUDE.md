@@ -6,7 +6,7 @@ imagens em memória (`PixelImage`, RGBA). Sem Bevy, sem arquivo e sem biblioteca
 
 ## O que faz
 `office_pictures(&Scene, OfficeStyle)` diz o que desenhar, e `Picture::paint(style)` faz cada imagem. Há três estilos
-(`office_style.rs`): startup (o padrão), corporativo e estúdio gamer. O estilo muda só o desenho.
+(`office_style.rs`): startup (o padrão), corporativo e gamer. O estilo muda só o desenho.
 - `palette.rs`: as únicas cores. O desenho diz o material e a luz (`Ink`), nunca a cor.
 - `canvas.rs`: onde se desenha: grades de letras, espelho, luz do alto à esquerda, contorno.
 - `isometric.rs`: caixas em 2:1. `a` vai para baixo à direita, `b` para baixo à esquerda, `h` para cima.

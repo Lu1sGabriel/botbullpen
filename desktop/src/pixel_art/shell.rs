@@ -234,9 +234,8 @@ fn wall_of_the_orchestrator(style: OfficeStyle, along: i32, h: i32) -> Ink {
             let wood = Material::Walnut;
             match (h, along % 5) {
                 (0..=1, _) => wood.line(),
-                (13, _) => wood.light(),
+                (13, _) | (..13, 0) => wood.light(),
                 (..13, 4) => wood.deep(),
-                (..13, 0) => wood.light(),
                 (..13, _) => wood.base(),
                 _ => Material::Plum.base(),
             }
