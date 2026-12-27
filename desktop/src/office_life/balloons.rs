@@ -17,6 +17,7 @@ use botbullpen::orchestration::Role;
 use super::activity::Activity;
 use super::facts::{OfficeFacts, Situation};
 use super::look::Pose;
+use super::ordinary_words::UserNames;
 use super::rhythm::{
     ANSWER_AFTER, FRAME, LEAST_TIME_OF_A_SENTENCE, LEAST_TIME_OF_AN_ACTION, LISTENS_AFTER,
     LONGEST_READING_TIME, LONGEST_WAIT_OF_WORDS, READING_TIME_OF_A_LETTER, REST_BEAT,
@@ -34,6 +35,8 @@ pub(super) struct Balloons {
     was_running: bool,
     /// Who told the words.
     team: Vec<(Role, AgentKind)>,
+    /// No balloon shows them.
+    user: UserNames,
 }
 
 #[derive(Debug, Default)]
@@ -144,7 +147,7 @@ impl Balloons {
             };
             let speaker = self.speakers.entry(*role).or_default();
             if is_live {
-                speaker.read(messages, *agent);
+                speaker.read(messages, *agent, &self.user);
             } else {
                 speaker.read = count_of(messages);
             }
@@ -243,7 +246,7 @@ fn count_of(messages: &MessageLog) -> usize {
 }
 
 impl Speaker {
-    fn read(&mut self, messages: &MessageLog, agent: AgentKind) {
+    fn read(&mut self, messages: &MessageLog, agent: AgentKind, user: &UserNames) {
         let count = count_of(messages);
         let new = count.saturating_sub(self.read);
         self.read = count;
@@ -253,10 +256,10 @@ impl Speaker {
                 // It may tell that the tool was refused, so what the agent wanted to do is not said anymore.
                 Entry::Program(_) => self.stops_doing(),
                 Entry::Tool { name, summary } => {
-                    self.new = Some(Arc::new(Words::doing(agent, name, summary)));
+                    self.new = Some(Arc::new(Words::doing(agent, name, summary, user)));
                 }
                 Entry::Agent(text) => {
-                    if let Some(words) = Words::said(text).map(Arc::new) {
+                    if let Some(words) = Words::said(text, user).map(Arc::new) {
                         self.last_said = Some(Arc::clone(&words));
                         self.new = Some(words);
                     }

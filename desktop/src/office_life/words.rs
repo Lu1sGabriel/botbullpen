@@ -7,14 +7,19 @@ use std::fmt;
 
 use botbullpen::agents::AgentKind;
 
-use super::code_in_a_text::{LEFT_OUT, LONGEST_ENDING, Line, LinesWithoutCode};
-use super::path_in_a_text::{after_the_last_bar, is_a_whole_path, last_name};
+use super::code_in_a_text::{LineStart, lines_without_code};
+use super::ordinary_words::{
+    UserNames, is_a_file, is_a_part_of_a_name, is_an_ending, is_only_marks, last_name,
+    ordinary_part, site_of,
+};
 use crate::clean_text::CleanText;
 use crate::texts;
 
 /// More than two short lines have, whatever the letters are. Who draws cuts the rest, because only there the width of a
 /// letter is known.
 const MOST_LETTERS: usize = 90;
+/// In the place of what is not surely ordinary. Without it, "Use `cargo test --all` para testar" would say something else.
+const LEFT_OUT: &str = "…";
 
 #[derive(Clone, PartialEq, Eq)]
 pub enum Words {
@@ -98,15 +103,21 @@ const PROGRAMS: [(&str, &[&str]); 24] = [
 
 impl Words {
     /// `None` when there is nothing to read in it.
-    pub(super) fn said(text: &CleanText) -> Option<Self> {
-        let short = text.shortened(beginning_of_the_text);
+    pub(super) fn said(text: &CleanText, user: &UserNames) -> Option<Self> {
+        let short = text.shortened(|text| beginning_of_the_text(text, user));
         (!short.as_str().is_empty()).then_some(Self::Said(short))
     }
 
     /// A tool that is not known has its own name, because nobody knows what it does.
-    pub(super) fn doing(agent: AgentKind, tool: &CleanText, summary: &CleanText) -> Self {
+    pub(super) fn doing(
+        agent: AgentKind,
+        tool: &CleanText,
+        summary: &CleanText,
+        user: &UserNames,
+    ) -> Self {
         let Some(known) = known_tool(agent, tool.as_str()) else {
-            let name = Some(tool.as_str()).filter(|name| is_the_name_of_a_tool(name));
+            let name = Some(tool.as_str())
+                .filter(|name| is_the_name_of_a_tool(name) && !user.are_in(name));
             let what = tool.shortened(|_| name.map_or_default(as_one_word));
             let action = if name.is_some() {
                 texts::USING
@@ -115,7 +126,10 @@ impl Words {
             };
             return Self::Doing { action, what };
         };
-        let part = known.summary.part_that_can_be_shown(summary.as_str());
+        let part = known
+            .summary
+            .part_that_can_be_shown(summary.as_str())
+            .filter(|part| !user.are_in(part));
         let action = if part.is_some() {
             known.action
         } else {
@@ -141,10 +155,12 @@ impl Summary {
         match self {
             // A title is a sentence.
             Self::PathOrTitle if summary.contains(char::is_whitespace) => None,
-            Self::Path | Self::PathOrTitle => name_of_the_file(summary).map(as_one_word),
+            Self::Path | Self::PathOrTitle => Some(last_name(summary))
+                .filter(|name| is_a_file(name))
+                .map(as_one_word),
             Self::Pattern => ending_of_the_files(summary).map(|ending| format!("*.{ending}")),
             Self::Command => known_command(summary),
-            Self::Address => host_of(summary).map(as_one_word),
+            Self::Address => site_of(summary).map(as_one_word),
             Self::FreeText => None,
         }
     }
@@ -189,38 +205,20 @@ fn known_tool(agent: AgentKind, name: &str) -> Option<KnownTool> {
     })
 }
 
-/// A longer text may be there when a server of tools gives the names.
+/// A server of tools gives the names, and it may put anything there.
 fn is_the_name_of_a_tool(name: &str) -> bool {
-    !name.is_empty()
-        && name
-            .chars()
-            .all(|letter| letter.is_alphanumeric() || "_-.:/".contains(letter))
-}
-
-/// The last part of a path. `None` when it has what the name of a file almost never has, and an address, a command or an
-/// input without a known form do.
-fn name_of_the_file(summary: &str) -> Option<&str> {
-    if summary.starts_with('{') || summary.contains("://") {
-        return None;
-    }
-    let name = if is_a_whole_path(summary) {
-        last_name(summary)?
-    } else {
-        after_the_last_bar(summary)
-    };
-    let is_a_name =
-        !name.is_empty() && !name.contains(|letter: char| "=?&;|<>\"'`$:%\n".contains(letter));
-    is_a_name.then_some(name)
+    let mut parts = name
+        .split(['_', '-', '.', ':', '/'])
+        .filter(|part| !part.is_empty())
+        .peekable();
+    parts.peek().is_some() && parts.all(is_a_part_of_a_name)
 }
 
 /// Of a search such as `**/*.rs`. The core may tell the folder after it, inside of parentheses.
 fn ending_of_the_files(summary: &str) -> Option<&str> {
     let pattern = summary.split_whitespace().next()?;
-    let name = pattern.rsplit(['/', '\\']).next()?;
-    let ending = name.strip_prefix("*.")?;
-    let is_an_ending = (1..=LONGEST_ENDING).contains(&ending.len())
-        && ending.bytes().all(|byte| byte.is_ascii_alphanumeric());
-    is_an_ending.then_some(ending)
+    let ending = last_name(pattern).strip_prefix("*.")?;
+    is_an_ending(ending).then_some(ending)
 }
 
 /// Only words of [`PROGRAMS`], whatever comes after them.
@@ -235,74 +233,58 @@ fn known_command(command: &str) -> Option<String> {
     })
 }
 
-/// The name of the computer in the first address, without the user, the password, the path and what comes after it.
-fn host_of(summary: &str) -> Option<&str> {
-    let address = summary.split_whitespace().find_map(|word| {
-        word.strip_prefix("https://")
-            .or_else(|| word.strip_prefix("http://"))
-    })?;
-    let place = address.split(['/', '?', '#']).next()?;
-    let host_and_port = place.rsplit('@').next()?;
-    let host = match host_and_port.rsplit_once(':') {
-        Some((host, port)) if port.bytes().all(|byte| byte.is_ascii_digit()) => host,
-        _ => host_and_port,
-    };
-    let is_a_host = (host == "localhost" || host.contains('.'))
-        && host
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || b".-".contains(&byte));
-    is_a_host.then_some(host)
-}
-
 fn as_one_word(text: &str) -> String {
     let mut short = FewWords::default();
-    if short.add(text) {
-        short.text
-    } else {
-        short.cut()
+    if !short.add(text) {
+        short.cut();
     }
+    short.text
 }
 
 /// The first sentence. A title of Markdown alone would tell little, so it only counts when there is nothing else.
-fn beginning_of_the_text(text: &str) -> String {
-    let without_titles = first_sentence(text, is_a_title);
+fn beginning_of_the_text(text: &str, user: &UserNames) -> String {
+    let lines = lines_without_code(text);
+    let without_titles = first_sentence(&lines, false, user);
     if without_titles.is_empty() {
-        first_sentence(text, |_| false)
+        first_sentence(&lines, true, user)
     } else {
         without_titles
     }
 }
 
 /// `#123` is not one, but the number of something.
-fn is_a_title(line: &str) -> bool {
-    let words = line.trim_start_matches('#');
-    words.len() < line.len() && (words.is_empty() || words.starts_with(' '))
+fn title_of(line: &str) -> Option<&str> {
+    let words = line.strip_prefix('#')?.trim_start_matches('#');
+    (words.is_empty() || words.starts_with(' ')).then_some(words)
 }
 
-fn first_sentence(text: &str, is_left_out: impl Fn(&str) -> bool) -> String {
+fn first_sentence(lines: &[Option<String>], has_titles: bool, user: &UserNames) -> String {
     let mut short = FewWords::default();
-    for line in LinesWithoutCode::of(text) {
-        // Two points introduce what comes after them.
+    for line in lines {
+        // Two points introduce what comes after them, and say nothing without it.
         let is_an_introduction = short.text.ends_with(':');
-        let goes_on = is_an_introduction || !short.can_be_read();
-        let line = match line {
-            Line::Text(line) => line,
-            Line::Block if goes_on => {
-                short = FewWords::default();
-                continue;
-            }
-            Line::Block => break,
-        };
-        let (line, is_an_item) = without_the_mark_of_a_list(line.trim());
-        if !goes_on && (line.is_empty() || is_an_item) {
+        let is_a_sentence = !is_an_introduction && short.can_be_read();
+        let line = line.as_deref().map(LineStart::of);
+        let begins_another = line
+            .as_ref()
+            .is_none_or(|line| line.text.is_empty() || line.is_an_item);
+        if begins_another && is_a_sentence {
             break;
         }
-        if is_left_out(line) || is_only_a_drawing(line) {
+        if line.is_none() || (begins_another && !is_an_introduction) {
+            short = FewWords::default();
+        }
+        let Some(LineStart { text, .. }) = line else {
+            continue;
+        };
+        let title = title_of(text);
+        if is_only_marks(text) || (title.is_some() && !has_titles) {
             continue;
         }
-        for word in line.split_whitespace() {
-            if !short.add(&with_the_place_of_the_code(&without_marks(word))) {
-                return short.cut();
+        for word in title.unwrap_or(text).split_whitespace() {
+            if !short.add_what_is_ordinary(word, user) {
+                short.cut();
+                return short.text_that_can_be_read();
             }
             if ends_a_sentence(word) {
                 if short.can_be_read() {
@@ -312,78 +294,12 @@ fn first_sentence(text: &str, is_left_out: impl Fn(&str) -> bool) -> String {
             }
         }
     }
-    if short.can_be_read() {
-        short.text
-    } else {
-        String::new()
-    }
-}
-
-/// Without it, "Use `cargo test --all` para testar" would say something else. It also ends a sentence without a point.
-fn with_the_place_of_the_code(word: &str) -> String {
-    word.replace(&format!("{LEFT_OUT}."), "…")
-        .replace(LEFT_OUT, "…")
-}
-
-/// A number stays, because it is also what the agent wrote.
-fn without_the_mark_of_a_list(line: &str) -> (&str, bool) {
-    for mark in ["- ", "* ", "+ ", "> "] {
-        if let Some(item) = line.strip_prefix(mark) {
-            return (item.trim_start(), true);
-        }
-    }
-    let first = line.split_whitespace().next().unwrap_or_default();
-    (line, is_the_number_of_an_item(first))
-}
-
-fn is_the_number_of_an_item(word: &str) -> bool {
-    word.strip_suffix(['.', ')']).is_some_and(|number| {
-        !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit())
-    })
-}
-
-/// The line between two parts of a text.
-fn is_only_a_drawing(line: &str) -> bool {
-    line.len() > 2 && line.bytes().all(|byte| b"-*_=".contains(&byte))
-}
-
-/// Without what Markdown puts around a word: two asterisks or more. Beside a bar, as in `**/*.rs`, or between two letters
-/// they are not a mark.
-fn without_marks(word: &str) -> String {
-    const MARK: &str = "**";
-    if word.bytes().all(|byte| byte == b'#') {
-        return String::new();
-    }
-    // Alone it is around nothing, as in "2 ** 8".
-    if word.bytes().all(|byte| byte == b'*') {
-        return word.to_owned();
-    }
-    let mut text = String::with_capacity(word.len());
-    let mut rest = word;
-    while let Some(start) = rest.find(MARK) {
-        text.push_str(&rest[..start]);
-        let after = rest[start..].trim_start_matches('*');
-        let sides = [text.chars().next_back(), after.chars().next()];
-        let is_in_a_path = sides
-            .iter()
-            .flatten()
-            .any(|side| ['/', '\\'].contains(side));
-        let is_between_letters = sides
-            .iter()
-            .all(|side| side.is_some_and(char::is_alphanumeric));
-        if is_in_a_path || is_between_letters {
-            text.push_str(&rest[start..rest.len() - after.len()]);
-        }
-        rest = after;
-    }
-    text.push_str(rest);
-    text
+    short.text_that_can_be_read()
 }
 
 fn ends_a_sentence(word: &str) -> bool {
-    word.trim_end_matches(['"', '\'', '”', '»', ')', '*', '_'])
+    word.trim_end_matches(['"', '\'', '”', '»', ')', ']', '>', '*', '_', '`'])
         .ends_with(['.', '!', '?', '…'])
-        && !is_the_number_of_an_item(word)
 }
 
 /// Whole words, as many as a balloon may need.
@@ -391,9 +307,24 @@ fn ends_a_sentence(word: &str) -> bool {
 struct FewWords {
     text: String,
     letters: usize,
+    ordinary: usize,
+    left_out: usize,
 }
 
 impl FewWords {
+    /// `false` when there is no space for it.
+    fn add_what_is_ordinary(&mut self, word: &str, user: &UserNames) -> bool {
+        if let Some(shown) = ordinary_part(word, user) {
+            self.ordinary += usize::from(!is_only_marks(word));
+            return self.add(&shown);
+        }
+        if self.text.ends_with(LEFT_OUT) {
+            return true;
+        }
+        self.left_out += 1;
+        self.add(LEFT_OUT)
+    }
+
     /// `false` when there is no space for it.
     fn add(&mut self, word: &str) -> bool {
         let space = usize::from(self.letters > 0);
@@ -416,22 +347,32 @@ impl FewWords {
         true
     }
 
-    /// Only the place of a code says nothing.
+    /// "Rodei …" says nothing.
     fn can_be_read(&self) -> bool {
-        !self.text.is_empty()
-            && (!self.text.contains('…') || self.text.contains(char::is_alphanumeric))
+        self.ordinary > self.left_out
     }
 
-    fn cut(mut self) -> String {
-        if !self.text.is_empty() && !self.text.ends_with('…') {
-            self.text.push('…');
+    fn text_that_can_be_read(self) -> String {
+        if self.can_be_read() {
+            self.text
+        } else {
+            String::new()
         }
-        self.text
+    }
+
+    fn cut(&mut self) {
+        if !self.text.ends_with(LEFT_OUT) {
+            self.text.push_str(LEFT_OUT);
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::env;
+    use std::ffi::OsString;
+    use std::path::Path;
+
     use super::*;
     use crate::clean_text::LONGEST_ENTRY_BYTES;
 
@@ -439,8 +380,16 @@ mod tests {
         CleanText::readable(text, LONGEST_ENTRY_BYTES)
     }
 
+    fn user(folder: &str) -> UserNames {
+        UserNames::of_folders([OsString::from(folder)])
+    }
+
     fn said(text: &str) -> String {
-        match Words::said(&clean(text)) {
+        said_with(&user("/home/luis"), text)
+    }
+
+    fn said_with(user: &UserNames, text: &str) -> String {
+        match Words::said(&clean(text), user) {
             Some(Words::Said(text)) => text.as_str().to_owned(),
             Some(Words::Doing { .. }) => panic!("it said it"),
             None => String::new(),
@@ -448,7 +397,11 @@ mod tests {
     }
 
     fn doing(agent: AgentKind, tool: &str, summary: &str) -> String {
-        match Words::doing(agent, &CleanText::name(tool), &clean(summary)) {
+        doing_with(&user("/home/luis"), agent, tool, summary)
+    }
+
+    fn doing_with(user: &UserNames, agent: AgentKind, tool: &str, summary: &str) -> String {
+        match Words::doing(agent, &CleanText::name(tool), &clean(summary), user) {
             Words::Doing { action, what } => format!("{action} {}", what.as_str()),
             Words::Said(_) => panic!("it is a tool"),
         }
@@ -611,8 +564,7 @@ mod tests {
             doing(Gemini, &format!("run TOKEN={SECRET}"), ""),
             "Usando uma ferramenta "
         );
-        // Known limits: a file or a site whose own name is the secret, and a secret that the agent writes in the middle
-        // of its sentence, without any mark of code.
+        // Known limit: a secret that is itself an ordinary word, in a normal sentence.
         for code in &commands {
             for text in [
                 format!("Rodei:\n```bash\n{code}\n```\nTudo passou."),
@@ -626,6 +578,7 @@ mod tests {
                 format!("Rodei:\n````md\n```\n{code}\n```\n{code}\n````"),
                 format!("Rodei:\n\n    {}", code.replace('\n', "\n    ")),
                 format!("Rodei `{code}` e passou."),
+                format!("Rodei {code} e passou."),
                 format!("Rodei `{code}"),
                 format!("Rodei ``{code}`` e passou."),
                 format!("**`{code}`**"),
@@ -652,65 +605,229 @@ mod tests {
         }
     }
 
-    /// A bar of a code would cut the name in the middle, and hide that something is there.
+    /// It could look like another file.
     #[test]
-    fn the_code_of_a_character_stays_in_the_name_of_a_file() {
+    fn a_file_with_the_code_of_a_character_has_no_name() {
         assert_eq!(
             doing(AgentKind::Claude, "Read", "C:\\site\\a\u{202e}sr.exe"),
-            "Lendo a\\u{202e}sr.exe"
+            "Lendo um arquivo "
         );
+    }
+
+    #[track_caller]
+    fn assert_said(cases: &[(&str, &str)]) {
+        for (text, expected) in cases {
+            assert_eq!(said(text), *expected, "{text}");
+        }
     }
 
     #[test]
     fn a_text_gives_its_first_sentence() {
-        for (text, expected) in [
+        assert_said(&[
             ("Vou ler o projeto. Depois planejo.", "Vou ler o projeto."),
             ("Pronto! Terminei.", "Pronto!"),
             ("Ele disse \"não.\" E saiu.", "Ele disse \"não.\""),
             ("Uma linha\nque continua. Outra.", "Uma linha que continua."),
             ("Um parágrafo\n\noutro", "Um parágrafo"),
             (
-                "O arquivo main.rs tem 2.5 KB de código",
-                "O arquivo main.rs tem 2.5 KB de código",
-            ),
-            (
                 "Plano:\n\n1. Escrever a tela.\n2. Testar.",
-                "Plano: 1. Escrever a tela.",
+                "Plano: Escrever a tela.",
             ),
             (
                 "# Plano\n\n- Corrigir o login\n- Testar",
                 "Corrigir o login",
             ),
             ("## **Só um título**", "Só um título"),
-            ("Mudei **só** o `app.css`.", "Mudei só o app.css."),
-            ("Veja `**/*.rs` e nada mais", "Veja **/*.rs e nada mais"),
-            (
-                "Mudei src/**/*.rs e src/**, só",
-                "Mudei src/**/*.rs e src/**, só",
-            ),
             (
                 "**Pronto**, (**já**) **\"foi\"** ok",
                 "Pronto, (já) \"foi\" ok",
             ),
-            ("São 2**3 casos", "São 2**3 casos"),
-            ("2 ** 8 dá 256.", "2 ** 8 dá 256."),
-            ("#123 está corrigido", "#123 está corrigido"),
-            ("Corrigi o #123.", "Corrigi o #123."),
-            ("Um # sozinho", "Um sozinho"),
-            ("***Pronto***, ***já*** foi", "Pronto, já foi"),
             ("***Feito.*** Depois testo.", "Feito."),
+            ("---\nPronto.", "Pronto."),
             (" \n\t\n", ""),
             ("```", ""),
+            ("---", ""),
+            ("", ""),
+        ]);
+    }
+
+    /// The first ones showed a secret, a command or the name of the user in a version of before.
+    const SHOWN: &[(&str, &str)] = &[
+        (
+            r"Editei `C:\Users\Luis\.ssh\config` agora.",
+            "Editei … agora.",
+        ),
+        ("Veja </home/joao/projeto/app.rs>.", "Veja <app.rs>."),
+        ("A pasta é [aqui](</home/joao>).", "A pasta é …"),
+        (r"\\nas\dados\Users\Luis", ""),
+        (r"A pasta é \\nas\dados\Users\Luis", "A pasta é …"),
+        ("/cygdrive/c/Users/Luis", ""),
+        ("A pasta é /cygdrive/c/Users/Luis", "A pasta é …"),
+        (r"...\.claude\projects\C--Users-Luis-Codes", ""),
+        (
+            r"Li tudo em ...\.claude\projects\C--Users-Luis-Codes",
+            "Li tudo em …",
+        ),
+        (">\texport TOKEN=abc123", ""),
+        ("-\texport TOKEN=abc123", ""),
+        ("## Comando\n    export TOKEN=abc123", "Comando"),
+        ("https://site.com/x?token=abc", "site.com"),
+        ("postgres://u:senha@db/x", ""),
+        ("Use ``` para abrir.\n```\nTOKEN=abc\n```", ""),
+        // Now they appear almost whole.
+        (
+            "Li /home/joao/projeto/app.rs e vi que a entrada/saída está certa.",
+            "Li app.rs e vi que a entrada/saída está certa.",
+        ),
+        (
+            "Corrigi /tmp/a.rs e os testes passaram (3/4).",
+            "Corrigi a.rs e os testes passaram (3/4).",
+        ),
+        (
+            "A rota /api/users/list agora responde certo.",
+            "A rota … agora responde certo.",
+        ),
+        ("2 ** 8 dá 256.", "2 ** 8 dá 256."),
+        // As agents write.
+        (
+            "I'll start by reading the project structure.",
+            "I'll start by reading the project structure.",
+        ),
+        (
+            "✅ **Tudo pronto!** Os 12 testes passam.",
+            "✅ Tudo pronto!",
+        ),
+        (
+            "⚠\u{fe0f} Atenção: a função não trata acentuação.",
+            "⚠\u{fe0f} Atenção: a função não trata acentuação.",
+        ),
+        (
+            "Mudei **só** o `app.css`, e não o resto.",
+            "Mudei só o app.css, e não o resto.",
+        ),
+        (
+            "O erro está em `parse_version()` (linha 42), que devolve `None`.",
+            "O erro está em parse_version() (linha 42), que devolve None.",
+        ),
+        (
+            "A tela usa `OfficeFacts` — não o estado inteiro.",
+            "A tela usa OfficeFacts — não o estado inteiro.",
+        ),
+        (
+            "The parser is done—now I'll wire it up.",
+            "The parser is done—now I'll wire it up.",
+        ),
+        (
+            "Let me check `src/login.rs:42` first.",
+            "Let me check login.rs first.",
+        ),
+        (
+            "All 1,234 tests pass (100%), no warnings!",
+            "All 1,234 tests pass (100%), no warnings!",
+        ),
+        (
+            "> **Nota:** o arquivo `.env` não foi lido.",
+            "Nota: o arquivo .env não foi lido.",
+        ),
+        (
+            "O caminho “C:\\projeto\\main.rs” existe às 10:30.",
+            "O caminho “main.rs” existe às 10:30.",
+        ),
+        (
+            "Fiz 3/4 do trabalho; falta a tela de entrada/saída.",
+            "Fiz 3/4 do trabalho; falta a tela de entrada/saída.",
+        ),
+        (
+            "Corrigi o #123, um passo-a-passo que faltava.",
+            "Corrigi o #123, um passo-a-passo que faltava.",
+        ),
+        ("¿Está bien? «Sí», dijo él.", "¿Está bien?"),
+        (
+            "O build ficou 3,5 vezes mais rápido 🎉",
+            "O build ficou 3,5 vezes mais rápido 🎉",
+        ),
+        (
+            "I've updated the README.md and Cargo.toml files.",
+            "I've updated the README.md and Cargo.toml files.",
+        ),
+        (
+            "Use JavaScript ou TypeScript, não importa.",
+            "Use JavaScript ou TypeScript, não importa.",
+        ),
+        (
+            "Veja https://docs.rs/egui/latest antes de mudar.",
+            "Veja docs.rs antes de mudar.",
+        ),
+        (
+            "Não há copo d'água na tela de 27/12/2026.",
+            "Não há copo d'água na tela de 27/12/2026.",
+        ),
+        (
+            "Agora entendi: o cache nunca é limpo...",
+            "Agora entendi: o cache nunca é limpo...",
+        ),
+    ];
+
+    #[test]
+    fn only_ordinary_words_are_shown() {
+        assert_said(SHOWN);
+    }
+
+    #[test]
+    fn what_is_not_surely_ordinary_is_not_shown() {
+        for hidden in [
+            "TOKEN=abc123",
+            "$TOKEN",
+            "%USERPROFILE%",
+            "--flag",
+            "-p",
+            "a@b.com",
+            "sk-12ab34cd",
+            "hunter2",
+            "4111111111111111",
+            "192.168.0.10",
+            "123.456.789-01",
+            "wJalrXUtnFEMIbPxRfiCYzEXAMPLE",
+            "aBcDeFgHiJ",
+            "abcd-efgh-ijkl-mnop",
+            "eyJhbGci.eyJzdWIi.c2ln",
+            "parse_version",
+            "`chave_abcdefghijklmnopqrstuvwxyz`",
+            "`api_key_12ab`",
+            "X=ab/cd.rs",
+            "~/.ssh/config",
+            "src/",
+            "a|b",
+            "f(x)=y",
+            "http://eu:senha@db/x",
+            "ftp://site.com/x",
+            "https://f81d4fae7dec.site.com",
+            "`docker login senha`",
+            "``docker login senha``",
+            "[o_plano](/home/joao/x)",
+            "&&&&",
+            "senha;;;;",
         ] {
-            assert_eq!(said(text), expected, "{text}");
+            assert_eq!(
+                said(&format!("Antes {hidden} e depois")),
+                "Antes … e depois",
+                "{hidden}"
+            );
         }
+        assert_said(&[
+            ("Vi A=1 B=2 `c d` e saí", "Vi … e saí"),
+            // The next sentence has its turn when little of one can be read.
+            ("Rodei `cargo test`. Passou.", "Passou."),
+            ("Rodei `ls -la`", ""),
+            ("Com A=1 e B=2 e C=3, x9.\n\nTudo certo.", "Tudo certo."),
+            ("- Rodei `ls -la`\n- Tudo certo", "Tudo certo"),
+        ]);
     }
 
     /// What introduces a block says nothing without it, so the next sentence of normal text comes.
     #[test]
     fn a_block_of_code_is_not_a_sentence() {
-        for (text, expected) in [
-            ("---\n```rust\nfn main() {}\n```", ""),
+        assert_said(&[
             ("Rodei:\n```sh\ncargo test\n```", ""),
             ("Rodei:\n```sh\ncargo test", ""),
             (
@@ -719,222 +836,177 @@ mod tests {
             ),
             ("Rodei:\n\n~~~\nls\n~~~\n\nTudo passou.", "Tudo passou."),
             ("Vou mudar isto\n```\na\n```\ne aquilo.", "Vou mudar isto"),
-            ("Mudei a tela.\n```\na\n```", "Mudei a tela."),
             ("- ```sh\n  ls\n  ```\n- Tudo passou.", "Tudo passou."),
-            ("Rodei:\n\n    ls -la\n\nTudo passou.", "Tudo passou."),
+            ("Rodei:\n\n    docker login\n\nTudo passou.", "Tudo passou."),
             ("Uma linha\n    que continua.", "Uma linha"),
             ("# Plano\n```\na\n```", "Plano"),
+            (
+                "> Rodei:\n>\n>     docker login\n>\n> Tudo passou.",
+                "Tudo passou.",
+            ),
+            (
+                "Instale:\n```sh\nnpm install\n```\nRode:\n```sh\nnpm start\n```\nPronto.",
+                "Pronto.",
+            ),
             // Which one is the end is in doubt, so nothing after the beginning comes.
             ("````\n```\na\n```\nb.\n````\nFim.", ""),
             ("Mudei. Veja:\n```\n```sh\na\n```\nb.\n```", "Mudei."),
             ("Rodei:\n```\na\n```\nb.\n```\nc\n```", ""),
-            ("Use ``` assim.\n\nPronto.\n```\na\n```\nb.", "Use …"),
-            ("## Comando\n    export TOKEN=abc123", "Comando"),
-            ("> Rodei:\n>\n>     export X=abc", ""),
+            ("Na tela, use ``` assim.\n\nPronto.", "Na tela, use …"),
+            ("Rodei:\n<pre>docker login</pre>", ""),
             (
-                "> Rodei:\n>\n>     export X=abc\n>\n> Tudo passou.",
-                "Tudo passou.",
+                "Agora rodei <code>docker login</code> aqui.",
+                "Agora rodei …",
             ),
-            ("- Rodei:\n\n\texport X=abc", ""),
-            ("Rodei:\n<pre>export X=abc</pre>", "Rodei: …"),
-        ] {
-            assert_eq!(said(text), expected, "{text}");
-        }
+            (
+                "Agora rodei `docker login` e ```docker login```.",
+                "Agora rodei … e …",
+            ),
+            ("Rodei assim: `docker\nlogin` e passou.", "Rodei assim: …"),
+            ("Uma vez ` solta e `docker login` aqui.", "Uma vez …"),
+            ("Agora vi ` e ` docker login ` aqui `.", "Agora vi …"),
+            ("Agora rodei ``docker `login senha` x``", "Agora rodei …"),
+        ]);
     }
 
-    /// A name says what the sentence is about. Of the rest only the place stays, because without it the sentence could
-    /// say something else.
+    /// Of a tool too, and only as a whole word.
     #[test]
-    fn a_piece_of_code_in_a_sentence_only_stays_when_it_is_a_name() {
-        for (text, expected) in [
-            ("Mudei `src/login.rs`.", "Mudei src/login.rs."),
-            ("Abri `C:\\site\\login.rs`", "Abri login.rs"),
+    fn the_name_of_the_user_is_never_shown() {
+        use AgentKind::{Claude, Gemini};
+        for (folder, text, expected) in [
+            ("/home/luis", "Oi, Luis, está pronto.", "Oi, … está pronto."),
+            ("/home/luis", "A tela é do LUIS's PC.", "A tela é do … PC."),
+            ("/home/luis", "Li src/luis e saí.", "Li … e saí."),
+            ("/home/luis", "Li luis.md e saí.", "Li … e saí."),
+            ("/home/luis", "Li `luis_app` e saí.", "Li … e saí."),
+            ("/home/luis", "Vi https://luis.dev/a e saí.", "Vi … e saí."),
+            ("/home/ana/", "Ana comeu uma banana.", "… comeu uma banana."),
             (
-                "O `2026-12-27-plano.md` está pronto.",
-                "O 2026-12-27-plano.md está pronto.",
+                "/home/Maria de Souza",
+                "A tela de Maria e a de Souza.",
+                "A tela de … e a de …",
             ),
-            (
-                "Chamei `Office::update()` aqui.",
-                "Chamei Office::update() aqui.",
-            ),
-            ("Troquei `Vec<u8>` por `Vec2`.", "Troquei Vec<u8> por Vec2."),
-            ("O **`.gitignore`** falta", "O .gitignore falta"),
-            ("Use `cargo test --all` para testar.", "Use … para testar."),
-            ("Rodei `cargo test`. Passou.", "Rodei …"),
-            ("Rodei (`ls -la`), e passou", "Rodei (…), e passou"),
-            ("Abri `https://site.com/a` ontem", "Abri … ontem"),
-            ("Abri `site.com/a` ontem", "Abri … ontem"),
-            ("Pus `PORTA=80` lá", "Pus … lá"),
-            ("A chave é `abcDEF123456`", "A chave é …"),
-            ("Rodei `ls\n-la` e passou.", "Rodei …"),
-            ("Uma ` solta e `export X=abc` aqui.", "Uma …"),
-            ("Uma ` e outra ` e `export X=abc`", "Uma …"),
-            ("Rodei `ls -la", "Rodei …"),
-            ("`ls -la`. Tudo passou.", "Tudo passou."),
-            ("`ls -la`", ""),
+            // A name that is an ordinary word is hidden everywhere, and the sentence goes on.
+            ("/home/casa", "A casa está pronta.", "A … está pronta."),
+            ("/home/Li", "Eu li o plano.", "Eu … o plano."),
+            ("/home/joão", "Oi, João, está pronto.", "Oi, … está pronto."),
+            ("/", "A casa está pronta.", "A casa está pronta."),
+            ("", "A casa está pronta.", "A casa está pronta."),
         ] {
-            assert_eq!(said(text), expected, "{text}");
+            assert_eq!(said_with(&user(folder), text), expected, "{folder} {text}");
         }
-    }
-
-    /// The folders have the name of the user. Where a path with spaces ends is only known inside of quotation marks.
-    #[test]
-    fn a_whole_path_only_shows_its_last_name() {
-        for (text, expected) in [
+        for (agent, tool, summary, expected) in [
+            (Claude, "Read", "C:/Users/Luis", "Lendo um arquivo "),
+            (Claude, "Read", "C:/a/notas-luis.md", "Lendo um arquivo "),
             (
-                r"Editei `C:\Users\Luis\.ssh\config` agora.",
-                "Editei config agora.",
+                Gemini,
+                "fetch",
+                "https://luis.dev/a",
+                "Buscando uma página ",
             ),
-            ("Veja `/home/joao/projeto/app.rs`.", "Veja app.rs."),
-            (
-                r"Editei C:\Users\Luis\.ssh\config agora.",
-                "Editei config agora.",
-            ),
-            ("Veja /home/joao/projeto/app.rs.", "Veja app.rs."),
-            ("Li ~/.ssh/config e `~/.ssh/known`", "Li config e known"),
-            (r"Li \\server\share\joao\nota.txt hoje", "Li nota.txt hoje"),
-            (
-                r"Li `\\server\share\joao\nota.txt` hoje",
-                "Li nota.txt hoje",
-            ),
-            ("Li file:///C:/Users/Luis/nota.txt hoje", "Li nota.txt hoje"),
-            ("Li `file:///home/joao/nota.txt` hoje", "Li nota.txt hoje"),
-            (
-                r#"Li "C:\Users\Luis Goes\Meus Textos\nota.txt" hoje"#,
-                "Li \"nota.txt\" hoje",
-            ),
-            (r"Li `C:\Users\Luis Goes\nota.txt` hoje", "Li … hoje"),
-            (r"Li C:\Users\Luis Goes\Meus Textos\nota.txt hoje", "Li …"),
-            ("Li /home/dados/Luis Goes/nota.txt hoje", "Li …"),
-            (r"A pasta é C:\Users\Luis.", "A pasta é …"),
-            (r"PS C:\Users\Luis> $env:X = 1", "PS …"),
-            (r"A pasta é C:\Users\Luis Goes agora", "A pasta é …"),
-            ("A pasta é `/home/joao/` agora", "A pasta é … agora"),
-            (
-                r"Movi C:\Users\Luis\a.txt para D:\b\c.txt.",
-                "Movi a.txt para c.txt.",
-            ),
-            (
-                r"Li /c/Users/Luis/a.txt e C:\Users\LUIS~1\b.txt",
-                "Li a.txt e b.txt",
-            ),
-            ("Li ../../home/joao/a.txt", "Li a.txt"),
-            (
-                "Veja [app.rs](/home/joao/app.rs:12) agora",
-                "Veja [app.rs](app.rs:12) agora",
-            ),
-            ("**/home/joao/app.rs** mudou", "app.rs mudou"),
-            ("Li /srv/a.txt?token=abc hoje", "Li … hoje"),
-            (
-                "Mudei src/login.rs e/ou web/app.css",
-                "Mudei src/login.rs e/ou web/app.css",
-            ),
-            ("Use /help em 24/12 às 10:30", "Use /help em 24/12 às 10:30"),
-            (
-                "Veja https://docs.rs/egui/latest",
-                "Veja https://docs.rs/egui/latest",
-            ),
+            (Claude, "mcp__luis__run", "", "Usando uma ferramenta "),
         ] {
-            assert_eq!(said(text), expected, "{text}");
+            assert_eq!(doing(agent, tool, summary), expected);
         }
         assert_eq!(
-            doing(AgentKind::Gemini, "read", r"C:\Users\Luis"),
-            "Lendo um arquivo "
+            doing_with(&user("/home/test"), Claude, "Bash", "cargo test"),
+            "Rodando um comando "
         );
+        assert!(!format!("{:?}", user("/home/luis")).contains("luis"));
     }
 
-    /// As they really write, to see that what is harmless goes on appearing.
     #[test]
-    fn texts_as_agents_write_them() {
-        for (text, expected) in [
-            (
-                "I'll start by reading the project structure.",
-                "I'll start by reading the project structure.",
-            ),
-            (
-                "Perfeito! Agora vou rodar os testes:\n\n```bash\ncargo test --workspace\n```",
-                "Perfeito!",
-            ),
-            (
-                "Agora vou rodar os testes:\n\n```bash\nexport KEY=abc\n```\n\nTodos passaram.",
-                "Todos passaram.",
-            ),
-            (
-                "## Resumo\n\n- **Login**: `src/login.rs` agora usa `Argon2`.\n- Testes: ok",
-                "Login: src/login.rs agora usa Argon2.",
-            ),
-            (
-                "✅ **Tudo pronto!** Os 12 testes passam.",
-                "✅ Tudo pronto!",
-            ),
-            (
-                "1. Criei `C:\\Users\\Luis\\site\\app.css`\n2. Testei",
-                "1. Criei app.css",
-            ),
-            (
-                "O erro está em `parse()` (linha 42), que devolve `None`.",
-                "O erro está em parse() (linha 42), que devolve None.",
-            ),
-            (
-                "Rodei `curl -H \"Authorization: Bearer abc\" https://site.com` e deu 200.",
-                "Rodei … e deu 200.",
-            ),
-            (
-                "Defina a variável:\n\n    $env:API_KEY = \"abc\"\n\nDepois abra o programa.",
-                "Depois abra o programa.",
-            ),
-            (
-                "1. Instale:\n   ```sh\n   npm install\n   ```\n2. Rode:\n   ```sh\n   npm start\n   ```",
-                "",
-            ),
-            (
-                "Aqui está o arquivo:\n```toml\n[a]\nkey = \"abc\"\n```\nE o outro:\n```toml\nb = 1\n```",
-                "",
-            ),
-            (
-                "```diff\n- senha = \"abc\"\n+ senha = env()\n```\nTroquei a senha fixa.",
-                "Troquei a senha fixa.",
-            ),
-            (
-                "> **Nota:** o arquivo `.env` não foi lido.",
-                "Nota: o arquivo .env não foi lido.",
-            ),
-            (
-                "| Arquivo | Estado |\n|---|---|\n| app.rs | ok |",
-                "| Arquivo | Estado | |---|---| | app.rs | ok |",
-            ),
-            (
-                "Salvei em /tmp/claude/relatorio.md, com 3 tabelas.",
-                "Salvei em relatorio.md, com 3 tabelas.",
-            ),
-            (
-                "Working directory: /home/joao/projeto\n\nLet me check.",
-                "Working directory: projeto",
-            ),
-            (
-                "error: could not find `Cargo.toml` in `/home/joao/x` or any parent directory",
-                "error: could not find Cargo.toml in x or any parent directory",
-            ),
-            ("Rodei ```cargo test``` e passou.", "Rodei …"),
-            (
-                "Use `git log -p | grep 'abc'`; depois, `git status`.",
-                "Use …; depois, …",
-            ),
-            (
-                "O caminho \"C:\\Program Files\\Git\\bin\\bash.exe\" existe.",
-                "O caminho \"bash.exe\" existe.",
-            ),
-            (
-                "Fiz 3/4 do trabalho; falta a tela de entrada/saída.",
-                "Fiz 3/4 do trabalho; falta a tela de entrada/saída.",
-            ),
-            (
-                "<details>\n<summary>Comandos</summary>\n\n<code>export X=abc</code>",
-                "<details> <summary>Comandos</summary>",
-            ),
-        ] {
-            assert_eq!(said(text), expected, "{text}");
+    fn the_name_of_the_user_comes_from_the_system() {
+        let folders = ["USERPROFILE", "HOME"].into_iter().filter_map(env::var_os);
+        for folder in folders {
+            let Some(name) = Path::new(&folder).file_name() else {
+                continue;
+            };
+            let is_hidden = UserNames::default().are_in(&name.to_string_lossy());
+            assert!(is_hidden, "the name is not told here on purpose");
         }
+    }
+
+    /// Always the same numbers, so that a failure happens again.
+    struct Dice(u64);
+
+    impl Dice {
+        fn throw(&mut self, sides: usize) -> usize {
+            // The generator of Knuth. Its high bits are the good ones.
+            self.0 = self
+                .0
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            usize::try_from(self.0 >> 33).unwrap() % sides
+        }
+
+        fn one_of<'a>(&mut self, options: &[&'a str]) -> &'a str {
+            options[self.throw(options.len())]
+        }
+    }
+
+    #[test]
+    fn a_secret_and_the_user_never_appear_wherever_they_are() {
+        const WORDS: [&str; 12] = [
+            "a", "tela", "Rodei", "está", "pronta.", "cargo", "test", "Veja:", "12", "✅",
+            "export", "e/ou",
+        ];
+        const MARKS: [&str; 44] = [
+            "", "", "", "`", "``", "```", "~~~", "*", "**", "_", "\"", "'", "“", "”", "(", ")",
+            "[", "](", "<", ">", "</", "/", "\\", "//", "://", "https://", "www.", ":", "@", "=",
+            "-", "--", ".", ".rs", ".md", "$", "%", "#", "&", "|", "…", "é", "<pre>", "\u{202e}",
+        ];
+        const SPACES: [&str; 12] = [
+            " ", " ", " ", "\n", "\n\n", "\t", "    ", "\n- ", "\n> ", "\n    ", "\n```\n", "\n1. ",
+        ];
+        const SECRETS: [&str; 6] = [
+            "sk-Inventado123456",
+            "hunter2hunter2",
+            "aB3dE5fG7hJ9kL1m",
+            "f81d4fae7dec11d0",
+            "9876543210",
+            "wJalrXUtnFEMIbPxRfiCYzEXAMPLE",
+        ];
+        const NAMES: [&str; 5] = [
+            "Joana",
+            "joana",
+            r"C:\Users\Joana\site",
+            "C--Users-Joana-site",
+            "/home/joana",
+        ];
+        let user = user("/home/joana");
+        let mut dice = Dice(20_261_227);
+        let mut shown_texts = 0;
+        for _ in 0..50_000 {
+            let secret = dice.one_of(&SECRETS);
+            let name = dice.one_of(&NAMES);
+            let mut text = String::new();
+            for _ in 0..=dice.throw(8) {
+                let what = match dice.throw(4) {
+                    0 => secret,
+                    1 => name,
+                    _ => dice.one_of(&WORDS),
+                };
+                let (mut before, mut after) = (dice.one_of(&MARKS), dice.one_of(&MARKS));
+                // A letter beside the name would make another word of it.
+                if what == name && before.ends_with(char::is_alphanumeric) {
+                    before = "";
+                }
+                if what == name && after.starts_with(char::is_alphanumeric) {
+                    after = "";
+                }
+                text.extend([before, what, after, dice.one_of(&SPACES)]);
+            }
+            let tool = dice.one_of(&["Read", "Bash", "Glob", "Grep", "WebFetch", "fetch", "read"]);
+            let agent = [AgentKind::Claude, AgentKind::Gemini][dice.throw(2)];
+            let said = said_with(&user, &text);
+            shown_texts += usize::from(!said.is_empty());
+            for shown in [said, doing_with(&user, agent, tool, &text)] {
+                let is_safe = !shown.contains(secret) && !shown.to_lowercase().contains("joana");
+                assert!(is_safe, "{text:?}: {shown:?}");
+            }
+        }
+        assert!(shown_texts > 5_000, "{shown_texts}");
     }
 
     #[test]
@@ -943,26 +1015,33 @@ mod tests {
         assert!(text.ends_with("palavra…"), "{text}");
         assert!(text.chars().count() <= MOST_LETTERS + 1);
 
-        let one_word = said(&"á".repeat(20_000));
-        assert_eq!(one_word.chars().count(), MOST_LETTERS + 1);
-        assert!(one_word.ends_with('…'));
+        assert_eq!(said(&"á".repeat(20_000)), "");
+        let file = format!("{}.md", "ação-".repeat(50) + "fim");
+        let name = doing(AgentKind::Claude, "Read", &file);
+        assert_eq!(name.chars().count(), "Lendo ".len() + MOST_LETTERS + 1);
+        assert!(name.ends_with('…'));
     }
 
-    /// The same rule of the panel: what could deceive appears as its code, and never takes effect.
+    /// What could deceive is a code in the clean text, and a code is not an ordinary word.
     #[test]
-    fn strange_characters_are_the_ones_of_the_clean_text() {
+    fn a_strange_character_is_never_shown() {
         let text = said("a\u{202e}b\u{7}c\rd \u{5e9}\u{5dc}");
-        assert_eq!(text, "a\\u{202e}b\\u{7}c\\u{d}d \u{5e9}\u{5dc}");
+        assert_eq!(text, "");
+        assert_eq!(
+            said("\u{5e9}\u{5dc} a\u{202e}b \u{5d5}"),
+            "\u{5e9}\u{5dc} … \u{5d5}"
+        );
     }
 
     #[test]
     fn what_an_agent_told_is_never_printed() {
         let words = [
-            Words::said(&clean("segredo")).unwrap(),
+            Words::said(&clean("segredo"), &user("")).unwrap(),
             Words::doing(
                 AgentKind::Claude,
                 &CleanText::name("Read"),
-                &clean("segredo"),
+                &clean("segredo.md"),
+                &user(""),
             ),
         ];
         assert!(!format!("{words:?}").contains("segredo"));

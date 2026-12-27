@@ -15,8 +15,8 @@ resposta (`Scene`) diz tudo o que desenhar, em casas da grade, e quando o próxi
 - `balloons.rs`: quem tem balão agora, qual e por quanto tempo: palavras, conversa na entrega da folha e o assunto
   de quem espera. `OfficeLife::listen(&office)` lê as mensagens novas, antes de cada `update`.
 - `words.rs`: as palavras de um balão, tiradas de uma mensagem: "Lendo login.rs", ou a primeira frase do agente.
-- `code_in_a_text.rs`: tira o código do que o agente escreveu, antes de `words.rs` escolher a frase.
-- `path_in_a_text.rs`: de um caminho completo deixa só o último nome: as pastas têm o nome do usuário.
+- `code_in_a_text.rs`: tira as linhas e os trechos de código do que o agente escreveu, antes de `words.rs` escolher a frase.
+- `ordinary_words.rs`: quais palavras podem aparecer em um balão, e o nome do usuário, que nunca aparece (`UserNames`).
 - `scene.rs`: o que é entregue a quem desenha.
 - `sky.rs`: o céu, só a partir da hora do dia.
 - `rhythm.rs`: todas as velocidades, durações e horas, como constantes.
@@ -48,9 +48,17 @@ Para testar sem janela o que o usuário vê se mexer, e para a cena nunca contar
 - Quem olha a tela lê um balão, e um comando pode ter uma senha. Da parte livre de uma ferramenta só aparece o que tem forma
   conhecida: o nome do arquivo, `*.rs` de uma busca de arquivos, o programa e a segunda palavra que estão em `PROGRAMS`, e o
   site de um endereço. O resto vira palavras do programa: "Rodando um comando". O painel continua mostrando tudo.
-- Bloco de código nunca vai para o balão, nem a frase que só o apresenta ("Rodei:"), nem linha que começa com quatro espaços ou
-  tabulação. Entre crases, um nome (arquivo, função, tipo) fica; o resto vira "…". O balão não entende Markdown inteiro, nem
-  precisa: na dúvida, o texto acaba antes da primeira marca. Perder uma frase é melhor que mostrar um comando.
+- Da fala de um agente só aparece a palavra que com certeza é comum; qualquer outra vira "…". Nunca faça o contrário, uma lista
+  do que é perigoso: ela não tem fim, e duas correções falharam assim. Comum é: palavra só de letras (com hífen ou apóstrofo),
+  número curto, `entrada/saída`, nome de arquivo com final conhecido (`ENDINGS`) e, entre crases, nome com `_`. De um caminho
+  fica só o arquivo, e de um endereço, só o site. Forma nova só entra se um segredo não puder ter a mesma forma.
+- Um comando pode ter só palavras comuns, então as marcas de código também contam: bloco, linha que começa com quatro espaços ou
+  tabulação e trecho entre crases com espaço nunca aparecem. Na dúvida, o texto acaba antes da primeira marca.
+- Frase com tantos "…" quanto palavras não diz nada: vale a próxima. Sem outra, não há balão de palavras.
+- O nome da pasta do usuário (`USERPROFILE` e `HOME`, lidos uma vez) nunca aparece, nem no balão de uma ferramenta. Vale como
+  palavra inteira ou parte de uma com hífen. Se ele é uma palavra comum, ela some de todos os balões.
+- Limites: segredo que é uma palavra comum em uma frase normal; comando de palavras comuns sem marca de código; nome do usuário
+  colado em outra palavra (`LuisApp`) ou com outro acento.
 - Ferramenta nova no núcleo entra em `known_tool`. A que falta lá aparece com o próprio nome.
 - Mudou a equipe, os balões esquecem as palavras: os papéis trocam de número, e ninguém diz o que outro agente disse.
 - Com menos movimento, o desenho que é só enfeite não aparece. `!`, `x` e sono ficam.

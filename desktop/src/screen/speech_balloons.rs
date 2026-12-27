@@ -533,6 +533,11 @@ mod tests {
         Rect::from_min_size(top - vec2(size.x / 2.0, 0.0), size)
     }
 
+    /// No longer one gets to a balloon.
+    fn longest_word(letter: &str) -> String {
+        [letter.repeat(20), letter.repeat(20), letter.repeat(20)].join("-")
+    }
+
     struct Places {
         balloons: Vec<(Role, Rect)>,
         drawn: Vec<Rect>,
@@ -616,7 +621,7 @@ mod tests {
         let mut texts: Vec<String> = [1, 9, 15, 18, 21, 23, 75]
             .map(|letters| LONG.chars().take(letters).collect())
             .into();
-        texts.extend(["W".repeat(9), "W".repeat(60), "i".repeat(24)]);
+        texts.extend(["W".repeat(9), longest_word("W"), "i".repeat(20)]);
         for scale in [1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 3.0] {
             for zoom in [0.2, 0.5, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4, 2.4] {
                 for space in SPACES {
@@ -677,10 +682,10 @@ mod tests {
         for text in [
             LONG,
             &"palavra ".repeat(3_000),
-            &"á".repeat(50_000),
+            &longest_word("á"),
             "\u{5e9}\u{5dc}\u{5d5}\u{5dd} \u{5e2}\u{5d5}\u{5dc}\u{5dd} \u{202e}abc",
             "Pronto \u{1f9d1}\u{200d}\u{1f4bb} 漢字 \u{7}\u{1b}[31m fim",
-            "a\tb\rc\u{2028}d",
+            "a\tb e c\rd\u{2028}e",
         ] {
             let mut office = SpeakingOffice::new(1, 1, SPACES[0], 1.4);
             office.everybody_says(text);

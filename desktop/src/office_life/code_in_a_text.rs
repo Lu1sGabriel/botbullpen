@@ -1,285 +1,159 @@
-//! Takes the code out of what an agent wrote.
+//! Takes the pieces of code out of what an agent wrote. A command may be made only of ordinary words, so its words alone
+//! do not tell what it is, but the marks around it do.
 //!
-//! A balloon is seen by whoever looks at the screen, and a command may have a password. The panel of the person has the
-//! whole text. This does not understand all of Markdown, and does not have to: where the marks leave a doubt, the text
-//! ends before the first one. It is better to lose a sentence than to show a command.
+//! This does not understand all of Markdown, and does not have to: where the marks leave a doubt, the text ends before
+//! the first one. It is better to lose a sentence than to show a command.
 
-use std::str::Lines;
+/// Where a piece of code was. A [`CleanText`](crate::clean_text::CleanText) never has this character, and no word with it
+/// is ordinary.
+const LEFT_OUT: char = '\0';
 
-use super::path_in_a_text::{is_a_whole_path, last_name, without_folders};
-
-/// Where something was that is not shown. A [`CleanText`](crate::clean_text::CleanText) never has this character.
-pub(super) const LEFT_OUT: char = '\0';
-
-/// A line with this many spaces is code.
+/// A line with this many spaces is code. A tab is already four of them.
 const SPACES_OF_A_BLOCK: usize = 4;
-/// The least marks that begin a block.
-const MARKS_OF_A_BLOCK: usize = 3;
-/// They begin code too, in the middle of a line.
-const OTHER_MARKS_OF_CODE: [&str; 3] = ["```", "<pre", "<code"];
-/// A longer one with a digit looks more like a key than like `Vec2` or `u128`.
-const LONGEST_NAME_WITH_A_DIGIT: usize = 6;
-/// No ending of a file that people know is longer.
-pub(super) const LONGEST_ENDING: usize = 5;
+const MARKS_OF_A_BLOCK: [&str; 2] = ["```", "~~~"];
+/// After one of them, outside of a block that is clear, nothing is shown.
+const MARKS_IN_DOUBT: [&str; 4] = ["```", "~~~", "<pre", "<code"];
 
-pub(super) enum Line {
-    /// With [`LEFT_OUT`] in the place of what is not a name.
-    Text(String),
-    /// A whole block, or a line of it.
-    Block,
+/// What comes after the marks of lists and quotes.
+pub(super) struct LineStart<'a> {
+    pub(super) text: &'a str,
+    pub(super) is_an_item: bool,
+    is_code: bool,
 }
 
 /// The line before or after a block.
-struct Fence {
-    mark: char,
-    marks: usize,
+struct Fence<'a> {
     column: usize,
-    /// Only the marks, without a language.
+    marks: &'a str,
+    /// Without a language.
     is_bare: bool,
 }
 
-pub(super) struct LinesWithoutCode<'a> {
-    lines: Lines<'a>,
-    blocks_are_in_doubt: bool,
-    is_in_a_block: bool,
-    has_ended: bool,
-}
-
-impl<'a> LinesWithoutCode<'a> {
-    pub(super) fn of(text: &'a str) -> Self {
-        Self {
-            lines: text.lines(),
-            blocks_are_in_doubt: blocks_are_in_doubt(text),
-            is_in_a_block: false,
-            has_ended: false,
+/// `None` in the place of each line of code.
+pub(super) fn lines_without_code(text: &str) -> Vec<Option<String>> {
+    let is_in_doubt = blocks_are_in_doubt(text);
+    let mut is_in_a_block = false;
+    let mut lines = Vec::new();
+    for line in text.lines() {
+        let is_a_fence = !is_in_doubt && Fence::of(line).is_some();
+        if is_a_fence || is_in_a_block {
+            is_in_a_block ^= is_a_fence;
+            lines.push(None);
+            continue;
+        }
+        let (shown, is_clear) = match without_pieces(line) {
+            Ok(shown) => (shown, true),
+            Err(beginning) => (beginning, false),
+        };
+        lines.push((!LineStart::of(line).is_code).then_some(shown));
+        if !is_clear {
+            break;
         }
     }
-
-    fn text_of(&mut self, line: &str) -> String {
-        without_pieces(line).unwrap_or_else(|beginning| {
-            self.has_ended = true;
-            beginning
-        })
-    }
+    lines
 }
 
-impl Iterator for LinesWithoutCode<'_> {
-    type Item = Line;
-
-    fn next(&mut self) -> Option<Line> {
-        while !self.has_ended {
-            let line = self.lines.next()?;
-            if Fence::of(line).is_some() {
-                self.has_ended = self.blocks_are_in_doubt;
-                self.is_in_a_block = !self.is_in_a_block;
-                if self.is_in_a_block {
-                    return Some(Line::Block);
-                }
-            } else if !self.is_in_a_block {
-                let (rest, is_code) = after_the_marks_of_items(line);
-                return Some(if rest.is_empty() {
-                    Line::Text(String::new())
-                } else if is_code {
-                    Line::Block
-                } else {
-                    Line::Text(self.text_of(line))
-                });
-            }
+impl<'a> LineStart<'a> {
+    pub(super) fn of(line: &'a str) -> Self {
+        let mut rest = line.trim_end();
+        let (mut is_an_item, mut has_the_space_of_code) = (false, false);
+        loop {
+            let text = rest.trim_start();
+            has_the_space_of_code |= rest.len() - text.len() >= SPACES_OF_A_BLOCK;
+            let Some(inside) = after_the_mark_of_an_item(text) else {
+                return Self {
+                    text,
+                    is_an_item,
+                    is_code: has_the_space_of_code && !text.is_empty(),
+                };
+            };
+            is_an_item = true;
+            rest = inside;
         }
-        None
     }
 }
 
-impl Fence {
-    fn of(line: &str) -> Option<Self> {
-        let (rest, _) = after_the_marks_of_items(line);
-        let mark = rest.chars().next().filter(|mark| "`~".contains(*mark))?;
-        let after = rest.trim_start_matches(mark);
-        let marks = rest.len() - after.len();
-        (marks >= MARKS_OF_A_BLOCK && !after.contains('`')).then(|| Self {
-            mark,
-            marks,
-            column: line.trim_end().len() - rest.len(),
+/// The space after the mark stays, because it may be the one of a block.
+fn after_the_mark_of_an_item(text: &str) -> Option<&str> {
+    if let Some(inside) = text.strip_prefix('>') {
+        return Some(inside);
+    }
+    let after_a_number = text.trim_start_matches(|letter: char| letter.is_ascii_digit());
+    let inside = if after_a_number.len() < text.len() {
+        after_a_number.strip_prefix(['.', ')'])
+    } else {
+        text.strip_prefix(['-', '*', '+'])
+    };
+    inside.filter(|inside| inside.is_empty() || inside.starts_with(char::is_whitespace))
+}
+
+impl<'a> Fence<'a> {
+    fn of(line: &'a str) -> Option<Self> {
+        let text = LineStart::of(line).text;
+        let after = text.trim_start_matches(text.chars().next()?);
+        let is_one = MARKS_OF_A_BLOCK.iter().any(|marks| text.starts_with(marks));
+        (is_one && !after.contains('`')).then(|| Self {
+            column: line.trim_end().len() - text.len(),
+            marks: &text[..text.len() - after.len()],
             is_bare: after.is_empty(),
         })
     }
 
     fn is_the_end_of(&self, first: &Self) -> bool {
-        self.is_bare
-            && (self.mark, self.marks, self.column) == (first.mark, first.marks, first.column)
+        self.is_bare && (self.column, self.marks) == (first.column, first.marks)
     }
 }
 
 /// Only blocks that end as they begin, one after the other, are clear. More than one and without a language, the text
 /// between two of them could be the block.
 fn blocks_are_in_doubt(text: &str) -> bool {
-    let mut open: Option<Fence> = None;
-    let mut blocks = 0;
-    let mut has_a_bare_one = false;
-    for line in text.lines() {
-        let Some(fence) = Fence::of(line) else {
-            if line.contains("```") {
-                return true;
-            }
-            continue;
-        };
-        open = match open {
-            None => {
-                blocks += 1;
-                has_a_bare_one |= fence.is_bare;
-                Some(fence)
-            }
-            Some(first) if fence.is_the_end_of(&first) => None,
-            Some(_) => return true,
-        };
-    }
-    open.is_some() || (blocks > 1 && has_a_bare_one)
-}
-
-/// After the marks of lists and quotes, and if there is the space of a block of code before or after one of them.
-fn after_the_marks_of_items(line: &str) -> (&str, bool) {
-    let mut rest = line.trim_end();
-    let mut is_code = false;
-    loop {
-        let text = rest.trim_start();
-        let spaces = &rest[..rest.len() - text.len()];
-        is_code |= spaces.contains('\t') || spaces.len() >= SPACES_OF_A_BLOCK;
-        match after_the_mark_of_an_item(text) {
-            Some(inside) => rest = inside,
-            None => return (text, is_code),
-        }
-    }
-}
-
-fn after_the_mark_of_an_item(text: &str) -> Option<&str> {
-    if let Some(inside) = text.strip_prefix('>') {
-        return Some(inside.strip_prefix(' ').unwrap_or(inside));
-    }
-    let after_a_number = text.trim_start_matches(|letter: char| letter.is_ascii_digit());
-    let marks: &[&str] = if after_a_number.len() < text.len() {
-        &[". ", ") "]
-    } else {
-        &["- ", "* ", "+ "]
+    let is_inside_of_a_line = |line: &str| line.contains("```") && Fence::of(line).is_none();
+    let fences: Vec<Fence> = text.lines().filter_map(Fence::of).collect();
+    let is_clear = |block: &[Fence]| match block {
+        [first, last] => last.is_the_end_of(first) && (fences.len() == 2 || !first.is_bare),
+        _ => false,
     };
-    marks
-        .iter()
-        .find_map(|mark| after_a_number.strip_prefix(mark))
+    text.lines().any(is_inside_of_a_line) || !fences.chunks(2).all(is_clear)
 }
 
-/// `Err` has only what comes before the doubt.
+/// Without the pieces between grave accents that are more than one word. `Err` has only what comes before the doubt.
 fn without_pieces(line: &str) -> Result<String, String> {
-    let doubt = OTHER_MARKS_OF_CODE
+    let doubt = MARKS_IN_DOUBT
         .iter()
         .filter_map(|mark| line.find(mark))
-        .chain(first_piece_in_doubt(line))
         .min();
+    let clear = &line[..doubt.unwrap_or(line.len())];
+    match (without_pairs_of_accents(clear), doubt) {
+        (Some(shown), None) => Ok(shown),
+        (Some(shown), Some(_)) => Err(format!("{shown}{LEFT_OUT}")),
+        (None, _) => {
+            let before = clear.split('`').next().unwrap_or_default();
+            Err(format!("{before}{LEFT_OUT}"))
+        }
+    }
+}
+
+/// `None` when the accents are not clearly in pairs.
+fn without_pairs_of_accents(line: &str) -> Option<String> {
     let mut text = String::with_capacity(line.len());
-    if let Some(end) = doubt {
-        if push_without_folders(&mut text, &line[..end]) {
+    let mut rest = line;
+    while let Some(start) = rest.find('`') {
+        let (before, piece) = rest.split_at(start);
+        let inside = piece.trim_start_matches('`');
+        let marks = piece.len() - inside.len();
+        let (code, end) = inside.split_at(inside.find('`')?);
+        let after = end.trim_start_matches('`');
+        if end.len() - after.len() != marks || code.trim() != code {
+            return None;
+        }
+        text.push_str(before);
+        if code.contains(char::is_whitespace) {
             text.push(LEFT_OUT);
-        }
-        return Err(text);
-    }
-    let mut rest = line;
-    while let Some((before, code, after)) = split_at_a_piece(rest) {
-        if !push_without_folders(&mut text, before) {
-            return Err(text);
-        }
-        match name_in_a_piece(code) {
-            Some(name) => text.push_str(name),
-            None => text.push(LEFT_OUT),
+        } else {
+            text.extend(["`", code, "`"]);
         }
         rest = after;
     }
-    if push_without_folders(&mut text, rest) {
-        Ok(text)
-    } else {
-        Err(text)
-    }
-}
-
-/// `false` when the text has to end there.
-fn push_without_folders(text: &mut String, piece: &str) -> bool {
-    let result = without_folders(piece);
-    let (Ok(shown) | Err(shown)) = &result;
-    text.push_str(shown);
-    result.is_ok()
-}
-
-/// Where the first grave accent is, when they are not clearly in pairs.
-fn first_piece_in_doubt(line: &str) -> Option<usize> {
-    let mut rest = line;
-    while let Some((_, code, after)) = split_at_a_piece(rest) {
-        let has_a_space_at_an_end =
-            code.starts_with(char::is_whitespace) || code.ends_with(char::is_whitespace);
-        if code.is_empty() || has_a_space_at_an_end {
-            return line.find('`');
-        }
-        rest = after;
-    }
-    if rest.contains('`') {
-        line.find('`')
-    } else {
-        None
-    }
-}
-
-/// What is before, inside and after the next piece. The groups of marks around it are equal.
-fn split_at_a_piece(text: &str) -> Option<(&str, &str, &str)> {
-    let (before, rest) = text.split_at(text.find('`')?);
-    let inside = rest.trim_start_matches('`');
-    let marks = &rest[..rest.len() - inside.len()];
-    let (code, end) = inside.split_at(inside.find('`')?);
-    let after = end.trim_start_matches('`');
-    (end.len() - after.len() == marks.len()).then_some((before, code, after))
-}
-
-/// Of a whole path only the last one, as in the balloon of a tool.
-fn name_in_a_piece(code: &str) -> Option<&str> {
-    let name = if is_a_whole_path(code) && !code.contains(char::is_whitespace) {
-        last_name(code)?
-    } else {
-        code
-    };
-    is_a_plain_name(name).then_some(name)
-}
-
-/// A file with its folders, a function, a type or a word. A space, an address, an assignment or a key is not one.
-fn is_a_plain_name(code: &str) -> bool {
-    let code = code.strip_suffix("()").unwrap_or(code);
-    let (folders, name) = match code.rfind(['/', '\\']) {
-        Some(bar) => (&code[..bar], &code[bar + 1..]),
-        None => ("", code),
-    };
-    // Two points inside of a folder would be the name of a computer.
-    let are_folders = folders
-        .split(['/', '\\'])
-        .all(|folder| is_a_part_of_a_name(folder.trim_start_matches('.')));
-    let mut parts = name
-        .split("::")
-        .flat_map(|part| part.split(['.', '<', '>']));
-    are_folders && !code.is_empty() && (is_a_file(name) || parts.all(is_a_part_of_a_name))
-}
-
-/// Its name may have digits, as the ones with a date do.
-pub(super) fn is_a_file(name: &str) -> bool {
-    name.rsplit_once('.').is_some_and(|(name, ending)| {
-        !name.is_empty()
-            && name
-                .chars()
-                .all(|letter| is_of_a_name(letter) || letter == '.')
-            && (1..=LONGEST_ENDING).contains(&ending.len())
-            && ending.starts_with(|letter: char| letter.is_ascii_alphabetic())
-            && ending.bytes().all(|byte| byte.is_ascii_alphanumeric())
-    })
-}
-
-fn is_a_part_of_a_name(part: &str) -> bool {
-    let has_a_digit = part.contains(char::is_numeric);
-    part.chars().all(is_of_a_name)
-        && (!has_a_digit || part.chars().count() <= LONGEST_NAME_WITH_A_DIGIT)
-}
-
-fn is_of_a_name(letter: char) -> bool {
-    letter.is_alphanumeric() || "_-*".contains(letter)
+    text.push_str(rest);
+    Some(text)
 }
