@@ -1,6 +1,7 @@
 //! The legs as the user sees them: with the desk behind, and the seat, the back and the arm of the chair over them. A leg
 //! that is whole in the drawing of the person may still look cut on the screen.
 
+use std::cell::Cell;
 use std::collections::HashSet;
 
 use super::tests::everybody;
@@ -212,8 +213,10 @@ fn no_dark_spot_is_in_the_trousers() {
 /// the leg would seem to end at the trousers.
 #[test]
 fn no_shoe_melts_into_a_dark_chair_or_desk() {
-    const DARK: i32 = 110;
+    // Up to the base of `Walnut`, which is close to the shoes of `Leather`.
+    const DARK: i32 = 125;
     const LEAST_DISTANCE: i32 = 50;
+    let compared = Cell::new(0);
     for_everybody_on_a_chair(|seated| {
         let shoe = seated.look.shoes.base();
         for (x, y) in seated.shoes() {
@@ -224,6 +227,7 @@ fn no_shoe_melts_into_a_dark_chair_or_desk() {
                 .filter_map(|(x, y)| seated.picture.get(x, y))
                 .filter(|ink| ink.tone != Tone::Line && light_of(*ink) < DARK);
             for ink in behind {
+                compared.set(compared.get() + 1);
                 let distance = distance(shoe, ink);
                 assert!(
                     distance >= LEAST_DISTANCE,
@@ -233,6 +237,7 @@ fn no_shoe_melts_into_a_dark_chair_or_desk() {
             }
         }
     });
+    assert!(compared.get() > 0, "nothing dark is behind any shoe");
 }
 
 /// Trousers of the color of the seat are a leg that nobody sees.

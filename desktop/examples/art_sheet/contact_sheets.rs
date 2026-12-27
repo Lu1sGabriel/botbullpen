@@ -119,8 +119,8 @@ pub fn seated(style: OfficeStyle) -> Stage {
     sheet.stage
 }
 
-/// Everybody of a large team from behind, in both frames of who types and asleep: there the seat, the arm of the chair and the desk may hide a
-/// leg, and the clothes may have the color of the chair.
+/// Everybody of a large team from behind, in both frames of who types and asleep. There the seat, the arm of the chair and
+/// the desk may hide a leg, and the clothes may have the color of the chair.
 pub fn everybody_from_behind(style: OfficeStyle) -> Stage {
     const CELL: (i32, i32) = (76, 78);
     let mut sheet = Sheet::new(style, CELL.0 * 5, CELL.1 * 6);
