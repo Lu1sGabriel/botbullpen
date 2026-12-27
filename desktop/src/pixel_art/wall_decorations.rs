@@ -389,17 +389,17 @@ fn dome() -> (Canvas, Canvas) {
     (lamp, light)
 }
 
-/// Flat, on two arms.
+/// Flat, on two arms. It begins after what hangs on the wall beside it.
 fn panel_of_light() -> (Canvas, Canvas) {
     let mut lamp = canvas();
-    for a in [-12, 12] {
+    for a in [-4, 12] {
         for b in -10..-2 {
             let (x, y) = on_screen(a, b, HEIGHT_OF_THE_LAMPS);
             lamp.set(x, y, Material::Graphite.base());
         }
     }
     let panel = cuboid(
-        -18..18,
+        -9..18,
         -3..5,
         HEIGHT_OF_THE_LAMPS - 1..HEIGHT_OF_THE_LAMPS + 1,
     );
