@@ -335,9 +335,7 @@ pub fn agent_error(error: &AgentError) -> Message {
             Message::quoting("o agente enviou uma mensagem inesperada:", reason)
         }
         AgentError::Agent(reason) => Message::quoting("o agente informou um erro:", reason),
-        AgentError::LoginRequired => {
-            Message::new("é preciso entrar de novo na sua conta, pelo programa do agente.")
-        }
+        AgentError::LoginRequired => Message::new("é preciso entrar na sua conta."),
         AgentError::LimitReached(reason) => Message::quoting(
             "o limite de uso da sua conta acabou.\nO que o agente informou:",
             reason,
@@ -621,7 +619,11 @@ mod tests {
                 "fechou antes",
                 Some("a reason"),
             ),
-            (AgentError::LoginRequired, "entrar de novo", None),
+            (
+                AgentError::LoginRequired,
+                "é preciso entrar na sua conta.",
+                None,
+            ),
             (
                 AgentError::LimitReached("a reason".to_owned()),
                 "limite de uso",
