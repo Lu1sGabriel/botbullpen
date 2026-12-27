@@ -64,6 +64,32 @@ fn click_button(window: &mut DrawnWindow, words: &str) {
     }
 }
 
+/// The fields, the first row and the scroll bar end at the same place, whether there is something to scroll or not.
+#[test]
+fn everything_ends_at_the_same_line_at_the_right() {
+    let mut scrolls = panel();
+    let mut whole = whole_panel();
+    for (window, has_a_bar) in [(&mut scrolls, true), (&mut whole, false)] {
+        let width = window.screen.window.x;
+        let of_close = window.drawn.place_of(texts::CLOSE).unwrap();
+        let of_the_panel = |area: &&Rect| area.left() > width / 2.0 && area.width() < 600.0;
+        let boxes: Vec<&Rect> = window.drawn.boxes.iter().filter(of_the_panel).collect();
+        let around_close = boxes
+            .iter()
+            .filter(|area| area.contains_rect(of_close) && area.width() < 200.0);
+        let close = around_close.map(|area| area.right()).fold(0.0, f32::max);
+        let below = boxes
+            .iter()
+            .filter(|area| area.top() > of_close.bottom() + 10.0);
+        let below = below.filter(|area| area.bottom() < window.screen.window.y - 100.0);
+        let others = below.map(|area| area.right()).fold(0.0, f32::max);
+        assert!(
+            (close - others).abs() < 1.0,
+            "{has_a_bar}: {close} and {others}"
+        );
+    }
+}
+
 #[test]
 fn the_appearance_changes_with_one_click() {
     let mut window = panel();

@@ -33,12 +33,12 @@ pub(super) fn first_row(
 
 /// Everything below the first row. It scrolls with the mouse and, when there is more than what is seen, with the keyboard.
 pub(super) fn scrolling(ui: &mut Ui, name: &str, tokens: &Tokens, content: impl FnOnce(&mut Ui)) {
+    let width = ui.available_width();
     let area = ScrollArea::vertical()
         .id_salt(name)
         .auto_shrink(false)
         .show(ui, |ui| {
-            // Out of the way of the scroll bar.
-            ui.set_max_width(ui.available_width() - tokens.space);
+            stay_beside_the_scroll_bar(ui, width, tokens);
             content_that_arrives(ui, content);
         });
     let furthest = area.content_size.y - area.inner_rect.height();
@@ -51,6 +51,15 @@ pub(super) fn scrolling(ui: &mut Ui, name: &str, tokens: &Tokens, content: impl 
         let mut state = area.state;
         state.offset.y = (state.offset.y + moved).clamp(0.0, furthest);
         state.store(ui.ctx(), area.id);
+    }
+}
+
+/// The first thing inside of a place that scrolls. `width` is the one outside of it: only with a scroll bar the content is
+/// narrower than that, and then it stays out of its way.
+pub(super) fn stay_beside_the_scroll_bar(ui: &mut Ui, width: f32, tokens: &Tokens) {
+    let left = ui.available_width();
+    if left < width {
+        ui.set_max_width(left - tokens.space);
     }
 }
 

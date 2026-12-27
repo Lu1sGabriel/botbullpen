@@ -154,7 +154,7 @@ pub(super) fn size_and_close(
     // From left to right, which is also the way of the Tab key.
     let both = size.width(ui) + close.width(ui) + ui.spacing().item_spacing.x;
     let left = ui.cursor().left();
-    ui.add_space((ui.available_width() - both.ceil() - 2.0).max(0.0));
+    ui.add_space((ui.available_width() - both).floor().max(0.0));
     let size = ui.add(size);
     let empty_part = size.rect.with_min_x(left).with_max_x(size.rect.left());
     remember_empty_part_of_the_row(ui, empty_part);
