@@ -448,6 +448,29 @@ fn a_version_that_nobody_can_read_is_told_and_still_offers_the_login() {
     assert_eq!(computer.asked(), ["sign in Codex"]);
 }
 
+/// It opens and has a session, so nothing is missing: at the end, who reads knows that it is possible to begin.
+#[test]
+fn an_unknown_version_does_not_stop_anybody_at_the_end() {
+    let account = Account::SignedIn;
+    let unknown = SetupCheck::UnknownVersion { account };
+    let can_begin = "Dá para começar, mesmo com uma versão que eu não conheço.";
+    for programs in [&SetupProgram::ALL[..1], &SetupProgram::ALL] {
+        let computer = everything_ready_but(programs[0], unknown.clone());
+        for program in programs {
+            let mut found = computer.found.lock().unwrap();
+            found.insert(*program, unknown.clone());
+        }
+        let mut window = at_the_programs(&Arc::new(computer));
+        window.click(words::CONTINUE);
+        settle(&mut window);
+        assert_eq!(step(&mut window), IntroductionStep::End);
+        assert!(sees(&window, words::UNKNOWN_VERSION_EXPLAINED));
+        assert!(sees(&window, can_begin));
+        assert!(!sees(&window, words::LATER_IN_THE_SETTINGS));
+        assert_eq!(window.drawn.cut_texts, []);
+    }
+}
+
 #[test]
 fn a_long_installation_is_told() {
     let computer = Arc::new(Computer::empty());

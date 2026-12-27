@@ -270,6 +270,7 @@ pub mod speech {
     pub const SIGN_IN: &str = "Agora é com você: só falta entrar nas suas contas.";
     pub const WAITING_FOR_YOU: &str = "Pode entrar com calma. Eu espero aqui.";
     pub const ALL_READY: &str = "Equipe completa! Bora trabalhar?";
+    pub const CAN_BEGIN_ANYWAY: &str = "Dá para começar, mesmo com uma versão que eu não conheço.";
     pub const PART_READY: &str = "Dá para começar. O resto fica para depois.";
     pub const NOTHING_READY: &str = "Sem problema. Quando quiser, a gente prepara.";
 }

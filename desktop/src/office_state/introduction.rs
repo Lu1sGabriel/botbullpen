@@ -168,6 +168,12 @@ impl SetupRow {
         matches!(self.account(), Some(Account::SignedOut | Account::Unknown))
     }
 
+    /// It opens and has its session. Its version may be one that nobody can read.
+    #[must_use]
+    pub fn can_be_used(&self) -> bool {
+        matches!(self.account(), Some(Account::SignedIn | Account::NotNeeded))
+    }
+
     /// The user gave up on it, which is not a problem.
     #[must_use]
     pub fn was_cancelled(&self) -> bool {

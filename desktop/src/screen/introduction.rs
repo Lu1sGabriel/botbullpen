@@ -227,7 +227,10 @@ impl Screen<'_> {
             }
             IntroductionStep::SignIn => speech::SIGN_IN,
             IntroductionStep::End if rows.iter().all(SetupRow::is_ready) => speech::ALL_READY,
-            IntroductionStep::End if rows.iter().any(SetupRow::is_ready) => speech::PART_READY,
+            IntroductionStep::End if rows.iter().all(SetupRow::can_be_used) => {
+                speech::CAN_BEGIN_ANYWAY
+            }
+            IntroductionStep::End if rows.iter().any(SetupRow::can_be_used) => speech::PART_READY,
             IntroductionStep::End => speech::NOTHING_READY,
         }
     }
@@ -551,6 +554,9 @@ impl Screen<'_> {
             framed(ui, self.tokens, |ui| {
                 first_line(ui, row, mark, self.tokens);
                 purpose(ui, row.program, self.tokens);
+                if matches!(row.state, SetupState::UnknownVersion(_)) {
+                    paragraph(ui, words::UNKNOWN_VERSION_EXPLAINED);
+                }
             });
         }
         let has_new_git = |row: &SetupRow| {
@@ -560,7 +566,7 @@ impl Screen<'_> {
         if rows.iter().any(has_new_git) {
             paragraph(ui, words::REOPEN_AFTER_GIT);
         }
-        if !rows.iter().all(SetupRow::is_ready) {
+        if !rows.iter().all(SetupRow::can_be_used) {
             paragraph(ui, words::LATER_IN_THE_SETTINGS);
         }
     }
