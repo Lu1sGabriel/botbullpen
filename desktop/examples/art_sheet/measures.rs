@@ -6,7 +6,8 @@ use std::time::Instant;
 
 use botbullpen::orchestration::Role;
 use botbullpen_desktop::office_life::{
-    Balloon, OfficeFacts, Pose, Scene, Situation, Sky, ViewOfTheStreet,
+    Balloon, Direction, FRAME, Moment, OfficeFacts, OfficeLife, Pose, Scene, SeenPart, Situation,
+    Sky,
 };
 use botbullpen_desktop::office_style::OfficeStyle;
 use botbullpen_desktop::pixel_art::{
@@ -43,8 +44,9 @@ pub fn print() {
         measure("  everything, for 1+5+4", &all, style);
     }
     measure("the sky of one hour", &sky, OfficeStyle::default());
-    for (implementers, reviewers) in [(1, 1), (3, 3), (5, 4)] {
+    for (implementers, reviewers) in [(1, 1), (3, 3), (5, 4), (10, 10), (25, 25), (50, 50)] {
         order(implementers, reviewers);
+        life(implementers, reviewers);
         street(implementers, reviewers);
     }
 }
@@ -80,10 +82,46 @@ fn order(implementers: usize, reviewers: usize) {
     println!("the list for 1+{implementers}+{reviewers}: {count} pictures, {milliseconds:.3} ms");
 }
 
+/// How long the life of the office takes in one frame of a run, where everybody waits, works or has a break. The longest one
+/// is when the breaks begin.
+fn life(implementers: usize, reviewers: usize) {
+    const FRAMES: u32 = 12 * 120;
+    let facts = OfficeFacts {
+        orchestrator: Situation::Working,
+        implementers: vec![Situation::Finished; implementers],
+        reviewers: vec![Situation::Finished; reviewers],
+        is_running: true,
+        outcome: None,
+        rejected_by: Vec::new(),
+        may_be_corrected: false,
+        has_less_movement: false,
+        has_balloons: true,
+    };
+    let mut life = OfficeLife::default();
+    let first = Instant::now();
+    let (mut all, mut longest) = (0.0, 0.0_f64);
+    for frame in 0..FRAMES {
+        let moment = Moment {
+            now: first + FRAME * frame,
+            time_of_day: NIGHT,
+            is_minimized: false,
+        };
+        let start = Instant::now();
+        black_box(life.update(facts.clone(), &moment));
+        let milliseconds = start.elapsed().as_secs_f64() * 1000.0;
+        all += milliseconds;
+        longest = longest.max(milliseconds);
+    }
+    let usual = all / f64::from(FRAMES);
+    println!(
+        "the life of 1+{implementers}+{reviewers}: {usual:.3} ms, and {longest:.1} ms in the longest frame"
+    );
+}
+
 /// What a frame pays when the building changes: who stands where is found again, and the ground is painted again.
 fn street(implementers: usize, reviewers: usize) {
     /// Of a window of 1920x1080 with two pixels for each one of the art.
-    const VIEW: ViewOfTheStreet = ViewOfTheStreet {
+    const VIEW: SeenPart = SeenPart {
         left: -480,
         top: -120,
         right: 480,
@@ -98,7 +136,7 @@ fn street(implementers: usize, reviewers: usize) {
         }
         start.elapsed().as_secs_f64() * 1000.0 / f64::from(TIMES)
     };
-    let list = || StreetComposer::default().pictures(&street, &scene.sky, VIEW);
+    let list = || StreetComposer::default().pictures(&street, &scene.sky, &scene.characters, VIEW);
     let pictures = list();
     let of_the_building = average(&|| {
         black_box(list());
@@ -143,7 +181,11 @@ fn of_people(implementers: usize, reviewers: usize) -> HashSet<Picture> {
             }
         }
         let lights = 0..Pose::Typing.frames();
-        pictures.extend(lights.map(|frame| Picture::ScreenLightOnPerson { role, frame }));
+        pictures.extend(lights.map(|frame| Picture::ScreenLightOnPerson {
+            role,
+            facing: Direction::NorthWest,
+            frame,
+        }));
     }
     pictures
 }
@@ -182,7 +224,8 @@ fn scene_with(implementers: usize, reviewers: usize, situation: Situation, hour:
         reviewers: vec![situation; reviewers],
         is_running: true,
         outcome: None,
-        rejected_by: None,
+        rejected_by: Vec::new(),
+        may_be_corrected: false,
         has_less_movement: false,
         has_balloons: true,
     };

@@ -66,7 +66,8 @@ fn scene() -> Scene {
         reviewers: vec![situation],
         is_running: true,
         outcome: None,
-        rejected_by: None,
+        rejected_by: Vec::new(),
+        may_be_corrected: false,
         has_less_movement: false,
         has_balloons: true,
     };

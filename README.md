@@ -5,7 +5,8 @@ projeto e um **revisor** julga o diff. Por padrão, o Claude Code orquestra e im
 revisa.
 
 O programa é uma janela com um escritório em pixel art: cada agente é uma pessoa na própria mesa, e você
-acompanha e confere tudo com o mouse. Há também um exemplo de console, usado para testar o núcleo.
+acompanha e confere tudo com o mouse. Quem tem trabalho vem da rua e vai para a própria sala; quem só espera às vezes
+toma um café; quem terminou se despede e vai embora. Há também um exemplo de console, usado para testar o núcleo.
 
 ## Requisitos
 
@@ -94,7 +95,8 @@ O que ela mostra e faz:
 - **Equipe:** o orquestrador, os implementadores e os revisores. Clique em uma pessoa para ver as mensagens dela e mudar
   o agente, o modelo e as instruções. Clique nela de novo, ou no escritório vazio, para fechar o painel. "+ Mais um"
   acrescenta alguém.
-- **Rua:** é só cenário. Quem passa nela não é um agente. Com "menos movimento", ninguém passa.
+- **Rua:** é cenário. Os agentes chegam e vão embora por ela; os outros que passam não são agentes. Com "menos movimento",
+  ninguém passa.
 - **Pedido:** escreva embaixo e clique em "Começar". No primeiro uso de cada projeto, a janela pergunta antes de enviar.
 - **Balões:** mostram o que cada agente está fazendo e o começo do que ele disse. O texto inteiro fica no painel da pessoa:
   de um comando, o balão mostra só o programa, porque o resto pode ter uma senha. Da fala, o que não é palavra comum (código,

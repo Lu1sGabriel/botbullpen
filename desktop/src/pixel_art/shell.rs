@@ -30,8 +30,6 @@ pub enum RoomLook {
     Orchestrator,
     Implementer(u8),
     Review,
-    /// Of nobody: the part before the review room.
-    Hall,
 }
 
 impl RoomLook {
@@ -74,7 +72,6 @@ fn colors_of(room: RoomLook) -> (Material, Material) {
             i32::from(look),
         ),
         RoomLook::Review => (Material::Mustard, Material::Butter),
-        RoomLook::Hall => (Material::Coral, Material::Stone),
     }
 }
 
@@ -82,7 +79,7 @@ fn colors_of(room: RoomLook) -> (Material, Material) {
 pub(super) fn neon_of(room: RoomLook) -> (Material, Material) {
     match room {
         RoomLook::Orchestrator => (Material::Glow, Material::Halo),
-        RoomLook::Implementer(0 | 2) | RoomLook::Hall => (Material::Cyan, Material::CyanLight),
+        RoomLook::Implementer(0 | 2) => (Material::Cyan, Material::CyanLight),
         _ => (Material::Magenta, Material::MagentaLight),
     }
 }

@@ -61,7 +61,11 @@ fn change_something(facts: &mut OfficeFacts, dice: &mut Dice) {
         5 => {
             facts.is_running = false;
             facts.outcome = Some(dice.one_of(&OUTCOMES));
-            facts.rejected_by = (facts.outcome == Some(OutcomeKind::Rejected)).then_some(1);
+            facts.rejected_by = if facts.outcome == Some(OutcomeKind::Rejected) {
+                vec![1]
+            } else {
+                Vec::new()
+            };
         }
         6 if dice.roll(6) == 0 => facts.has_less_movement ^= true,
         6 => facts.has_balloons ^= true,
@@ -79,22 +83,30 @@ fn assert_true_scene(scene: &Scene, facts: &OfficeFacts) {
         let own = station(scene, role);
         assert_eq!(own.is_highlighted, situation == Situation::NeedsYou);
         assert_eq!(own.is_locked, situation == Situation::OutOfWeeklyUsage);
-        assert!(!own.is_leaving);
+        assert!(own.occupancy.is_taken());
+        assert!(count <= 1, "{role} is doubled");
         match situation {
-            // Only who waits may be out of the office, while the room is built.
-            Situation::Waiting => assert!(count <= 1, "{role} is doubled"),
-            // Only who finished walks with a sheet.
-            Situation::Finished => assert_eq!(count, 1, "{role}"),
+            // They may be out of the office, on a break or on the way to somebody.
+            Situation::Waiting | Situation::Finished | Situation::Failed | Situation::Stopped => {}
+            // On the way in, or already at work.
+            Situation::Working | Situation::Reading => {
+                if count == 1 && !is_walking(scene, role) {
+                    assert!(own.has(character(scene, role).at), "{role} is away");
+                }
+            }
             _ => {
                 assert_eq!(count, 1, "{role}");
                 assert!(!is_walking(scene, role), "{role} is {situation:?}");
-                let [tile, _] = tiles_under(character(scene, role).at);
-                assert!(own.area.contains(tile), "{role} is away");
+                assert!(own.has(character(scene, role).at), "{role} is away");
             }
         }
         if count == 1 {
-            let is_typing = character(scene, role).pose == Pose::Typing;
-            assert_eq!(is_typing, situation == Situation::Working, "{role}");
+            let who = character(scene, role);
+            let is_typing = who.pose == Pose::Typing;
+            let is_at_work = situation == Situation::Working && !who.pose.is_walking();
+            assert_eq!(is_typing, is_at_work, "{role}");
+            // The sign of a state is only over who is in that state, and at the own place.
+            assert!(who.balloon.is_none() || own.has(who.at));
         }
     }
     for character in &scene.characters {
@@ -113,7 +125,9 @@ fn no_sequence_loses_doubles_or_traps_anybody() {
     for seed in 1..=300 {
         let mut dice = Dice(seed);
         let mut office = TestOffice::new(waiting_team(2, 2));
+        let mut before = office.draw();
         for _ in 0..80 {
+            let rooms = office.facts.rooms();
             let changes = dice.one_of(&[0, 0, 1, 1, 1, 2, 5]);
             for _ in 0..changes {
                 change_something(&mut office.facts, &mut dice);
@@ -127,13 +141,22 @@ fn no_sequence_loses_doubles_or_traps_anybody() {
             let scene = office.draw();
             assert_true_scene(&scene, &office.facts);
             assert_eq!(scene.next_frame.is_none(), office.is_minimized);
+            let is_the_next_one = wait <= 84 && !office.facts.has_less_movement;
+            if is_the_next_one && rooms == office.facts.rooms() {
+                assert_nobody_jumps(&before, &scene, &office.facts);
+            }
+            before = scene;
         }
 
         office.is_minimized = false;
         let scene = office.after(LONG_ENOUGH);
-        assert!(office.life.activities.is_empty(), "seed {seed}");
-        assert_eq!(scene.characters.len(), office.facts.roles().count());
-        assert_eq!(scene.stations.len(), scene.characters.len());
+        assert!(office.life.works.is_empty(), "seed {seed}");
+        assert_eq!(scene.stations.len(), office.facts.roles().count() + 2);
+        for role in office.facts.roles() {
+            let is_at_work = office.facts.situation_of(role) == Some(Situation::Working);
+            let is_typing = find(&scene, role).is_some_and(|who| who.pose == Pose::Typing);
+            assert_eq!(is_at_work, is_typing, "seed {seed}: {role}");
+        }
     }
 }
 
@@ -154,6 +177,14 @@ fn every_pose_is_used() {
                     .map(|character| (character.pose, character.facing)),
             );
         }
+    }
+
+    // The small tables of the café are only in a larger office.
+    let mut office = TestOffice::new(working_team(6, 5));
+    for _ in 0..5_000 {
+        let scene = office.after(7_000);
+        let shown = scene.characters.iter();
+        seen.extend(shown.map(|character| (character.pose, character.facing)));
     }
 
     for pose in Pose::ALL {

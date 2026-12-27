@@ -2,10 +2,11 @@
 //! something to smile about. It has to be known at first sight, without a word.
 
 use super::canvas::Canvas;
+use super::desks::smoke;
 use super::palette::{Ink, Material};
 use super::shapes::{Art, Turn, add_box, add_grid, canvas, cuboid, on_screen, paint_sides};
 use super::wall_decorations::add_framed;
-use crate::office_life::Direction;
+use crate::office_life::{Direction, Screen};
 use crate::office_style::OfficeStyle;
 
 /// Lower than the hands of who sits behind it.
@@ -13,8 +14,8 @@ const DESK_HEIGHT: i32 = 14;
 /// The metal of everything here.
 const GOLD: Material = Material::Mustard;
 
-/// Closed to the front, of dark wood with a line of gold. The computer is on the other desk, so nothing on this one hides
-/// who sits behind it: a plan on paper, and one small thing.
+/// Closed to the front, of dark wood with a line of gold. Nothing on it hides who sits behind: a plan on paper, one small
+/// thing, and a laptop that is drawn apart.
 pub(super) fn executive_desk(style: OfficeStyle) -> Art {
     let wood = match style {
         OfficeStyle::Startup => Material::Walnut,
@@ -37,7 +38,7 @@ pub(super) fn executive_desk(style: OfficeStyle) -> Art {
     plate.paint_top(&mut top, |a, b| {
         let is_rim = a == 7 || b == 21;
         // A pad of leather where the papers are.
-        let is_pad = (-4..4).contains(&a) && (-3..12).contains(&b);
+        let is_pad = (-4..6).contains(&a) && (-6..8).contains(&b);
         Some(match () {
             () if is_rim => wood.light(),
             () if is_pad => Material::Plum.shade(),
@@ -47,7 +48,7 @@ pub(super) fn executive_desk(style: OfficeStyle) -> Art {
     top.outline();
     desk.put(&top, false);
     plan_on_paper(&mut desk);
-    let corner = on_screen(1, 17, DESK_HEIGHT);
+    let corner = on_screen(-3, 18, DESK_HEIGHT);
     match style {
         OfficeStyle::Startup => rubber_duck(&mut desk, corner),
         OfficeStyle::Corporate => swinging_balls(&mut desk, corner),
@@ -69,6 +70,96 @@ pub(super) fn executive_desk(style: OfficeStyle) -> Art {
     desk.into()
 }
 
+/// Seen from behind, with a mark on the lid that is on while the computer is. It is so low that the face and the hands of who
+/// uses it are over it.
+pub(super) fn laptop(style: OfficeStyle, screen: Screen) -> Art {
+    let (case, mark) = match style {
+        OfficeStyle::Startup => (Material::Steel, Material::Tangerine),
+        OfficeStyle::Corporate => (Material::Graphite, GOLD),
+        OfficeStyle::GamerStudio => (Material::Foam, Material::Glow),
+    };
+    let mut image = canvas();
+    let keys = cuboid(-3..4, -5..7, DESK_HEIGHT..DESK_HEIGHT + 1);
+    keys.paint(&mut image, case);
+    let lid = cuboid(4..5, -5..7, DESK_HEIGHT..DESK_HEIGHT + 9);
+    paint_sides(&mut image, &lid, [case.light(), case.shade(), case.base()]);
+    image.outline();
+    let mut light = image.another();
+    let is_on = screen != Screen::Off;
+    let target = if is_on { &mut light } else { &mut image };
+    let ink = match screen {
+        Screen::Off => case.deep(),
+        // It changes with the lines on the screen, which nobody sees from here.
+        Screen::Lines { frame } if frame % 2 == 0 => mark.light(),
+        Screen::Smoking { .. } => Material::Coral.base(),
+        Screen::On | Screen::Lines { .. } => mark.base(),
+    };
+    lid.paint_right(target, |b, h| {
+        let is_mark = (0..2).contains(&b) && (DESK_HEIGHT + 4..DESK_HEIGHT + 6).contains(&h);
+        is_mark.then_some(ink)
+    });
+    if let Screen::Smoking { frame } = screen {
+        // It goes up beside the head.
+        let smoke = smoke(frame);
+        for (x, y) in smoke.positions() {
+            if let Some(ink) = smoke.get(x, y) {
+                image.set(x + 14, y + 6, ink);
+            }
+        }
+    }
+    if is_on {
+        Art::with_glow(image, light)
+    } else {
+        image.into()
+    }
+}
+
+/// Low, for the board over it: what the office won, and the world.
+pub(super) fn credenza(style: OfficeStyle) -> Art {
+    const HEIGHT: i32 = 13;
+    const CUP: [&str; 9] = [
+        "ggggggg", "g.ggg.g", "g.ggg.g", ".ggggg.", "..ggg..", "...g...", "...g...", "..www..",
+        ".wwwww.",
+    ];
+    const GLOBE: [&str; 10] = [
+        "..sss..", ".slsss.", "sllssls", "slsslls", "sssslls", ".sslss.", "..sss..", "...g...",
+        "..ggg..", ".ggggg.",
+    ];
+    let wood = match style {
+        OfficeStyle::Startup => Material::Walnut,
+        OfficeStyle::Corporate => Material::Espresso,
+        OfficeStyle::GamerStudio => Material::Ebony,
+    };
+    let turn = Turn(Direction::SouthEast);
+    let mut cabinet = canvas();
+    let body = cuboid(-7..3, -6..22, 0..HEIGHT);
+    body.paint(&mut cabinet, wood);
+    turn.paint_front(&body, &mut cabinet, |along, h| {
+        let across = along % 9;
+        Some(match () {
+            () if h == 0 => wood.line(),
+            () if across == 0 || h == HEIGHT - 1 => wood.deep(),
+            () if across == 7 && (6..9).contains(&h) => GOLD.base(),
+            () => wood.base(),
+        })
+    });
+    cabinet.outline();
+    let ink_of = |letter| {
+        Some(match letter {
+            'w' => wood.deep(),
+            's' => Material::Ocean.base(),
+            'l' => Material::Mint.base(),
+            _ => GOLD.base(),
+        })
+    };
+    for (b, rows) in [(0, CUP.as_slice()), (13, GLOBE.as_slice())] {
+        let (x, y) = on_screen(-2, b, HEIGHT);
+        let height = i32::try_from(rows.len()).unwrap_or(0);
+        add_grid(&mut cabinet, rows, (x - 3, y - height + 1), ink_of);
+    }
+    cabinet.into()
+}
+
 /// Two raised panels.
 fn panel_ink(wood: Material, along: i32, h: i32) -> Ink {
     let across = along % 13;
@@ -84,9 +175,9 @@ fn panel_ink(wood: Material, along: i32, h: i32) -> Ink {
 
 /// The work of who sits here: to plan and to read.
 fn plan_on_paper(desk: &mut Canvas) {
-    let sheet = cuboid(-3..4, -2..8, DESK_HEIGHT..DESK_HEIGHT);
+    let sheet = cuboid(-2..6, 9..19, DESK_HEIGHT..DESK_HEIGHT);
     sheet.paint_top(desk, |a, b| {
-        let is_line = (a == 0 && (0..6).contains(&b)) || (b == 3 && (-1..3).contains(&a));
+        let is_line = (a == 1 && (11..17).contains(&b)) || (b == 14 && (0..4).contains(&a));
         Some(if is_line {
             Material::Ocean.base()
         } else {

@@ -550,7 +550,7 @@ pub(in crate::pixel_art) fn cyclist(number: usize, facing: Direction, frame: u8)
         near_arm: bent((-7, -20), handle(true)),
         far_arm: bent((5, -21), handle(false)),
         arms: Arms::Usual,
-        legs: Legs::OnThePedals,
+        legs: Legs::Hidden,
         held: None,
         mood: Mood::Calm,
         confetti: None,

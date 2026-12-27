@@ -19,33 +19,13 @@ fn scene_of(implementers: usize, reviewers: usize) -> Scene {
     TestOffice::new(waiting_team(implementers, reviewers)).draw()
 }
 
+/// With the free room of each side.
 #[test]
 fn the_plan_of_the_smallest_team() {
     let plan = [
-        "OOOwOoIIwIo",
-        "dhdhOsdhvII",
-        "dOdhOodIIII",
-        "OOvODOIIIDI",
-        "oRwR.......",
-        "dhvD.......",
-        "dRRR...oooo",
-        "RRRR.......",
-        "s..........",
-        "s......hhh.",
-        ".......ttt.",
-        "o......h.h.",
-    ];
-
-    assert_eq!(plan_in_text(&scene_of(1, 1)), plan.join("\n"));
-}
-
-/// Two cells to the side and two to the front, each one different from the ones beside it, and no hall.
-#[test]
-fn the_plan_of_a_larger_team_has_no_empty_middle() {
-    let plan = [
         "OOOwOoIIwIoIIwIo",
-        "dhdhOsdhvIIdhvII",
-        "dOdhOodIIIIdIIII",
+        "ohdhOsdhvIIdhvII",
+        "oOdhOodIIIIdIIII",
         "OOvODOIIIDIIIIDI",
         "oRwR............",
         "dhvD............",
@@ -55,13 +35,75 @@ fn the_plan_of_a_larger_team_has_no_empty_middle() {
         "dhvR...hhh.sss.o",
         "dRRR...ttt.....o",
         "RRRR...h.h...oso",
-        "oRwR............",
-        "dhvR....ooohth.s",
-        "dRRR............",
-        "RRRR...sos...hth",
+    ];
+
+    assert_eq!(plan_in_text(&scene_of(1, 1)), plan.join("\n"));
+}
+
+/// Three cells to the side and three to the front, each one different from the ones beside it.
+#[test]
+fn the_plan_of_a_larger_team_has_no_empty_middle() {
+    let plan = [
+        "OOOwOoIIwIoIIwIoIIwIo",
+        "ohdhOsdhvIIdhvIIdhvII",
+        "oOdhOodIIIIdIIIIdIIII",
+        "OOvODOIIIDIIIIDIIIIDI",
+        "oRwR.................",
+        "dhvD.................",
+        "dRRR...oooo....o.....",
+        "RRRR........oo.o.ooo.",
+        "oRwR.................",
+        "dhvR...hhh.sss.o.ggg.",
+        "dRRR...ttt.....o.ggg.",
+        "RRRR...h.h...osoo...s",
+        "oRwR.............oo..",
+        "dhvR....ooohth.s.....",
+        "dRRR.............h.h.",
+        "RRRR...sos...hthh.h..",
+        "oRwR.................",
+        "dhvR..o..a..o.bb.hhh.",
+        "dRRR..o..........ttt.",
+        "RRRR..o.s.shth...h.h.",
     ];
 
     assert_eq!(plan_in_text(&scene_of(2, 3)), plan.join("\n"));
+}
+
+/// Or the furniture of everybody would grow with the square of the team.
+#[test]
+fn far_from_the_corridor_of_a_very_large_office_the_floor_is_free() {
+    let count = |size| scene_of(size, size).objects.len();
+    assert!(
+        count(100) < count(50) * 21 / 10,
+        "{} {}",
+        count(100),
+        count(50)
+    );
+
+    let scene = scene_of(50, 50);
+    let last = scene.common_area;
+    let far = Tile {
+        x: last.right() - 1,
+        y: last.front() - 1,
+    };
+    assert!(!scene.objects.iter().any(|object| {
+        (far.x - object.tile.x).abs() < 20 && (far.y - object.tile.y).abs() < 20
+    }));
+    // And everybody still has some of it close to the own door.
+    let is_close =
+        |area: &GridRect, tile: Tile| (area.x - tile.x).abs() + (area.y - tile.y).abs() < 20;
+    for station in &scene.stations {
+        let is_there = |part: &Area| {
+            is_close(
+                &station.area,
+                Tile {
+                    x: part.tiles.x,
+                    y: part.tiles.y,
+                },
+            )
+        };
+        assert!(scene.areas.iter().any(is_there), "{station:?}");
+    }
 }
 
 #[test]
@@ -69,8 +111,9 @@ fn every_role_has_a_place_of_its_own() {
     for (implementers, reviewers) in teams() {
         let scene = scene_of(implementers, reviewers);
 
-        assert_eq!(scene.stations.len(), 1 + implementers + reviewers);
-        assert_eq!(scene.rooms.len(), 2 + implementers);
+        // And a free one on each side.
+        assert_eq!(scene.stations.len(), 3 + implementers + reviewers);
+        assert_eq!(scene.rooms.len(), 3 + implementers);
         for y in 0..scene.bounds.front() {
             for x in 0..scene.bounds.right() {
                 let tile = Tile { x, y };
@@ -85,10 +128,7 @@ fn every_role_has_a_place_of_its_own() {
                     .filter(|room| room.floor.contains(tile))
                     .count();
                 let floors = scene.corridor.into_iter().chain([scene.common_area]);
-                let of_everybody = floors
-                    .chain(scene.hall)
-                    .filter(|floor| floor.contains(tile))
-                    .count();
+                let of_everybody = floors.filter(|floor| floor.contains(tile)).count();
                 assert_eq!(stations, rooms, "a station is a part of a room: {tile:?}");
                 assert_eq!(rooms + of_everybody, 1, "one floor at {tile:?}");
             }
@@ -102,7 +142,8 @@ fn furniture_is_inside_of_its_room_and_never_over_another_one() {
         let scene = scene_of(implementers, reviewers);
         let mut taken = HashSet::new();
         for object in &scene.objects {
-            let is_on_the_desk = matches!(object.kind, ObjectKind::Computer(_));
+            let is_on_the_desk =
+                matches!(object.kind, ObjectKind::Computer(_) | ObjectKind::Laptop(_));
             if is_on_the_desk || object.kind.is_on_a_wall() {
                 continue;
             }
@@ -132,7 +173,9 @@ fn a_new_role_moves_nobody() {
     let small = scene_of(2, 2);
     for large in [scene_of(3, 2), scene_of(2, 3)] {
         for station in &small.stations {
-            assert!(large.stations.contains(station));
+            let same = |other: &&Station| other.role == station.role;
+            let other = large.stations.iter().find(same).unwrap();
+            assert_eq!(other.area, station.area);
         }
     }
 }
@@ -145,11 +188,9 @@ fn every_path_goes_through_doors_and_over_free_floor() {
             for to in scene.stations.iter().filter(|to| to.role != from.role) {
                 let (own, other) = (place_of(from.role), place_of(to.role));
                 let route = Route::between((&own, own.chair), (&other, other.visitor));
-                assert_eq!(route.after(0.0).0, own.chair.into());
-                assert_eq!(
-                    route.after(f64::from(route.length())).0,
-                    other.visitor.into()
-                );
+                let tiles = tiles_of_the_way(&route);
+                assert_eq!(tiles.first(), Some(&own.chair));
+                assert_eq!(tiles.last(), Some(&other.visitor));
                 assert_free(&scene, &route, &format!("{} to {}", from.role, to.role));
             }
         }
@@ -232,22 +273,34 @@ fn the_same_decoration_is_never_on_both_sides_of_a_wall() {
 #[test]
 fn no_messenger_walks_over_who_waits() {
     let scene = scene_of(4, 4);
-    let waiting: Vec<GridPoint> = scene
+    let waiting: Vec<Tile> = scene
         .stations
         .iter()
-        .map(|station| place_of(station.role).by_the_window.into())
+        .map(|station| place_of(station.role).by_the_window)
         .collect();
     for from in &scene.stations {
         for to in &scene.stations {
             let (own, other) = (place_of(from.role), place_of(to.role));
             let route = Route::between((&own, own.chair), (&other, other.visitor));
-            for steps in 0..=route.length() {
-                let (point, _) = route.after(f64::from(steps));
-                let is_over =
-                    |place: &GridPoint| (place.x - point.x).abs() + (place.y - point.y).abs() < 0.5;
-                assert!(!waiting.iter().any(is_over), "{} to {}", from.role, to.role);
+            for tile in tiles_of_the_way(&route) {
+                assert!(!waiting.contains(&tile), "{} to {}", from.role, to.role);
             }
         }
+    }
+}
+
+/// With the sheet beside a desk, somebody waits there for the other one to come back to it.
+#[test]
+fn nobody_walks_over_a_messenger_to_the_own_desk() {
+    for role in [
+        Role::Implementer(1),
+        Role::Implementer(4),
+        Role::Reviewer(1),
+        Role::Reviewer(4),
+    ] {
+        let own = place_of(role);
+        let way = tiles_of_the_way(&Route::to_the_corridor(&own, own.chair));
+        assert!(!way.contains(&own.visitor), "{role}: {way:?}");
     }
 }
 
@@ -257,11 +310,7 @@ fn a_team_without_anybody_has_no_negative_size() {
     for (implementers, reviewers) in [(0, 0), (0, 2), (2, 0)] {
         let scene = scene_of(implementers, reviewers);
         let floors = scene.rooms.iter().map(|room| room.floor);
-        for part in floors
-            .chain(scene.corridor)
-            .chain([scene.common_area])
-            .chain(scene.hall)
-        {
+        for part in floors.chain(scene.corridor).chain([scene.common_area]) {
             assert!(part.width >= 0 && part.depth >= 0, "{part:?}");
             assert!(part.right() <= scene.bounds.right(), "{part:?}");
             assert!(part.front() <= scene.bounds.front(), "{part:?}");
@@ -350,7 +399,7 @@ fn everything_with_a_front_looks_to_where_somebody_can_stand() {
                 ObjectKind::Desk | ObjectKind::Computer(_) => looks_to(|kind| {
                     matches!(kind, ObjectKind::Chair { .. } | ObjectKind::Armchair { .. })
                 }),
-                ObjectKind::ExecutiveDesk => {
+                ObjectKind::ExecutiveDesk | ObjectKind::Laptop(_) => {
                     looks_to(|kind| matches!(kind, ObjectKind::Armchair { .. }))
                 }
                 ObjectKind::MeetingChair { facing, .. } => {
@@ -381,9 +430,9 @@ fn everything_with_a_front_looks_to_where_somebody_can_stand() {
 /// Also from the second row.
 fn looks_to_a_board(scene: &Scene, from: Tile, facing: Direction) -> bool {
     let ahead = std::iter::successors(Some(from), |tile| Some(tile.next_to(facing)));
-    // The board is as wide as the first and the second chair, and a chair at its side looks to it too.
+    // The board has two tiles, and a chair at each of its sides looks to it too.
     ahead.take(4).any(|tile| {
-        (tile.x - 1..=tile.x).any(|x| {
+        (tile.x - 1..=tile.x + 1).any(|x| {
             scene.objects.iter().any(|object| {
                 object.kind == ObjectKind::StandingBoard
                     && tiles_of(object).contains(&Tile { x, y: tile.y })
@@ -458,15 +507,7 @@ fn every_way_out_is_free() {
 }
 
 fn assert_free(scene: &Scene, route: &Route, name: &str) {
-    let tiles: Vec<Tile> = (0..=route.length())
-        .map(|steps| {
-            let (point, _) = route.after(f64::from(steps));
-            Tile {
-                x: whole(point.x),
-                y: whole(point.y),
-            }
-        })
-        .collect();
+    let tiles = tiles_of_the_way(route);
     for pair in tiles.windows(2) {
         let distance = pair[0].x.abs_diff(pair[1].x) + pair[0].y.abs_diff(pair[1].y);
         assert_eq!(distance, 1, "{name} jumps: {pair:?}");

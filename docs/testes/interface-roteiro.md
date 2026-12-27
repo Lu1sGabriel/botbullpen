@@ -19,8 +19,9 @@ Os comandos são para o PowerShell, na pasta do BotBullpen. A primeira compilaç
 cargo run --release -p botbullpen-desktop --example demo
 ```
 
-- [ ] **1.1** Espere a janela. → Ela já aparece maximizada, sem uma janela pequena antes, com o escritório e quatro pessoas:
-  Orquestrador, Implementador 1, Revisor 1 e Revisor 2. Todas dizem "Esperando".
+- [ ] **1.1** Espere a janela. → Ela já aparece maximizada, sem uma janela pequena antes, com o escritório e quatro placas:
+  Orquestrador, Implementador 1, Revisor 1 e Revisor 2. Todas dizem "Esperando". Só o Orquestrador já chegou, e as outras
+  salas estão no escuro.
 - [ ] **1.2** Olhe a barra de cima e a de baixo. → Em cima: projeto, "Modo automático", limites "não informado", "Parar
   tudo" apagado e a engrenagem. Embaixo: o campo do pedido, "Começar" apagado e o motivo: "Escreva o pedido."
 - [ ] **1.3** Olhe o céu. → Combina com a hora do seu computador.
@@ -69,9 +70,10 @@ cargo run --release -p botbullpen-desktop --example demo
   não liga nada. "Ligar os conectores" liga, e a barra de cima mostra "Conectores ligados".
 - [ ] **3.4** Clique em "Desligados". → O aviso some da barra, sem pergunta.
 - [ ] **3.5** Na barra de cima, troque para "Manual" e volte para "Automático". → O nome do modo muda.
-- [ ] **3.6** Clique em "+ Mais um implementador". → Aparece mais uma sala, com o Implementador 2.
+- [ ] **3.6** Clique em "+ Mais um implementador", sobre a sala livre. → A sala passa a ser do Implementador 2, com a placa
+  dele, e outra sala livre é montada ao lado. Ninguém está na sala ainda: ele chega quando tiver trabalho.
 - [ ] **3.7** Clique no Implementador 2, em "Ajustes" e em "Gemini". → A placa dele passa a dizer Gemini.
-- [ ] **3.8** Clique em "Remover o implementador 2". → A sala some.
+- [ ] **3.8** Clique em "Remover o implementador 2". → A sala fica livre de novo, com o botão, e a última é desmontada.
 - [ ] **3.9** Na engrenagem, em "Tela cheia", clique em "Ligada" e depois em "Desligada". → O título da janela e a barra de
   tarefas somem na hora. Na volta, a janela fica maximizada.
 - [ ] **3.10** Clique no Revisor 1 e clique nele de novo. Repita na placa com o nome. → O painel abre e fecha. Com ele aberto,
@@ -88,11 +90,16 @@ cargo run --release -p botbullpen-desktop --example demo
 
 - [ ] **4.1** Escreva qualquer pedido e clique em "Começar". → Na primeira vez no projeto, uma pergunta diz para onde vão
   o pedido e as mudanças. Clique em "Enviar e começar".
-- [ ] **4.2** Olhe. → O Orquestrador trabalha primeiro, depois o Implementador 1. O pedido, o modo e o projeto ficam
-  travados, e "Parar tudo" acende.
+- [ ] **4.2** Olhe. → O Orquestrador trabalha primeiro, na mesa grande, de frente para você. Depois o Implementador 1 sai
+  de trás da casa ao lado, anda pela calçada, entra pela porta, vai até a sala dele e a luz acende. O pedido, o modo e o
+  projeto ficam travados, e "Parar tudo" acende.
 - [ ] **4.3** Olhe os balões. → O Orquestrador diz o que faz ("Lendo LEIAME.txt") e o que escreveu. Quando ele leva a folha
-  ao Implementador 1, o começo do plano aparece no balão, e o outro responde com um desenho. De um comando aparece só o
-  programa ("Rodando git diff"); o comando inteiro está no painel da pessoa.
+  ao Implementador 1, os dois se encontram na mesa, o começo do plano aparece no balão, e o outro responde com um desenho.
+  De um comando aparece só o programa ("Rodando git diff"); o comando inteiro está no painel da pessoa.
+- [ ] **4.4** Espere o fim e olhe por meio minuto. → Quem terminou acena, sai pela porta e vai embora pela calçada, um de cada
+  vez. O Orquestrador fica. Durante a execução, quem espera às vezes senta, joga ou toma um café, e volta.
+  Depois de um "reprovado", ficam também os implementadores e quem reprovou, e todos ficam depois de uma correção parada. A
+  sala vazia ainda abre com um clique.
 
 ### 5. Permissão
 
@@ -329,9 +336,10 @@ Foram duas compilações da demonstração, com `--release`: a do commit `d84f61
 | Passos | Resultado | Observação |
 |---|---|---|
 | 1.1 a 1.4 | Passou | |
-| 2.1 a 2.6 | Passou | |
-| 3.1 a 3.8 | Passou | |
-| 4.1 e 4.2 | Passou | |
+| 2.1 a 2.6 | Passou | A pasta foi escolhida na janela de verdade do Windows |
+| 3.1 a 3.8 | Passou | O 3.6 mudou em 2026-12-27, com a sala livre, e foi visto de novo. O 3.8 novo só tem o teste automático |
+| 4.1 e 4.2 | Passou | A chegada pela porta foi vista em 2026-12-27, na demonstração |
+| 4.3 | Passou | Visto em 2026-12-27, na demonstração: a saída depois de "aprovado", quem fica depois de "reprovado", uma pausa do Orquestrador e a volta depois de 40 s minimizada |
 | 5.1 a 5.7 | Passou | Em 5.3 e 5.4, os arquivos da pasta também foram conferidos |
 | 6.1 a 6.3 | Passou | |
 | 6.4 | Não feito à mão | Trocaria o que você tinha copiado. O teste automático `copy_gives_the_whole_tab_as_it_is_kept` confere o texto |

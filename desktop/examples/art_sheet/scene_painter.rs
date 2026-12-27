@@ -1,7 +1,7 @@
 //! Draws a whole [`Scene`] in its street, with the same list of pictures that the window follows.
 
 use botbullpen_desktop::office_life::{
-    GridRect, HORIZON, Passer, Scene, Street, StreetScene, ViewOfTheStreet, building_outline,
+    GridRect, HORIZON, Passer, Scene, SeenPart, Street, StreetScene, building_outline,
 };
 use botbullpen_desktop::office_style::OfficeStyle;
 use botbullpen_desktop::pixel_art::{
@@ -32,13 +32,13 @@ pub fn paint_with(
     draw(&mut stage, style, sky_pictures(&scene.sky, sky), (0, 0));
     let mut street = quiet_street_of(scene);
     street.now.passers = passers;
-    let view = ViewOfTheStreet {
+    let view = SeenPart {
         left: -origin.0,
         top: -origin.1,
         right: width - origin.0,
         bottom: height - origin.1,
     };
-    let street = StreetComposer::default().pictures(&street, &scene.sky, view);
+    let street = StreetComposer::default().pictures(&street, &scene.sky, &scene.characters, view);
     draw(&mut stage, style, street.behind_the_office, origin);
     draw(&mut stage, style, office_pictures(scene, style), origin);
     draw(&mut stage, style, street.before_the_office, origin);

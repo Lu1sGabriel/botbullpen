@@ -2,12 +2,13 @@
 //! to sit, to play and to read.
 //!
 //! It is made of cells of the same size, one for each implementer to the right and one for each reviewer to the front, so
-//! a larger office has more of them and never an empty middle. A smaller floor is not possible: each desk needs its part
-//! of the walls at the back, for its window and for the plate over it.
+//! a larger office has more of them. A smaller floor is not possible: each desk needs its part of the walls at the back,
+//! for its window and for the plate over it. A very large team does not need a part for each one times each one, so far from
+//! both arms of the corridor the floor is free.
 //!
 //! Nobody has to walk through it: the paths between two desks only use the corridor.
 
-use super::floor_plan::{Direction, END_OF_THE_CORNER, GridRect, ROOM_DEPTH, Tile};
+use super::floor_plan::{Direction, END_OF_THE_CORNER, GridRect, Tile};
 use super::furniture::{Object, ObjectKind};
 
 /// How many tiles a cell has along `x` and along `y`: as many as a room of an implementer and the part of a reviewer.
@@ -15,6 +16,8 @@ const CELL_WIDTH: i32 = 5;
 const CELL_DEPTH: i32 = 4;
 /// Before the first cells there is a row of furniture that is used from the front, and a free one.
 const FIRST_CELLS: i32 = END_OF_THE_CORNER + 2;
+/// How many cells are between the corridor and the free floor.
+const CELLS_FROM_THE_CORRIDOR: i32 = 6;
 /// The office is never smaller than the corridor and one cell.
 pub(super) const LEAST_WIDTH: i32 = END_OF_THE_CORNER + CELL_WIDTH;
 pub(super) const LEAST_DEPTH: i32 = FIRST_CELLS + CELL_DEPTH;
@@ -50,16 +53,6 @@ pub(super) fn floor_of_the_common_area(width: i32, depth: i32) -> GridRect {
     }
 }
 
-/// What is before the review room when it is shorter than the office: a place to wait.
-pub(super) fn hall(end_of_the_reviewers: i32, depth: i32) -> Option<GridRect> {
-    (end_of_the_reviewers < depth).then_some(GridRect {
-        x: 0,
-        y: end_of_the_reviewers,
-        width: ROOM_DEPTH,
-        depth: depth - end_of_the_reviewers,
-    })
-}
-
 pub(super) fn areas(floor: GridRect) -> Vec<Area> {
     cells(floor)
         .map(|cell| Area {
@@ -74,12 +67,12 @@ pub(super) fn areas(floor: GridRect) -> Vec<Area> {
         .collect()
 }
 
-/// Everything that stands on that floor and in the hall.
-pub(super) fn furniture(floor: GridRect, hall: Option<GridRect>, is_dark: bool) -> Vec<Object> {
+/// Everything that stands on that floor.
+pub(super) fn furniture(floor: GridRect, is_dark: bool) -> Vec<Object> {
     let mut furniture = Vec::new();
     for cell in cells(floor) {
         if cell.row == 0 {
-            furniture.extend(before_the_cells(cell, hall.is_none()));
+            furniture.extend(before_the_cells(cell));
         }
         furniture.extend(match cell.kind() {
             AreaKind::Meeting => meeting(cell),
@@ -92,7 +85,6 @@ pub(super) fn furniture(floor: GridRect, hall: Option<GridRect>, is_dark: bool) 
             AreaKind::Booths => booths(cell),
         });
     }
-    furniture.extend(hall.into_iter().flat_map(waiting));
     furniture
 }
 
@@ -129,7 +121,12 @@ fn cells(floor: GridRect) -> impl Iterator<Item = Cell> {
     let columns = floor.width / CELL_WIDTH;
     let rows = (floor.front() - FIRST_CELLS) / CELL_DEPTH;
     (0..columns).flat_map(move |column| {
-        (0..rows).map(move |row| Cell {
+        let last = if column < CELLS_FROM_THE_CORRIDOR {
+            rows
+        } else {
+            rows.min(CELLS_FROM_THE_CORRIDOR)
+        };
+        (0..last).map(move |row| Cell {
             column,
             row,
             x: floor.x + CELL_WIDTH * column,
@@ -150,7 +147,7 @@ fn chair(x: i32, y: i32, facing: Direction, number: u8) -> Object {
 }
 
 /// The row beside the corridor. People walk right behind it, so what is on its first tiles is low.
-fn before_the_cells(cell: Cell, has_curio: bool) -> Vec<Object> {
+fn before_the_cells(cell: Cell) -> Vec<Object> {
     let (x, near, far) = (cell.x, END_OF_THE_CORNER + 1, END_OF_THE_CORNER);
     let facing = Direction::SouthWest;
     // Two boards in a line, or a sofa behind a high shelf, would be of no use to anybody.
@@ -182,7 +179,7 @@ fn before_the_cells(cell: Cell, has_curio: bool) -> Vec<Object> {
                 at(x + 1, near, ObjectKind::StandingBoard),
                 at(x + 4, far, ObjectKind::Plant),
             ];
-            if has_curio && cell.column == 1 {
+            if cell.column == 1 {
                 row.push(at(x + 4, near, ObjectKind::Curio { facing }));
             }
             row
@@ -258,7 +255,7 @@ fn cafe(cell: Cell) -> Vec<Object> {
     cafe
 }
 
-/// Two rows that look to a board, with a way between the chairs.
+/// Two rows that look to a board. Who sits in the second one looks, and has the feet, between the chairs of the first.
 fn talk(cell: Cell) -> Vec<Object> {
     let Cell { x, y, .. } = cell;
     let to_the_board = Direction::NorthEast;
@@ -266,8 +263,8 @@ fn talk(cell: Cell) -> Vec<Object> {
         at(x + 1, y, ObjectKind::StandingBoard),
         chair(x + 1, y + 2, to_the_board, 0),
         chair(x + 3, y + 2, to_the_board, 1),
-        chair(x + 1, y + 3, to_the_board, 2),
-        chair(x + 3, y + 3, to_the_board, 3),
+        chair(x, y + 3, to_the_board, 2),
+        chair(x + 2, y + 3, to_the_board, 3),
     ]
 }
 
@@ -292,16 +289,5 @@ fn booths(cell: Cell) -> Vec<Object> {
         chair(x, y + 3, Direction::SouthEast, 1),
         at(x + 1, y + 3, ObjectKind::RoundTable),
         chair(x + 2, y + 3, Direction::NorthWest, 3),
-    ]
-}
-
-/// Along the outer wall, so nothing of it hides anybody.
-fn waiting(hall: GridRect) -> [Object; 2] {
-    let GridRect { x, y, .. } = hall;
-    let facing = Direction::SouthEast;
-    [
-        at(x, y, ObjectKind::Sofa { facing }),
-        // Some of them are longer than their tile.
-        at(x, y + 3, ObjectKind::Curio { facing }),
     ]
 }

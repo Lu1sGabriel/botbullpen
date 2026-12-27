@@ -1,7 +1,7 @@
 //! The living office on the screen: the list of pictures of each frame, each one on a square of Bevy.
 //!
 //! There is no memory of what each square was: the first square gets the first picture of the list, and so on. A frame
-//! writes only in the few that are different.
+//! writes only in the few that are different. What is out of the space gets no square: a large team costs only what is seen.
 //!
 //! They are not `Sprite`, which looks like the obvious choice: in Bevy 0.20 its shader puts each picture in the place of
 //! another one on DirectX 12, which is what a computer without Vulkan uses (<https://github.com/bevyengine/bevy/issues/26509>).
@@ -23,11 +23,12 @@ use bevy::render::{Render, RenderApp};
 use bevy::sprite_render::mark_2d_meshes_as_changed_if_their_materials_changed;
 use bevy::window::PrimaryWindow;
 use bevy_egui::EguiPostUpdateSet;
-use bevy_egui::egui::{Pos2, Rect, pos2};
+use bevy_egui::egui::{Pos2, Rect, pos2, vec2};
+use botbullpen::orchestration::Role;
 
 use super::living_office::LivingOffice;
 use super::office_map::PixelSize;
-use crate::office_life::{HORIZON, ViewOfTheStreet};
+use crate::office_life::{HORIZON, SeenPart};
 use crate::office_style::OfficeStyle;
 use crate::pixel_art::{
     OfficeDrawing, Picture, PlacedPicture, SkyColors, StreetComposer, StreetPicture, sky_pictures,
@@ -47,8 +48,8 @@ pub(super) struct OfficeView {
 }
 
 impl OfficeView {
-    /// The part of the street in the space, in pixels of the art. `None` before the first frame.
-    pub(super) fn of_the_street(&self) -> Option<ViewOfTheStreet> {
+    /// `None` before the first frame.
+    pub(super) fn seen_part(&self) -> Option<SeenPart> {
         let seen = self.space.translate(-self.origin.to_vec2()) / self.pixel.points;
         if !seen.is_positive() {
             return None;
@@ -60,7 +61,7 @@ impl OfficeView {
         let in_pixels = |corner: Pos2| (corner.x as i32, corner.y as i32);
         let (left, top) = in_pixels(seen.min.floor());
         let (right, bottom) = in_pixels(seen.max.ceil());
-        Some(ViewOfTheStreet {
+        Some(SeenPart {
             left,
             top,
             right,
@@ -155,53 +156,12 @@ struct PaintedPictures {
 }
 
 struct Painted {
-    image: Handle<Image>,
+    /// Of its image. Equal pictures, such as the tiles of the floor, share it: with one for each square, the window takes
+    /// 100 MB more on DirectX 12. It stays as long as the image, so the next step of somebody who walks makes nothing.
+    material: Handle<ColorMaterial>,
     size: (u32, u32),
     /// From its upper left corner.
     anchor: (i32, i32),
-    /// One for each color with which it was seen in its last frame. Equal pictures, such as the tiles of the floor, share
-    /// one: with one for each square, the window takes 100 MB more on DirectX 12. They stay as long as the image, so the
-    /// next step of somebody who walks does not make one again.
-    materials: HashMap<[u32; 4], KnownMaterial>,
-}
-
-struct KnownMaterial {
-    material: Handle<ColorMaterial>,
-    is_of_this_frame: bool,
-}
-
-impl Painted {
-    fn material(
-        &mut self,
-        placed: &PlacedPicture,
-        materials: &mut Assets<ColorMaterial>,
-    ) -> Handle<ColorMaterial> {
-        let [red, green, blue] = placed.light;
-        let color = [red, green, blue, placed.opacity];
-        let known = self
-            .materials
-            .entry(color.map(f32::to_bits))
-            .or_insert_with(|| KnownMaterial {
-                material: materials.add(ColorMaterial {
-                    texture: Some(self.image.clone()),
-                    color: Color::srgba(red, green, blue, placed.opacity),
-                    ..default()
-                }),
-                is_of_this_frame: true,
-            });
-        known.is_of_this_frame = true;
-        known.material.clone()
-    }
-
-    /// The colors of another hour, once the picture was seen with a new one.
-    fn forget_old_materials(&mut self) {
-        if self.materials.values().any(|known| known.is_of_this_frame) {
-            self.materials.retain(|_, known| known.is_of_this_frame);
-        }
-        for known in self.materials.values_mut() {
-            known.is_of_this_frame = false;
-        }
-    }
 }
 
 impl PaintedPictures {
@@ -212,7 +172,12 @@ impl PaintedPictures {
         }
     }
 
-    fn get(&mut self, picture: Picture, images: &mut Assets<Image>) -> Option<&mut Painted> {
+    fn get(
+        &mut self,
+        picture: Picture,
+        images: &mut Assets<Image>,
+        materials: &mut Assets<ColorMaterial>,
+    ) -> Option<&Painted> {
         let style = self.style;
         self.images
             .entry(picture)
@@ -234,21 +199,28 @@ impl PaintedPictures {
                 // Each pixel of the art is one square, without mixing with the ones beside it.
                 image.sampler = ImageSampler::nearest();
                 Some(Painted {
-                    image: images.add(image),
+                    material: materials.add(ColorMaterial {
+                        texture: Some(images.add(image)),
+                        ..default()
+                    }),
                     size,
                     anchor: painted.anchor,
-                    materials: HashMap::new(),
                 })
             })
-            .as_mut()
+            .as_ref()
     }
 
     /// The skies of an hour, or of a height of the window, that is over: without this a day would leave hundreds of them
-    /// in the memory. And what is not seen of the street, which has no end: it is painted again when it comes back.
+    /// in the memory. Every pose of who is not seen anymore. And what is not seen of the street, which has no end. All of it
+    /// is painted again when it comes back.
     fn forget_what_is_over<'a>(&mut self, now: impl Iterator<Item = &'a PlacedPicture> + Clone) {
         let colors: HashSet<SkyColors> = now
             .clone()
             .filter_map(|placed| placed.picture.sky_colors())
+            .collect();
+        let people: HashSet<Role> = now
+            .clone()
+            .filter_map(|placed| role_of(placed.picture))
             .collect();
         let street: HashSet<StreetPicture> = now
             .clone()
@@ -261,6 +233,7 @@ impl PaintedPictures {
                 .is_none_or(|its_own| colors.contains(&its_own));
             is_of_now
                 && height_of_sky(*picture).is_none_or(|its_own| Some(its_own) == height)
+                && role_of(*picture).is_none_or(|role| people.contains(&role))
                 && of_the_street(*picture).is_none_or(|its_own| street.contains(&its_own))
         });
     }
@@ -280,13 +253,35 @@ fn height_of_sky(picture: Picture) -> Option<u32> {
     }
 }
 
+/// Of whom the picture is.
+fn role_of(picture: Picture) -> Option<Role> {
+    match picture {
+        Picture::Person { role, .. } | Picture::ScreenLightOnPerson { role, .. } => Some(role),
+        _ => None,
+    }
+}
+
 /// In the order of the drawing. It only grows, and the ones that a frame does not need are hidden.
 #[derive(Resource, Default)]
 struct PoolOfSquares(Vec<Entity>);
 
+/// The squares of one frame, by the bits of the light. The light is in the square, and not in the material: there are very
+/// few of them, and a room without light or another hour would need one more material for each picture.
+type SharedSquares = HashMap<[u32; 4], Handle<Mesh>>;
+
+/// What multiplies the colors of the picture. Bevy takes the color of a mesh as it is, without the curve of a screen.
+fn light_of(placed: &PlacedPicture) -> [f32; 4] {
+    let [red, green, blue] = placed.light;
+    Color::srgba(red, green, blue, placed.opacity)
+        .to_linear()
+        .to_f32_array()
+}
+
 /// One unit on each side, to the right and down from its upper left corner. The transform gives it the size of a picture.
-fn square_from_its_corner() -> Mesh {
-    Mesh::from(Rectangle::new(1.0, 1.0)).translated_by(Vec3::new(0.5, -0.5, 0.0))
+fn square_from_its_corner(light: [f32; 4]) -> Mesh {
+    let square = Mesh::from(Rectangle::new(1.0, 1.0)).translated_by(Vec3::new(0.5, -0.5, 0.0));
+    let corners = square.count_vertices();
+    square.with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, vec![light; corners])
 }
 
 #[expect(
@@ -302,26 +297,26 @@ fn show_pictures(
     mut painted: ResMut<PaintedPictures>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<ColorMaterial>>,
-    mut square: Local<Option<Handle<Mesh>>>,
+    mut squares_before: Local<SharedSquares>,
     mut pool: ResMut<PoolOfSquares>,
     mut drawing: ResMut<LastDrawing>,
     mut composer: Local<StreetComposer>,
     mut squares: Query<(
+        &mut Mesh2d,
         &mut MeshMaterial2d<ColorMaterial>,
         &mut Transform,
         &mut Visibility,
     )>,
 ) {
-    let (Some(scene), Some(street), Some(seen)) =
-        (&living.scene, &living.street, view.of_the_street())
+    let (Some(scene), Some(street), Some(seen)) = (&living.scene, &living.street, view.seen_part())
     else {
         return;
     };
     painted.follow_style(living.style);
     let (height, corner_of_the_sky) = view.sky();
     let sky = sky_pictures(&scene.sky, (view.in_pixels(view.space.width()), height));
-    let street = composer.pictures(street, &scene.sky, seen);
-    let office = drawing.0.follow(scene, living.style);
+    let street = composer.pictures(street, &scene.sky, &scene.characters, seen);
+    let office = drawing.0.follow(scene, living.style, seen);
     // The sky has its own place from which its positions count.
     let outside_and_inside = street
         .behind_the_office
@@ -334,100 +329,111 @@ fn show_pictures(
         .map(|placed| (placed, corner_of_the_sky))
         .chain(outside_and_inside.map(|placed| (placed, view.origin)));
 
-    let square = square.get_or_insert_with(|| meshes.add(square_from_its_corner()));
     let units_of_a_pixel = view.units_of_a_pixel(&window);
     let units_of_a_point = units_of_a_pixel / view.pixel.points;
     let corner_of_window = Vec2::new(-window.width() / 2.0, window.height() / 2.0);
+    let space = view.space * units_of_a_point;
+    let mut squares_now = SharedSquares::new();
     let mut used = 0;
     for (placed, origin) in pictures {
-        let Some(picture) = painted.get(placed.picture, &mut images) else {
+        let Some(picture) = painted.get(placed.picture, &mut images, &mut materials) else {
             continue;
         };
-        let material = MeshMaterial2d(picture.material(placed, &mut materials));
-        let place = place_of(
-            placed,
-            picture,
-            origin * units_of_a_point,
-            units_of_a_pixel,
-            corner_of_window,
-            used,
-        );
+        let place =
+            place_in_the_window(placed, picture, origin * units_of_a_point, units_of_a_pixel);
+        if !space.intersects(place) {
+            continue;
+        }
+        let material = MeshMaterial2d(picture.material.clone());
+        let light = light_of(placed);
+        let bits = light.map(f32::to_bits);
+        let of_the_last_frame = squares_before.remove(&bits);
+        let square = squares_now.entry(bits).or_insert_with(|| {
+            of_the_last_frame.unwrap_or_else(|| meshes.add(square_from_its_corner(light)))
+        });
+        let square = Mesh2d(square.clone());
+        let transform = transform_of(place, corner_of_window, used);
         if let Some(entity) = pool.0.get(used) {
-            // Every one of the pool has the three.
-            if let Ok((mut its_material, mut transform, mut visibility)) = squares.get_mut(*entity)
+            // Every one of the pool has the four.
+            if let Ok((mut its_square, mut its_material, mut its_transform, mut visibility)) =
+                squares.get_mut(*entity)
             {
+                its_square.set_if_neq(square);
                 its_material.set_if_neq(material);
-                transform.set_if_neq(place);
+                its_transform.set_if_neq(transform);
                 visibility.set_if_neq(Visibility::Inherited);
             }
         } else {
             let entity = commands.spawn((
-                Mesh2d(square.clone()),
+                square,
                 material,
-                place,
+                transform,
                 Visibility::default(),
-                // Asking for each one whether it is on the screen costs more than drawing it.
+                // This system already left out what is not on the screen.
                 NoFrustumCulling,
             ));
             pool.0.push(entity.id());
         }
         used += 1;
     }
-    for picture in painted.images.values_mut().flatten() {
-        picture.forget_old_materials();
-    }
+    *squares_before = squares_now;
     for entity in &pool.0[used..] {
-        if let Ok((mut its_material, _, mut visibility)) = squares.get_mut(*entity) {
+        if let Ok((mut its_square, mut its_material, _, mut visibility)) = squares.get_mut(*entity)
+        {
             visibility.set_if_neq(Visibility::Hidden);
+            its_square.set_if_neq(Mesh2d::default());
             // Or an image of another hour or style would stay in the memory.
             its_material.set_if_neq(MeshMaterial2d::default());
         }
     }
 }
 
-/// Everything is in the units of Bevy. `origin` is from the upper left corner and down, and Bevy counts from the center and
-/// up.
+/// From its upper left corner, in the units of Bevy.
 #[expect(
     clippy::cast_precision_loss,
     reason = "sizes and places in a window are small numbers"
 )]
-fn place_of(
+fn place_in_the_window(
     placed: &PlacedPicture,
     picture: &Painted,
     origin: Pos2,
     units_of_a_pixel: f32,
-    corner_of_window: Vec2,
-    order: usize,
-) -> Transform {
+) -> Rect {
     let left = (placed.at.0 - picture.anchor.0) as f32 * units_of_a_pixel + origin.x;
     let top = (placed.at.1 - picture.anchor.1) as f32 * units_of_a_pixel + origin.y;
+    let size = vec2(picture.size.0 as f32, picture.size.1 as f32) * units_of_a_pixel;
+    Rect::from_min_size(pos2(left, top), size)
+}
+
+/// `place` is from the upper left corner of the window and down, and Bevy counts from the center and up.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "the largest team has far less than 10,000 pictures"
+)]
+fn transform_of(place: Rect, corner_of_window: Vec2, order: usize) -> Transform {
     Transform::from_xyz(
-        corner_of_window.x + left,
-        corner_of_window.y - top,
+        corner_of_window.x + place.left(),
+        corner_of_window.y - place.top(),
         // The camera sees from -1000 to 1000, and the largest team has far less than 10,000 pictures.
         order as f32 * 0.01,
     )
-    .with_scale(Vec3::new(
-        picture.size.0 as f32 * units_of_a_pixel,
-        picture.size.1 as f32 * units_of_a_pixel,
-        1.0,
-    ))
+    .with_scale(Vec3::new(place.width(), place.height(), 1.0))
 }
 
 #[cfg(test)]
 mod tests {
     use std::time::Instant;
 
+    use bevy::mesh::VertexAttributeValues;
     use bevy::render::render_asset::RenderAssetPlugin;
     use bevy::shader::Shader;
     use bevy::sprite_render::ColorMaterialPlugin;
-    use bevy_egui::egui::vec2;
     use jiff::civil::{Time, time};
 
     use super::*;
     use crate::office_life::{
-        Moment, OfficeFacts, OfficeLife, Passer, PasserKind, StreetLife, StreetMoment, StreetPlan,
-        building_outline,
+        Moment, OfficeFacts, OfficeLife, Passer, PasserKind, Situation, StreetLife, StreetMoment,
+        StreetPlan, building_outline,
     };
     use crate::office_state::OfficeState;
     use crate::user_settings::UserSettings;
@@ -475,8 +481,15 @@ mod tests {
             settings.team.implementers = vec![one; implementers];
             settings.reduce_motion = true;
             let now = "2026-12-26T12:00:00Z".parse().unwrap();
-            let scene = OfficeLife::default().update(
+            self.show_facts(
                 OfficeFacts::of(&OfficeState::new(settings), now),
+                time_of_day,
+            );
+        }
+
+        fn show_facts(&mut self, facts: OfficeFacts, time_of_day: Time) {
+            let scene = OfficeLife::default().update(
+                facts,
                 &Moment {
                     now: Instant::now(),
                     time_of_day,
@@ -544,7 +557,7 @@ mod tests {
                 .images
                 .iter()
                 .filter(|(picture, _)| is_wanted(**picture))
-                .filter_map(|(_, painted)| Some(painted.as_ref()?.image.id()))
+                .filter_map(|(_, painted)| Some(painted.as_ref()?.material.id()))
                 .collect();
             let mut windows = self.app.world_mut().query::<&Window>();
             let window = windows.single(self.app.world()).unwrap();
@@ -555,15 +568,11 @@ mod tests {
                 &Transform,
                 &Visibility,
             )>();
-            let materials = self.app.world().resource::<Assets<ColorMaterial>>();
             let meshes = self.app.world().resource::<Assets<Mesh>>();
             squares
                 .iter(self.app.world())
                 .filter(|(material, _, _, visibility)| {
-                    **visibility != Visibility::Hidden && {
-                        let texture = materials.get(&material.0).unwrap().texture.as_ref();
-                        wanted.contains(&texture.unwrap().id())
-                    }
+                    **visibility != Visibility::Hidden && wanted.contains(&material.0.id())
                 })
                 .map(|(_, mesh, transform, _)| {
                     let corners = meshes
@@ -663,6 +672,36 @@ mod tests {
         assert_eq!(scene.lost_images(), lost);
     }
 
+    /// People come and go all day, and each one has some hundreds of pictures.
+    #[test]
+    fn who_is_not_seen_anymore_leaves_no_picture_in_the_memory() {
+        let mut scene = TestScene::new();
+        let who_is_painted = |scene: &TestScene| -> HashSet<Role> {
+            scene.others().into_iter().filter_map(role_of).collect()
+        };
+        let everybody_works = |count| OfficeFacts {
+            orchestrator: Situation::Working,
+            implementers: vec![Situation::Working; count],
+            reviewers: vec![Situation::Working],
+            is_running: true,
+            outcome: None,
+            rejected_by: Vec::new(),
+            may_be_corrected: false,
+            has_less_movement: false,
+            has_balloons: true,
+        };
+        scene.show_facts(everybody_works(3), NOON);
+        scene.draw();
+        assert!(who_is_painted(&scene).contains(&Role::Implementer(3)));
+
+        scene.show_facts(everybody_works(1), NOON);
+        scene.draw();
+        let left = who_is_painted(&scene);
+        assert!(left.contains(&Role::Implementer(1)));
+        assert!(!left.contains(&Role::Implementer(3)), "{left:?}");
+        assert_eq!(scene.lost_images(), 0);
+    }
+
     #[test]
     fn only_the_images_of_the_chosen_style_are_kept() {
         let mut scene = TestScene::new();
@@ -740,10 +779,53 @@ mod tests {
                 }
                 // The office starts where the plates and the clicks have it.
                 let corners = scene.places(|picture| picture == Picture::WallCorner);
-                let from_the_origin = (corners[0].min - origin) * scale / 3.0;
+                let Some(corner) = corners.first() else {
+                    assert_ne!(
+                        x, 500.0,
+                        "{case}: the corner is in the middle of the window"
+                    );
+                    continue;
+                };
+                let from_the_origin = (corner.min - origin) * scale / 3.0;
                 let expected = *place_of_the_corner.get_or_insert(from_the_origin);
                 assert!((from_the_origin - expected).length() < 0.01, "{case}");
             }
+        }
+    }
+
+    /// The office is dragged until one side of it is out of the space, and all of what is still seen is there.
+    #[test]
+    fn what_is_out_of_the_space_gets_no_square() {
+        let mut scene = TestScene::new();
+        let show_from = |scene: &mut TestScene, size, x| {
+            let mut view = scene.app.world_mut().resource_mut::<OfficeView>();
+            view.space = Rect::from_min_size(Pos2::ZERO, size);
+            view.origin.x = x;
+            scene.show(6, NOON);
+            // The sun goes with the space, and the street has no end.
+            scene.places(|picture| {
+                let is_outside = picture.sky_colors().is_some()
+                    || of_the_street(picture).is_some()
+                    || matches!(picture, Picture::Sun | Picture::Moon | Picture::Stars);
+                !is_outside
+            })
+        };
+        let everything = vec2(6000.0, 3000.0);
+        let all = show_from(&mut scene, everything, 3000.0);
+        let small = vec2(1024.0, 492.0);
+        for x in [-900.0, 500.0, 1400.0] {
+            let expected = all
+                .iter()
+                .map(|place| place.translate(vec2(x - 3000.0, 0.0)))
+                .filter(|place| place.intersects(Rect::from_min_size(Pos2::ZERO, small)))
+                .count();
+            let seen = show_from(&mut scene, small, x).len();
+            assert_eq!(seen, expected, "{x}");
+            assert!(
+                0 < seen && seen < all.len() * 3 / 4,
+                "{seen} of {}",
+                all.len()
+            );
         }
     }
 
@@ -886,29 +968,58 @@ mod tests {
             scene.show(3, time_of_day);
             let used = scene.materials_in_use();
             assert!(used.len() < scene.count_of_seen());
+            let painted = scene.app.world().resource::<PaintedPictures>();
+            let count = painted.images.values().flatten().count();
             let materials = scene.app.world().resource::<Assets<ColorMaterial>>();
-            let look_of = |material: &ColorMaterial| {
-                let color = material.color.to_srgba().to_f32_array();
+            let images: HashSet<_> = materials
+                .iter()
                 // Bevy has one without an image, for who has none.
-                let image = material.texture.as_ref()?.id();
-                Some((image, color.map(f32::to_bits)))
-            };
-            let looks: Vec<_> = materials
-                .iter()
-                .filter_map(|(id, material)| Some((id, look_of(material)?)))
+                .filter_map(|(_, material)| Some(material.texture.as_ref()?.id()))
                 .collect();
-            let different: HashSet<_> = looks.iter().map(|(_, look)| look).collect();
-            assert_eq!(different.len(), looks.len());
-            // What is left of before is only of pictures that are not on the screen now.
-            let seen: HashSet<_> = looks
-                .iter()
-                .filter(|(id, _)| used.contains(id))
-                .map(|(_, (image, _))| image)
-                .collect();
-            for (id, (image, _)) in &looks {
-                assert!(used.contains(id) || !seen.contains(image));
-            }
+            assert_eq!(images.len(), count);
+            assert!(materials.len() <= count + 1, "two materials for one image");
         }
+    }
+
+    /// Also of a room where nobody is, which has the same furniture as the others with less light.
+    #[test]
+    fn each_light_has_one_square_that_everybody_shares() {
+        let half = PlacedPicture {
+            picture: Picture::Sun,
+            at: (0, 0),
+            light: [0.5; 3],
+            opacity: 1.0,
+        };
+        // Half of the light of a screen is 21% of the light that the shader multiplies.
+        assert!((light_of(&half)[0] - 0.214).abs() < 0.001);
+
+        let mut scene = TestScene::new();
+        let mut lights_of_the_hour = |time_of_day| -> HashSet<[u32; 4]> {
+            scene.show(3, time_of_day);
+            let meshes = scene.app.world().resource::<Assets<Mesh>>();
+            let lights: Vec<_> = meshes
+                .iter()
+                .map(|(_, mesh)| match mesh.attribute(Mesh::ATTRIBUTE_COLOR) {
+                    Some(VertexAttributeValues::Float32x4(corners)) => {
+                        let corners: HashSet<_> = corners
+                            .iter()
+                            .map(|corner| corner.map(f32::to_bits))
+                            .collect();
+                        assert_eq!(corners.len(), 1);
+                        corners.into_iter().next().unwrap()
+                    }
+                    other => panic!("{other:?}"),
+                })
+                .collect();
+            assert!((3..40).contains(&lights.len()), "{}", lights.len());
+            let different: HashSet<_> = lights.iter().copied().collect();
+            assert_eq!(different.len(), lights.len());
+            different
+        };
+        let at_noon = lights_of_the_hour(NOON);
+        assert_ne!(lights_of_the_hour(DUSK), at_noon);
+        // Nothing is left of the other hour.
+        assert_eq!(lights_of_the_hour(NOON), at_noon);
     }
 
     /// Making one again at each step takes time and new groups of the graphics card, up to 24 times a second.

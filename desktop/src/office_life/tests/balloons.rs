@@ -48,6 +48,13 @@ impl TalkingOffice {
         self.send(role, AgentEvent::Started { model: None });
     }
 
+    /// Until they are at the own desk.
+    fn start_and_come(&mut self, role: Role) {
+        self.start(role);
+        self.draw();
+        self.after(20_000);
+    }
+
     fn send(&mut self, role: Role, event: AgentEvent) {
         send(&mut self.state, role, event);
     }
@@ -257,7 +264,7 @@ fn ask(office: &mut TalkingOffice, role: Role) -> std::sync::mpsc::Receiver<Deci
 #[test]
 fn a_permission_request_silences_everybody() {
     let mut office = TalkingOffice::with_a_working_orchestrator();
-    office.start(IMPLEMENTER);
+    office.start_and_come(IMPLEMENTER);
     office.say(IMPLEMENTER, "Vou começar.");
     office.say(ORCHESTRATOR, "Certo.");
     assert_eq!(office.draw().spoken.len(), 2);
@@ -288,7 +295,7 @@ fn what_is_not_done_anymore_leaves() {
     let mut office = TalkingOffice::with_a_working_orchestrator();
     office.say(ORCHESTRATOR, "Pronto.");
     office.send(ORCHESTRATOR, AgentEvent::Finished);
-    office.start(IMPLEMENTER);
+    office.start_and_come(IMPLEMENTER);
     office.use_tool(IMPLEMENTER, "Bash", "cargo test");
     office.send(
         IMPLEMENTER,
@@ -357,8 +364,9 @@ fn who_delivers_tells_the_beginning_and_who_gets_it_answers() {
     office.start(IMPLEMENTER);
     office.say(IMPLEMENTER, "Vou ler o plano.");
 
-    // On the way nobody talks for the messenger.
+    // On the way nobody talks for the messenger, who then waits for the other one to come in from the street.
     let arrived = office.until(|scene| spoken(scene, ORCHESTRATOR).is_some());
+    assert!(!is_walking(&arrived, IMPLEMENTER));
     assert_eq!(
         words(&arrived, ORCHESTRATOR).unwrap(),
         "Trocar o formulário de entrada."
@@ -593,14 +601,46 @@ fn less_movement_leaves_out_what_is_only_decoration() {
     }
 }
 
+/// What they do is already in the panel, and it is not said later.
+#[test]
+fn who_is_on_the_way_to_the_desk_says_nothing() {
+    let mut office = TalkingOffice::with_a_working_orchestrator();
+    office.start(IMPLEMENTER);
+    let mut steps = 0;
+    loop {
+        office.use_tool(IMPLEMENTER, "Read", "login.rs");
+        let scene = office.after(A_MOMENT);
+        if find(&scene, IMPLEMENTER).is_some_and(|who| !who.pose.is_walking()) {
+            break;
+        }
+        assert!(is_silent(&scene));
+        steps += 1;
+    }
+    assert!(steps > 50, "{steps}");
+    office.use_tool(IMPLEMENTER, "Read", "login.rs");
+    let scene = office.after(A_MOMENT);
+    assert_eq!(words(&scene, IMPLEMENTER).unwrap(), "Lendo login.rs");
+}
+
 #[test]
 fn who_waits_sometimes_has_a_drawn_balloon() {
     const SECONDS: u64 = 1_200;
-    let mut office = TestOffice::new(OfficeFacts {
-        has_balloons: true,
-        ..waiting_team(3, 2)
+    let mut team = waiting_team(3, 2);
+    for role in team.clone().roles() {
+        set(&mut team, role, Situation::Finished);
+    }
+    let mut office = TestOffice::new(team);
+    office.draw();
+    // Another run begins, and everybody is still there.
+    office.change(|facts| {
+        *facts = OfficeFacts {
+            is_running: true,
+            has_balloons: true,
+            ..waiting_team(3, 2)
+        };
     });
     office.after(LONG_ENOUGH);
+    let mut on_a_break = 0;
     let mut talks: Vec<(Role, Balloon, u64)> = Vec::new();
     let mut last = None;
     for tenth in 0..SECONDS * 10 {
@@ -618,6 +658,8 @@ fn who_waits_sometimes_has_a_drawn_balloon() {
             && last != now
         {
             talks.push((role, balloon, tenth));
+            let at = character(&scene, role).at;
+            on_a_break += usize::from(!station(&scene, role).has(at));
         }
         if now.is_none_or(|(_, balloon)| balloon != Balloon::Opening) {
             last = now;
@@ -636,15 +678,17 @@ fn who_waits_sometimes_has_a_drawn_balloon() {
     );
     let people: HashSet<_> = talks.iter().map(|(role, _, _)| *role).collect();
     assert_eq!(people.len(), 6);
-    // Now and then, and not like a machine.
-    assert!((60..=80).contains(&talks.len()), "{}", talks.len());
+    assert!(on_a_break > 0 && on_a_break < talks.len(), "{on_a_break}");
+    // Now and then, and not like a machine. Whose turn comes on the way to a break has none.
+    assert!((50..=80).contains(&talks.len()), "{}", talks.len());
     let gaps: HashSet<_> = talks
         .windows(2)
         .map(|pair| (pair[1].2 - pair[0].2) / 10)
         .collect();
     assert!(gaps.len() >= 3, "{gaps:?}");
     assert!(gaps.iter().all(|seconds| *seconds >= 9), "{gaps:?}");
-    for pair in talks.windows(2) {
+    let one_after_the_other = |pair: &&[(Role, Balloon, u64)]| pair[1].2 - pair[0].2 < 220;
+    for pair in talks.windows(2).filter(one_after_the_other) {
         assert_ne!(pair[0].1, pair[1].1, "the same again");
     }
 }
