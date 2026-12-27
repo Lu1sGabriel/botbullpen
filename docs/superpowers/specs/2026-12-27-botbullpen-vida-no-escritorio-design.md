@@ -4,43 +4,44 @@ Continua `2026-12-26-botbullpen-pixel-office-design.md`. O que vale lá vale aqu
 original e feita no código, e nada da cena muda um pedido, um agente ou uma permissão.
 
 ## Por quê
-O usuário quer ver os agentes trabalhando e sentir que são vivos. Hoje a mesa grande do orquestrador fica vazia, ninguém usa
-a área comum, as áreas se repetem em uma equipe grande, e o escritório é igual para qualquer projeto.
+O usuário quer ver os agentes trabalhando e sentir que são vivos. Hoje a mesa grande do orquestrador fica vazia, todos estão no
+escritório mesmo sem trabalho, a sala nova aparece do nada, e ninguém usa a área comum.
 
 ## O quê
-1. **O chefe na mesa grande.** O orquestrador lê, espera, ouve, descansa e digita na poltrona dourada, atrás da mesa grande, de
+1. **O chefe na mesa grande.** O orquestrador trabalha, lê, espera, ouve e descansa na poltrona dourada, atrás da mesa grande, de
    frente para quem olha. O computador é um portátil visto por trás, baixo, que nunca cobre o rosto. A mesa da parede dá lugar a
    um armário baixo. Os dois desenhos (duas mesas e uma mesa) são comparados na tela antes da escolha.
-2. **Passeios.** Quem espera ou já terminou vai às vezes tomar um café, ao sofá, à mesa de reunião, ao jogo ou ao jardim, e volta.
-   - Cada lugar é de uma pessoa por vez. O caminho é procurado no piso livre, pelas portas.
-   - Quem muda de situação está na própria mesa no mesmo quadro, como já é hoje. Para isso quase nunca ser um salto, quem é o
-     próximo da execução volta antes, andando, assim que o anterior começa.
-   - O orquestrador só sai da sala durante uma execução, depois de entregar o plano. Parado, ele espera o pedido do usuário.
-   - Quem pede permissão fica sempre na própria sala, em pé, com a mão levantada.
-   - A pessoa recebe o clique onde é vista, e a dica diz o nome e a situação de verdade.
-   - Com "menos movimento" ninguém passeia.
-3. **Menos repetição.** Cada tipo de área tem dois arranjos, com móveis diferentes, e o segundo aparece na repetição. As cadeiras do
-   Corporativo ganham as cores do estilo.
-4. **Decoração pela tecnologia do projeto** (não pelo agente, que trabalha no projeto inteiro). Só pelos nomes dos arquivos da raiz
-   e do primeiro nível de pastas. Uma área do projeto mostra servidores para o back-end, uma bancada de desenho para o front-end,
-   e um objeto por linguagem: cafeteira italiana e saco de grãos (Java), piano (C#), cobra de pelúcia (Python), robô de sucata
-   enferrujada (Rust), luminária de lava (JavaScript e TypeScript), tabuleiro de go (Go). Nenhum é logotipo nem mascote.
-   - A janela diz em texto o que reconheceu. Nas configurações dá para escolher outra ou desligar, por projeto.
-   - A leitura acontece uma vez, na thread da conferência da pasta. Não abre arquivo, não segue atalho, não entra em pasta de
-     dependências, oculta ou com nome de segredo, e para em um limite de nomes.
-5. **Objetos vivos.** Servidores que piscam, vapor do café, peixes, relógio com a hora certa, fliperama que se exibe quando ninguém
-   joga. Cada um tem o próprio ritmo, e a janela só acorda quando algum muda.
+2. **Uma sala livre de cada lado.** Além de uma sala por papel, há sempre uma livre em cada lado, com móveis, tela apagada, luz baixa
+   e o botão "+ Mais um" no lugar da placa. Quando alguém a ocupa, outra é montada ao lado; quando um papel sai, a sobra é
+   desmontada. Não há máximo: um dia o próprio orquestrador pode decidir quantos trabalham.
+3. **Chegar e ir embora.** O orquestrador está sempre lá. Os outros entram pela porta quando o trabalho deles começa, vão até a própria
+   sala e se sentam. Vários ao mesmo tempo entram um atrás do outro.
+   - Ficam enquanto esperam algo: uma permissão, outro agente, a revisão, a renovação do limite ou uma correção. Por isso o
+     implementador fica até o fim da revisão. O revisor também, porque o programa só conhece os vereditos no fim da execução.
+   - Depois do fim, e de o usuário ter podido ver a entrega, despedem-se e saem. Em um trabalho reprovado ficam os
+     implementadores e quem reprovou, até a correção ou outro pedido.
+   - Com a janela minimizada, o tempo da despedida não conta.
+4. **A verdade vem antes do passo.** A placa, o painel e o resultado nunca esperam uma caminhada. Quem pede permissão, falha, para ou fica
+   sem uso aparece na própria sala no mesmo quadro. Só quem começa a trabalhar vem andando, e apressado se já estava lá dentro.
+5. **Quem está fora ainda responde.** A placa e a sala de um ausente abrem o painel, com o mouse e com o teclado.
+6. **Passeios.** Quem espera vai às vezes tomar um café, sentar-se, olhar o quadro ou jogar, e volta. Cada lugar é de uma pessoa por vez, o
+   caminho é procurado no piso livre, e a pessoa recebe o clique onde é vista. O orquestrador só passeia durante uma execução,
+   depois de entregar o plano: parado, ele espera o pedido do usuário.
+7. **Tecnologias do projeto.** Só o reconhecimento, pelos nomes dos arquivos da raiz e do primeiro nível de pastas. Não abre arquivo, não
+   segue atalho, não entra em pasta de dependências, oculta ou com nome de segredo, e para em um limite de nomes.
+
+Com "menos movimento" ninguém anda nem passeia: cada um só está ou não está na própria sala.
 
 ## O que é fixo e o que é dinâmico
-Fixos no código: ritmos, lugares e a lista de arquivos reconhecidos, porque são gosto e mecanismo. Dinâmico: a decoração do
-projeto, porque o reconhecimento pode errar.
+Tudo aqui é fixo no código (ritmos, lugares, tempo da despedida), porque é gosto e mecanismo. O número de salas segue a equipe.
 
 ## Limites
 Até 5 MB a mais de memória com 10 pessoas; até 5% de um núcleo em repouso e 15% em execução; nada acorda a janela minimizada.
+Cada sala a mais custa pouco: medido também com 20 pessoas.
 
-## Fora
-- Ler o conteúdo de um arquivo para saber mais (por exemplo, qual framework está no `package.json`).
+## Fora, por enquanto
+- A decoração por linguagem e por front-end e back-end, os objetos animados e os arranjos novos da área comum: a resolução da arte pode
+  subir, e o que for desenhado agora seria desenhado duas vezes.
 - Entregar o plano na mesa de reunião: quem recebe já está trabalhando, e a cena o mostraria longe da mesa.
 - Balões com o que cada um diz ou pensa: é de outra frente.
-- Ventilador: girar pede muitos quadros por segundo em um escritório parado.
-- Vários projetos e a rua.
+- A rua e vários projetos.
