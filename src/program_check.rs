@@ -252,7 +252,8 @@ fn status_of(error: AgentError) -> CheckStatus {
         AgentError::ProgramNotFound
         | AgentError::UnsupportedVersion { .. }
         | AgentError::LoginRequired
-        | AgentError::SandboxNotReady => CheckStatus::Problem(error),
+        | AgentError::SandboxNotReady
+        | AgentError::OptionNotOff(_) => CheckStatus::Problem(error),
         _ => CheckStatus::Unknown(error),
     }
 }

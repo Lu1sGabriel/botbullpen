@@ -567,6 +567,16 @@ impl ScriptedAgent {
             let path = Path::new(path.as_str().unwrap_or_default());
             fs::create_dir_all(path.parent().unwrap_or(path))?;
             fs::write(path, "")
+        } else if let Some(message) = step.get("print_forever") {
+            let message = message.clone();
+            let pause = Duration::from_millis(step["pause_ms"].as_u64().unwrap_or_default());
+            // It ends with the process, or when nobody reads anymore.
+            thread::spawn(move || {
+                while print_message(&message).is_ok() {
+                    thread::sleep(pause);
+                }
+            });
+            Ok(())
         } else if step.get("hang").is_some() {
             thread::sleep(LONGEST_HANG);
             Ok(())
@@ -623,6 +633,7 @@ fn usual_codex_steps(method: &str, params: &Value) -> io::Result<Value> {
         }),
         "account/read" => json!({ "account": { "type": "apiKey" }, "requiresOpenaiAuth": true }),
         "windowsSandbox/readiness" => json!({ "status": "ready" }),
+        "experimentalFeature/list" => json!({ "data": features(params), "nextCursor": null }),
         "config/read" => json!({ "config": { "mcp_servers": { "files": {} } }, "origins": {} }),
         "thread/start" => {
             let sandbox = match params["sandbox"].as_str() {
@@ -634,7 +645,12 @@ fn usual_codex_steps(method: &str, params: &Value) -> io::Result<Value> {
             };
             let model = params["model"].as_str().unwrap_or("test-model");
             json!({
-                "thread": { "id": "thr_123", "status": { "type": "idle" } },
+                "thread": {
+                    "id": "thr_123", "status": { "type": "idle" },
+                    "environments": [
+                        { "environmentId": "local", "cwd": folder, "runtimeWorkspaceRoots": [folder] },
+                    ],
+                },
                 "model": model,
                 "cwd": folder,
                 "approvalPolicy": params["approvalPolicy"],
@@ -652,6 +668,22 @@ fn usual_codex_steps(method: &str, params: &Value) -> io::Result<Value> {
         _ => return Ok(json!([])),
     };
     Ok(json!([{ "result": result }]))
+}
+
+/// The features that were asked about. One is off only when the command line turned it off.
+fn features(params: &Value) -> Vec<Value> {
+    let arguments: Vec<String> = env::args().collect();
+    let names = params["names"].as_array().into_iter().flatten();
+    names
+        .filter_map(Value::as_str)
+        .map(|name| {
+            let is_off = arguments.contains(&format!("features.{name}=false"));
+            json!({
+                "name": name, "stage": "stable", "displayName": null, "description": null, "announcement": null,
+                "enabled": !is_off, "defaultEnabled": true,
+            })
+        })
+        .collect()
 }
 
 fn print_acp_update(update: &Value) -> io::Result<()> {

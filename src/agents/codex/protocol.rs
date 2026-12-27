@@ -35,24 +35,58 @@ const NOT_NEEDED: [&str; 7] = [
     "thread/tokenUsage/updated",
 ];
 
+/// What the user does not see in a request. Each name has the reason why he could not allow something without
+/// knowing it. Any other field is shown, also one that is not known here.
+const NOT_SHOWN: [&str; 11] = [
+    // Denied when it is another conversation.
+    "threadId",
+    // A conversation has only one turn here.
+    "turnId",
+    // The changes of the item are shown, and a command comes in the request itself.
+    "itemId",
+    // It tells apart the requests of one item, and the answer goes by the id of the message.
+    "approvalId",
+    "startedAtMs",
+    // Denied when it is not this computer.
+    "environmentId",
+    // Denied when it is not a new command.
+    "kind",
+    // How Codex reads the command that is shown.
+    "commandActions",
+    // What other decisions would add to the rules. `accept` adds nothing.
+    "proposedExecpolicyAmendment",
+    "proposedNetworkPolicyAmendments",
+    // Denied when `accept` is not among them.
+    "availableDecisions",
+];
+
+/// The name that Codex gives to the computer where it runs.
+const LOCAL_ENVIRONMENT: &str = "local";
+
 /// How the messages of Codex start.
 pub(super) const MESSAGE_STARTS: &[&str] = &[r#"{"id""#, r#"{"method""#];
 
-/// What only identifies a request, or offers more than one approval, which this program never gives. Any
-/// other field is shown, also one that is not known here.
-const NOT_SHOWN: [&str; 11] = [
-    "threadId",
-    "turnId",
-    "itemId",
-    "approvalId",
-    "startedAtMs",
-    "environmentId",
-    "kind",
-    "commandActions",
-    "proposedExecpolicyAmendment",
-    "proposedNetworkPolicyAmendments",
-    "availableDecisions",
+/// Subagents are off because their requests would come from conversations that nobody follows here, and the rest because
+/// it asks for more than a command, or works outside of the sandbox.
+const ALWAYS_OFF: [&str; 8] = [
+    "features.multi_agent=false",
+    "features.multi_agent_v2=false",
+    "features.tool_suggest=false",
+    "features.skill_mcp_dependency_install=false",
+    "features.exec_permission_approvals=false",
+    "features.request_permissions_tool=false",
+    "features.computer_use=false",
+    "features.browser_use=false",
 ];
+const OFF_WITHOUT_CONNECTORS: [&str; 3] = [
+    "features.apps=false",
+    "features.plugins=false",
+    "features.remote_plugin=false",
+];
+/// The hooks are commands of the user, and Codex runs them outside of the sandbox.
+const OFF_WHEN_READ_ONLY: [&str; 1] = ["features.hooks=false"];
+/// The old kind of hook: a program that runs at the end of the turn. It is not a feature.
+const NO_NOTIFY_PROGRAM: &str = "notify=[]";
 
 /// What one message of Codex means for the run.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,6 +120,8 @@ pub(super) enum CodexMessage {
         reason: String,
     },
     ConnectorStarted,
+    /// The conversation has these rules now, in the shape of the answer to `thread/start`.
+    RulesTold(Value),
     Notice(Notice),
     TurnCompleted(Value),
     /// Only a sign that Codex still works.
@@ -146,6 +182,7 @@ impl ThreadRules {
     /// What is not the same in the answer to `thread/start`, if anything.
     pub(super) fn difference_in(&self, thread: &Value) -> Option<&'static str> {
         let sandbox = &thread["sandbox"];
+        let environments = thread["thread"]["environments"].as_array();
         if sandbox["type"] != self.told_sandbox {
             Some("another sandbox")
         } else if sandbox["networkAccess"] != false {
@@ -159,43 +196,80 @@ impl ThreadRules {
             Some("another approval policy")
         } else if thread["approvalsReviewer"] != self.reviewer {
             Some("another reviewer of approvals")
+        } else if environments.is_some_and(|all| {
+            all.iter()
+                .any(|one| one["environmentId"] != LOCAL_ENVIRONMENT)
+        }) {
+            // A request to change files does not tell its environment.
+            Some("an environment that is not this computer")
         } else {
             None
         }
     }
 }
 
+/// The features that a process must not have, as the command line turns them off.
+pub(super) fn features_off(access: AgentAccess, loads_connectors: bool) -> Vec<&'static str> {
+    let mut settings = ALWAYS_OFF.to_vec();
+    if !loads_connectors {
+        settings.extend(OFF_WITHOUT_CONNECTORS);
+    }
+    if access == AgentAccess::ReadOnly {
+        settings.extend(OFF_WHEN_READ_ONLY);
+    }
+    settings
+}
+
 /// The command line. `-c` changes the settings only of this process.
 ///
-/// Subagents of Codex are off, because their requests would come from conversations that nobody follows here.
 /// `prefer_mxc` uses the sandbox of Windows itself, when it has one, and does not change the system.
-pub(super) fn arguments(loads_connectors: bool) -> Vec<String> {
-    let always = [
-        "features.prefer_mxc=true",
-        "features.multi_agent=false",
-        "features.multi_agent_v2=false",
-        "features.tool_suggest=false",
-        "features.skill_mcp_dependency_install=false",
-        // With one of these, a request could ask for more than what the message without experimental fields shows.
-        "features.exec_permission_approvals=false",
-        "features.request_permissions_tool=false",
-        "features.computer_use=false",
-        "features.browser_use=false",
-    ];
-    let without_connectors = [
-        "features.apps=false",
-        "features.plugins=false",
-        "features.remote_plugin=false",
-    ];
-    always
+pub(super) fn arguments(access: AgentAccess, features_off: &[&str]) -> Vec<String> {
+    let is_read_only = access == AgentAccess::ReadOnly;
+    ["features.prefer_mxc=true"]
         .iter()
-        .chain(without_connectors.iter().filter(|_| !loads_connectors))
+        .chain(features_off)
+        .chain(is_read_only.then_some(&NO_NOTIFY_PROGRAM))
         .flat_map(|setting| ["-c", setting])
         .chain(["app-server"])
         .map(str::to_owned)
         .collect()
 }
 
+/// The parameters of `experimentalFeature/list`, for only these features. Without them, a newer version could give the
+/// list in pages.
+pub(super) fn feature_list_params(features_off: &[&str]) -> Value {
+    let names: Vec<&str> = features_off
+        .iter()
+        .map(|setting| feature_name(setting))
+        .collect();
+    json!({ "names": names })
+}
+
+/// The first of these features that the answer to `experimentalFeature/list` does not say that is off.
+///
+/// Codex ignores a feature that it does not know, with only a line in its log, and who manages the computer may keep one
+/// on. So what was asked in the command line proves nothing.
+pub(super) fn feature_not_off(
+    features_off: &[&'static str],
+    listed: &Value,
+) -> Option<&'static str> {
+    let listed = listed["data"].as_array().map_or(&[][..], Vec::as_slice);
+    features_off.iter().copied().find(|setting| {
+        !listed
+            .iter()
+            .any(|feature| feature["name"] == feature_name(setting) && feature["enabled"] == false)
+    })
+}
+
+/// `multi_agent` in `features.multi_agent=false`.
+fn feature_name(setting: &str) -> &str {
+    setting
+        .trim_start_matches("features.")
+        .trim_end_matches("=false")
+}
+
+/// `experimentalApi` only makes Codex tell more. Without it, Codex takes `additionalPermissions` away from a request and
+/// does not tell.
 pub(super) fn initialize_params() -> Value {
     json!({
         "clientInfo": {
@@ -204,7 +278,7 @@ pub(super) fn initialize_params() -> Value {
             "version": env!("CARGO_PKG_VERSION"),
         },
         "capabilities": {
-            "experimentalApi": false,
+            "experimentalApi": true,
             "optOutNotificationMethods": NOT_NEEDED,
         },
     })
@@ -331,6 +405,15 @@ fn parse_notification(method: &str, params: &Value) -> Option<CodexMessage> {
         "serverRequest/resolved" => Some(CodexMessage::RequestEnded {
             id: params["requestId"].clone(),
         }),
+        "thread/settings/updated" => {
+            let settings = &params["threadSettings"];
+            Some(CodexMessage::RulesTold(json!({
+                "sandbox": settings["sandboxPolicy"],
+                "approvalPolicy": settings["approvalPolicy"],
+                "approvalsReviewer": settings["approvalsReviewer"],
+                "thread": { "environments": settings["environments"] },
+            })))
+        }
         "turn/completed" => Some(CodexMessage::TurnCompleted(params["turn"].clone())),
         // Without `willRetry`, the end of the turn tells the same error.
         "error" if params["willRetry"] == true => Some(warning(&params["error"]["message"])),
@@ -484,7 +567,11 @@ pub(super) fn check_approval(
         }
         ApprovalKind::FileChange => known_item.is_some_and(tells_its_changes),
     };
-    if is_described && params["threadId"] == thread_id {
+    let place = &params["environmentId"];
+    let is_here = place.is_null() || place == LOCAL_ENVIRONMENT;
+    // The user would allow the command and also an access that is not in it.
+    let has_only_the_command = params["additionalPermissions"].is_null();
+    if is_described && is_here && has_only_the_command && params["threadId"] == thread_id {
         Ok(())
     } else {
         Err(NotAskable::NotDescribed)
@@ -750,11 +837,20 @@ mod tests {
     #[test]
     fn a_field_that_is_not_known_is_shown() {
         let mut command = asked(ApprovalKind::Command);
-        command.params["additionalPermissions"] = json!({ "network": true });
+        command.params["somethingNew"] = json!({ "disk": "all" });
 
         let details = approval_details(&command, None);
 
-        assert_eq!(details["additionalPermissions"], json!({ "network": true }));
+        assert_eq!(details["somethingNew"], json!({ "disk": "all" }));
+    }
+
+    #[test]
+    fn the_place_of_a_local_command_does_not_stop_the_request() {
+        let mut command = asked(ApprovalKind::Command);
+        for place in [Value::Null, json!("local")] {
+            command.params["environmentId"] = place;
+            assert_eq!(check_approval(&command, THREAD, None), Ok(()));
+        }
     }
 
     #[test]
@@ -765,6 +861,13 @@ mod tests {
             ("command", json!(["ls"])),
             ("kind", json!("writeStdin")),
             ("kind", json!("humanCommand")),
+            ("environmentId", json!("remote")),
+            ("environmentId", json!(1)),
+            ("additionalPermissions", json!({})),
+            (
+                "additionalPermissions",
+                json!({ "network": { "enabled": true } }),
+            ),
             ("threadId", json!("another")),
             ("threadId", Value::Null),
         ] {

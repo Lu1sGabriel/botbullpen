@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, sync_channel};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use std::{fs, thread};
 
 use botbullpen::agents::{
@@ -50,6 +50,8 @@ struct Setup {
     task: AgentTask,
     preparation_limit: Duration,
     silence_limit: Duration,
+    /// How many events fit before the run waits for the user's side.
+    waiting_events: usize,
 }
 
 impl Setup {
@@ -69,11 +71,12 @@ impl Setup {
             task,
             preparation_limit: DEADLINE,
             silence_limit: DEADLINE,
+            waiting_events: 64,
         }
     }
 
     fn start(self) -> Run {
-        let (event_sender, events) = sync_channel(64);
+        let (event_sender, events) = sync_channel(self.waiting_events);
         let (result_sender, result) = sync_channel(1);
         let cancel = CancelToken::new();
         let run_cancel = cancel.clone();
@@ -105,14 +108,14 @@ fn read_only(script: &Value) -> Setup {
 
 impl Run {
     fn finish(self) -> Outcome {
-        let result = self
-            .result
-            .recv_timeout(DEADLINE)
-            .expect("the run should end within the deadline");
         let mut events = Vec::new();
         while let Ok(event) = self.events.recv_timeout(DEADLINE) {
             events.push(event);
         }
+        let result = self
+            .result
+            .recv_timeout(DEADLINE)
+            .expect("the run should end within the deadline");
         let read = |name: &str| fs::read_to_string(self.folder.path().join(name));
         let received = read("received.jsonl").unwrap_or_default();
         let arguments = read("arguments.json").unwrap_or_else(|_| "[]".to_owned());
@@ -304,6 +307,7 @@ fn a_whole_turn_goes_in_the_order_of_the_protocol() {
         methods.push("windowsSandbox/readiness");
     }
     methods.extend([
+        "experimentalFeature/list",
         "config/read",
         "thread/start",
         "turn/start",
@@ -312,6 +316,9 @@ fn a_whole_turn_goes_in_the_order_of_the_protocol() {
         "end of input",
     ]);
     assert_eq!(outcome.methods(), methods);
+    // Without it, Codex takes a field away from a request and does not tell.
+    let capabilities = &outcome.params_of("initialize")["capabilities"];
+    assert_eq!(capabilities["experimentalApi"], true);
     assert_eq!(
         outcome.params_of("turn/start"),
         &json!({ "threadId": "thr_123", "input": [{ "type": "text", "text": "the prompt" }] })
@@ -348,6 +355,111 @@ fn a_read_only_task_has_no_way_to_write() {
     assert!(arguments.contains("features.apps=false"), "{arguments}");
     assert!(arguments.contains("features.exec_permission_approvals=false"));
     assert!(arguments.ends_with(" app-server"), "{arguments}");
+}
+
+/// They are commands of the user that run outside of the sandbox.
+#[test]
+fn only_a_task_that_edits_keeps_the_hooks_of_the_user() {
+    for (access, is_off) in [(AgentAccess::ReadOnly, true), (AgentAccess::CanEdit, false)] {
+        let script = turn(&[says("x"), ends("completed")]);
+
+        let outcome = run_setup(Setup::new(&script, access, AgentMode::Automatic));
+
+        for setting in ["features.hooks=false", "notify=[]"] {
+            let is_sent = outcome.arguments.contains(&setting.to_owned());
+            assert_eq!(is_sent, is_off, "{setting}");
+        }
+        let asked = outcome.params_of("experimentalFeature/list")["names"].as_array();
+        let asked = asked.expect("the names of the features");
+        assert_eq!(asked.contains(&json!("hooks")), is_off);
+        assert!(asked.contains(&json!("exec_permission_approvals")));
+    }
+}
+
+/// An option with another name, in a newer version, is ignored with only a line in the log of Codex.
+#[test]
+fn nothing_runs_when_an_option_is_not_known_to_be_off() {
+    let feature = |name: &str, enabled: Value| json!({ "name": name, "enabled": enabled });
+    let all_off_but = |other: Option<Value>| {
+        let outcome = run_setup(read_only(&turn(&[says("x"), ends("completed")])));
+        let names = outcome.params_of("experimentalFeature/list")["names"].clone();
+        let names = names.as_array().expect("the names").clone();
+        let features: Vec<Value> = names
+            .iter()
+            .filter_map(Value::as_str)
+            .filter(|name| *name != "hooks")
+            .map(|name| feature(name, json!(false)))
+            .chain(other)
+            .collect();
+        json!([{ "result": { "data": features, "nextCursor": null } }])
+    };
+    for answer in [
+        all_off_but(Some(feature("hooks", json!(true)))),
+        all_off_but(Some(feature("hooks", Value::Null))),
+        all_off_but(None),
+    ] {
+        let script = json!({ "experimentalFeature/list": answer });
+
+        let outcome = run_setup(read_only(&script));
+
+        let expected = AgentError::OptionNotOff("features.hooks=false");
+        assert_eq!(outcome.result, Err(expected), "{answer}");
+        outcome.assert_stopped_before_the_prompt();
+    }
+    let error = json!({ "code": -32601, "message": "unknown method" });
+    let script = json!({ "experimentalFeature/list": [{ "error": error }] });
+    let outcome = run_setup(read_only(&script));
+    assert!(matches!(outcome.result, Err(AgentError::Agent(_))));
+    outcome.assert_stopped_before_the_prompt();
+}
+
+/// A change of files does not tell where it happens, so the conversation has to.
+#[test]
+fn a_conversation_in_another_place_gets_no_prompt() {
+    let at = |id: &str| json!({ "environmentId": id, "cwd": "x", "runtimeWorkspaceRoots": [] });
+    for (environments, is_accepted) in [
+        (json!([at("local")]), true),
+        (json!([at("remote")]), false),
+        (json!([at("local"), at("remote")]), false),
+        (json!([{}]), false),
+        // Codex does not tell them.
+        (Value::Null, true),
+    ] {
+        let mut script = turn(&[says("x"), ends("completed")]);
+        script["thread/start"] = json!([{ "usual_result_with": {
+            "thread": { "id": "thr_123", "environments": environments },
+        } }]);
+
+        let outcome = run_setup(read_only(&script));
+
+        assert_eq!(outcome.result.is_ok(), is_accepted, "{environments}");
+        assert_eq!(outcome.methods().contains(&"turn/start"), is_accepted);
+    }
+}
+
+#[test]
+fn a_change_of_the_rules_during_the_turn_is_an_error() {
+    let settings = |policy: &str, sandbox: &str, environment: &str| {
+        let settings = json!({
+            "approvalPolicy": policy, "approvalsReviewer": "user",
+            "sandboxPolicy": { "type": sandbox, "networkAccess": false },
+            "environments": [{ "environmentId": environment, "cwd": "x" }],
+        });
+        tells(
+            "thread/settings/updated",
+            &json!({ "threadSettings": settings }),
+        )
+    };
+    for (told, is_accepted) in [
+        (settings("on-request", "readOnly", "local"), true),
+        (settings("never", "readOnly", "local"), false),
+        (settings("on-request", "workspaceWrite", "local"), false),
+        (settings("on-request", "readOnly", "remote"), false),
+    ] {
+        let outcome = run_setup(manual(&[told.clone(), says("x"), ends("completed")]));
+
+        assert_eq!(outcome.result.is_ok(), is_accepted, "{told}");
+    }
 }
 
 #[test]
@@ -664,6 +776,14 @@ fn a_request_that_cannot_be_asked_is_denied_and_told() {
         (json!({ "command": null }), BlockReason::NotDescribed),
         (json!({ "kind": "writeStdin" }), BlockReason::NotDescribed),
         (json!({ "threadId": "another" }), BlockReason::NotDescribed),
+        (
+            json!({ "additionalPermissions": { "network": { "enabled": true } } }),
+            BlockReason::NotDescribed,
+        ),
+        (
+            json!({ "environmentId": "remote" }),
+            BlockReason::NotDescribed,
+        ),
         (
             json!({ "networkApprovalContext": { "host": "example.com", "protocol": "https" } }),
             BlockReason::CannotBeAllowedOnce,

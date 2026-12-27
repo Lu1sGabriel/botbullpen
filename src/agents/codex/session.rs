@@ -99,12 +99,13 @@ impl CodexAgent {
     ///
     /// # Errors
     ///
-    /// [`AgentError::UnsupportedVersion`], [`AgentError::LoginRequired`] and [`AgentError::SandboxNotReady`],
-    /// or why nobody could tell.
+    /// [`AgentError::UnsupportedVersion`], [`AgentError::LoginRequired`], [`AgentError::SandboxNotReady`] and
+    /// [`AgentError::OptionNotOff`], or why nobody could tell.
     pub fn check_account(&self, cancel: &CancelToken) -> Result<Vec<QuotaWindow>, AgentError> {
         let (mut connection, _) = Connection::open(
             &self.program,
             &env::temp_dir(),
+            AgentAccess::ReadOnly,
             false,
             USAGE_LIMIT,
             &self.trace,
@@ -125,6 +126,7 @@ impl CodexAgent {
         Connection::open(
             &self.program,
             &task.cwd,
+            task.access,
             loads_connectors(task),
             self.preparation_limit,
             &self.trace,
@@ -156,6 +158,7 @@ impl Agent for CodexAgent {
                 cancel,
                 connection,
                 silence_limit: self.silence_limit,
+                rules: ThreadRules::of(task.access, task.mode),
                 thread_id: String::new(),
                 turn: Turn::NotStarted,
                 pending_approvals: Vec::new(),
@@ -188,6 +191,8 @@ struct Conversation<'a> {
     cancel: &'a CancelToken,
     connection: Connection,
     silence_limit: Duration,
+    /// The ones that Codex has to follow until the end.
+    rules: ThreadRules,
     /// Empty until Codex creates the conversation.
     thread_id: String,
     turn: Turn,
@@ -260,19 +265,17 @@ impl Conversation<'_> {
             let settings = json!({ "includeLayers": false });
             connector_names(&self.request("config/read", &settings)?)
         };
-        let rules = ThreadRules::of(self.task.access, self.task.mode);
-        let mut thread =
-            self.request("thread/start", &thread_params(self.task, rules, &unwanted))?;
+        let params = thread_params(self.task, self.rules, &unwanted);
+        let mut thread = self.request("thread/start", &params)?;
         // Who manages the account may forbid the automatic reviewer.
         let is_fallback =
-            rules.reviewer == AUTOMATIC_REVIEWER && thread["approvalsReviewer"] == "user";
+            self.rules.reviewer == AUTOMATIC_REVIEWER && thread["approvalsReviewer"] == "user";
         if is_fallback {
-            let rules = ThreadRules::of(self.task.access, AgentMode::Manual);
-            thread = self.request("thread/start", &thread_params(self.task, rules, &unwanted))?;
-            self.check_thread(&thread, rules)?;
-        } else {
-            self.check_thread(&thread, rules)?;
+            self.rules = ThreadRules::of(self.task.access, AgentMode::Manual);
+            let params = thread_params(self.task, self.rules, &unwanted);
+            thread = self.request("thread/start", &params)?;
         }
+        self.check_thread(&thread)?;
         text_of(&thread["thread"]["id"]).clone_into(&mut self.thread_id);
         if self.thread_id.is_empty() {
             return Err(self.connection.broken("a conversation without an id"));
@@ -281,10 +284,8 @@ impl Conversation<'_> {
     }
 
     /// Codex may not give what was asked, and the prompt must not go to a conversation that can do more.
-    fn check_thread(&self, thread: &Value, rules: ThreadRules) -> Result<(), AgentError> {
-        if let Some(difference) = rules.difference_in(thread) {
-            return Err(self.connection.broken(difference));
-        }
+    fn check_thread(&self, thread: &Value) -> Result<(), AgentError> {
+        self.check_rules(thread)?;
         let told_folder = thread["cwd"].as_str().map(Path::new);
         let told_folder = told_folder.and_then(|folder| folder.canonicalize().ok());
         if told_folder.is_none() || told_folder != self.task.cwd.canonicalize().ok() {
@@ -299,6 +300,13 @@ impl Conversation<'_> {
             return Err(AgentError::ModelNotAvailable);
         }
         Ok(())
+    }
+
+    fn check_rules(&self, thread: &Value) -> Result<(), AgentError> {
+        match self.rules.difference_in(thread) {
+            Some(difference) => Err(self.connection.broken(difference)),
+            None => Ok(()),
+        }
     }
 
     /// Sends a request and handles every other message until its answer.
@@ -431,6 +439,7 @@ impl Conversation<'_> {
             CodexMessage::ConnectorStarted => Err(self
                 .connection
                 .broken("a connector started, and they are off")),
+            CodexMessage::RulesTold(thread) => self.check_rules(&thread),
             CodexMessage::Notice(notice) => self.tell(AgentEvent::Notice(notice)),
             CodexMessage::TurnCompleted(turn) => {
                 let is_this_turn = match &self.turn {

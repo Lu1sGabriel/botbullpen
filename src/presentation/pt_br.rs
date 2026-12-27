@@ -58,9 +58,9 @@ pub fn agent_name(kind: AgentKind) -> &'static str {
 pub fn block_reason(reason: &BlockReason) -> Message {
     match reason {
         BlockReason::ReadOnlyTask => Message::new("Motivo: este papel é só leitura."),
-        BlockReason::NotDescribed => {
-            Message::new("Motivo: o pedido não diz o que a ferramenta faria.")
-        }
+        BlockReason::NotDescribed => Message::new(
+            "Motivo: o pedido não diz tudo o que a ferramenta faria, ou pede algo que o BotBullpen não mostra.",
+        ),
         BlockReason::CannotBeAllowedOnce => Message::new(
             "Motivo: o agente só aceita uma permissão que vale também para os próximos pedidos.",
         ),
@@ -324,6 +324,11 @@ pub fn agent_error(error: &AgentError) -> Message {
         AgentError::SandboxNotReady => Message::new(
             "o Codex ainda não tem a proteção (sandbox) do Windows para os comandos que ele roda.\nConfigure a \
              proteção no próprio Codex.",
+        ),
+        AgentError::OptionNotOff(option) => Message::quoting(
+            "o Codex não confirmou uma opção que protege você, então nada foi pedido a ele.\nPode ser uma versão \
+             nova demais do Codex, ou uma regra de quem administra o computador. Use o Claude neste papel. A opção:",
+            *option,
         ),
         AgentError::UnsupportedVersion { found, minimum } => {
             let needed = format!(

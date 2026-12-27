@@ -6,12 +6,13 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use super::protocol::{
-    MESSAGE_STARTS, MINIMUM_VERSION, arguments, decision_response, initialize_params, parse_result,
-    refusal_response, request, version_of,
+    MESSAGE_STARTS, MINIMUM_VERSION, arguments, decision_response, feature_list_params,
+    feature_not_off, features_off, initialize_params, parse_result, refusal_response, request,
+    version_of,
 };
 use super::trace::CodexTrace;
 use crate::agents::version::is_older_than;
-use crate::agents::{AgentError, CancelToken, Decision, JsonLinesProcess};
+use crate::agents::{AgentAccess, AgentError, CancelToken, Decision, JsonLinesProcess};
 
 /// How long Codex may take to stop the turn and exit. Its documentation says only that it may wait for work
 /// that did not end.
@@ -37,19 +38,21 @@ impl Connection {
     /// - [`AgentError::LoginRequired`] without an account.
     /// - [`AgentError::SandboxNotReady`] on Windows, when Codex would run the commands without protection or
     ///   refuse all of them.
+    /// - [`AgentError::OptionNotOff`] when Codex does not confirm that something is off.
     /// - [`AgentError::NotReadyInTime`] when it takes longer than `limit`.
     pub(super) fn open(
         program: &Path,
         folder: &Path,
+        access: AgentAccess,
         loads_connectors: bool,
         limit: Duration,
         trace: &CodexTrace,
         cancel: &CancelToken,
     ) -> Result<(Self, PathBuf), AgentError> {
-        let arguments = arguments(loads_connectors);
+        let features_off = features_off(access, loads_connectors);
         let process = JsonLinesProcess::start_with_grace(
             program,
-            &arguments,
+            &arguments(access, &features_off),
             folder,
             MESSAGE_STARTS,
             cancel,
@@ -61,11 +64,11 @@ impl Connection {
             last_request_id: 0,
             deadline: Instant::now().checked_add(limit),
         };
-        let settings_folder = connection.prepare()?;
+        let settings_folder = connection.prepare(&features_off)?;
         Ok((connection, settings_folder))
     }
 
-    fn prepare(&mut self) -> Result<PathBuf, AgentError> {
+    fn prepare(&mut self, features_off: &[&'static str]) -> Result<PathBuf, AgentError> {
         let codex = self.ask("initialize", &initialize_params())?;
         let version = version_of(&codex);
         if version.and_then(|version| is_older_than(version, MINIMUM_VERSION)) != Some(false) {
@@ -95,6 +98,14 @@ impl Connection {
                 }
                 _ => return Err(self.broken("codex did not tell whether there is a sandbox")),
             }
+        }
+        let features = self.ask(
+            "experimentalFeature/list",
+            &feature_list_params(features_off),
+        )?;
+        if let Some(option) = feature_not_off(features_off, &features) {
+            self.trace.refused(option);
+            return Err(AgentError::OptionNotOff(option));
         }
         Ok(settings_folder)
     }

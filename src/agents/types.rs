@@ -69,6 +69,10 @@ pub enum AgentError {
     /// The agent has no protection for the commands that it runs until the user sets it up.
     #[error("the sandbox of the agent is not set up")]
     SandboxNotReady,
+    /// The agent did not confirm that this option of its command line took effect, so it could do what this
+    /// program does not see.
+    #[error("the agent did not confirm the option {0}")]
+    OptionNotOff(&'static str),
     /// `found` is `None` when the agent did not tell its version.
     #[error("the agent must have version {minimum} or newer, and it has {found:?}")]
     UnsupportedVersion {

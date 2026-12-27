@@ -259,6 +259,12 @@ fn what_is_missing_in_codex_is_a_problem() {
             ] }),
             AgentError::LoginRequired,
         ),
+        // A feature that this version does not know.
+        (
+            "0.180.0",
+            json!({ "experimentalFeature/list": [{ "result": { "data": [], "nextCursor": null } }] }),
+            AgentError::OptionNotOff("features.multi_agent=false"),
+        ),
     ];
     if cfg!(windows) {
         cases.push((
