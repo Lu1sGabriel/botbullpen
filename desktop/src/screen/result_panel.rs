@@ -16,6 +16,7 @@ use super::UserAction;
 use super::lettering::{reading_font, title_font};
 use super::long_text::{Block, LongText, Marks, Tone};
 use super::panel_parts::add_button;
+use super::panel_slide::content_that_arrives;
 use super::pixel_frame::PixelButton;
 use super::side_panel::size_and_close;
 use super::theme::{SMALL_TEXT_SIZE, TITLE_SIZE, Tokens};
@@ -322,7 +323,7 @@ impl ResultPanel<'_> {
         self.messages_and_lists(ui);
         self.what_to_do(ui, actions);
         self.tabs(ui, actions);
-        self.open_tab(ui);
+        content_that_arrives(ui, |ui| self.open_tab(ui));
     }
 
     fn outcome(&self, ui: &mut Ui, actions: &mut Vec<UserAction>) {

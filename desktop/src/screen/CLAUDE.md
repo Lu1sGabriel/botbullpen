@@ -117,12 +117,17 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - Uma fonte de quadradinhos só é nítida quando cada um tem um número inteiro de pixels do monitor. `Letters::size` escolhe esse
   tamanho se ele muda até 16% do pedido. Mais que isso, um nome não caberia na placa: fica o tamanho pedido, de borda suave.
 - O `strong()` do egui só muda a cor. O peso de uma fonte variável é escolhido em `FontTweak::coords`; sem isso vale o padrão do
-  arquivo, que na Nunito é o mais fino de todos.
+  arquivo, que costuma ser o mais fino de todos.
 
 ### Movimento da interface
 - Só o desenho se move. O painel já tem o lugar, a largura e as quebras de linha finais no primeiro quadro, e o escritório é
   medido uma vez só. Animar a largura mudaria a ampliação da arte no meio do caminho.
-- Durante o movimento nenhum clique vale (`take_the_clicks`): o botão que se vê ainda não está onde o clique cairia.
+- São três: o painel que chega ou sai (180 ms), o conteúdo de outra aba, que sobe 10 pontos (140 ms), e o botão (120 ms). Os
+  tempos ficam em `theme.rs`.
+- Durante o movimento nenhum clique vale no que se move (`take_the_clicks`): o botão que se vê ainda não está onde o clique
+  cairia. As abas ficam paradas e aceitam o clique.
+- Um painel que ocupa tudo (a introdução) aparece direto, porque atrás dele não há nada desenhado. Um painel que some sem ser
+  fechado, como o de uma pessoa retirada, também some direto.
 - Com um pedido de permissão esperando, ou com "Menos movimento", nada se move, e um movimento que começou antes acaba na hora.
 - O painel que sai é só o desenho do último quadro dele: não tem botão, foco nem leitor de tela.
 - Quem anima pede o próximo quadro só enquanto o movimento dura. Depois a janela volta a dormir. Um teste confere.
@@ -308,6 +313,8 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - A faixa de avisos tem um `Id` por aviso: um clique que começou em um não fecha outro que tomou o lugar dele.
 
 ### Introdução
+- Em uma janela grande, cada passo fica junto e no meio (`place_of_a_step`), com os botões perto da lista. Só as boas-vindas usam
+  tudo, para o escritório ser grande.
 - Abre sozinha só no primeiro uso (há pasta de dados, e o arquivo não existe nela) ou quando o programa fechou no meio dela.
   Depois, "Preparar os programas", nas configurações, leva a ela.
 - `UserAction::InstallPrograms`, `InstallAgain`, `UpdateProgram` e `ReplaceProgram` são as únicas ações que levam a uma

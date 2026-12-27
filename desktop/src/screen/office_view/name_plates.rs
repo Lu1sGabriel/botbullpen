@@ -218,7 +218,7 @@ pub(super) fn plate_of_a_free_room(
     if response.gained_focus() {
         response.scroll_to_me(None);
     }
-    if !ui.is_rect_visible(room.button) {
+    if !ui.is_rect_visible(room.button) && !panel_slide::is_moving(ui) {
         return response.clicked();
     }
     let plate = &tokens.plate;

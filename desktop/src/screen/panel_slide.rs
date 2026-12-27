@@ -1,4 +1,4 @@
-//! How the panel beside the office comes and goes. A prototype of the study of the interface.
+//! How the panel beside the office comes and goes, and how the content of another tab arrives.
 //!
 //! In the first frame everything already is where it stays: the office gets its new space once, the texts of the panel
 //! break their lines once, and each button takes its click in its last place. Only the drawing arrives later, moved by a
@@ -70,9 +70,12 @@ impl PanelSlide {
 
         let was_open = now.panel != Panel::Closed;
         let is_open = office.panel() != Panel::Closed;
-        if is_still {
+        // It may close without a click on "Fechar", as when its person leaves the team.
+        let has_nothing_to_show = was_open && !is_open && now.leaves.is_none();
+        if is_still || has_nothing_to_show {
             now = Remembered::at_rest(office.panel(), place);
-        } else if was_open != is_open {
+        } else if was_open != is_open && !side_panel::is_the_whole_space(office) {
+            // One that takes the place of the whole office would come over nothing.
             now.left_at_the_start = now.left;
             now.office_at_the_start = now.office;
             now.began = time;
@@ -127,9 +130,9 @@ impl PanelSlide {
         self.panel = Some((begin, end));
         if self.is_moving() {
             move_drawing(ui, begin, end, vec2(self.distance, 0.0), Clip::Follows);
-            let place = self
-                .whole_space
-                .with_min_x(self.now.left.min(self.whole_space.right()));
+            // All of its place, also where the office is still seen: the buttons are already there.
+            let place = self.now.left - self.distance;
+            let place = self.whole_space.with_min_x(place);
             take_the_clicks(ui, place, "panel that arrives");
         }
     }
@@ -216,11 +219,12 @@ pub(super) fn is_moving(ui: &Ui) -> bool {
 }
 
 /// Draws what is below the tabs of a panel. The content of another tab comes from a little below, and it can be read since
-/// the first frame. The tabs stay still, because the mouse is over them.
+/// the first frame. The tabs stay still and take their clicks, because the mouse is over them.
 pub(super) fn content_that_arrives(ui: &mut Ui, draw: impl FnOnce(&mut Ui)) {
     let below = ui.data(|data| data.get_temp::<f32>(id_of_the_content()));
     let begin = next_shape(ui);
     let area = ui.clip_rect();
+    let top = ui.cursor().top().max(area.top());
     draw(ui);
     if let Some(below) = below.filter(|below| *below > 0.0) {
         move_drawing(
@@ -230,6 +234,7 @@ pub(super) fn content_that_arrives(ui: &mut Ui, draw: impl FnOnce(&mut Ui)) {
             vec2(0.0, below),
             Clip::Inside(area),
         );
+        take_the_clicks(ui, area.with_min_y(top), "content that arrives");
     }
 }
 

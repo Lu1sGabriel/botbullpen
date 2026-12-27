@@ -1,8 +1,13 @@
 //! The panel that comes and goes: what moves is only a drawing, nothing moves under a permission request, and the
 //! window sleeps again at the end.
 
+use bevy_egui::egui::vec2;
+use botbullpen::orchestration::RunOutcome;
+
 use super::permission_card::{WHO, running};
+use super::result_panel::{ended, evidence, unreviewed};
 use super::*;
+use crate::office_state::ResultTab;
 use crate::screen::theme::{ActualTheme, tokens};
 
 /// More than the longest movement, in frames of 1/60 of a second.
@@ -30,6 +35,20 @@ impl DrawnWindow {
         place
             .unwrap_or_else(|| panic!("{words} is not on the screen"))
             .left()
+    }
+
+    /// Inside of a button, where it takes a click.
+    fn corner_of(&self, button: &str) -> Pos2 {
+        let bounds = self.drawn.node(button).unwrap().1.bounds().unwrap();
+        #[expect(clippy::cast_possible_truncation, reason = "a place in the window")]
+        let corner = Pos2::new(bounds.x0 as f32, bounds.y0 as f32);
+        corner + vec2(5.0, 5.0)
+    }
+
+    fn wait_for_the_end_of_a_movement(&mut self) {
+        for _ in 0..FRAMES_OF_A_MOVEMENT {
+            self.frame(Vec::new());
+        }
     }
 
     fn lefts_in_the_next_frames(&mut self, words: &str) -> Vec<f32> {
@@ -63,14 +82,82 @@ fn a_click_during_the_movement_does_nothing() {
     let sky = window.place_of(texts::ADD_IMPLEMENTER);
     window.window.office().show_panel(Panel::Settings);
     window.frame(Vec::new());
-    let node = window.drawn.node(texts::CLOSE).unwrap().1;
-    let button = node.bounds().unwrap();
-    #[expect(clippy::cast_possible_truncation, reason = "a place in the window")]
-    let button = Pos2::new(button.x0 as f32 + 5.0, button.y0 as f32 + 5.0);
-    for place in [button, sky] {
+    let buttons = [texts::LESS_MOVEMENT, texts::ENLARGE, texts::CLOSE];
+    let buttons = buttons.map(|name| window.corner_of(name));
+    for place in buttons.into_iter().chain([sky]) {
+        window.window.office().show_panel(Panel::Closed);
+        window.wait_for_the_end_of_a_movement();
+        window.window.office().show_panel(Panel::Settings);
+        window.frame(Vec::new());
         window.click_at(place);
-        assert_eq!(window.window.office().panel(), Panel::Settings);
+        assert_eq!(window.window.office().panel(), Panel::Settings, "{place}");
+        assert!(!window.window.office().is_panel_enlarged(), "{place}");
+        assert!(!window.window.office().settings().reduce_motion, "{place}");
     }
+}
+
+/// It is drawn a little below the place of its buttons.
+#[test]
+fn a_click_on_the_content_of_another_tab_waits_for_it_to_arrive() {
+    let mut window = closed();
+    window.window.office().show_panel(Panel::Settings);
+    window.wait_for_the_end_of_a_movement();
+    let dark = window.corner_of(texts::DARK_THEME);
+    window.window.office().show_panel(Panel::Check);
+    window.wait_for_the_end_of_a_movement();
+    let before = window.window.office().settings().theme;
+    window.window.office().show_panel(Panel::Settings);
+    window.frame(Vec::new());
+    window.click_at(dark);
+    assert_eq!(window.window.office().settings().theme, before);
+    window.wait_for_the_end_of_a_movement();
+    window.click_at(dark);
+    assert_ne!(window.window.office().settings().theme, before);
+}
+
+#[test]
+fn the_text_of_another_tab_of_the_result_arrives_too() {
+    let plan = evidence().plan.unwrap();
+    let top = |window: &DrawnWindow| window.drawn.whole_place_of(&plan).unwrap().top();
+    for is_enlarged in [false, true] {
+        let outcome = RunOutcome::Approved(unreviewed(1));
+        let mut window = that_moves(ended(outcome, evidence()));
+        window.window.act(UserAction::EnlargePanel(is_enlarged));
+        window.wait_for_the_end_of_a_movement();
+        window
+            .window
+            .act(UserAction::OpenResultTab(ResultTab::Plan));
+        window.frame(Vec::new());
+        let first = top(&window);
+        window.wait_for_the_end_of_a_movement();
+        assert!(first > top(&window) + 1.0, "{is_enlarged}: {first}");
+
+        // The tabs do not move, and take a click at once.
+        let reviews = window.corner_of(texts::REVIEWS);
+        window
+            .window
+            .act(UserAction::OpenResultTab(ResultTab::Summary));
+        window.frame(Vec::new());
+        window.click_at(reviews);
+        assert_eq!(
+            window.window.office().panel(),
+            Panel::Result(ResultTab::Reviews)
+        );
+    }
+}
+
+/// When the person of the panel left the team, for example. Half of the office would be without its plates.
+#[test]
+fn without_a_drawing_that_leaves_the_office_is_whole_at_once() {
+    let mut window = closed();
+    window.window.office().show_panel(Panel::Settings);
+    window.wait_for_the_end_of_a_movement();
+    window.window.office().show_panel(Panel::Closed);
+    window.frame(Vec::new());
+    let first = window.drawn.place_of(texts::ADD_IMPLEMENTER);
+    assert!(first.is_some());
+    window.wait_for_the_end_of_a_movement();
+    assert_eq!(first, window.drawn.place_of(texts::ADD_IMPLEMENTER));
 }
 
 #[test]
