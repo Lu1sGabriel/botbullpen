@@ -473,6 +473,12 @@ mod tests {
                 "Ler http://localhost:8080/a",
                 "Buscando localhost",
             ),
+            (
+                Gemini,
+                "fetch",
+                "https://eu:senha@site.com:8080/a",
+                "Buscando site.com",
+            ),
             (Gemini, "read", "Ler o arquivo", "Lendo um arquivo "),
             // The names of one are not the ones of the other, and what is not known only has its name.
             (Gemini, "Read", "x", "Usando Read"),

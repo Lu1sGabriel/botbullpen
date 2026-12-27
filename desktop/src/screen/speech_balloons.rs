@@ -350,6 +350,7 @@ mod tests {
     use jiff::civil::time;
 
     use super::*;
+    use crate::clean_text::CleanText;
     use crate::office_life::{Moment, OfficeFacts, OfficeLife};
     use crate::office_state::{BridgeEvent, OfficeState};
     use crate::screen::UserAction;
@@ -578,6 +579,32 @@ mod tests {
                         assert_eq!(places.balloons.len(), whole, "{case}");
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn a_column_without_space_has_no_balloon() {
+        let words = Words::Said(CleanText::readable(LONG, LONG.len()));
+        let spoken = Spoken {
+            role: Role::Orchestrator,
+            words: Arc::new(words),
+            beside: None,
+            is_small: false,
+        };
+        let mut screen = DrawnScreen::new();
+        for scale in [1.0, 1.25, 1.5, 1.75] {
+            screen.scale = scale;
+            for (width, fits) in [(0.0, false), (12.0, false), (20.0, false), (140.0, true)] {
+                let place = Place {
+                    column: Rect::from_min_size(pos2(300.0, 100.0), vec2(width, 300.0)),
+                    head: pos2(300.0, 310.0),
+                    bottom: 300.0,
+                };
+                screen.frame(Vec::new(), |ui, tokens| {
+                    let balloon = place.balloon(ui, &spoken, &[], tokens);
+                    assert_eq!(balloon.is_some(), fits, "{width} at {scale}");
+                });
             }
         }
     }
