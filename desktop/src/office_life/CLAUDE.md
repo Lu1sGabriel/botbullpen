@@ -47,8 +47,10 @@ Para testar sem janela o que o usuário vê se mexer, e para a cena nunca contar
 - Quem chega e quem vai embora usa o mesmo caminho: a passagem entre as duas primeiras casas do lado da porta, a calçada
   junto ao prédio e a porta (`way_out_of_sight`). As duas pontas ficam atrás de uma casa, para ninguém surgir nem sumir
   diante de quem olha. A linha dele fica livre de plantas e de quem passa.
-  Na rua todos têm o mesmo passo, para ninguém alcançar quem vai na frente. No escritório, quem vai longe anda mais rápido
-  (`LONGEST_WALK`).
+- Quem chega ou sai nunca fica sobre outro que anda no mesmo sentido: todos têm o mesmo passo, no
+  escritório e na rua, e cada um passa pela porta `GAP_AT_THE_DOOR` depois do anterior. O passo no escritório é o de quem senta
+  mais longe da porta (`step_to_the_street`), para ninguém demorar mais que `LONGEST_WALK`. Na despedida, quem senta mais perto
+  da porta vai primeiro. Quem chega e quem sai podem se cruzar. Os testes de `tests/distance.rs` medem cada quadro.
 - Quem espera algo fica (`OfficeFacts::has_to_stay`): até o fim da execução, por uma permissão, pela renovação do uso ou pela
   correção depois de um "reprovado", também quando ela falha ou é parada e "Mandar corrigir" volta. Os outros se despedem
   e saem `FAREWELL_TIME` depois do fim. Esse tempo não passa com a janela minimizada: o usuário acharia um escritório vazio
