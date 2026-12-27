@@ -452,26 +452,37 @@ fn a_gemini_that_only_mentions_a_sign_in_leaves_the_status_unknown() {
     }
 }
 
-/// The CLI never answers, and the check does not wait for it, so the speed of the computer changes nothing.
+/// The first limit may be too short for the CLI even to begin, and the check has to say the same. So each limit is longer
+/// than the one before, until one gets the CLI while it hangs: that one has to be ended.
 #[test]
-fn an_account_that_never_answers_leaves_the_status_unknown() {
+fn an_account_that_never_answers_leaves_the_status_unknown_and_no_program_behind() {
     for (kind, version) in [
         (AgentKind::Claude, "2.1.358"),
         (AgentKind::Gemini, TESTED_GEMINI_VERSION),
         (AgentKind::Codex, "0.200.1"),
     ] {
         let cli = FakeCli::new(&json!({}));
-        let hangs = json!([{ "hang_holding": cli.path("lock") }]);
+        let lock = cli.path("lock");
+        let hangs = json!([{ "hang_holding": lock }]);
         let answers = json!({
-            "version": prints(version), "auth": hangs, "usage": hangs, "app-server": { "initialize": [] },
+            "version": prints(version), "auth": hangs, "usage": hangs, "app-server": { "initialize": hangs },
         });
         fs::write(cli.path("check.json"), answers.to_string()).expect("the answers");
         let (program, cancel) = (cli.program(), CancelToken::new());
 
-        let check = check_agent_within(kind, Some(&program), None, Duration::ZERO, &cancel);
+        let mut limit = Duration::from_millis(50);
+        // The size, because nobody else reads a file that is locked.
+        let was_held = || fs::metadata(&lock).is_ok_and(|file| file.len() > 0);
+        while !was_held() {
+            assert!(limit < DEADLINE, "{kind:?} was not asked");
 
-        let unknown = CheckStatus::Unknown(AgentError::NotReadyInTime);
-        assert_eq!(check, without_quota(Some(version), unknown), "{kind:?}");
+            let check = check_agent_within(kind, Some(&program), None, limit, &cancel);
+
+            let unknown = CheckStatus::Unknown(AgentError::NotReadyInTime);
+            assert_eq!(check, without_quota(Some(version), unknown), "{kind:?}");
+            limit *= 2;
+        }
+        assert!(is_free(&lock), "{kind:?} is still running");
     }
 }
 
