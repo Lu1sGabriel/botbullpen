@@ -20,6 +20,7 @@ placas e todos os textos.
 - `frame_alarm.rs`: o despertador: uma thread que dorme até a hora do próximo quadro e acorda a janela uma vez. A hora é a
   primeira entre a da cena e a de "Permitir" poder ser liberado (`set_the_alarm`).
 - `frames_until_drawn.rs`: pede outro quadro enquanto a placa de vídeo ainda não consegue desenhar tudo.
+- `renderer_without_a_window.rs`: só para testes: o desenho de verdade do Bevy em uma imagem, sem janela.
 - `office_people.rs`: quem está no escritório e o que se mostra de cada um (`people`), e a área que recebe o clique, o
   teclado, a dica e o leitor de tela (`person_area`). Diz também o que um clique em alguém ou em ninguém faz com o painel
   (`click_on_person`, `click_on_nobody`). Não sabe como o escritório é desenhado.
@@ -148,6 +149,8 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - O Bevy escolhe o Vulkan sozinho quando os dois existem, então quem desenvolve não vê um defeito do DirectX 12. Mudou o
   Bevy, o wgpu ou o desenho da cena, faça o passo 8.8 do roteiro (`docs/testes/interface-roteiro.md`): nenhum teste
   automático desenha na placa.
+- Um teste que precisa do desenho de verdade usa `renderer_without_a_window`, que deixa abrir um dispositivo de vídeo por vez.
+  Com dois ao mesmo tempo, o programa de testes às vezes caía dentro do driver. O programa de verdade só abre um.
 - Uma imagem nova tem de entrar antes de `AssetEventSystems`, ou só aparece no quadro seguinte, que pode demorar segundos.
 - A imagem fica pronta antes do material (`ImagesBeforeMaterials`). O Bevy não garante isso, e um material que vem antes
   espera o quadro seguinte: a peça some até lá. Outro tipo de material na cena precisa da mesma ordem.

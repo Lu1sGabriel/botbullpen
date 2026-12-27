@@ -37,6 +37,8 @@ mod program_checks;
 mod project_menu;
 mod project_picker;
 mod render_settings;
+#[cfg(test)]
+mod renderer_without_a_window;
 mod request_bar;
 mod request_rows;
 mod result_panel;
