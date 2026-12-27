@@ -1273,6 +1273,7 @@ mod tests {
             let full = light_of_the_chair(&somebody, time);
             let less = light_of_the_chair(&nobody, time);
             assert_eq!(less, full.map(|part| part * IN_AN_EMPTY_ROOM));
+            assert!(less[0] < full[0] && less[0] > full[0] / 2.0);
         }
     }
 

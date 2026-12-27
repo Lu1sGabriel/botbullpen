@@ -98,7 +98,7 @@ fn follows_a_run_from_the_start_to_the_approval() {
     let facts = facts_of(&office);
     assert!(!facts.is_running);
     assert_eq!(facts.outcome, Some(OutcomeKind::Approved));
-    assert!(facts.rejected_by.is_empty());
+    assert_eq!(facts.rejected_by, Vec::<usize>::new());
 }
 
 #[test]
@@ -144,7 +144,7 @@ fn a_rejection_that_did_not_decide_the_outcome_does_not_count() {
     let mut office = running_office();
     end(&mut office, RunOutcome::Stopped, &[Verdict::Rejected]);
 
-    assert!(facts_of(&office).rejected_by.is_empty());
+    assert_eq!(facts_of(&office).rejected_by, Vec::<usize>::new());
 }
 
 #[test]

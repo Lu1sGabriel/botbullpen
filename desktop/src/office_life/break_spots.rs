@@ -74,8 +74,7 @@ impl OpenFloor {
                     let sides = [Direction::SouthEast, Direction::SouthWest];
                     let to_the_space = sides
                         .into_iter()
-                        .filter_map(|side| self.seat(object.tile, side, [side]))
-                        .next();
+                        .find_map(|side| self.seat(object.tile, side, [side]));
                     vec![to_the_space]
                 }
                 ObjectKind::Kitchenette => {

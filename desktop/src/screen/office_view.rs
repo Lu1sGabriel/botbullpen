@@ -784,6 +784,42 @@ mod tests {
         assert!(on_the_way_back > 5, "{on_the_way_back}");
     }
 
+    /// On the sofa, at the coffee machine or before the board, and also by the empty room.
+    #[test]
+    fn who_has_a_break_opens_by_a_click_on_them_and_on_the_own_room() {
+        let mut office = TestOffice::with_movement(1, 1, vec2(1300.0, 900.0));
+        office.start();
+        let role = Role::Orchestrator;
+        office.receive(role, AgentEvent::Started { model: None });
+        office.receive(role, AgentEvent::Finished);
+        office.receive(Role::Implementer(1), AgentEvent::Started { model: None });
+
+        let room = office.map().place_of(role).unwrap().column;
+        let mut places = std::collections::HashSet::new();
+        for _ in 0..1_000 {
+            office.now += Duration::from_secs(5);
+            let scene = office.scene();
+            let mut people = scene.characters.iter();
+            let who = people.find(|one| one.role == role).unwrap();
+            if who.pose.is_walking() || !scene.common_area.contains(who.at.tile()) {
+                continue;
+            }
+            let place = area_of(who.at, office.view.origin, office.view.pixel).center();
+            assert_eq!(
+                office.click(place),
+                [UserAction::OpenPerson(role)],
+                "{who:?}"
+            );
+            assert_eq!(
+                office.click(room.center()),
+                [UserAction::OpenPerson(role)],
+                "{who:?}"
+            );
+            places.insert(who.at.tile());
+        }
+        assert!(places.len() > 5, "{}", places.len());
+    }
+
     #[test]
     fn each_person_opens_with_the_keyboard_and_is_brought_into_view() {
         for size in SPACES {

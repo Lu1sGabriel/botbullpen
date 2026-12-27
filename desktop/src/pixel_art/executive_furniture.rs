@@ -117,6 +117,14 @@ pub(super) fn laptop(style: OfficeStyle, screen: Screen) -> Art {
 /// Low, for the board over it: what the office won, and the world.
 pub(super) fn credenza(style: OfficeStyle) -> Art {
     const HEIGHT: i32 = 13;
+    const CUP: [&str; 9] = [
+        "ggggggg", "g.ggg.g", "g.ggg.g", ".ggggg.", "..ggg..", "...g...", "...g...", "..www..",
+        ".wwwww.",
+    ];
+    const GLOBE: [&str; 10] = [
+        "..sss..", ".slsss.", "sllssls", "slsslls", "sssslls", ".sslss.", "..sss..", "...g...",
+        "..ggg..", ".ggggg.",
+    ];
     let wood = match style {
         OfficeStyle::Startup => Material::Walnut,
         OfficeStyle::Corporate => Material::Espresso,
@@ -136,14 +144,6 @@ pub(super) fn credenza(style: OfficeStyle) -> Art {
         })
     });
     cabinet.outline();
-    const CUP: [&str; 9] = [
-        "ggggggg", "g.ggg.g", "g.ggg.g", ".ggggg.", "..ggg..", "...g...", "...g...", "..www..",
-        ".wwwww.",
-    ];
-    const GLOBE: [&str; 10] = [
-        "..sss..", ".slsss.", "sllssls", "slsslls", "sssslls", ".sslss.", "..sss..", "...g...",
-        "..ggg..", ".ggggg.",
-    ];
     let ink_of = |letter| {
         Some(match letter {
             'w' => wood.deep(),
