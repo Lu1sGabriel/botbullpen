@@ -113,7 +113,7 @@ pub enum UserAction {
     ChangeMode(AgentMode),
     /// Something was put in the clipboard.
     Copied,
-    /// "Preparar os programas", in the settings.
+    /// "Preparar os programas", in the settings and in the check.
     PreparePrograms,
     /// The main button of a step that installs nothing.
     ContinueIntroduction,

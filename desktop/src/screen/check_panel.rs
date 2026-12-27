@@ -226,6 +226,13 @@ fn how_to_repair(
                 actions.push(UserAction::OpenSettings);
             }
         }
+        texts::HowToRepair::InTheIntroduction { what } => {
+            paragraph(ui, what);
+            let prepare = PixelButton::new(texts::introduction::PREPARE_PROGRAMS, tokens).small();
+            if add_button(ui, prepare).clicked() {
+                actions.push(UserAction::PreparePrograms);
+            }
+        }
     }
 }
 

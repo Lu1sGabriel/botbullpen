@@ -128,17 +128,22 @@ pub enum HowToRepair {
     /// Outside of the program.
     ByCopying {
         what: &'static str,
-        /// A command or the address of a page. The program never opens nor runs it.
+        /// The address of a page. The program never opens it.
         to_copy: &'static str,
     },
     InTheSettings,
+    /// The introduction does it with a click.
+    InTheIntroduction {
+        what: &'static str,
+    },
 }
 
 pub const CORRECT_THE_PATH: &str = "O caminho que está nas configurações não serve. Corrija o caminho, ou deixe o campo vazio para o \
      BotBullpen procurar sozinho.";
 pub const OPEN_THE_SETTINGS: &str = "Abrir as configurações";
 
-const OPEN_A_TERMINAL: &str = "Abra um terminal e rode:";
+const UPDATE_IN_THE_INTRODUCTION: &str = "A versão é antiga. O botão “Atualizar” fica em:";
+const SIGN_IN_IN_THE_INTRODUCTION: &str = "Falta entrar na conta. O botão “Entrar” fica em:";
 const INSTALL_BY_THE_PAGE: &str =
     "Instale pela página oficial. O endereço, para abrir no navegador:";
 
@@ -147,24 +152,31 @@ pub const HOW_TO_INSTALL_GIT: HowToRepair = HowToRepair::ByCopying {
     to_copy: "https://git-scm.com/downloads",
 };
 
-/// The commands and the pages are the ones of the official documentation of each program.
+/// The pages are the ones of the official documentation of each program.
 #[must_use]
 pub fn how_to_repair_agent(kind: AgentKind, what: WhatToDo) -> HowToRepair {
-    let (what, to_copy) = match (kind, what) {
+    let to_copy = match (kind, what) {
         (_, WhatToDo::CorrectThePath) => return HowToRepair::InTheSettings,
-        (AgentKind::Claude, WhatToDo::Install) => {
-            (INSTALL_BY_THE_PAGE, "https://code.claude.com/docs/en/setup")
+        (_, WhatToDo::SignIn) => {
+            return HowToRepair::InTheIntroduction {
+                what: SIGN_IN_IN_THE_INTRODUCTION,
+            };
         }
-        (AgentKind::Claude, WhatToDo::Update) => (OPEN_A_TERMINAL, "claude update"),
-        (AgentKind::Claude, WhatToDo::SignIn) => (OPEN_A_TERMINAL, "claude auth login"),
-        // It has no command to update. No version of it is refused today.
-        (AgentKind::Gemini, WhatToDo::Install | WhatToDo::Update) => (
-            INSTALL_BY_THE_PAGE,
-            "https://antigravity.google/docs/cli/install",
-        ),
-        (AgentKind::Gemini, WhatToDo::SignIn) => (OPEN_A_TERMINAL, "agy login"),
+        (AgentKind::Claude, WhatToDo::Update) => {
+            return HowToRepair::InTheIntroduction {
+                what: UPDATE_IN_THE_INTRODUCTION,
+            };
+        }
+        (AgentKind::Claude, WhatToDo::Install) => "https://code.claude.com/docs/en/setup",
+        // The introduction does not update it. No version of it is refused today.
+        (AgentKind::Gemini, WhatToDo::Install | WhatToDo::Update) => {
+            "https://antigravity.google/docs/cli/install"
+        }
     };
-    HowToRepair::ByCopying { what, to_copy }
+    HowToRepair::ByCopying {
+        what: INSTALL_BY_THE_PAGE,
+        to_copy,
+    }
 }
 
 #[must_use]

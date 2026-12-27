@@ -238,7 +238,7 @@ fn place_of_the_button(window: &DrawnWindow, name: &str) -> Rect {
     )
 }
 
-fn click_the_button(window: &mut DrawnWindow, name: &str) {
+pub(super) fn click_the_button(window: &mut DrawnWindow, name: &str) {
     let center = place_of_the_button(window, name).center();
     window.frame(vec![Event::PointerMoved(center)]);
     window.frame(vec![primary(center, true)]);

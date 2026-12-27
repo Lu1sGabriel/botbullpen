@@ -3,6 +3,7 @@
 use botbullpen::agents::AgentKind;
 use botbullpen::program_check::TESTED_GEMINI_VERSION;
 
+use super::introduction::click_the_button;
 use super::*;
 use crate::screen::drawn_screen::LEAST_WINDOW;
 
@@ -58,41 +59,49 @@ fn what_is_ready_says_its_version() {
 }
 
 #[test]
-fn each_problem_says_what_to_do_and_the_command_is_only_copied() {
+fn the_address_of_a_missing_program_is_only_copied() {
+    let missing = CheckStatus::Problem(AgentError::ProgramNotFound);
+    let mut window = panel_with(answer(AgentKind::Claude, &missing));
+    assert!(sees(&window, texts::HAS_PROBLEM) && sees(&window, PAGE_OF_CLAUDE));
+    let place = window.place_of(texts::COPY);
+    let mut copied = Vec::new();
+    for event in [
+        Event::PointerMoved(place),
+        primary(place, true),
+        primary(place, false),
+    ] {
+        window.frame(vec![event]);
+        copied.append(&mut window.drawn.copied);
+    }
+    assert_eq!(copied, [PAGE_OF_CLAUDE]);
+    window.frame(Vec::new());
+    window.frame(Vec::new());
+    assert!(sees(&window, texts::COPIED));
+}
+
+/// The introduction does it with a click.
+#[test]
+fn an_update_or_a_login_leads_to_the_introduction_and_never_to_a_terminal() {
     let old = AgentError::UnsupportedVersion {
         found: Some("2.0.0".to_owned()),
         minimum: "2.1.295",
     };
-    for (kind, error, to_copy) in [
-        (
-            AgentKind::Claude,
-            AgentError::ProgramNotFound,
-            PAGE_OF_CLAUDE,
-        ),
-        (AgentKind::Claude, old, "claude update"),
-        (
-            AgentKind::Claude,
-            AgentError::LoginRequired,
-            "claude auth login",
-        ),
-        (AgentKind::Gemini, AgentError::LoginRequired, "agy login"),
+    let no_session = "Falta entrar na conta";
+    for (kind, error, what) in [
+        (AgentKind::Claude, old, "A versão é antiga"),
+        (AgentKind::Claude, AgentError::LoginRequired, no_session),
+        (AgentKind::Gemini, AgentError::LoginRequired, no_session),
     ] {
         let mut window = panel_with(answer(kind, &CheckStatus::Problem(error)));
-        assert!(sees(&window, texts::HAS_PROBLEM) && sees(&window, to_copy));
-        let place = window.place_of(texts::COPY);
-        let mut copied = Vec::new();
-        for event in [
-            Event::PointerMoved(place),
-            primary(place, true),
-            primary(place, false),
-        ] {
-            window.frame(vec![event]);
-            copied.append(&mut window.drawn.copied);
-        }
-        assert_eq!(copied, [to_copy]);
-        window.frame(Vec::new());
-        window.frame(Vec::new());
-        assert!(sees(&window, texts::COPIED));
+        assert!(sees(&window, texts::HAS_PROBLEM) && sees(&window, what));
+        let mut shown = window.drawn.texts.iter();
+        assert!(!shown.any(|(text, _)| text.contains("terminal")));
+        assert!(!sees(&window, texts::COPY));
+        // The rest of the panel may need the scroll.
+        let mut cut = window.drawn.cut_texts.iter();
+        assert!(!cut.any(|(text, _)| text.contains(what)));
+        click_the_button(&mut window, texts::introduction::PREPARE_PROGRAMS);
+        assert_eq!(window.window.office().panel(), Panel::Introduction);
     }
 }
 

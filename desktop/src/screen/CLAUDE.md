@@ -26,7 +26,8 @@ textos.
   campo e o botão que afunda (`PixelButton`).
 - `side_panel.rs`: o lugar do painel, ao lado do escritório ou no lugar dele (ampliado), com "Ampliar" e "Fechar". Cada
   tipo de painel desenha o próprio conteúdo.
-- `check_panel.rs`: a conferência: cada programa e a pasta, com o que foi achado e o que fazer.
+- `check_panel.rs`: a conferência: cada programa e a pasta, com o que foi achado e o que fazer. Atualizar e entrar levam a
+  "Preparar os programas", nunca a um terminal.
 - `introduction.rs`: a introdução, no lugar do escritório: prepara os programas em cinco passos. `introduction_jobs.rs` roda as
   conferências, a instalação e o login em outras threads (`SetupSource` diz quem faz), e `introduction_scene.rs` desenha quem
   coordena a equipe reagindo a cada passo.
