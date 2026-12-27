@@ -96,7 +96,8 @@ fn under_a_full_screen_the_window_only_looks_whether_it_ended() {
     window.focus(false);
     window.cover_with_a_full_screen(true);
     let wakes = wakes_of_the_scene_in(&mut window, Duration::from_millis(2_500));
-    assert!((1..=2).contains(&wakes), "{wakes}");
+    // One look in each second: how many fit depends on how long ago the last one was.
+    assert!((1..=3).contains(&wakes), "{wakes}");
 
     // No message of Windows tells that it ended: what wakes the window is its own next look.
     window.cover_with_a_full_screen(false);
