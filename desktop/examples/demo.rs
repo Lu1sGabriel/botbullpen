@@ -30,7 +30,7 @@
 //! - `--introduction-pictures <folder>`: goes through the introduction by itself and saves an image of each step;
 //! - `--film <folder>`: plays a whole run by itself, then a larger team and "Parar tudo", saves 8 images for
 //!   each second and closes;
-//! - `--interface-film <folder>`, with `--film-of painel`, `configuracoes` or `botao`: the movements of the interface;
+//! - `--interface-film <folder>`, with `--film-of painel`, `configuracoes`, `botao` or `pedido`: the movements of the interface;
 //! - `--measure`: tells how many frames were drawn in 60 seconds, and closes.
 //!
 //! It never reads or writes the settings of the user.

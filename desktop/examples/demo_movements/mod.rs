@@ -2,6 +2,7 @@
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
+use std::sync::mpsc::sync_channel;
 use std::time::{Duration, Instant};
 
 use bevy::app::AppExit;
@@ -10,9 +11,12 @@ use bevy::time::TimeUpdateStrategy;
 use bevy::window::RequestRedraw;
 use bevy_egui::egui::{Event, Modifiers, PointerButton, Pos2, pos2};
 use bevy_egui::{EguiInput, PrimaryEguiContext};
-use botbullpen_desktop::screen::UserAction;
+use botbullpen::agents::{AgentEvent, PermissionRequest};
+use botbullpen::orchestration::{Role, RunEvent};
+use botbullpen_desktop::office_state::{BridgeEvent, OfficeState};
+use botbullpen_desktop::screen::{Office, UserAction};
 
-use crate::demo_screenshots::take_picture;
+use crate::demo_screenshots::{REQUEST, take_picture};
 
 /// Of the film, whatever the computer takes for each image: 50 in each second, the most that a GIF can show.
 const BETWEEN_IMAGES: Duration = Duration::from_millis(20);
@@ -27,6 +31,8 @@ enum Cue {
     /// Nothing happens for that many images.
     Wait(u32),
     Act(UserAction),
+    /// Something else of the office, which is not an action of the user.
+    Change(fn(&mut OfficeState)),
 }
 
 #[derive(Resource)]
@@ -47,6 +53,7 @@ pub fn play(app: &mut App, folder: PathBuf, name: &str) -> Result<(), String> {
         "painel" => the_panel(),
         "configuracoes" => the_settings(),
         "botao" => the_button(),
+        "pedido" => the_request(),
         other => return Err(format!("filme desconhecido: {other}")),
     };
     app.insert_resource(TimeUpdateStrategy::ManualDuration(BETWEEN_IMAGES))
@@ -63,11 +70,12 @@ pub fn play(app: &mut App, folder: PathBuf, name: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Of a window of 1024x640 with the first option of fonts.
+/// Of a window of 1024x640.
 const IMPLEMENTER: Pos2 = pos2(752.0, 165.0);
 const REVIEWER: Pos2 = pos2(282.0, 174.0);
 const CLOSE: Pos2 = pos2(978.0, 122.0);
 const SETTINGS: Pos2 = pos2(985.0, 26.0);
+const ORCHESTRATOR: Role = Role::Orchestrator;
 const LIGHT: Pos2 = pos2(720.0, 169.0);
 const DARK: Pos2 = pos2(791.0, 169.0);
 
@@ -110,6 +118,33 @@ fn the_button() -> Vec<Cue> {
     cues.push(Cue::Move(pos2(850.0, 230.0), 15));
     cues.push(Cue::Wait(15));
     cues
+}
+
+/// It arrives while the panel still comes from the side.
+fn the_request() -> Vec<Cue> {
+    vec![
+        Cue::Act(UserAction::AcceptNotice),
+        Cue::Change(|office| {
+            if let Some(request) = office.request_mut() {
+                request.push_str(REQUEST);
+            }
+        }),
+        Cue::Act(UserAction::Start),
+        Cue::Act(UserAction::AcceptNotice),
+        Cue::Wait(5),
+        Cue::Act(UserAction::OpenPerson(ORCHESTRATOR)),
+        Cue::Wait(3),
+        Cue::Change(|office| {
+            // Nobody waits for the answer.
+            let (reply, _) = sync_channel(1);
+            let request = PermissionRequest::new("Bash".to_owned(), "npm test".to_owned(), reply);
+            office.receive(BridgeEvent::Run(RunEvent::Agent {
+                role: ORCHESTRATOR,
+                event: AgentEvent::Permission(request),
+            }));
+        }),
+        Cue::Wait(12),
+    ]
 }
 
 fn go_on(world: &mut World) {
@@ -172,6 +207,10 @@ fn next_cue(world: &mut World, film: &mut InterfaceFilm) -> bool {
         }
         Cue::Act(action) => {
             world.write_message(action.clone());
+            true
+        }
+        Cue::Change(change) => {
+            change(&mut world.resource_mut::<Office>().0);
             true
         }
     };
