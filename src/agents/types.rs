@@ -73,6 +73,9 @@ pub enum AgentError {
     /// program does not see.
     #[error("the agent did not confirm the option {0}")]
     OptionNotOff(&'static str),
+    /// The agent called another one, whose work and requests nobody would see here.
+    #[error("the agent started a subagent")]
+    SubagentStarted,
     /// `found` is `None` when the agent did not tell its version.
     #[error("the agent must have version {minimum} or newer, and it has {found:?}")]
     UnsupportedVersion {

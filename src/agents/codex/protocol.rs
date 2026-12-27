@@ -66,8 +66,8 @@ const LOCAL_ENVIRONMENT: &str = "local";
 /// How the messages of Codex start.
 pub(super) const MESSAGE_STARTS: &[&str] = &[r#"{"id""#, r#"{"method""#];
 
-/// Subagents are off because their requests would come from conversations that nobody follows here, and the rest because
-/// it asks for more than a command, or works outside of the sandbox.
+/// Subagents are off because nobody follows their conversations here, and the rest because it asks for more than a
+/// command, or works outside of the sandbox.
 const ALWAYS_OFF: [&str; 8] = [
     "features.multi_agent=false",
     "features.multi_agent_v2=false",
@@ -87,6 +87,9 @@ const OFF_WITHOUT_CONNECTORS: [&str; 3] = [
 const OFF_WHEN_READ_ONLY: [&str; 1] = ["features.hooks=false"];
 /// The old kind of hook: a program that runs at the end of the turn. It is not a feature.
 const NO_NOTIFY_PROGRAM: &str = "notify=[]";
+/// With only the two features off, the model chooses whether there are subagents, and most of them choose to have. This
+/// one wins over the model while `multi_agent_v2` is off. It is not a feature.
+const NO_SUBAGENTS: &str = "agents.enabled=false";
 
 /// What one message of Codex means for the run.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -112,6 +115,8 @@ pub(super) enum CodexMessage {
     Unsupported {
         id: Value,
         method: String,
+        /// The conversation, when it is not the one that is followed.
+        another_thread: Option<String>,
     },
     /// The automatic reviewer did not approve something, so it did not run.
     RefusedByReviewer {
@@ -120,6 +125,10 @@ pub(super) enum CodexMessage {
         reason: String,
     },
     ConnectorStarted,
+    /// A sign that Codex has another agent at work.
+    SubagentStarted,
+    /// News of the conversation with this id, which is not the one that is followed.
+    OfAnotherConversation(String),
     /// The conversation has these rules now, in the shape of the answer to `thread/start`.
     RulesTold(Value),
     Notice(Notice),
@@ -225,7 +234,7 @@ pub(super) fn features_off(access: AgentAccess, loads_connectors: bool) -> Vec<&
 /// `prefer_mxc` uses the sandbox of Windows itself, when it has one, and does not change the system.
 pub(super) fn arguments(access: AgentAccess, features_off: &[&str]) -> Vec<String> {
     let is_read_only = access == AgentAccess::ReadOnly;
-    ["features.prefer_mxc=true"]
+    ["features.prefer_mxc=true", NO_SUBAGENTS]
         .iter()
         .chain(features_off)
         .chain(is_read_only.then_some(&NO_NOTIFY_PROGRAM))
@@ -259,6 +268,20 @@ pub(super) fn feature_not_off(
             .iter()
             .any(|feature| feature["name"] == feature_name(setting) && feature["enabled"] == false)
     })
+}
+
+/// What is not off in the answer to `config/read`, for the options that are not features.
+///
+/// It has the settings in use. The ones of who manages the computer win over the command line.
+pub(super) fn setting_not_off(access: AgentAccess, settings: &Value) -> Option<&'static str> {
+    let settings = &settings["config"];
+    if settings["agents"]["enabled"] != false {
+        Some(NO_SUBAGENTS)
+    } else if access == AgentAccess::ReadOnly && settings["notify"] != json!([]) {
+        Some(NO_NOTIFY_PROGRAM)
+    } else {
+        None
+    }
 }
 
 /// `multi_agent` in `features.multi_agent=false`.
@@ -358,13 +381,14 @@ pub(super) fn refusal_response(id: &Value) -> Value {
     })
 }
 
-/// Translates one message. What does not matter for the run gives nothing, and so do the news of another
-/// conversation. A request always gives something, because Codex waits for its answer.
+/// Translates one message. What does not matter for the run gives nothing. A request always gives something, because
+/// Codex waits for its answer.
 pub(super) fn parse_codex_message(message: &Value, thread_id: &str) -> Option<CodexMessage> {
     let params = &message["params"];
-    let is_of_another_thread = params["threadId"]
+    let of_another_thread = params["threadId"]
         .as_str()
-        .is_some_and(|told| told != thread_id);
+        .or_else(|| params["thread"]["id"].as_str())
+        .filter(|told| *told != thread_id);
     match (message["method"].as_str(), message.get("id")) {
         (None, Some(id)) => Some(CodexMessage::Response {
             id: id.clone(),
@@ -379,6 +403,7 @@ pub(super) fn parse_codex_message(message: &Value, thread_id: &str) -> Option<Co
                     return Some(CodexMessage::Unsupported {
                         id: id.clone(),
                         method: method.to_owned(),
+                        another_thread: of_another_thread.map(str::to_owned),
                     });
                 }
             };
@@ -388,13 +413,18 @@ pub(super) fn parse_codex_message(message: &Value, thread_id: &str) -> Option<Co
                 params: params.clone(),
             }))
         }
-        (Some(_), None) if is_of_another_thread => None,
-        (Some(method), None) => parse_notification(method, params),
+        (Some(method), None) => match of_another_thread {
+            Some(id) => Some(CodexMessage::OfAnotherConversation(id.to_owned())),
+            None => parse_notification(method, params),
+        },
     }
 }
 
 fn parse_notification(method: &str, params: &Value) -> Option<CodexMessage> {
     match method {
+        "item/started" | "item/completed" if is_about_a_subagent(&params["item"]) => {
+            Some(CodexMessage::SubagentStarted)
+        }
         "item/started" => Some(CodexMessage::ItemStarted(params["item"].clone())),
         "item/completed" => Some(CodexMessage::ItemCompleted(params["item"].clone())),
         "item/fileChange/patchUpdated" => Some(CodexMessage::ChangesReplaced {
@@ -430,6 +460,10 @@ fn parse_notification(method: &str, params: &Value) -> Option<CodexMessage> {
         }
         _ => None,
     }
+}
+
+fn is_about_a_subagent(item: &Value) -> bool {
+    item["type"] == "subAgentActivity" || item["type"] == "collabAgentToolCall"
 }
 
 fn warning(text: &Value) -> CodexMessage {
@@ -497,12 +531,13 @@ pub(super) fn tool_of(item: &Value) -> Option<(String, String)> {
     let kind = item["type"].as_str().unwrap_or("item");
     let summary = match kind {
         "agentMessage" | "userMessage" | "hookPrompt" | "plan" | "reasoning" | "sleep"
-        | "functionCallOutput" | "subAgentActivity" | "enteredReviewMode" | "exitedReviewMode"
-        | "contextCompaction" => return None,
+        | "functionCallOutput" | "enteredReviewMode" | "exitedReviewMode" | "contextCompaction" => {
+            return None;
+        }
         "commandExecution" => text_of(&item["command"]),
         "fileChange" => changed_paths(&item["changes"]).join(", "),
         "mcpToolCall" => format!("{}: {}", text_of(&item["server"]), text_of(&item["tool"])),
-        "dynamicToolCall" | "collabAgentToolCall" => text_of(&item["tool"]),
+        "dynamicToolCall" => text_of(&item["tool"]),
         "webSearch" => text_of(&item["query"]),
         "imageView" => text_of(&item["path"]),
         _ => String::new(),
@@ -960,19 +995,28 @@ mod tests {
                 Some(CodexMessage::Unsupported {
                     id: json!(3),
                     method: method.to_owned(),
+                    another_thread: Some("another".to_owned()),
                 })
             );
         }
     }
 
     #[test]
-    fn the_news_of_another_conversation_do_not_matter() {
-        let message = json!({ "method": "turn/completed", "params": {
+    fn the_news_of_another_conversation_are_never_taken_for_the_own_ones() {
+        let end = json!({ "method": "turn/completed", "params": {
             "threadId": "another", "turn": { "id": "t", "status": "completed" },
         } });
+        let start =
+            json!({ "method": "thread/started", "params": { "thread": { "id": "another" } } });
+        let another = Some(CodexMessage::OfAnotherConversation("another".to_owned()));
 
-        assert_eq!(parse_codex_message(&message, THREAD), None);
-        assert!(parse_codex_message(&message, "another").is_some());
+        assert_eq!(parse_codex_message(&end, THREAD), another);
+        assert_eq!(parse_codex_message(&start, THREAD), another);
+        assert!(matches!(
+            parse_codex_message(&end, "another"),
+            Some(CodexMessage::TurnCompleted(_))
+        ));
+        assert_eq!(parse_codex_message(&start, "another"), None);
     }
 
     /// The first two and the object are values of the documentation and of the tests of the protocol of Codex.

@@ -330,6 +330,10 @@ pub fn agent_error(error: &AgentError) -> Message {
              nova demais do Codex, ou uma regra de quem administra o computador. Use o Claude neste papel. A opção:",
             *option,
         ),
+        AgentError::SubagentStarted => Message::new(
+            "o Codex chamou outro agente, que trabalharia sem aparecer aqui, então a tarefa foi parada.\nO que ele \
+             já tinha feito fica no projeto.",
+        ),
         AgentError::UnsupportedVersion { found, minimum } => {
             let needed = format!(
                 "a versão do programa do agente não é aceita.\nPrecisa ser a {minimum} ou mais nova."
@@ -662,6 +666,7 @@ mod tests {
                 Some("project/.agents"),
             ),
             (AgentError::NotReadyInTime, "demorou demais", None),
+            (AgentError::SubagentStarted, "outro agente", None),
             (AgentError::AnswerTooLong, "grande demais", None),
             (AgentError::StoppedAfterDenial, "negada", None),
             (

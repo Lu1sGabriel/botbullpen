@@ -447,7 +447,7 @@ enum Protocol {
 }
 
 /// Plays `agy acp` or `codex app-server`. The file `script.json`, in the current folder, may replace what it does
-/// with each method: a list of steps, and each step is an object with one field. `received.jsonl` gets every
+/// with each method, or with `method/mode`: a list of steps, and each step is an object with one field. `received.jsonl` gets every
 /// message that it receives, and `"end of input"` when the other side closes the input. Then
 /// `last_silence.txt` gets the milliseconds between the last message and that end.
 struct ScriptedAgent {
@@ -503,7 +503,13 @@ impl ScriptedAgent {
             self.answers.push(message.clone());
             return Ok(());
         };
-        let mode = message["params"]["modeId"].as_str().unwrap_or_default();
+        let name_of_the_mode = match self.protocol {
+            Protocol::Acp => "modeId",
+            Protocol::Codex => "approvalsReviewer",
+        };
+        let mode = message["params"][name_of_the_mode]
+            .as_str()
+            .unwrap_or_default();
         let usual_steps = match self.protocol {
             Protocol::Acp => usual_steps(method, mode),
             Protocol::Codex => usual_codex_steps(method, &message["params"])?,
@@ -634,7 +640,7 @@ fn usual_codex_steps(method: &str, params: &Value) -> io::Result<Value> {
         "account/read" => json!({ "account": { "type": "apiKey" }, "requiresOpenaiAuth": true }),
         "windowsSandbox/readiness" => json!({ "status": "ready" }),
         "experimentalFeature/list" => json!({ "data": features(params), "nextCursor": null }),
-        "config/read" => json!({ "config": { "mcp_servers": { "files": {} } }, "origins": {} }),
+        "config/read" => json!({ "config": settings(), "origins": {} }),
         "thread/start" => {
             let sandbox = match params["sandbox"].as_str() {
                 Some("read-only") => json!({ "type": "readOnly", "networkAccess": false }),
@@ -668,6 +674,20 @@ fn usual_codex_steps(method: &str, params: &Value) -> io::Result<Value> {
         _ => return Ok(json!([])),
     };
     Ok(json!([{ "result": result }]))
+}
+
+/// What the user has in his settings, with what the command line changed.
+fn settings() -> Value {
+    let is_given = |setting: &str| env::args().any(|argument| argument == setting);
+    let mut settings = json!({
+        "mcp_servers": { "files": {} },
+        "agents": { "enabled": !is_given("agents.enabled=false") },
+        "notify": ["a-program-of-the-user"],
+    });
+    if is_given("notify=[]") {
+        settings["notify"] = json!([]);
+    }
+    settings
 }
 
 /// The features that were asked about. One is off only when the command line turned it off.

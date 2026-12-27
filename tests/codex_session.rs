@@ -369,6 +369,7 @@ fn only_a_task_that_edits_keeps_the_hooks_of_the_user() {
             let is_sent = outcome.arguments.contains(&setting.to_owned());
             assert_eq!(is_sent, is_off, "{setting}");
         }
+        assert_eq!(outcome.result.as_deref(), Ok("x"));
         let asked = outcome.params_of("experimentalFeature/list")["names"].as_array();
         let asked = asked.expect("the names of the features");
         assert_eq!(asked.contains(&json!("hooks")), is_off);
@@ -406,11 +407,173 @@ fn nothing_runs_when_an_option_is_not_known_to_be_off() {
         assert_eq!(outcome.result, Err(expected), "{answer}");
         outcome.assert_stopped_before_the_prompt();
     }
+}
+
+/// The words of Codex about it are in English, and do not tell what to do.
+#[test]
+fn a_codex_that_cannot_tell_its_options_gets_no_prompt() {
     let error = json!({ "code": -32601, "message": "unknown method" });
-    let script = json!({ "experimentalFeature/list": [{ "error": error }] });
-    let outcome = run_setup(read_only(&script));
-    assert!(matches!(outcome.result, Err(AgentError::Agent(_))));
-    outcome.assert_stopped_before_the_prompt();
+    for (method, option) in [
+        ("experimentalFeature/list", "features.multi_agent=false"),
+        ("config/read", "agents.enabled=false"),
+    ] {
+        let mut script = turn(&[says("x"), ends("completed")]);
+        script[method] = json!([{ "error": error }]);
+
+        let outcome = run_setup(read_only(&script));
+
+        assert_eq!(outcome.result, Err(AgentError::OptionNotOff(option)));
+        outcome.assert_stopped_before_the_prompt();
+    }
+}
+
+/// The settings of who manages the computer win over the command line. And with only the two features off, the model
+/// chooses whether there are subagents.
+#[test]
+fn nothing_runs_when_the_settings_in_use_are_not_the_ones_that_were_asked() {
+    const AGENTS: &str = "agents.enabled=false";
+    const NOTIFY: &str = "notify=[]";
+    let off = || json!({ "enabled": false });
+    for (access, agents, notify, refused) in [
+        (AgentAccess::ReadOnly, off(), json!([]), None),
+        (AgentAccess::CanEdit, off(), json!(["program"]), None),
+        (AgentAccess::CanEdit, off(), Value::Null, None),
+        (
+            AgentAccess::ReadOnly,
+            off(),
+            json!(["program"]),
+            Some(NOTIFY),
+        ),
+        (AgentAccess::ReadOnly, off(), Value::Null, Some(NOTIFY)),
+        (
+            AgentAccess::ReadOnly,
+            json!({ "enabled": true }),
+            json!([]),
+            Some(AGENTS),
+        ),
+        (
+            AgentAccess::CanEdit,
+            json!({ "enabled": true }),
+            json!([]),
+            Some(AGENTS),
+        ),
+        (AgentAccess::CanEdit, json!({}), json!([]), Some(AGENTS)),
+        (AgentAccess::CanEdit, Value::Null, json!([]), Some(AGENTS)),
+    ] {
+        let mut script = turn(&[says("x"), ends("completed")]);
+        script["config/read"] =
+            json!([{ "result": { "config": { "agents": agents, "notify": notify } } }]);
+        let mut setup = Setup::new(&script, access, AgentMode::Manual);
+        // Also when nobody needs the names of the connectors.
+        setup.task.use_mcp_servers = true;
+
+        let outcome = run_setup(setup);
+
+        assert!(outcome.arguments.contains(&AGENTS.to_owned()));
+        match refused {
+            None => assert_eq!(outcome.result.as_deref(), Ok("x"), "{script}"),
+            Some(option) => {
+                let expected = AgentError::OptionNotOff(option);
+                assert_eq!(outcome.result, Err(expected), "{script}");
+                outcome.assert_stopped_before_the_prompt();
+            }
+        }
+    }
+}
+
+/// Codex has no message that tells whether the model in use may call another agent, so the first sign of one counts.
+#[test]
+fn a_subagent_ends_the_task() {
+    let activity = json!({
+        "type": "subAgentActivity", "id": "a", "kind": "started", "agentThreadId": "thr_child",
+        "agentPath": "/root/helper",
+    });
+    let call = json!({
+        "type": "collabAgentToolCall", "id": "a", "tool": "spawnAgent", "status": "inProgress",
+        "senderThreadId": "thr_123", "receiverThreadIds": [], "agentsStates": {},
+    });
+    let started =
+        json!({ "method": "thread/started", "params": { "thread": { "id": "thr_child" } } });
+    for sign in [
+        starts(&activity),
+        completes(&activity),
+        starts(&call),
+        json!({ "print": started }),
+        tells(
+            "item/started",
+            &json!({ "threadId": "thr_child", "item": command("inProgress") }),
+        ),
+        tells(
+            "turn/completed",
+            &json!({ "threadId": "thr_child", "turn": { "id": "turn_456" } }),
+        ),
+    ] {
+        let steps = [sign.clone(), says("x"), ends("completed")];
+        for setup in [manual(&steps), read_only(&turn(&steps))] {
+            let outcome = run_setup(setup);
+
+            assert_eq!(outcome.result, Err(AgentError::SubagentStarted), "{sign}");
+            assert!(outcome.methods().contains(&"turn/interrupt"));
+            assert!(outcome.trace.contains("a subagent"), "{}", outcome.trace);
+        }
+    }
+}
+
+/// Its requests are denied before the task ends.
+#[test]
+fn a_request_of_a_subagent_is_denied_and_ends_the_task() {
+    let of_the_child = json!({ "threadId": "thr_child" });
+    let other = "item/permissions/requestApproval";
+    let refusal = json!({ "code": -32601, "message": "Not supported by this client" });
+    for (request, answer) in [
+        (asks_command(3, &of_the_child), declined()),
+        (requests(3, other, &of_the_child), refusal),
+    ] {
+        let steps = [request, waits_answer(3), says("x"), ends("completed")];
+
+        let outcome = run_setup(manual(&steps));
+
+        assert_eq!(outcome.result, Err(AgentError::SubagentStarted));
+        assert_eq!(outcome.decisions(3), [&answer]);
+        assert!(!outcome.has_permission());
+    }
+}
+
+/// The conversation of the automatic mode stays open when the manual one takes its place, and is not a subagent. Nor
+/// is a message that tells no conversation, or the start of the one in use.
+#[test]
+fn the_news_of_the_own_conversations_end_nothing() {
+    let named = |id: &str| {
+        json!({ "print": {
+        "method": "thread/started", "params": { "thread": { "id": id } },
+    } })
+    };
+    let mut script = turn(&[
+        tells(
+            "thread/status/changed",
+            &json!({ "threadId": "thr_automatic", "status": { "type": "idle" } }),
+        ),
+        named("thr_automatic"),
+        named("thr_123"),
+        json!({ "print": { "method": "warning", "params": { "threadId": null, "message": "w" } } }),
+        says("done"),
+        ends("completed"),
+    ]);
+    script["thread/start/auto_review"] = json!([
+        named("thr_automatic"),
+        { "usual_result_with": {
+            "approvalsReviewer": "user", "thread": { "id": "thr_automatic" },
+        } },
+    ]);
+
+    let outcome = run_setup(Setup::new(
+        &script,
+        AgentAccess::CanEdit,
+        AgentMode::Automatic,
+    ));
+
+    assert_eq!(outcome.result.as_deref(), Ok("done"));
+    assert_eq!(outcome.params_of("turn/start")["threadId"], "thr_123");
 }
 
 /// A change of files does not tell where it happens, so the conversation has to.
@@ -775,7 +938,6 @@ fn a_request_that_cannot_be_asked_is_denied_and_told() {
     for (fields, reason) in [
         (json!({ "command": null }), BlockReason::NotDescribed),
         (json!({ "kind": "writeStdin" }), BlockReason::NotDescribed),
-        (json!({ "threadId": "another" }), BlockReason::NotDescribed),
         (
             json!({ "additionalPermissions": { "network": { "enabled": true } } }),
             BlockReason::NotDescribed,

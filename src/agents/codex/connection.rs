@@ -6,9 +6,9 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use super::protocol::{
-    MESSAGE_STARTS, MINIMUM_VERSION, arguments, decision_response, feature_list_params,
-    feature_not_off, features_off, initialize_params, parse_result, refusal_response, request,
-    version_of,
+    MESSAGE_STARTS, MINIMUM_VERSION, arguments, connector_names, decision_response,
+    feature_list_params, feature_not_off, features_off, initialize_params, parse_result,
+    refusal_response, request, setting_not_off, version_of,
 };
 use super::trace::CodexTrace;
 use crate::agents::version::is_older_than;
@@ -29,8 +29,16 @@ pub(super) struct Connection {
     deadline: Option<Instant>,
 }
 
+/// What the user has in his Codex, as far as a task needs it.
+pub(super) struct UserSettings {
+    /// Where they are.
+    pub(super) folder: PathBuf,
+    /// The names of the connectors.
+    pub(super) connectors: Vec<String>,
+}
+
 impl Connection {
-    /// Starts Codex in `folder` and gives also its folder of settings.
+    /// Starts Codex in `folder` and gives also the settings of the user.
     ///
     /// # Errors
     ///
@@ -48,7 +56,7 @@ impl Connection {
         limit: Duration,
         trace: &CodexTrace,
         cancel: &CancelToken,
-    ) -> Result<(Self, PathBuf), AgentError> {
+    ) -> Result<(Self, UserSettings), AgentError> {
         let features_off = features_off(access, loads_connectors);
         let process = JsonLinesProcess::start_with_grace(
             program,
@@ -64,11 +72,13 @@ impl Connection {
             last_request_id: 0,
             deadline: Instant::now().checked_add(limit),
         };
-        let settings_folder = connection.prepare(&features_off)?;
-        Ok((connection, settings_folder))
+        let folder = connection.prepare()?;
+        let connectors = connection.check_options(access, &features_off)?;
+        Ok((connection, UserSettings { folder, connectors }))
     }
 
-    fn prepare(&mut self, features_off: &[&'static str]) -> Result<PathBuf, AgentError> {
+    /// Gives the folder of the settings.
+    fn prepare(&mut self) -> Result<PathBuf, AgentError> {
         let codex = self.ask("initialize", &initialize_params())?;
         let version = version_of(&codex);
         if version.and_then(|version| is_older_than(version, MINIMUM_VERSION)) != Some(false) {
@@ -99,15 +109,50 @@ impl Connection {
                 _ => return Err(self.broken("codex did not tell whether there is a sandbox")),
             }
         }
-        let features = self.ask(
-            "experimentalFeature/list",
-            &feature_list_params(features_off),
-        )?;
-        if let Some(option) = feature_not_off(features_off, &features) {
-            self.trace.refused(option);
-            return Err(AgentError::OptionNotOff(option));
-        }
         Ok(settings_folder)
+    }
+
+    /// Asks Codex whether what the command line turns off is off, and gives the names of the connectors.
+    fn check_options(
+        &mut self,
+        access: AgentAccess,
+        features_off: &[&'static str],
+    ) -> Result<Vec<String>, AgentError> {
+        let names = feature_list_params(features_off);
+        let features = self.ask_about_options("experimentalFeature/list", &names)?;
+        // Without an answer, nothing is known to be off.
+        if let Some(option) = feature_not_off(features_off, &features.unwrap_or_default()) {
+            return Err(self.option_not_off(option));
+        }
+        let only_the_result = json!({ "includeLayers": false });
+        let settings = self.ask_about_options("config/read", &only_the_result)?;
+        let settings = settings.unwrap_or_default();
+        match setting_not_off(access, &settings) {
+            Some(option) => Err(self.option_not_off(option)),
+            None => Ok(connector_names(&settings)),
+        }
+    }
+
+    /// `None` when Codex answers with an error, as a version without this question does.
+    fn ask_about_options(
+        &mut self,
+        method: &str,
+        params: &Value,
+    ) -> Result<Option<Value>, AgentError> {
+        match self.ask(method, params) {
+            Err(AgentError::Agent(_)) => Ok(None),
+            answer => answer.map(Some),
+        }
+    }
+
+    fn option_not_off(&self, option: &'static str) -> AgentError {
+        self.trace.refused(option);
+        AgentError::OptionNotOff(option)
+    }
+
+    pub(super) fn subagent_started(&self) -> AgentError {
+        self.trace.refused("a subagent started");
+        AgentError::SubagentStarted
     }
 
     /// Changes when the next answers must be here.

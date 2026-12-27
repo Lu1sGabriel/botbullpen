@@ -9,13 +9,13 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use super::connection::Connection;
+use super::connection::{Connection, UserSettings};
 use super::limits::read_limits;
 use super::project_files::check_project_files;
 use super::protocol::{
     AUTOMATIC_REVIEWER, ApprovalAsked, ApprovalKind, CodexMessage, NotAskable, ThreadRules,
-    approval_details, check_approval, connector_names, does_the_same, failure_reason,
-    parse_codex_message, text_of, thread_params, tool_of, turn_error,
+    approval_details, check_approval, does_the_same, failure_reason, parse_codex_message, text_of,
+    thread_params, tool_of, turn_error,
 };
 use super::trace::CodexTrace;
 use super::user_rules::check_no_user_rules;
@@ -130,7 +130,7 @@ impl CodexAgent {
         &self,
         task: &AgentTask,
         cancel: &CancelToken,
-    ) -> Result<(Connection, PathBuf), AgentError> {
+    ) -> Result<(Connection, UserSettings), AgentError> {
         check_project_files(&task.cwd)?;
         Connection::open(
             &self.program,
@@ -169,6 +169,7 @@ impl Agent for CodexAgent {
                 silence_limit: self.silence_limit,
                 rules: ThreadRules::of(task.access, task.mode),
                 thread_id: String::new(),
+                left_thread_id: None,
                 turn: Turn::NotStarted,
                 pending_approvals: Vec::new(),
                 items: HashMap::new(),
@@ -204,6 +205,8 @@ struct Conversation<'a> {
     rules: ThreadRules,
     /// Empty until Codex creates the conversation.
     thread_id: String,
+    /// The conversation of the automatic mode, when the manual one took its place. It stays open, without a turn.
+    left_thread_id: Option<String>,
     turn: Turn,
     pending_approvals: Vec<PendingApproval>,
     /// What Codex told about each item that did not end, by its id. The request to change files does not bring
@@ -242,11 +245,11 @@ enum Silence {
 }
 
 impl Conversation<'_> {
-    fn converse(&mut self, settings_folder: &Path) -> Result<String, AgentError> {
+    fn converse(&mut self, settings: &UserSettings) -> Result<String, AgentError> {
         if self.task.access == AgentAccess::ReadOnly {
-            check_no_user_rules(settings_folder)?;
+            check_no_user_rules(&settings.folder)?;
         }
-        let (model, is_fallback) = self.open_thread()?;
+        let (model, is_fallback) = self.open_thread(&settings.connectors)?;
         self.tell(AgentEvent::Started { model })?;
         if is_fallback {
             self.tell(AgentEvent::ManualModeFallback)?;
@@ -270,21 +273,21 @@ impl Conversation<'_> {
 
     /// Creates the conversation and gives the name of its model, and whether the manual mode had to take the
     /// place of the automatic one.
-    fn open_thread(&mut self) -> Result<(Option<String>, bool), AgentError> {
+    fn open_thread(&mut self, connectors: &[String]) -> Result<(Option<String>, bool), AgentError> {
         let unwanted = if loads_connectors(self.task) {
-            Vec::new()
+            &[]
         } else {
-            let settings = json!({ "includeLayers": false });
-            connector_names(&self.request("config/read", &settings)?)
+            connectors
         };
-        let params = thread_params(self.task, self.rules, &unwanted);
+        let params = thread_params(self.task, self.rules, unwanted);
         let mut thread = self.request("thread/start", &params)?;
         // Who manages the account may forbid the automatic reviewer.
         let is_fallback =
             self.rules.reviewer == AUTOMATIC_REVIEWER && thread["approvalsReviewer"] == "user";
         if is_fallback {
+            self.left_thread_id = thread["thread"]["id"].as_str().map(str::to_owned);
             self.rules = ThreadRules::of(self.task.access, AgentMode::Manual);
-            let params = thread_params(self.task, self.rules, &unwanted);
+            let params = thread_params(self.task, self.rules, unwanted);
             thread = self.request("thread/start", &params)?;
         }
         self.check_thread(&thread)?;
@@ -471,8 +474,15 @@ impl Conversation<'_> {
                     None => Ok(()),
                 }
             }
-            CodexMessage::Unsupported { id, method } => {
+            CodexMessage::Unsupported {
+                id,
+                method,
+                another_thread,
+            } => {
                 self.connection.refuse(&id)?;
+                if another_thread.is_some_and(|thread| self.is_of_a_subagent(&thread)) {
+                    return Err(self.connection.subagent_started());
+                }
                 self.was_denied = true;
                 self.tell_blocked(method, BlockReason::NotDescribed)
             }
@@ -489,6 +499,11 @@ impl Conversation<'_> {
             CodexMessage::ConnectorStarted => Err(self
                 .connection
                 .broken("a connector started, and they are off")),
+            CodexMessage::SubagentStarted => Err(self.connection.subagent_started()),
+            CodexMessage::OfAnotherConversation(id) if self.is_of_a_subagent(&id) => {
+                Err(self.connection.subagent_started())
+            }
+            CodexMessage::OfAnotherConversation(_) => Ok(()),
             CodexMessage::RulesTold(thread) => self.check_rules(&thread),
             CodexMessage::Notice(notice) => self.tell(AgentEvent::Notice(notice)),
             CodexMessage::TurnCompleted(turn) => {
@@ -503,6 +518,13 @@ impl Conversation<'_> {
                 Ok(())
             }
         }
+    }
+
+    /// Whether a conversation is not of this task. Before the own one has an id, there is no turn that could start another.
+    fn is_of_a_subagent(&self, thread_id: &str) -> bool {
+        !self.thread_id.is_empty()
+            && thread_id != self.thread_id
+            && self.left_thread_id.as_deref() != Some(thread_id)
     }
 
     fn start_item(&mut self, item: Value) -> Result<(), AgentError> {
@@ -621,6 +643,11 @@ impl Conversation<'_> {
             return Err(self.connection.broken("two requests with the same id"));
         }
         let item_id = text_of(&asked.params["itemId"]);
+        let told_thread = asked.params["threadId"].as_str();
+        if told_thread.is_some_and(|id| self.is_of_a_subagent(id)) {
+            self.deny(&asked.id, &item_id)?;
+            return Err(self.connection.subagent_started());
+        }
         let item = self.items.get(&item_id);
         let tool = match asked.kind {
             ApprovalKind::Command => "commandExecution",
