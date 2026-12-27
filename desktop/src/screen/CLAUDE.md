@@ -139,8 +139,8 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 
   | | Memória reservada | Memória da placa | Threads |
   |---|---|---|---|
-  | Padrão do Bevy | 508 MB | 250 MB | 61 |
-  | `MemoryHints::MemoryUsage` e uma thread por tipo de trabalho | 311 MB | 86 MB | 36 |
+  | Padrão do Bevy | 506 MB | 250 MB | 61 |
+  | `MemoryHints::MemoryUsage` e uma thread por tipo de trabalho | 316 MB | 86 MB | 36 |
 
 - Não troque o Vulkan pelo DirectX 12 por causa da memória: nesta versão do Bevy, a cena sai errada nele, com os sprites
   fora do lugar. O Bevy escolhe o Vulkan sozinho quando os dois existem. Mudou o Bevy, confira com `WGPU_BACKEND=dx12`.
