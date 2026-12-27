@@ -29,7 +29,7 @@ escritório mesmo sem trabalho, a sala nova aparece do nada, e ninguém usa a á
    árvore, ou jogar, e volta. Cada pessoa decide por si, então duas podem se encontrar. Cada lugar é de uma pessoa por vez, o
    caminho é procurado no piso livre, e a pessoa recebe o clique onde é vista. Quem é chamado volta na hora. O orquestrador só
    passeia durante uma execução, depois de entregar o plano: parado, ele espera o pedido do usuário.
-7. **Tecnologias do projeto.** Só o reconhecimento, pelos nomes dos arquivos da raiz e do primeiro nível de pastas. Não abre arquivo, não
+7. **Tecnologias do projeto.** Espera a decoração, na branch `frente/tecnologias`. Só o reconhecimento, pelos nomes dos arquivos da raiz e do primeiro nível de pastas. Não abre arquivo, não
    segue atalho, não entra em pasta de dependências, oculta ou com nome de segredo, e para em um limite de nomes.
 
 Com "menos movimento" ninguém anda nem passeia: cada um só está ou não está na própria sala.

@@ -291,7 +291,7 @@ Foram duas compilações da demonstração, com `--release`: a do commit `d84f61
 | 2.1 a 2.6 | Passou | A pasta foi escolhida na janela de verdade do Windows |
 | 3.1 a 3.8 | Passou | O 3.6 mudou em 2026-12-27, com a sala livre, e foi visto de novo. O 3.8 novo só tem o teste automático |
 | 4.1 e 4.2 | Passou | A chegada pela porta foi vista em 2026-12-27, na demonstração |
-| 4.3 | Falta ver na janela | Visto só nas imagens do exemplo `art_sheet`, e nos testes automáticos de `office_life` |
+| 4.3 | Passou | Visto em 2026-12-27, na demonstração: a saída depois de "aprovado", quem fica depois de "reprovado", uma pausa do Orquestrador e a volta depois de 40 s minimizada |
 | 5.1 a 5.7 | Passou | Em 5.3 e 5.4, os arquivos da pasta também foram conferidos |
 | 6.1 a 6.3 | Passou | |
 | 6.4 | Não feito à mão | Trocaria o que você tinha copiado. O teste automático `copy_gives_the_whole_tab_as_it_is_kept` confere o texto |
