@@ -17,8 +17,8 @@ use crate::clean_text::CleanText;
 /// How long a request has to be visible before it can be allowed, and how long "Negar" waits after another
 /// answer, so that the second click of a double click does not decide the next request.
 ///
-/// It is the default time of a double click on Windows. The user can choose a longer one there, and then a
-/// slow second click may come after it.
+/// It is the default time of a double click on Windows, and the whole window counts a double click by it. The
+/// user can choose a longer one there, and then a slow second click may come after it.
 pub const LEAST_TIME_ON_SCREEN: Duration = Duration::from_millis(500);
 
 /// What the screen shows of a request. It cannot answer it, so whoever keeps one never leaves the agent

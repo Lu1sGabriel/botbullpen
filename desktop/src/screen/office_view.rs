@@ -546,9 +546,10 @@ mod tests {
     use crate::office_life::{Moment, OfficeFacts, OfficeLife, Pose};
     use crate::office_state::{BridgeEvent, Panel, PersonTab};
     use crate::screen::drawn_screen::{Drawn, DrawnScreen};
+    use crate::screen::prepare;
     use crate::screen::request_bar::request_bar;
     use crate::screen::seen_panel::remember_what_is_seen;
-    use crate::screen::theme::{ActualTheme, fonts, tokens};
+    use crate::screen::theme::{ActualTheme, tokens};
     use crate::screen::top_bar::top_bar;
     use crate::user_settings::UserSettings;
 
@@ -594,7 +595,7 @@ mod tests {
 
         fn with(implementers: usize, reviewers: usize, size: Vec2, reduce_motion: bool) -> Self {
             let context = Context::default();
-            context.set_fonts(fonts());
+            prepare(&context);
             context.all_styles_mut(|style| *style = tokens(ActualTheme::Light, true).style());
             let project = PathBuf::from("C:/projects/site");
             let mut state = OfficeState::new(UserSettings {
@@ -895,9 +896,36 @@ mod tests {
         assert_eq!(office.click(same), [UserAction::OpenPerson(open)]);
     }
 
-    /// The first click may move the office, and then the second one is over something else.
+    /// The first click may move the office, and then the second one is over something else. Windows waits 500 ms for it.
     #[test]
     fn the_second_click_of_a_double_one_does_nothing() {
+        let role = Role::Implementer(1);
+        // Three frames from one click to the next one.
+        for (between_clicks, is_double) in [(0.12, true), (0.30, true), (0.45, true), (0.52, false)]
+        {
+            let second = |action| if is_double { Vec::new() } else { vec![action] };
+            let mut office = TestOffice::new(1, 1, vec2(1300.0, 700.0));
+            office.between_frames = between_clicks / 3.0;
+            let place = office.map().place_of(role).unwrap().plate.center();
+            assert_eq!(office.click(place), [UserAction::OpenPerson(role)]);
+            office.state.open_person(role);
+            let actions = office.click(place);
+            assert_eq!(actions, second(UserAction::ClosePanel), "{between_clicks}");
+
+            office.size.x = 640.0;
+            let place = office.empty_places()[0];
+            for _ in 0..40 {
+                office.frame(Vec::new());
+            }
+            assert_eq!(office.click(place), [UserAction::ClosePanel]);
+            let actions = office.click(place);
+            assert_eq!(actions, second(UserAction::ClosePanel), "{between_clicks}");
+        }
+    }
+
+    /// For egui it is the third one of a triple click, whose time is twice as long.
+    #[test]
+    fn a_click_some_time_after_a_double_one_counts() {
         let role = Role::Implementer(1);
         let mut office = TestOffice::new(1, 1, vec2(1300.0, 700.0));
         office.between_frames = 0.04;
@@ -905,14 +933,10 @@ mod tests {
         assert_eq!(office.click(place), [UserAction::OpenPerson(role)]);
         office.state.open_person(role);
         assert_eq!(office.click(place), []);
-
-        office.size.x = 640.0;
-        let place = office.empty_places()[0];
-        for _ in 0..20 {
+        for _ in 0..10 {
             office.frame(Vec::new());
         }
         assert_eq!(office.click(place), [UserAction::ClosePanel]);
-        assert_eq!(office.click(place), []);
     }
 
     /// A slow frame receives both clicks. The first one still counts.

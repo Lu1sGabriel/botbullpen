@@ -85,6 +85,7 @@ use self::window_size::{add_window_size, first_window};
 use crate::agent_factory::AgentFactory;
 use crate::office_life::Scene;
 use crate::office_state::OfficeState;
+use crate::permission_queue::LEAST_TIME_ON_SCREEN;
 use crate::user_settings::{LoadedSettings, ThemeChoice};
 
 /// Which agents the runs of the window use.
@@ -230,7 +231,7 @@ fn choose_theme(
     };
     let wanted = tokens(theme, settings.reduce_motion);
     if is_first_frame {
-        context.set_fonts(theme::fonts());
+        prepare(context);
     } else if *current == wanted {
         return Ok(());
     }
@@ -242,6 +243,15 @@ fn choose_theme(
     context.set_style_of(egui_theme, wanted.style());
     *current = wanted;
     Ok(())
+}
+
+/// Once, before the first text is drawn.
+fn prepare(context: &egui::Context) {
+    context.set_fonts(theme::fonts());
+    // The 0.3 s of egui is less than what Windows waits, and a slower double click would open a person and close it.
+    context.options_mut(|options| {
+        options.input_options.max_double_click_delay = LEAST_TIME_ON_SCREEN.as_secs_f64();
+    });
 }
 
 /// Bevy only keeps the one of when the window opened.

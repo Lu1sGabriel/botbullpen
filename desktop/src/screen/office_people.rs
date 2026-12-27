@@ -4,7 +4,7 @@
 //! [`person_area`]. The click, the keyboard, the tooltip and the screen reader are done here.
 
 use bevy_egui::egui::{
-    CursorIcon, Event, Id, Key, PointerButton, Rect, Response, Sense, Ui, WidgetInfo, WidgetType,
+    CursorIcon, Event, Id, Key, Rect, Response, Sense, Ui, WidgetInfo, WidgetType,
 };
 use botbullpen::orchestration::Role;
 use botbullpen::presentation::agent_name;
@@ -14,7 +14,7 @@ use jiff::tz::TimeZone;
 use super::UserAction;
 use super::agent_text::drawable;
 use super::escape_key::take_the_focus_after;
-use super::seen_panel::{began_with_a_menu, was_seen_by_the_click};
+use super::seen_panel::{began_with_a_menu, is_right_after_another_click, was_seen_by_the_click};
 use crate::clean_text::CleanText;
 use crate::office_state::{DeskStatus, OfficeState, Panel};
 use crate::texts;
@@ -173,23 +173,7 @@ pub(super) fn click_on_nobody(response: &Response, office: &OfficeState) -> Opti
 /// Not the second one of a double click, which may already be over something else: the panel changes the space of the
 /// office. Nor a key that is held, which would open and close without end.
 fn is_a_new_click(response: &Response) -> bool {
-    let clicks_in_a_row = if response.triple_clicked() {
-        3
-    } else if response.double_clicked() {
-        2
-    } else {
-        1
-    };
-    let is_release = |event: &&Event| {
-        matches!(
-            event,
-            Event::PointerButton {
-                button: PointerButton::Primary,
-                pressed: false,
-                ..
-            }
-        )
-    };
+    let is_in_the_same_place = response.double_clicked() || response.triple_clicked();
     let is_held = |event: &Event| {
         matches!(
             event,
@@ -201,11 +185,8 @@ fn is_a_new_click(response: &Response) -> bool {
         )
     };
     response.clicked()
-        && response.ctx.input(|input| {
-            // A slow frame receives all of them at once, and then the first one is also new.
-            let has_the_first = input.events.iter().filter(is_release).count() >= clicks_in_a_row;
-            (clicks_in_a_row == 1 || has_the_first) && !input.events.iter().any(is_held)
-        })
+        && !(is_in_the_same_place && is_right_after_another_click(&response.ctx))
+        && !response.ctx.input(|input| input.events.iter().any(is_held))
 }
 
 fn who_is_open(office: &OfficeState) -> Option<Role> {

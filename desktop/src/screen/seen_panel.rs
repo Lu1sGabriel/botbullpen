@@ -2,11 +2,14 @@
 //!
 //! A permission request opens its person by itself. Somebody who was closing what was there before must not close the
 //! request, which they did not see yet, so everything that closes the panel asks here first.
+//!
+//! It also tells the second click of a double click, which was not meant for what the first one brought.
 
 use bevy_egui::egui::{Context, Id, PointerButton, Popup, Response, Ui};
 use botbullpen::agents::PermissionId;
 
 use crate::office_state::{OfficeState, Panel};
+use crate::permission_queue::LEAST_TIME_ON_SCREEN;
 
 #[derive(Clone, Copy)]
 struct SeenPanel {
@@ -28,6 +31,9 @@ struct SeenPanels {
     /// The user pressed the button of the mouse because of what the frame before that one showed.
     at_the_press: Option<SeenPanel>,
     had_a_menu_at_the_press: bool,
+    /// In the seconds of egui.
+    last_click: f64,
+    last_click_before_this_frame: f64,
 }
 
 /// Before anything of the frame is drawn.
@@ -44,7 +50,18 @@ pub(super) fn remember_what_is_seen(ui: &Ui, office: &OfficeState) {
         seen.at_the_press = seen.in_the_frame_before;
         seen.had_a_menu_at_the_press = has_a_menu;
     }
+    seen.last_click_before_this_frame = seen.last_click;
+    seen.last_click =
+        ui.input(|input| input.time - f64::from(input.pointer.time_since_last_click()));
     ui.data_mut(|data| data.insert_temp(id(), seen));
+}
+
+/// The time that egui also uses, but from the last click alone. For egui, a click is also the third one of a triple click
+/// when the last one was long ago and only the one before it, in any place, was not. When a slow frame receives a whole
+/// double click, what counts is the click before both.
+pub(super) fn is_right_after_another_click(context: &Context) -> bool {
+    let last_click = seen_panels(context).last_click_before_this_frame;
+    context.input(|input| input.time - last_click) < LEAST_TIME_ON_SCREEN.as_secs_f64()
 }
 
 /// Whether the click was made with the open panel in sight.

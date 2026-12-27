@@ -78,7 +78,7 @@ impl DrawnWindow {
 
     /// Long enough for the next click not to be the second one of a double click.
     fn rest(&mut self) {
-        for _ in 0..25 {
+        for _ in 0..40 {
             self.frame(Vec::new());
         }
     }

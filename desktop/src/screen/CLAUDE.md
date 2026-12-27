@@ -96,6 +96,12 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   conferido à parte.
 - O segundo clique de um clique duplo não conta: o painel muda a largura do escritório, e ele cairia em outra coisa. Quando um
   quadro demorado recebe os dois juntos, vale um. Uma tecla segurada também não conta.
+- Um clique duplo tem até 500 ms, o padrão do Windows, e não os 300 ms do egui. O valor é o `LEAST_TIME_ON_SCREEN` da fila de
+  pedidos, posto em `prepare`, que os testes também usam. Um segundo clique de propósito antes disso é ignorado. A opção vale
+  para a janela inteira: nos campos e nos textos, o clique duplo que seleciona uma palavra tem o mesmo tempo, e o triplo, que
+  seleciona a linha, tem 1 s desde o primeiro. No escritório, o triplo do egui não serve: ele conta também um clique muito
+  depois do último, se o penúltimo, em qualquer lugar, foi há menos de 1 s. Por isso `is_right_after_another_click` mede só
+  desde o último.
 - Um pedido de permissão abre a pessoa sozinho, e nada fecha um pedido que o usuário ainda não viu. `seen_panel` guarda o painel
   e o pedido do quadro anterior e os de quando o botão do mouse foi apertado. "Fechar", Esc, a pessoa e o escritório vazio
   só fecham se nada novo apareceu desde então. Um jeito novo de fechar também precisa perguntar a ele.
