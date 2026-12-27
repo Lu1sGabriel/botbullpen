@@ -2,6 +2,7 @@
 
 use std::ops::{Deref, DerefMut};
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use bevy::app::{PanicHandlerPlugin, TerminalCtrlCHandlerPlugin};
 use bevy::camera::RenderTarget;
@@ -13,6 +14,9 @@ use bevy::render::render_resource::TextureFormat;
 use bevy::render::settings::{Backends, WgpuSettings};
 use bevy::window::ExitCondition;
 use bevy::winit::WinitPlugin;
+
+/// Only stops a test that would never end.
+pub(super) const DEADLINE: Duration = Duration::from_secs(120);
 
 /// An app that is alone with the video driver until it is dropped. The test program sometimes fell inside of the drivers
 /// when one test opened a device while another one used its own or closed it. The program itself has only one.

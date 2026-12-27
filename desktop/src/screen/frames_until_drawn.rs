@@ -31,13 +31,11 @@ mod tests {
 
     use super::*;
     use crate::screen::renderer_without_a_window::{
-        AppAloneWithTheDriver, app_that_draws_in_an_image,
+        AppAloneWithTheDriver, DEADLINE, app_that_draws_in_an_image,
     };
 
     /// Without a wake for this long, the window is asleep.
     const QUIET: Duration = Duration::from_millis(500);
-    /// Only stops a test that would never end.
-    const DEADLINE: Duration = Duration::from_secs(120);
 
     /// As the window does: the first frame comes by itself, and each other one only after a wake.
     fn draw_until_it_sleeps(app: &mut App, wakes: &Receiver<()>) {

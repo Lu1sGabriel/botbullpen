@@ -40,11 +40,13 @@ fn release_the_images_of_a_camera_that_does_not_draw(
 
 #[cfg(test)]
 mod tests {
+    use std::time::Instant;
+
     use bevy::render::render_resource::PipelineCache;
 
     use super::*;
     use crate::screen::renderer_without_a_window::{
-        AppAloneWithTheDriver, app_that_draws_in_an_image,
+        AppAloneWithTheDriver, DEADLINE, app_that_draws_in_an_image,
     };
 
     fn app_with_a_camera_that_draws() -> AppAloneWithTheDriver {
@@ -54,7 +56,9 @@ mod tests {
         app.cleanup();
         app.update();
         // The shaders are compiled in other threads, and none may be at it when the test closes the device.
+        let start = Instant::now();
         while is_waiting_for_shaders(&app) {
+            assert!(start.elapsed() < DEADLINE, "the shaders are never ready");
             app.update();
         }
         app
@@ -99,6 +103,10 @@ mod tests {
         let mut app = app_with_a_camera_that_draws();
         let world = app.sub_app_mut(RenderApp).world_mut();
         world.schedule_scope(Render, |world, frame| {
+            frame
+                .initialize(world)
+                .expect("the frame has an order without the wrong one");
+
             frame.configure_sets(
                 WrongOrder
                     .after(create_surfaces)
