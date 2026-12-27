@@ -12,6 +12,7 @@ use jiff::tz::TimeZone;
 use super::UserAction;
 use super::agent_text::drawable;
 use crate::clean_text::CleanText;
+use crate::office_life::{Occupancy, Scene};
 use crate::office_state::{DeskStatus, OfficeState, Panel};
 use crate::texts;
 
@@ -30,6 +31,8 @@ pub(super) struct Person {
     pub(super) renewal_lines: Option<Vec<String>>,
     /// The panel shows this person.
     pub(super) is_open: bool,
+    /// They wait for the work, and the room is still empty.
+    is_not_here_yet: bool,
 }
 
 /// Everybody, in the order in which they work.
@@ -66,7 +69,18 @@ impl Person {
             renewal,
             renewal_lines,
             is_open: matches!(office.panel(), Panel::Person { role: open, .. } if open == role),
+            is_not_here_yet: false,
         }
+    }
+
+    /// The same one, with what only the scene tells.
+    pub(super) fn seen_in(mut self, scene: &Scene) -> Self {
+        let has_an_empty_room = scene
+            .stations
+            .iter()
+            .any(|station| station.role == self.role && station.occupancy == Occupancy::Empty);
+        self.is_not_here_yet = self.status == DeskStatus::Waiting && has_an_empty_room;
+        self
     }
 
     /// The one that the user chose.
@@ -99,13 +113,12 @@ impl Person {
 
     /// Everything in one text, for the tooltip and for a screen reader.
     fn whole(&self) -> String {
-        let mut whole = format!(
-            "{}, {}\n{}, {}",
-            self.name,
-            texts::desk_status(&self.status),
-            self.agent,
-            self.model()
-        );
+        let status = if self.is_not_here_yet {
+            texts::NOT_HERE_YET
+        } else {
+            texts::desk_status(&self.status)
+        };
+        let mut whole = format!("{}, {status}\n{}, {}", self.name, self.agent, self.model());
         if let Some(renewal) = &self.renewal {
             whole = format!("{whole}\n{}: {renewal}", texts::RENEWAL);
         }

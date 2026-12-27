@@ -52,7 +52,7 @@ pub(super) fn office(
         let space = ui.max_rect();
         let plates: Vec<Plate> = people(office)
             .into_iter()
-            .map(|person| Plate::of(ui, person, tokens))
+            .map(|person| Plate::of(ui, person.seen_in(scene), tokens))
             .collect();
         let map_with = |pixel, height_of: fn(&Plate) -> f32| {
             OfficeMap::of(scene, pixel, |role| {
@@ -832,6 +832,37 @@ mod tests {
                 assert_eq!(office.press(Key::Enter), [UserAction::OpenPerson(role)]);
             }
         }
+    }
+
+    /// The plate says that they wait, and the room is dark: without this nobody knows why.
+    #[test]
+    fn who_did_not_come_in_yet_is_told_by_the_tooltip_and_by_the_screen_reader() {
+        let mut office = TestOffice::with_movement(1, 1, vec2(1300.0, 900.0));
+        office.context.enable_accesskit();
+        office.start();
+        let role = Role::Implementer(1);
+        let name = |office: &TestOffice, words: &str| {
+            let names = office.drawn.nodes.iter().map(|(name, _, _)| name);
+            let title = texts::role_title(role);
+            names
+                .filter(|name| name.contains(&title) && name.contains(words))
+                .count()
+        };
+        let room = office.map().place_of(role).unwrap().column.center();
+        office.frame(vec![Event::PointerMoved(room)]);
+        for _ in 0..5 {
+            office.frame(Vec::new());
+        }
+        assert_eq!(name(&office, texts::NOT_HERE_YET), 1);
+        assert!(office.drawn.place_of(texts::NOT_HERE_YET).is_some());
+
+        office.receive(role, AgentEvent::Started { model: None });
+        office.now += Duration::from_secs(20);
+        office.frame(Vec::new());
+        office.frame(Vec::new());
+        assert_eq!(name(&office, texts::NOT_HERE_YET), 0);
+        assert_eq!(name(&office, texts::desk_status(&DeskStatus::Working)), 1);
+        assert_eq!(office.drawn.place_of(texts::NOT_HERE_YET), None);
     }
 
     #[test]
