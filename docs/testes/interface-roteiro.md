@@ -103,7 +103,7 @@ cargo run --release -p botbullpen-desktop --example demo
   ao Implementador 1, os dois se encontram na mesa, o começo do plano aparece no balão, e o outro responde com um desenho.
   De um comando aparece só o programa ("Rodando git diff"); o comando inteiro está no painel da pessoa.
 - [ ] **4.4** Espere o fim e olhe por meio minuto. → Quem terminou acena, sai pela porta e vai embora pela calçada, um de cada
-  vez. O Orquestrador fica. Durante a execução, quem espera às vezes senta, joga ou toma um café, e volta.
+  vez, com distância entre um e outro. O Orquestrador fica. Durante a execução, quem espera às vezes senta, joga ou toma um café, e volta.
   Depois de um "reprovado", ficam também os implementadores e quem reprovou, e todos ficam depois de uma correção parada. A
   sala vazia ainda abre com um clique.
 

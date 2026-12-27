@@ -100,6 +100,17 @@ pub(super) enum Lighting {
     Full,
 }
 
+impl Lighting {
+    /// Where nobody is, the lamps are off too. `of_the_room` is the one of the things there that give no light.
+    pub(super) fn in_a_room(self, of_the_room: Self) -> Self {
+        match self {
+            Self::OfTheHour => of_the_room,
+            Self::Full if of_the_room == Self::OfAnEmptyRoom => of_the_room,
+            other => other,
+        }
+    }
+}
+
 /// Something that stands on the floor, with its pictures from the farthest to the closest one.
 #[derive(Debug, Clone)]
 pub(super) struct Standing {
