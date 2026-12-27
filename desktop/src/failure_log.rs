@@ -8,7 +8,8 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::panic::{self, Location};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::SystemTime;
 
@@ -23,7 +24,7 @@ const LARGEST_FILE_BYTES: u64 = 1024 * 1024;
 /// Above this size, nothing more is written to a file that cannot become the old one.
 const CEILING_BYTES: u64 = 2 * LARGEST_FILE_BYTES;
 
-/// Starts the log in this folder, which is created if it does not exist. From then on, every panic of the
+/// Starts the log, whose folder is created if it does not exist. From then on, every panic of the
 /// program has a line in it, and its text is hidden as in [`hide_text_of_panics`]. Call it once, at the
 /// start.
 ///
@@ -31,11 +32,10 @@ const CEILING_BYTES: u64 = 2 * LARGEST_FILE_BYTES;
 ///
 /// Returns the error of the file system when the first line cannot be written. The text of a panic is
 /// hidden also then, and each panic tries to write its line again.
-pub fn start_failure_log(folder: &Path) -> io::Result<()> {
-    let log = FailureLog::new(folder);
+pub fn start_failure_log(log: &Arc<FailureLog>) -> io::Result<()> {
     let version = env!("CARGO_PKG_VERSION");
     let started = log.append(SystemTime::now(), &format!("started version {version}"));
-    replace_panic_hook(Some(log));
+    replace_panic_hook(Some(Arc::clone(log)));
     started
 }
 
@@ -45,13 +45,15 @@ pub fn hide_text_of_panics() {
     replace_panic_hook(None);
 }
 
-fn replace_panic_hook(log: Option<FailureLog>) {
+fn replace_panic_hook(log: Option<Arc<FailureLog>>) {
     let previous_hook = panic::take_hook();
     panic::set_hook(Box::new(move |info| {
         if let Some(log) = &log {
             let event = panic_event(thread::current().name(), info.location());
-            // The program is already failing, and there is nobody else to tell.
-            let _ = log.append(SystemTime::now(), &event);
+            // The program is already failing. Whoever tells the user asks later if the line is there.
+            if log.append(SystemTime::now(), &event).is_err() {
+                log.lost_a_panic.store(true, Ordering::Relaxed);
+            }
         }
         // It prints the text of the panic, which may have data of the user. Only a developer needs it:
         // the output of the final program may end in a file of the system.
@@ -62,18 +64,38 @@ fn replace_panic_hook(log: Option<FailureLog>) {
 }
 
 /// Opens the file for each line: failures are rare, and nothing stays open in between.
-struct FailureLog {
+pub struct FailureLog {
     folder: PathBuf,
     /// Held while a line is written, or two threads could change the file for a new one at the same time.
     writing: Mutex<()>,
+    lost_a_panic: AtomicBool,
 }
 
 impl FailureLog {
-    fn new(folder: &Path) -> Self {
+    /// Nothing is written until [`start_failure_log`].
+    #[must_use]
+    pub fn new(folder: &Path) -> Self {
         Self {
             folder: folder.to_path_buf(),
             writing: Mutex::new(()),
+            lost_a_panic: AtomicBool::new(false),
         }
+    }
+
+    #[must_use]
+    pub fn file(&self) -> PathBuf {
+        self.folder.join(FILE_NAME)
+    }
+
+    /// Writes the line of a failure that is not a panic. The event is a fixed text of the program, never one of
+    /// the user, of an agent or of a library.
+    pub(crate) fn tell(&self, event: &str) -> io::Result<()> {
+        self.append(SystemTime::now(), event)
+    }
+
+    /// False when the line of some panic could not be written.
+    pub(crate) fn has_every_panic(&self) -> bool {
+        !self.lost_a_panic.load(Ordering::Relaxed)
     }
 
     fn append(&self, time: SystemTime, event: &str) -> io::Result<()> {
@@ -83,7 +105,7 @@ impl FailureLog {
         let _writing = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
 
         fs::create_dir_all(&self.folder)?;
-        let path = self.folder.join(FILE_NAME);
+        let path = self.file();
         let size = fs::metadata(&path).map_or(0, |file| file.len());
         if size > LARGEST_FILE_BYTES {
             let renamed = fs::rename(&path, self.folder.join(OLD_FILE_NAME));

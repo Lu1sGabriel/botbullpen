@@ -53,6 +53,12 @@ pub(super) fn settings_panel(
         if add_button(ui, open).clicked() {
             actions.push(UserAction::OpenDataFolder);
         }
+        title(ui, texts::LICENSES);
+        explanation(ui, texts::LICENSES_EXPLAINED, tokens);
+        let open = PixelButton::new(texts::OPEN_LICENSES_FOLDER, tokens);
+        if add_button(ui, open).clicked() {
+            actions.push(UserAction::OpenLicensesFolder);
+        }
     });
 }
 

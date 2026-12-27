@@ -10,6 +10,7 @@ textos.
   fecha o programa. Os testes (`tests.rs`) rodam estes sistemas sem janela.
 - `window_size.rs`: como a janela abre (maximizada, sem aparecer pequena antes) e a tela cheia.
 - `escape_key.rs`: o que Esc faz com o painel, e para onde o foco do teclado vai depois.
+- `window_icon.rs`: o ícone da janela, no tamanho exato da barra de título e da barra de tarefas em cada escala.
 - `theme.rs`: cores, espaços, durações e fontes dos dois temas.
 - `top_bar.rs`, `request_bar.rs`, `notice_strip.rs`: as barras e a faixa de avisos. A barra do pedido também é onde se
   prepara uma correção e onde fica "Ver resultado", a volta ao resultado que foi fechado.
@@ -41,7 +42,7 @@ textos.
   corrigir" e "Abrir a pasta do registro".
 - `long_text.rs`: o desenho de um texto de fora que pode ser enorme. Só as linhas visíveis são montadas.
 - `diff_view.rs`: de que tipo é cada linha de um diff. `wrapped_rows.rs`: onde cada linha de um texto quebra.
-- `folder_opening.rs`: abre em outra thread a pasta do registro ou a do registro de falhas. Só a falha volta, como aviso.
+- `folder_opening.rs`: abre em outra thread a pasta do registro, a do registro de falhas ou a das licenças, que só existe ao lado do programa instalado. Só a falha volta, como aviso.
 - `person_panel.rs`: as abas das pessoas, `Mensagens` e `Ajustes`, ampliar e fechar.
 - `person_messages.rs`: as mensagens de uma pessoa. Só as que aparecem são montadas.
 - `person_adjustments.rs`: agente, modelo e instruções de um papel. Durante a execução, só leitura.

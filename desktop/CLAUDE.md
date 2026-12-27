@@ -9,8 +9,10 @@ conferência dos programas e muda as configurações, e o que ele escolhe é gua
 - `user_settings.rs`: lê e grava as escolhas do usuário em `settings.json`, e diz onde fica a pasta de dados dele
   (`%APPDATA%\BotBullpen` no Windows).
 - `settings_keeper.rs`: quando e em que thread as escolhas são gravadas, e o que acontece quando não dá. Sem Bevy nem egui.
-- `failure_log.rs`: o registro de falhas, `botbullpen.log`, na mesma pasta. Por enquanto só tem o começo de cada
-  uso e os panics.
+- `failure_log.rs`: o registro de falhas, `botbullpen.log`, na mesma pasta: o começo de cada uso, os panics e as
+  outras falhas da janela.
+- `window_end.rs`: o fim da janela. Põe no registro a falha que não é um panic, como um erro do vídeo, e faz o texto que o
+  usuário lê.
 - `permission_queue.rs`: a fila dos pedidos de permissão. Decide o que um clique permite ou nega, sem Bevy, egui
   nem relógio (quem chama passa a hora).
 - `office_state/`: o estado que a janela desenha: execução, mesas, painel, resultado, correção e verificações (tem
@@ -29,13 +31,19 @@ conferência dos programas e muda as configurações, e o que ele escolhe é gua
 - `texts.rs`: os textos em português que são só da janela. Os do que o núcleo conta ficam em
   `src/presentation`.
 - `screen/`: a janela. O único lugar com Bevy e egui (tem o próprio `CLAUDE.md`).
-- `main.rs`: inicia o registro de falhas, lê as configurações e abre a janela. É o único lugar que liga as conferências de
+- `main.rs`: inicia o registro de falhas, lê as configurações e abre a janela. O programa final não tem terminal
+  (`windows_subsystem`), então uma falha que fecha a janela é contada em uma mensagem do sistema (`window_end.rs`). É o único lugar que liga as conferências de
   verdade (`CheckSource::real`): testes e demonstração têm as deles.
 - `examples/demo.rs`: a janela com os agentes de demonstração, sem tocar nas configurações do usuário.
   `examples/demo_screenshots/` tira as fotos das telas (`--settings` tem o projeto, a conferência e as configurações, com respostas inventadas), e `examples/demo_film/` as de uma execução inteira em movimento.
   As opções estão no começo do `demo.rs`: a hora do céu (`--hour`, `--day-in`), a equipe, o tamanho, a medida.
 - `examples/art_sheet/`: grava a arte em PNG, com cenas de verdade do `office_life`, para conferir sem a janela. Nada
   disso entra no programa (tem o próprio `CLAUDE.md`).
+- `build.rs` e `build/windows_resources.rs`: põem o ícone, o nome e a versão no `.exe` do Windows, com um arquivo `.res` escrito por nós.
+  Fora do Windows não fazem nada (ADR 0004).
+- `icon/botbullpen.ico`: o ícone, desenhado por `pixel_art/program_icon.rs`. Não edite: rode
+  `cargo run -p botbullpen-desktop --example package_files -- --icon`. Um teste compara os dois.
+- `examples/package_files/`: faz o ícone, as imagens do instalador e os avisos de licença (tem o próprio `CLAUDE.md`).
 - `examples/demo_agents/`: projeto e agentes de demonstração, para experimentar a janela sem gastar a cota (tem o
   próprio `CLAUDE.md`).
 - `docs/testes/interface-roteiro.md`, na raiz: o roteiro para conferir a janela à mão, com o que já foi testado. Quem muda
@@ -49,7 +57,7 @@ Separado do núcleo para os testes dele não compilarem o Bevy (ADR 0003).
 - O núcleo nunca depende deste pacote, nem do Bevy, egui, `rfd` ou `jiff`.
 - `cargo test`, `cargo clippy` e `cargo deny check` na raiz deixam este pacote de fora, sem avisar. Para
   incluí-lo: `cargo test --workspace`, `cargo clippy --workspace` e `cargo deny --workspace check`.
-- As quatro bibliotecas e as features são as do ADR 0003. Outra, só com aprovação do usuário.
+- As cinco bibliotecas e as features são as do ADR 0003. O `winit` tem sempre a versão que o Bevy usa. Outra, só com aprovação do usuário.
 
 ### Configurações
 - O arquivo é entrada de fora. O que não serve nunca dá a um agente mais do que o modo padrão, com os conectores
@@ -148,6 +156,9 @@ Separado do núcleo para os testes dele não compilarem o Bevy (ADR 0003).
 - Em inglês, uma linha por falha. Nunca tem o texto de um panic, pedido, texto de agente, conteúdo de arquivo ou
   dado de conta. De um panic, só a hora, a thread e o lugar no código. Por isso, nome de thread é fixo no código,
   nunca um texto do usuário.
+- Um erro que fecha a janela sem panic (driver de vídeo que reiniciou, memória de vídeo que acabou) também tem uma linha, e o
+  do vídeo tem mais uma, com o tipo. A descrição dele fica de fora: é texto do driver.
+- A mensagem ao usuário só fala do arquivo quando a linha daquela falha foi escrita.
 - Acima de 1 MiB, o arquivo vira `botbullpen.old.log`, no lugar do anterior, e começa outro. Se não der para
   renomear (o antigo está em uso), continua no mesmo até 2 MiB.
 - O texto do panic só vai para a saída de erro na compilação de desenvolvimento (`debug_assertions`). No programa

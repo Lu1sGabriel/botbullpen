@@ -18,6 +18,8 @@ O núcleo e a janela estão prontos. A parte do roteiro de teste com os agentes 
 | `botbullpen`, na raiz (`src/`) | O núcleo: agentes, execução e textos em comum. Sem Bevy nem egui. `examples/run_in_console.rs` o testa no console | `2026-12-24-botbullpen-design.md` | `2026-12-24-botbullpen-core.md` |
 | `botbullpen-desktop`, em `desktop/` | A janela que o usuário abre. Tem o próprio CLAUDE.md | `2026-12-25-botbullpen-interface-design.md` e, para a aparência, `2026-12-26-botbullpen-pixel-office-design.md` | `2026-12-25-botbullpen-interface.md` |
 
+A pasta `installer/` faz o instalador do Windows (ADR 0004; tem o próprio CLAUDE.md).
+
 A tela é um escritório vivo em pixel art, desenhado no código, sem arquivo de imagem. Para vê-lo sem gastar cota:
 `cargo run --release -p botbullpen-desktop --example demo`.
 

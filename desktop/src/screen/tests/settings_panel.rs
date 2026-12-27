@@ -167,6 +167,33 @@ fn the_folder_of_the_log_opens_and_a_failure_is_told() {
     assert!(sees(&window, texts::DATA_FOLDER_DID_NOT_OPEN));
 }
 
+/// The folder only exists where the program was installed, and then it is next to it.
+#[test]
+fn the_folder_of_the_licenses_is_next_to_the_program_and_a_failure_is_told() {
+    let mut window = panel();
+    let (tell, opened) = channel();
+    let tell = Mutex::new(tell);
+    let mut folders = window
+        .window
+        .app
+        .world_mut()
+        .non_send_mut::<FolderOpening>();
+    folders.opens_with(move |folder| {
+        let _ = tell.lock().unwrap().send(folder.to_owned());
+        Err(std::io::ErrorKind::NotFound.into())
+    });
+    window.window.act(UserAction::OpenLicensesFolder);
+    let folder = opened.recv_timeout(DEADLINE).unwrap();
+    let program = std::env::current_exe().unwrap();
+    assert_eq!(folder, program.with_file_name("licencas"));
+    window
+        .window
+        .run_until(|window| window.office().notice().is_some());
+    window.frame(Vec::new());
+    window.frame(Vec::new());
+    assert!(sees(&window, texts::LICENSES_FOLDER_DID_NOT_OPEN));
+}
+
 /// The notice at the top can be dismissed, and what it told is still true.
 #[test]
 fn the_panel_says_when_nothing_is_kept() {
@@ -209,7 +236,7 @@ fn the_last_button_is_reached_with_the_keyboard() {
             window.press(Key::Tab);
             window.frame(Vec::new());
             let focus = window.screen.place_of_the_focus();
-            let button = window.drawn.place_of(texts::OPEN_FAILURE_LOG_FOLDER);
+            let button = window.drawn.place_of(texts::OPEN_LICENSES_FOLDER);
             is_reached |= matches!(
                 (focus, button),
                 (Some(focus), Some(button)) if focus.contains_rect(button)

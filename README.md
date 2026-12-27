@@ -16,7 +16,7 @@ acompanha e confere tudo com o mouse. Há também um exemplo de console, usado p
 - Antigravity CLI (`agy`), instalado e com login feito (testado na 1.6.4).
 - Git. A pasta do projeto precisa estar em um repositório Git.
 - Rust. A versão certa vem do `rust-toolchain.toml`.
-- Windows. Nos outros sistemas nada foi testado.
+- Windows 10 ou 11, de 64 bits. Só foi testado no 11. Nos outros sistemas nada foi testado.
 - Para a janela, uma tela com pelo menos 1024x640 (já descontada a escala do Windows) e placa de vídeo que o Bevy
   aceite. Só foi testada em um computador.
 - Para compilar a janela, tempo e espaço em disco. Do zero, em um computador com 28 threads, a compilação final levou 7
@@ -25,15 +25,45 @@ acompanha e confere tudo com o mouse. Há também um exemplo de console, usado p
 Cada execução gasta cota das suas contas. O pedido, o plano e as mudanças nos arquivos são enviados
 aos serviços dos agentes.
 
+## Instalar no Windows
+
+Quem só quer usar o programa não precisa do Rust: basta o arquivo `BotBullpen-Setup-<versão>.exe`. Também não precisa instalar o
+Visual C++ nem o .NET. Os outros requisitos acima continuam valendo.
+
+1. Abra o arquivo. O programa não tem assinatura digital, porque um certificado custa dinheiro. Por isso o Windows pode mostrar
+   uma tela azul, "O Windows protegeu o computador". Só continue se o arquivo veio de quem você conhece: clique em **Mais informações**
+   e depois em **Executar assim mesmo**. A cada versão nova o aviso pode voltar.
+2. Avance até o fim. Ele instala só para você, sem senha de administrador, e cria o atalho no menu Iniciar. O da área de
+   trabalho é opcional.
+
+Em um computador da empresa, ou com o Controle Inteligente de Aplicativos do Windows 11 ligado, o Windows pode bloquear sem dar a
+opção de continuar.
+
+- **Atualizar:** abra o instalador da versão nova, por cima. Com o BotBullpen aberto, ele pede para você fechar, e nunca fecha
+  sozinho.
+- **Desinstalar:** em "Aplicativos instalados", do Windows. Ele pergunta se apaga também as suas configurações. O normal é não.
+
+### Gerar o instalador
+
+Precisa do [Inno Setup](https://jrsoftware.org/isdl.php) 6.7 ou mais novo, só para isso. No PowerShell, na pasta do BotBullpen:
+
+```powershell
+pwsh installer/build.ps1
+```
+
+O arquivo fica em `target/installer`. A versão é a do `desktop/Cargo.toml`. Se a variável `RUSTFLAGS` existir, o script para e
+explica: ela mudaria o programa. O porquê de cada escolha está em
+[docs/adr/0004-instalador.md](docs/adr/0004-instalador.md).
+
 ## A janela
 
-Na pasta do BotBullpen, no PowerShell:
+Para abrir sem instalar, na pasta do BotBullpen, no PowerShell:
 
 ```powershell
 cargo run --release -p botbullpen-desktop
 ```
 
-Não feche o terminal: a janela fecha junto, sem esperar os agentes.
+Não feche esse terminal: a janela fecha junto, sem esperar os agentes. O programa instalado não tem terminal.
 
 Para experimentar sem gastar cota, com agentes de mentira em uma pasta temporária:
 
@@ -80,7 +110,8 @@ Em `%APPDATA%\BotBullpen`:
 
 - `settings.json`: as suas escolhas. Nunca tem pedido, texto de agente nem senha. Um arquivo estragado é guardado como
   `settings.broken.json`, e a janela avisa quando abre.
-- `botbullpen.log`: quando o programa abriu e onde ele falhou, sem o texto da falha.
+- `botbullpen.log`: quando o programa abriu e onde ele falhou, sem o texto da falha. Se a janela fechar por causa de uma falha,
+  uma mensagem do Windows diz isso e onde está este arquivo.
 
 ### Limites da janela
 
@@ -294,9 +325,12 @@ projeto. O do `git`, não. O exemplo de console não tem essa opção.
 
 ## Dependências
 
+As licenças de tudo o que vai dentro do programa instalado estão na pasta `licencas`, ao lado dele. Na janela, elas abrem em
+Configurações, "Abrir a pasta das licenças".
+
 O motivo de cada uma, o que ela traz junto e as alternativas estão em
 [docs/adr/0002-dependencias.md](docs/adr/0002-dependencias.md). As da janela, no pacote `desktop/`
-(Bevy, `bevy_egui`, `rfd` e `jiff`), estão em
+(Bevy, `bevy_egui`, `rfd`, `jiff` e `winit`), estão em
 [docs/adr/0003-dependencias-da-interface.md](docs/adr/0003-dependencias-da-interface.md). As do núcleo são:
 
 - `serde`, `serde_json`: o JSON dos protocolos dos agentes.

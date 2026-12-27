@@ -1,6 +1,7 @@
 # ADR 0003: dependências da interface
 
 Data: 25/12/2026. Situação: **aprovado pelo usuário em 25/12/2026**, as quatro bibliotecas, sem `bevy_text`, com as licenças novas abaixo.
+O `winit` entrou como dependência direta em 26/12/2026, também com a aprovação do usuário: veja "`winit`, para o ícone da janela".
 
 A conferência abaixo foi feita antes da aprovação, sem compilar nada: os `build.rs` e as macros não rodaram. As features foram conferidas pela leitura dos manifestos e do código das versões exatas. O que se mediu depois está em "Compilação" e em "Conferido com a janela pronta".
 
@@ -119,7 +120,7 @@ em arquivo vão precisar da feature `png`.
 | OFL-1.1 e Ubuntu-font-1.0 | `epaint_default_fonts` (fontes do egui) | Windows | Entregar o aviso e a licença junto; não vender a fonte sozinha (OFL); não usar o nome em fonte modificada |
 
 Nenhuma obriga a abrir o nosso código. **Antes de entregar o programa compilado a outra pessoa, é preciso um arquivo com
-os avisos de licença, e ele ainda não existe:** as fontes, a MIT e a ISC pedem isso.
+os avisos de licença:** as fontes, a MIT e a ISC pedem isso. O instalador leva esse arquivo (ADR 0004).
 
 Mudança no `deny.toml`: `MIT-0` e `Zlib` na lista geral, por virem de vários pacotes e pedirem pouco; as outras
 só para o pacote que as traz.
@@ -182,6 +183,26 @@ PowerShell e com a pasta `target` vazia (sem `--release`, a outra linha da tabel
 - Este conjunto de features abre a janela no Windows, também na compilação final.
 - `rfd` 276, no Windows: a janela de pastas aberta usou em média 2,1 % de um núcleo, com pico de 22 %. Antes de abrir, o
   programa usava 0,6 %, e depois de fechar, 0,3 %.
+
+## `winit`, para o ícone da janela
+Acrescentado em 26/12/2026. É a biblioteca que o Bevy já usa para abrir a janela.
+
+- **Por que existe:** sem ela, o canto da barra de título fica com o ícone genérico do Windows. O Bevy 0.20.1 não tem como pôr o
+  ícone, e não repassa o tipo que a janela dele pede (`winit::window::Icon`). À mão, exigiria `unsafe` nosso.
+- **Onde:** só em `desktop/src/screen/window_icon.rs`.
+- **Custo:** nenhum pacote a mais e nenhuma feature ligada por nós (`default-features = false`). O `Cargo.lock` ganhou uma linha: o
+  nome dela na lista do nosso pacote. O que custa é a versão, que acompanha a do Bevy. Com outra, o ícone seria de um tipo que a
+  janela do Bevy não aceita, e o programa não compila: não passa sem ser visto.
+
+| | `winit` 0.30.13 |
+|---|---|
+| Licença | Apache-2.0, já aceita no `deny.toml` |
+| Quem mantém | organização rust-windowing |
+| Lançamento | 02/03/2026, a última estável. A 0.31 está em beta, a mais nova de 08/12/2026 |
+| Último push no GitHub | 26/12/2026 |
+| Issues / PRs abertos | 552 / 260 |
+| MSRV | 1.70 |
+| Pacote no crates.io | 591 KiB |
 
 ## Alternativas deixadas de fora
 | | Esforço | Risco |
