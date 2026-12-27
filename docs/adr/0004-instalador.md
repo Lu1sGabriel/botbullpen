@@ -41,6 +41,33 @@ O que ele custa:
 | Só instala no Windows 10 ou mais novo (`MinVersion=10.0`) | É o mais antigo que o Rust 1.101 aceita. Sem essa linha, o Inno Setup aceitaria o Windows 7, e o programa não abriria |
 | Sem assinatura digital | Um certificado custa dinheiro (na Microsoft, a partir de US$ 9,99 por mês). Sem ela o SmartScreen avisa: o README diz o que a pessoa vê |
 
+## Abrir em um Windows limpo
+Do jeito de costume, o Rust faz um `.exe` que pede a `VCRUNTIME140.dll`, do Visual C++ da Microsoft. O Windows não a traz: em um
+computador sem ela, o programa nem abriria.
+
+**Escolhido:** levar essa parte dentro do programa, com a opção oficial `target-feature=+crt-static`, em `.cargo/config.toml`. Vale
+para todos os programas do projeto, inclusive os exemplos.
+
+| Alternativa | Por que não |
+|---|---|
+| O instalador traz e instala o Visual C++ | Pede senha de administrador, e não resolve o `.exe` que vai sem instalador |
+| Pôr a `VCRUNTIME140.dll` ao lado do `.exe` | Um arquivo a mais para achar, entregar e atualizar, e também não resolve o `.exe` sozinho |
+
+O que custa:
+- **A Microsoft recomenda não fazer assim**, porque uma correção nessa parte só chega com uma versão nova do programa. Aceitamos: abrir
+  em qualquer computador vale mais aqui, e o instalador novo passa por cima do antigo.
+- O `.exe` foi de 48.719.360 para 48.978.944 bytes (0,5 %). O de antes também não tinha o ícone da janela e o registro de falhas.
+- O Cargo ignora a opção se existir a variável `RUSTFLAGS` ou `CARGO_ENCODED_RUSTFLAGS`. Por isso `build.ps1` não roda com elas.
+
+`installer/check-imports.ps1` lê no `.exe` pronto as bibliotecas que ele pede, e o instalador não é feito se houver uma fora da
+lista das que o Windows 10 traz. A lista diz o que pode, e não o que não pode: assim, uma biblioteca desconhecida também para tudo.
+Ele não vê as que o programa procura sozinho depois de aberto, como as da placa de vídeo.
+
+Fontes: [Microsoft, as três formas](https://learn.microsoft.com/cpp/windows/deployment-in-visual-cpp),
+[Rust, linkage](https://doc.rust-lang.org/1.101.0/reference/linkage.html),
+[Cargo, configuração](https://doc.rust-lang.org/1.101.0/cargo/reference/config.html) e
+[Rust, Windows aceitos](https://doc.rust-lang.org/1.101.0/rustc/platform-support/windows-msvc.html).
+
 ## Ícone do programa
 O `build.rs` do pacote `desktop/` escreve um arquivo de recursos do Windows (`.res`) com o ícone, o nome e a versão, e o entrega
 ao ligador do Visual Studio, que já o entende. São cerca de 280 linhas nossas, só com a biblioteca padrão.

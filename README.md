@@ -27,8 +27,8 @@ aos serviços dos agentes.
 
 ## Instalar no Windows
 
-Quem só quer usar o programa não precisa do Rust: basta o arquivo `BotBullpen-Setup-<versão>.exe`. Os outros requisitos acima
-continuam valendo.
+Quem só quer usar o programa não precisa do Rust: basta o arquivo `BotBullpen-Setup-<versão>.exe`. Também não precisa instalar o
+Visual C++ nem o .NET. Os outros requisitos acima continuam valendo.
 
 1. Abra o arquivo. O programa não tem assinatura digital, porque um certificado custa dinheiro. Por isso o Windows pode mostrar
    uma tela azul, "O Windows protegeu o computador". Só continue se o arquivo veio de quem você conhece: clique em **Mais informações**
@@ -51,7 +51,8 @@ Precisa do [Inno Setup](https://jrsoftware.org/isdl.php) 6.7 ou mais novo, só p
 pwsh installer/build.ps1
 ```
 
-O arquivo fica em `target/installer`. A versão é a do `desktop/Cargo.toml`. O porquê de cada escolha está em
+O arquivo fica em `target/installer`. A versão é a do `desktop/Cargo.toml`. Se a variável `RUSTFLAGS` existir, o script para e
+explica: ela mudaria o programa. O porquê de cada escolha está em
 [docs/adr/0004-instalador.md](docs/adr/0004-instalador.md).
 
 ## A janela

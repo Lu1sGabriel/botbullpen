@@ -3,8 +3,8 @@
 Makes the installer: target\installer\BotBullpen-Setup-<version>.exe.
 
 .DESCRIPTION
-Compiles the program, draws the pictures of the installer, collects the notices of the licenses and compiles
-botbullpen.iss. It needs Inno Setup 6.7 or newer, which it does not install.
+Compiles the program, checks that a clean Windows has what it asks for, draws the pictures of the installer, collects the
+notices of the licenses and compiles botbullpen.iss. It needs Inno Setup 6.7 or newer, which it does not install.
 #>
 $ErrorActionPreference = 'Stop'
 
@@ -51,6 +51,14 @@ if (-not $compiler) {
     exit 1
 }
 
+# With one of them, cargo ignores .cargo\config.toml, and the program would not open in a clean Windows.
+$flags = 'RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS' | Where-Object { Test-Path "Env:$_" }
+if ($flags) {
+    Write-Host "A variável $($flags -join ' e ') muda como o programa é compilado, e o instalador sairia errado. Tire-a deste terminal e rode de novo:"
+    $flags | ForEach-Object { Write-Host "Remove-Item Env:$_" }
+    exit 1
+}
+
 Push-Location (Split-Path $PSScriptRoot)
 try {
     $metadata = Read-ProjectMetadata
@@ -58,8 +66,10 @@ try {
     $target = $metadata.target_directory
     $package = Join-Path $target 'package-files'
     $output = Join-Path $target 'installer'
+    $program = Join-Path $target 'release\botbullpen-desktop.exe'
 
     Invoke-Step 'O programa não compilou.' cargo @('build', '--release', '--locked', '-p', 'botbullpen-desktop')
+    & "$PSScriptRoot\check-imports.ps1" $program
     Invoke-Step 'As imagens e os avisos de licença não ficaram prontos.' cargo @(
         'run', '--locked', '-p', 'botbullpen-desktop', '--example', 'package_files', '--', $package
     )
@@ -67,7 +77,7 @@ try {
         '/Qp'
         "/O$output"
         "/DVersion=$version"
-        "/DProgramFile=$(Join-Path $target 'release\botbullpen-desktop.exe')"
+        "/DProgramFile=$program"
         "/DPackageFolder=$package"
         'installer\botbullpen.iss'
     )
