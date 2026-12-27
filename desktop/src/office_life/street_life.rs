@@ -1,6 +1,7 @@
 //! Who passes in the street, and when. It is only a decoration: nothing here knows about a role, a run or a request.
 //!
-//! There is one vehicle at a time, so two of them are never close to each other, and one walk at a time. The two take
+//! In front of the office there is one vehicle at a time and one walk at a time. The next one of each comes long after, so
+//! two of them are only on the street together when it is as long as the one of a very large office. The two kinds take
 //! turns in front of the office, so nobody is on a crossing when a car comes. Where somebody is depends only on the clock
 //! and on the [`StreetPlan`]: the same moment is always the same picture.
 //!
@@ -19,8 +20,7 @@ use super::street_plan::{BuildingOutline, HORIZON, StreetPlan, Way};
 struct Traffic {
     /// When the first one is in front of the office, after the window opens.
     first: Duration,
-    /// From the middle of one to the middle of the next one. The slowest of them goes through a street of 2,200 steps in
-    /// it, which is more than the widest window shows.
+    /// From the middle of one to the middle of the next one.
     every: Duration,
     /// Between two frames, while somebody of it is seen. Who goes faster needs more of them.
     beat: Duration,
@@ -177,9 +177,9 @@ impl StreetLife {
             if moment.is_still {
                 return Vec::new();
             }
-            [ON_THE_ROAD, ON_THE_SIDEWALK]
+            [&ON_THE_ROAD, &ON_THE_SIDEWALK]
                 .into_iter()
-                .filter_map(|traffic| traffic.passer_at(plan, self.clock))
+                .flat_map(|traffic| traffic.passers_at(plan, self.clock))
                 .filter(|passer| passer.place().1 > HORIZON)
                 .collect()
         };
@@ -242,15 +242,6 @@ impl PasserKind {
 }
 
 impl Traffic {
-    /// Which passage is in the middle of its time the closest to that moment, and when that middle is.
-    fn passage_at(&self, clock: Duration) -> (usize, Duration) {
-        let from_the_first = (clock + self.every / 2).saturating_sub(self.first);
-        let number = from_the_first.as_nanos() / self.every.as_nanos();
-        let turns = u32::try_from(number).unwrap_or(u32::MAX);
-        let middle = self.first + self.every.saturating_mul(turns);
-        (usize::try_from(number).unwrap_or(0), middle)
-    }
-
     /// How many of the same kind passed before that passage. With the number of the passage itself some looks would never
     /// be seen, because a kind always comes at the same places of the list.
     fn look(&self, number: usize) -> usize {
@@ -264,7 +255,8 @@ impl Traffic {
     /// Who passes, and on which way.
     fn passage(&self, number: usize, plan: &StreetPlan) -> (PasserKind, Way) {
         let kind = self.kinds[number % self.kinds.len()](self.look(number));
-        let turn = number / 8 + number * 3;
+        // The next one is always on another lane, and never comes toward this one on the same walkway.
+        let turn = number / 8 * 2 + number * 3;
         let way = match kind {
             PasserKind::Walker(_) | PasserKind::WalkerWithADog(_) => {
                 plan.walkways[turn % plan.walkways.len()]
@@ -274,13 +266,31 @@ impl Traffic {
         (kind, way)
     }
 
-    fn passer_at(&self, plan: &StreetPlan, clock: Duration) -> Option<Passer> {
-        let (number, middle) = self.passage_at(clock);
-        let (kind, way) = self.passage(number, plan);
+    /// Everybody who is somewhere on the street, also outside of the window.
+    fn passers_at(&self, plan: &StreetPlan, clock: Duration) -> impl Iterator<Item = Passer> {
+        let speeds = self.kinds.iter().map(|kind| kind(0).speed());
+        let slowest = speeds.min().unwrap_or(1).unsigned_abs();
+        let longest = Duration::from_secs(u64::from(plan.reach().unsigned_abs()) / slowest + 1);
+        let number_at = |time: Duration| {
+            let number = time.saturating_sub(self.first).as_nanos() / self.every.as_nanos();
+            u32::try_from(number).unwrap_or(u32::MAX)
+        };
+        let (first, last) = (clock.saturating_sub(longest), clock + longest);
+        (number_at(first)..=number_at(last))
+            .filter_map(move |number| self.passer(number, plan, clock))
+    }
+
+    /// `None` when they are not on the street yet, or not anymore.
+    fn passer(&self, number: u32, plan: &StreetPlan, clock: Duration) -> Option<Passer> {
+        let middle = self.first + self.every.saturating_mul(number);
+        let (kind, way) = self.passage(usize::try_from(number).ok()?, plan);
         let milliseconds = |time: Duration| i64::try_from(time.as_millis()).ok();
         let from_the_middle = milliseconds(clock)? - milliseconds(middle)?;
         // Two steps are a whole pixel down and two across, so nobody trembles on the way.
         let steps = i32::try_from((from_the_middle * kind.speed()).div_euclid(2000)).ok()? * 2;
+        if steps.abs() > plan.reach() {
+            return None;
+        }
         let frame = steps.div_euclid(kind.stride()).rem_euclid(4);
         Some(Passer {
             kind,
@@ -295,8 +305,10 @@ impl Traffic {
         /// Short enough for nobody to go through the edge of the window in between.
         const LOOK: Duration = Duration::from_millis(250);
         let is_somebody_seen = |clock: Duration| {
-            view.zip(self.passer_at(plan, clock))
-                .is_some_and(|(view, passer)| is_seen(&passer, view))
+            view.is_some_and(|view| {
+                self.passers_at(plan, clock)
+                    .any(|passer| is_seen(&passer, view))
+            })
         };
         if is_somebody_seen(clock) {
             return self.beat;
@@ -325,18 +337,27 @@ fn next_frame(plan: &StreetPlan, clock: Duration, view: Option<SeenPart>) -> Dur
 
 #[cfg(test)]
 mod tests {
+    use std::collections::{HashMap, HashSet};
+
     use super::*;
 
     const BUILDING: BuildingOutline = BuildingOutline {
-        right: 168,
-        front: 120,
+        right: 248,
+        front: 184,
         entrance: (56, 88),
     };
+    /// Of 50 implementers and 50 reviewers.
+    const LARGEST: BuildingOutline = BuildingOutline {
+        right: 4168,
+        front: 3320,
+        entrance: (56, 88),
+    };
+    /// The whole office, and as much below it as the smallest window shows.
     const VIEW: SeenPart = SeenPart {
-        left: -213,
+        left: -200,
         top: -90,
-        right: 213,
-        bottom: 180,
+        right: 264,
+        bottom: 252,
     };
     /// Longer than eight passages.
     const LONG: Duration = Duration::from_secs(600);
@@ -436,12 +457,13 @@ mod tests {
             let mut kinds = Vec::new();
             for second in 0..LONG.as_secs() {
                 let time = Duration::from_secs(second);
-                let one = traffic.passer_at(&plan, time).unwrap();
-                let other = time + Duration::from_millis(200);
-                let other = traffic.passer_at(&plan, other).unwrap();
-                if one.kind != other.kind {
+                let Some(one) = traffic.passers_at(&plan, time).next() else {
                     continue;
-                }
+                };
+                let mut soon = traffic.passers_at(&plan, time + Duration::from_millis(200));
+                let Some(other) = soon.find(|other| other.kind == one.kind) else {
+                    continue;
+                };
                 let moved = (other.at.0 - one.at.0, other.at.1 - one.at.1);
                 let is_right = match one.heading {
                     Direction::SouthEast => moved.0 > 0 && moved.1 == 0,
@@ -473,45 +495,101 @@ mod tests {
     fn nobody_is_on_a_crossing_when_a_vehicle_comes() {
         const DOG: i32 = 40;
         const VEHICLE: i32 = 50;
-        for front in [120, 696] {
-            let plan = StreetPlan::around(BuildingOutline { front, ..BUILDING });
+        for building in [BUILDING, LARGEST] {
+            let plan = StreetPlan::around(building);
             for tick in 0..20_000 {
                 let time = Duration::from_millis(tick * 100);
-                let vehicle = ON_THE_ROAD.passer_at(&plan, time).unwrap();
-                let walker = ON_THE_SIDEWALK.passer_at(&plan, time).unwrap();
-                let (_, from_b, from_a) = plan.block_of(walker.at.0, walker.at.1);
-                if from_b.min(from_a) < -4 {
-                    let far =
-                        (walker.at.0 - vehicle.at.0).abs() + (walker.at.1 - vehicle.at.1).abs();
-                    assert!(far > 2 * (DOG + VEHICLE), "{walker:?} and {vehicle:?}");
+                for walker in ON_THE_SIDEWALK.passers_at(&plan, time) {
+                    let (_, from_b, from_a) = plan.block_of(walker.at.0, walker.at.1);
+                    if from_b.min(from_a) >= -4 {
+                        continue;
+                    }
+                    for vehicle in ON_THE_ROAD.passers_at(&plan, time) {
+                        let far =
+                            (walker.at.0 - vehicle.at.0).abs() + (walker.at.1 - vehicle.at.1).abs();
+                        assert!(far > 2 * (DOG + VEHICLE), "{walker:?} and {vehicle:?}");
+                    }
                 }
             }
         }
     }
 
-    /// Whoever is seen comes from outside of the window and leaves it, whatever its size.
+    /// Whoever is seen comes from outside of the window and leaves it, whatever its size and the one of the office, and
+    /// wherever the user scrolls to.
     #[test]
     fn nobody_appears_or_disappears_in_the_middle_of_the_street() {
-        let plan = StreetPlan::around(BUILDING);
-        for half in [213, 480, 960] {
-            let view = SeenPart {
-                left: -half,
-                right: half,
-                top: -120,
-                bottom: 420,
-            };
-            for traffic in [ON_THE_ROAD, ON_THE_SIDEWALK] {
-                let mut before = None;
-                for tick in 0..8000 {
-                    let time = Duration::from_millis(tick * 250);
-                    let passer = traffic.passer_at(&plan, time).unwrap();
-                    let seen = is_seen(&passer, view);
-                    if let Some((kind, was_seen)) = before
-                        && kind != passer.kind
-                    {
-                        assert!(!was_seen && !seen, "{kind:?} or {:?} jumps", passer.kind);
+        let around = |(x, y): (i32, i32), half: i32| SeenPart {
+            left: x - half,
+            right: x + half,
+            top: y - 270,
+            bottom: y + 270,
+        };
+        for (building, places) in [
+            (BUILDING, vec![(0, 150)]),
+            // The corner, the middle of each side and the back.
+            (
+                LARGEST,
+                vec![
+                    (848, 3744),
+                    (2400, 2900),
+                    (-1300, 2500),
+                    (4100, 2100),
+                    (-3300, 1700),
+                ],
+            ),
+        ] {
+            let plan = StreetPlan::around(building);
+            for view in places
+                .into_iter()
+                .flat_map(|place| [213, 480, 960].map(|half| around(place, half)))
+            {
+                for traffic in [ON_THE_ROAD, ON_THE_SIDEWALK] {
+                    let mut before = HashSet::new();
+                    let mut known: Option<HashSet<_>> = None;
+                    let mut count = 0;
+                    for tick in 0..8000 {
+                        let time = Duration::from_millis(tick * 250);
+                        let passers = traffic.passers_at(&plan, time);
+                        // Each one has another number for the look, but the bus.
+                        let now: HashMap<_, _> = passers
+                            .map(|passer| ((passer.kind, passer.heading), is_seen(&passer, view)))
+                            .collect();
+                        let gone = before.iter().find(|who| !now.contains_key(*who));
+                        assert_eq!(gone, None, "vanishes from {view:?} of {building:?}");
+                        let everybody = now.keys().copied().collect();
+                        let seen: HashSet<_> = now
+                            .into_iter()
+                            .filter_map(|(who, is_seen)| is_seen.then_some(who))
+                            .collect();
+                        for new in seen.difference(&before) {
+                            let is_from_outside =
+                                known.as_ref().is_none_or(|known| known.contains(new));
+                            assert!(
+                                is_from_outside,
+                                "{new:?} appears in {view:?} of {building:?}"
+                            );
+                            count += 1;
+                        }
+                        known = Some(everybody);
+                        before = seen;
                     }
-                    before = Some((passer.kind, seen));
+                    assert!(count > 3, "only {count} pass in {view:?} of {building:?}");
+                }
+            }
+        }
+    }
+
+    /// Two who go toward each other on the same line would go through each other.
+    #[test]
+    fn nobody_walks_through_who_comes_from_the_other_side() {
+        let plan = StreetPlan::around(BUILDING);
+        for tick in 0..20_000 {
+            let time = Duration::from_millis(tick * 100);
+            let who: Vec<Passer> = ON_THE_SIDEWALK.passers_at(&plan, time).collect();
+            for (index, one) in who.iter().enumerate() {
+                for other in &who[index + 1..] {
+                    let far = (one.at.0 - other.at.0).abs() + (one.at.1 - other.at.1).abs();
+                    assert!(far > 12, "{one:?} and {other:?}");
                 }
             }
         }

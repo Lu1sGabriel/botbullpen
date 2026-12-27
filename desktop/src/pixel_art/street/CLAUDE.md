@@ -33,8 +33,10 @@ Para o escritório ficar em um lugar, e não solto no céu, sem ninguém de fora
 - Cada luz ou opacidade diferente pede um quadrado novo na placa. O que muda com o lugar (a névoa e a luz ao lado do
   escritório) muda em poucos níveis (`part_in_levels`), ou quem anda ganharia um quadrado por quadro.
 - Da porta até a rua o caminho fica livre e reto, na largura da porta. Um teste confere em todo tamanho de prédio.
-- Descobrir o que está em volta de um prédio, e pôr em ordem, demora mais que um quadro. `StreetComposer` guarda a rua inteira
-  em ordem até o prédio mudar. Rolar só escolhe o que aparece.
+- Descobrir o que está em volta de um prédio, e pôr em ordem, demora mais que um quadro. `StreetComposer` guarda o que está
+  perto da vista, em ordem, até o prédio mudar ou a tela rolar 256 pixels da arte. A rua inteira de uma equipe de 100 tem
+  milhares de árvores.
+- Casas, postes e árvores vão até a névoa, qualquer que seja o tamanho do prédio: nenhum número fixo de cada um.
 - Quando a esquina muda, o que havia onde agora é escritório some na hora. O resto da rua antiga some aos poucos.
 - Um desenho novo de carro, pelo ou vizinho entra na lista dele e passa sozinho: um teste confere que todos passam.
 - Nenhum texto, marca ou placa que se leia. Cores mais suaves que as do escritório.

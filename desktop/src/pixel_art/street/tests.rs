@@ -143,6 +143,56 @@ fn of_the_street(placed: &PlacedPicture) -> StreetPicture {
     }
 }
 
+/// Of 50 implementers and 50 reviewers.
+const LARGEST: BuildingOutline = BuildingOutline {
+    right: 4168,
+    front: 3320,
+    entrance: (56, 88),
+};
+
+/// Not only around ten people.
+#[test]
+fn the_street_goes_on_beside_the_whole_of_a_very_large_office() {
+    let around = |at: (i32, i32)| {
+        let (x, y) = on_the_sidewalk(at);
+        SeenPart {
+            left: x - 200,
+            top: y - 150,
+            right: x + 200,
+            bottom: y + 150,
+        }
+    };
+    let plan = StreetPlan::around(LARGEST);
+    let mut composer = StreetComposer::default();
+    let mut has = |at, is_it: fn(&Kind) -> bool| {
+        let pictures = composer.pictures(&quiet(LARGEST), &Sky::at(NOON), around(at));
+        all(pictures)
+            .iter()
+            .any(|placed| is_it(&of_the_street(placed).0))
+    };
+    let (beyond_a, beyond_b) = (plan.road_along_a + 90, plan.road_along_b + 90);
+    for along in (300..4000).step_by(400) {
+        assert!(
+            has((along, -140), |kind| matches!(kind, Kind::Tree { .. })),
+            "nothing behind the implementers at {along}"
+        );
+        assert!(
+            has((along, beyond_a), |kind| matches!(
+                kind,
+                Kind::StreetLamp(_)
+            )),
+            "no lamp before the reviewers at {along}"
+        );
+        if along < LARGEST.front {
+            assert!(has((-140, along), |kind| matches!(kind, Kind::Tree { .. })));
+            assert!(has((beyond_b, along), |kind| matches!(
+                kind,
+                Kind::StreetLamp(_)
+            )));
+        }
+    }
+}
+
 /// One of each size.
 const PASSERS_BY_SIZE: [PasserKind; 5] = [
     PasserKind::Bus,
@@ -424,7 +474,7 @@ fn what_is_behind_is_drawn_first() {
             for way in ways_of(kind, &plan) {
                 for steps in (-600..600).step_by(50) {
                     let scene = with(building, kind, &way, steps);
-                    let things: Vec<Thing> = with_who_passes(known, &scene.now, 0)
+                    let things: Vec<Thing> = with_who_passes(known, &scene.now, WIDEST, 0)
                         .into_iter()
                         .map(|standing| standing.thing)
                         .collect();

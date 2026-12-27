@@ -47,15 +47,14 @@ impl SeenPart {
         bottom: i32::MAX,
     };
 
-    /// With what is close to it, in large steps: to scroll a little does not change the list.
-    fn in_large_steps(self) -> Self {
-        const STEP: i32 = 64;
-        let before = |place: i32| place.div_euclid(STEP) * STEP;
+    /// With what is close to it: to scroll a little does not change it.
+    pub(super) fn in_steps_of(self, step: i32) -> Self {
+        let before = |place: i32| place.div_euclid(step) * step;
         Self {
             left: before(self.left),
             top: before(self.top),
-            right: before(self.right).saturating_add(STEP),
-            bottom: before(self.bottom).saturating_add(STEP),
+            right: before(self.right).saturating_add(step),
+            bottom: before(self.bottom).saturating_add(step),
         }
     }
 
@@ -84,6 +83,9 @@ const REACH: Reach = Reach {
     down: 144,
 };
 
+/// How far the user scrolls before the list is made again.
+const STEP_OF_THE_LIST: i32 = 64;
+
 /// The pictures of the last scene, made again only when something of the office is different: the sun may move for hours
 /// without that.
 #[derive(Debug, Default)]
@@ -99,7 +101,7 @@ impl OfficeDrawing {
         style: OfficeStyle,
         seen: SeenPart,
     ) -> &[PlacedPicture] {
-        let seen = seen.in_large_steps();
+        let seen = seen.in_steps_of(STEP_OF_THE_LIST);
         let is_the_same = self.of.as_ref().is_some_and(|(last, its_style, its_part)| {
             *its_style == style && *its_part == seen && looks_the_same(last, scene)
         });

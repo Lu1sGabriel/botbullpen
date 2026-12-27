@@ -36,6 +36,8 @@ pub const CENTRE_LINE: i32 = 2;
 pub const LANE: i32 = (ROAD - 2 * GUTTER - CENTRE_LINE) / 2;
 /// From the kerb to the middle of where people walk. It is straight before a zebra crossing.
 pub const WALKWAY: i32 = 15;
+/// The same before the door: who comes to the office walks between them and the building.
+const WALKWAY_BEFORE_THE_DOOR: i32 = 9;
 /// How far from the kerb of the other road a crossing starts and ends.
 pub const CROSSING: Range<i32> = 5..26;
 
@@ -44,7 +46,6 @@ const YARD: i32 = 44;
 const BETWEEN_HOUSES: i32 = 44;
 const DEPTH_OF_A_HOUSE: i32 = 62;
 const WIDTHS_OF_HOUSES: [i32; 4] = [76, 104, 88, 92];
-const HOUSES_OF_A_ROW: i32 = 7;
 /// How long the park and the court are, from the corner. After them there are houses again.
 const PARK_LENGTH: i32 = 210;
 const COURT_LENGTH: i32 = 345;
@@ -218,7 +219,8 @@ impl StreetPlan {
         let lane_at_the_end = ROAD - GUTTER - LANE / 2;
         let walkways = |road: i32| [road - WALKWAY, road + ROAD + WALKWAY];
         let [near_a, far_a] = walkways(road_along_a);
-        let [near_b, far_b] = walkways(road_along_b);
+        let [_, far_b] = walkways(road_along_b);
+        let near_b = road_along_b - WALKWAY_BEFORE_THE_DOOR;
         Self {
             plots,
             road_along_a,
@@ -271,13 +273,21 @@ impl StreetPlan {
     pub fn office(&self) -> StreetArea {
         self.plots[0].area
     }
+
+    /// How many steps from the middle of a [`Way`] nobody can be on the screen anymore: they are behind the line of the
+    /// ground, or farther than a window shows after the corner.
+    #[must_use]
+    pub fn reach(&self) -> i32 {
+        const AFTER_THE_CORNER: i32 = 1200;
+        self.road_along_a + self.road_along_b + AFTER_THE_CORNER
+    }
 }
 
-/// Houses side by side, each one farther than the one before. `start` is where the first one ends, and `line` is the
-/// first step of all of them on the other side.
+/// Houses side by side up to the line where the ground ends, each one farther than the one before. `start` is where the
+/// first one ends, and `line` is the first step of all of them on the other side.
 fn row(faces: Direction, start: i32, line: i32, number_of_row: i32) -> impl Iterator<Item = Plot> {
     let mut end = start;
-    (0..HOUSES_OF_A_ROW).map(move |index| {
+    let houses = (0..).map(move |index: i32| {
         let turn = usize::try_from(index).unwrap_or(0) % WIDTHS_OF_HOUSES.len();
         let wide = WIDTHS_OF_HOUSES[turn];
         let along = (end - wide, end);
@@ -298,7 +308,8 @@ fn row(faces: Direction, start: i32, line: i32, number_of_row: i32) -> impl Iter
             area,
             faces,
         }
-    })
+    });
+    houses.take_while(|plot| i32::midpoint(plot.area.a.1, plot.area.b.1) > HORIZON)
 }
 
 #[cfg(test)]
@@ -306,19 +317,46 @@ mod tests {
     use super::*;
 
     const SMALLEST: BuildingOutline = BuildingOutline {
-        right: 168,
-        front: 120,
+        right: 248,
+        front: 184,
         entrance: (56, 88),
     };
-    /// Every team that fits: up to 8 implementers, and up to 8 reviewers.
+    /// Of teams of every size, with the free room of each side.
     fn outlines() -> impl Iterator<Item = BuildingOutline> {
-        (1..=8).flat_map(|implementers| {
-            (1..=8).map(move |reviewers| BuildingOutline {
-                right: (6 + 5 * implementers) * 16 - 8,
-                front: (4 + 4 * reviewers) * 16 - 8,
+        let sizes = [1, 2, 3, 4, 5, 8, 25, 50];
+        sizes.into_iter().flat_map(move |implementers| {
+            sizes.into_iter().map(move |reviewers| BuildingOutline {
+                right: (11 + 5 * implementers) * 16 - 8,
+                front: (8 + 4 * reviewers) * 16 - 8,
                 ..SMALLEST
             })
         })
+    }
+
+    /// The last one before the mist, and not a street that ends in the middle of the screen.
+    #[test]
+    fn there_are_houses_along_the_whole_street() {
+        for outline in outlines() {
+            let plan = StreetPlan::around(outline);
+            for faces in [
+                Direction::SouthWest,
+                Direction::SouthEast,
+                Direction::NorthEast,
+                Direction::NorthWest,
+            ] {
+                let farthest = plan
+                    .plots
+                    .iter()
+                    .filter(|plot| plot.tenant != Tenant::Office && plot.faces == faces)
+                    .map(|plot| i32::midpoint(plot.area.a.0, plot.area.b.0))
+                    .min()
+                    .unwrap();
+                assert!(
+                    farthest < HORIZON + 40,
+                    "{outline:?}, {faces:?}: {farthest}"
+                );
+            }
+        }
     }
 
     #[test]

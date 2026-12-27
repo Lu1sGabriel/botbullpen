@@ -84,19 +84,6 @@ pub(super) fn is_near((x, y): (i32, i32), view: SeenPart) -> bool {
         && (view.top - REACH..view.bottom + REACH).contains(&y)
 }
 
-/// Everything of the street, from what is behind to what is in front.
-pub(super) fn all_in_order(plan: &StreetPlan, building: BuildingOutline) -> Vec<Thing> {
-    /// Farther than anything of the street is.
-    const FAR: i32 = 10_000;
-    let everywhere = SeenPart {
-        left: -FAR,
-        top: -FAR,
-        right: FAR,
-        bottom: FAR,
-    };
-    in_order(&things_in(plan, building, everywhere))
-}
-
 /// Everything that may be seen in that part of the screen, or have its shadow there.
 pub(super) fn things_in(
     plan: &StreetPlan,
@@ -198,11 +185,13 @@ fn along_the_far_sidewalks(plan: &StreetPlan) -> Vec<Thing> {
     const FROM_THE_KERB: i32 = 6;
     const FROM_THE_CORNER: i32 = 52;
     const BETWEEN: i32 = 104;
+    const AFTER_THE_CORNER: i32 = 10;
     let (beyond_a, beyond_b) = (plan.road_along_a + ROAD, plan.road_along_b + ROAD);
     let mut things = Vec::new();
+    let up_to_the_mist = (plan.road_along_a + plan.road_along_b) / BETWEEN;
     let is_low_enough =
         |at: (i32, i32)| on_the_sidewalk(at).1 - HEIGHT_OF_A_STREET_LAMP >= HIGHEST_PLACE;
-    for number in 0..12 {
+    for number in 0..up_to_the_mist + AFTER_THE_CORNER {
         let along = FROM_THE_CORNER + number * BETWEEN;
         let places = [
             (plan.road_along_b - along, Direction::NorthEast),
@@ -350,14 +339,19 @@ fn at_the_court(plan: &StreetPlan) -> Vec<Thing> {
     things
 }
 
-/// One for each square of a large grid, moved a little, where there is nothing else. The grid starts at the corner of the
+/// One for each square of a grid without an end, moved a little, where there is nothing else. The grid starts at the corner of the
 /// office, so that the trees go with the street.
 fn trees(plan: &StreetPlan, view: SeenPart, others: &[Thing]) -> Vec<Thing> {
     const STEP: i32 = 46;
-    const COUNT: i32 = 30;
     let office = plan.office();
+    // Only the squares that may be seen, or the ones of a very large office would take longer than a frame.
+    let (left, right) = (view.left - REACH, view.right + REACH);
+    let (top, bottom) = (view.top - REACH, view.bottom + REACH);
+    let squares = |first: i32, last: i32| first.div_euclid(STEP) - 1..=last.div_euclid(STEP);
+    let along_a = squares(top + left / 2 - office.a.1, bottom + right / 2 - office.a.1);
+    let along_b = squares(top - right / 2 - office.b.1, bottom - left / 2 - office.b.1);
     let mut trees = Vec::new();
-    for (i, j) in (-COUNT..COUNT).flat_map(|i| (-COUNT..COUNT).map(move |j| (i, j))) {
+    for (i, j) in along_a.flat_map(|i| along_b.clone().map(move |j| (i, j))) {
         let turn = scatter(i * 3 + 1, j * 5 + 2);
         let at = (
             office.a.1 + i * STEP + turn % 19,
@@ -463,7 +457,7 @@ pub(super) fn coat_of(number: usize) -> Material {
 }
 
 /// From what is behind to what is in front. The ones of which nothing says who is first go by their distance.
-fn in_order(things: &[Thing]) -> Vec<Thing> {
+pub(super) fn in_order(things: &[Thing]) -> Vec<Thing> {
     let count = things.len();
     let mut waits: Vec<usize> = things
         .iter()

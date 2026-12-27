@@ -970,7 +970,7 @@ fn a_little_scroll_keeps_the_list() {
             right: x + 400,
             bottom: 300,
         };
-        seen.in_large_steps()
+        seen.in_steps_of(STEP_OF_THE_LIST)
     };
     assert_eq!(part(10), part(30));
     assert_ne!(part(10), part(110));

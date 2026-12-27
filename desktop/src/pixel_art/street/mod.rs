@@ -22,7 +22,7 @@ mod vehicles;
 mod voxels;
 
 use self::animals::{LENGTH_OF_THE_LEAD, SIZE_OF_THE_DOG};
-use self::arrangement::{Shadow, Thing, all_in_order, coat_of, is_near, things_in};
+use self::arrangement::{Shadow, Thing, coat_of, in_order, is_near, things_in};
 use self::ground::Ground;
 use self::houses::House;
 use self::lights::LightOfTheOffice;
@@ -274,20 +274,18 @@ pub struct StreetComposer {
     known: Vec<Known>,
 }
 
+/// How far the user scrolls before it is found out again. The whole street of a very large office has thousands of trees,
+/// and to put them in order would stop the window.
+const STEP_OF_WHAT_IS_KNOWN: i32 = 256;
+
 #[derive(Debug)]
 struct Known {
     building: BuildingOutline,
     plan: StreetPlan,
-    /// All of the street, in order. Only another building changes it.
-    things: Vec<Thing>,
+    /// A little larger than the one of the window.
     view: SeenPart,
-    /// The ones of the view, in the same order.
-    seen: Vec<Thing>,
-}
-
-fn seen_of(things: &[Thing], view: SeenPart) -> Vec<Thing> {
-    let is_seen = |thing: &&Thing| is_near(thing.place(), view);
-    things.iter().filter(is_seen).copied().collect()
+    /// Everything that stands in that view, in order.
+    things: Vec<Thing>,
 }
 
 impl StreetComposer {
@@ -303,7 +301,7 @@ impl StreetComposer {
             // The ground of before stays whole under the new one, or the sky would be seen through both.
             let is_ground_whole = scene.before.as_ref() == Some(street);
             let known = self.known(street.building, view);
-            let things = with_who_passes(known, street, scene.slow_frame);
+            let things = with_who_passes(known, street, view, scene.slow_frame);
             let mut scene = StreetPainter {
                 plan: &known.plan,
                 office,
@@ -331,28 +329,24 @@ impl StreetComposer {
     }
 
     fn known(&mut self, building: BuildingOutline, view: SeenPart) -> &Known {
+        let view = view.in_steps_of(STEP_OF_WHAT_IS_KNOWN);
         let position = self
             .known
             .iter()
-            .position(|known| known.building == building)
+            .position(|known| known.building == building && known.view == view)
             .unwrap_or_else(|| {
+                self.known.retain(|known| known.building != building);
                 let plan = StreetPlan::around(building);
-                let things = all_in_order(&plan, building);
+                let things = in_order(&things_in(&plan, building, view));
                 self.known.push(Known {
                     building,
                     plan,
                     view,
-                    seen: seen_of(&things, view),
                     things,
                 });
                 self.known.len() - 1
             });
-        let known = &mut self.known[position];
-        if known.view != view {
-            known.view = view;
-            known.seen = seen_of(&known.things, view);
-        }
-        known
+        &self.known[position]
     }
 }
 
@@ -363,10 +357,16 @@ struct Standing {
 }
 
 /// Everything that stands and who passes, in order.
-fn with_who_passes(known: &Known, street: &Street, slow_frame: u8) -> Vec<Standing> {
+fn with_who_passes(
+    known: &Known,
+    street: &Street,
+    view: SeenPart,
+    slow_frame: u8,
+) -> Vec<Standing> {
     let mut things: Vec<Standing> = known
-        .seen
+        .things
         .iter()
+        .filter(|thing| is_near(thing.place(), view))
         .map(|thing| {
             let mut thing = *thing;
             if let Kind::Cat { frame } = &mut thing.kind {
@@ -380,7 +380,7 @@ fn with_who_passes(known: &Known, street: &Street, slow_frame: u8) -> Vec<Standi
         .collect();
     for passer in street.passers.iter().flat_map(things_of_a_passer) {
         let place = passer.place();
-        if is_near(place, known.view) && place.1 > HORIZON {
+        if is_near(place, view) && place.1 > HORIZON {
             let standing = Standing {
                 thing: passer,
                 is_passing: true,

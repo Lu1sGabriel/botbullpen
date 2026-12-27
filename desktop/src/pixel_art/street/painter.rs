@@ -1,6 +1,6 @@
 //! What one street gives to the two lists of a frame: each picture with its place, its light and how much of it is seen.
 
-use super::arrangement::{below_the_lamp, on_the_sidewalk};
+use super::arrangement::{below_the_lamp, is_near, on_the_sidewalk};
 use super::ground::KERB_HEIGHT;
 use super::houses::LIT_STEPS;
 use super::lights::{self, LightOfTheOffice};
@@ -155,7 +155,12 @@ impl StreetPainter<'_> {
     pub(super) fn lights_on_the_ground(&mut self, things: &[Standing]) {
         const TILE: usize = 16;
         let presence = self.presence;
+        let view = self.view;
         let mut place = |kind, at, part: f32| {
+            // A very large office has hundreds of them.
+            if !is_near(at, view) {
+                return;
+            }
             self.pictures.behind_the_office.push(PlacedPicture {
                 picture: Picture::Street(StreetPicture(kind)),
                 at,
