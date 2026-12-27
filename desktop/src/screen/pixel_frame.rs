@@ -360,7 +360,8 @@ impl Widget for PixelButton<'_> {
         let fill = self
             .colors
             .fill
-            .lerp_to_gamma(self.colors.hovered, lit.max(down));
+            .lerp_to_gamma(self.colors.hovered, lit)
+            .lerp_to_gamma(self.colors.down, down);
         let outline = if response.has_focus() {
             self.tokens.focus
         } else {

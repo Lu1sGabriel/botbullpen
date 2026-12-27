@@ -89,6 +89,8 @@ pub struct Tokens {
 pub struct ButtonColors {
     pub fill: Color32,
     pub hovered: Color32,
+    /// With the finger on it, or the one that is chosen among others.
+    pub down: Color32,
     pub ink: Color32,
 }
 
@@ -149,6 +151,7 @@ fn light(transition: Duration) -> Tokens {
         common: ButtonColors {
             fill: color(0xE6_D2_AC),
             hovered: color(0xDB_C2_94),
+            down: color(0xCB_A8_6E),
             ink,
         },
         field: color(0xFF_FB_F1),
@@ -159,11 +162,13 @@ fn light(transition: Duration) -> Tokens {
         primary: ButtonColors {
             fill: color(0x2B_6E_4C),
             hovered: color(0x22_5A_3D),
+            down: color(0x22_5A_3D),
             ink: color(0xFF_FF_FF),
         },
         danger: ButtonColors {
             fill: color(0xAE_36_2C),
             hovered: color(0x92_2A_22),
+            down: color(0x92_2A_22),
             ink: color(0xFF_FF_FF),
         },
         focus: color(0x1D_5F_D0),
@@ -190,6 +195,7 @@ fn dark(transition: Duration) -> Tokens {
         common: ButtonColors {
             fill: color(0x4B_39_33),
             hovered: color(0x5B_46_3D),
+            down: color(0x7A_58_40),
             ink,
         },
         field: color(0x20_18_19),
@@ -200,11 +206,13 @@ fn dark(transition: Duration) -> Tokens {
         primary: ButtonColors {
             fill: color(0x86_CB_97),
             hovered: color(0xA0_DB_AE),
+            down: color(0xA0_DB_AE),
             ink: color(0x0F_25_18),
         },
         danger: ButtonColors {
             fill: color(0xF0_92_82),
             hovered: color(0xF7_AD_A0),
+            down: color(0xF7_AD_A0),
             ink: color(0x3A_0B_08),
         },
         attention: color(0xFF_C1_45),
@@ -443,7 +451,17 @@ mod tests {
                 pairs.push((name, tokens.ink, back));
                 pairs.push((name, tokens.ink_muted, back));
             }
+            pairs.push(("chosen button", tokens.common.ink, tokens.common.down));
             assert_contrast(4.5, theme, &pairs);
+        }
+    }
+
+    /// Its words are in line with the others, so the color has to tell it. It was almost the same in the dark theme.
+    #[test]
+    fn the_chosen_button_is_not_like_the_others() {
+        for theme in THEMES {
+            let common = tokens(theme, false).common;
+            assert_contrast(1.5, theme, &[("chosen button", common.down, common.fill)]);
         }
     }
 
