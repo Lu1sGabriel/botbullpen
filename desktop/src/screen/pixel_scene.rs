@@ -125,8 +125,8 @@ pub(super) fn add_pixel_scene(app: &mut App) {
                 .before(mark_2d_meshes_as_changed_if_their_materials_changed::<ColorMaterial>)
                 .before(AssetEventSystems),
         );
+    // A program without a graphics card, such as a test, has no such part.
     if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
-        // Bevy leaves this order open, and a material that comes before its image is not seen in that frame.
         render_app.configure_sets(
             Render,
             ImagesBeforeMaterials
@@ -136,7 +136,8 @@ pub(super) fn add_pixel_scene(app: &mut App) {
     }
 }
 
-/// A point between two systems of Bevy. Nothing runs in it.
+/// Bevy leaves the order of the two open. A material that comes before its image waits for the next frame, and until then
+/// its picture is missing. Nothing runs in this set: it is only a point between two systems of Bevy.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 struct ImagesBeforeMaterials;
 
@@ -417,6 +418,7 @@ fn place_of(
 mod tests {
     use std::time::Instant;
 
+    use bevy::render::render_asset::RenderAssetPlugin;
     use bevy::shader::Shader;
     use bevy::sprite_render::ColorMaterialPlugin;
     use bevy_egui::egui::vec2;
@@ -813,6 +815,51 @@ mod tests {
                 scene.pool().len()
             );
         }
+    }
+
+    /// Without an order, Bevy may do the two in any one, and a run that goes well proves nothing. So this asks for the wrong
+    /// one: Bevy has to refuse it.
+    #[test]
+    fn a_material_is_never_prepared_before_its_image() {
+        #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+        struct WrongOrder;
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Image>()
+            .init_asset::<Mesh>()
+            .init_asset::<Shader>();
+        let mut render_app = SubApp::new();
+        render_app.add_schedule(Render::base_schedule());
+        app.insert_sub_app(RenderApp, render_app);
+        app.add_plugins((
+            RenderAssetPlugin::<GpuImage>::default(),
+            ColorMaterialPlugin,
+        ));
+        add_pixel_scene(&mut app);
+        app.finish();
+
+        let world = app.sub_app_mut(RenderApp).world_mut();
+        world.schedule_scope(Render, |world, frame| {
+            frame.initialize(world).unwrap();
+            let systems: Vec<_> = frame
+                .systems()
+                .unwrap()
+                .map(|(_, system)| system.system_type())
+                .collect();
+            let image = IntoSystem::into_system(prepare_assets::<GpuImage>);
+            let material =
+                IntoSystem::into_system(prepare_erased_assets::<MeshMaterial2d<ColorMaterial>>);
+            assert!(systems.contains(&image.system_type()));
+            assert!(systems.contains(&material.system_type()));
+
+            frame.configure_sets(
+                WrongOrder
+                    .after(prepare_erased_assets::<MeshMaterial2d<ColorMaterial>>)
+                    .before(prepare_assets::<GpuImage>),
+            );
+            assert!(frame.initialize(world).is_err());
+        });
     }
 
     /// On a computer without Vulkan the program uses DirectX 12, where the `Sprite` of Bevy 0.20 puts each picture in the

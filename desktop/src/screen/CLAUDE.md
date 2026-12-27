@@ -154,7 +154,7 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - O que é novo na cena tem de aparecer no mesmo quadro: o seguinte pode demorar segundos. São três ordens, e o Bevy não garante
   nenhuma: `show_pictures` antes de `AssetEventSystems` (a imagem), antes de
   `mark_2d_meshes_as_changed_if_their_materials_changed` (o material de um quadrado que já existe), e a imagem pronta na placa
-  antes do material. Trocou o tipo do material, troque nos três.
+  antes do material (`ImagesBeforeMaterials`; um teste pede a ordem errada, e o Bevy tem de recusar). Trocou o tipo do material, troque nos três.
 - A cena só mostra. O cartão de um pedido de permissão nunca depende dela, e nada se mexe em volta dele.
 
 ### Cara de jogo
