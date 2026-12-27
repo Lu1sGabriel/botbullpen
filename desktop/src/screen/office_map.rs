@@ -8,7 +8,7 @@
 //! screen and no balloon. Each one has a column of its own on the screen, which goes from its plate down to its desk.
 //! The columns never touch each other, and that is why no plate can be over another one, however high it gets.
 
-use bevy_egui::egui::{Pos2, Rect, Vec2, pos2, vec2};
+use bevy_egui::egui::{Align2, Pos2, Rect, Vec2, pos2, vec2};
 use botbullpen::orchestration::Role;
 
 use crate::office_life::{GridPoint, GridRect, Scene, Station};
@@ -16,7 +16,7 @@ use crate::pixel_art::{FOUNDATION_HEIGHT, TILE_HEIGHT, TILE_WIDTH, place_on_the_
 
 /// Around the whole office.
 const MARGIN: f32 = 5.0;
-/// Of a button that adds a person. It is where the next room will be.
+/// Of a button that adds a person. It is over the free room, in the place of the plate.
 pub(super) const ADD_BUTTON: Vec2 = vec2(120.0, 48.0);
 
 /// Half of the width of a column, in pixels of the art. The desks of two reviewers are 64 pixels from each other, and
@@ -93,10 +93,18 @@ pub(super) struct OfficeMap {
     pub(super) size: Vec2,
     /// The center of the tile `(0, 0)`, for the pictures.
     pub(super) origin: Pos2,
-    /// In the order in which they work, without who is leaving.
+    /// The rooms of the team, in the order in which they work, whether somebody is there or not.
     pub(super) people: Vec<PersonPlace>,
-    pub(super) add_implementer: Rect,
-    pub(super) add_reviewer: Rect,
+    /// One on each side.
+    pub(super) free_rooms: Vec<FreeRoom>,
+}
+
+/// The room of the next one who joins the team.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct FreeRoom {
+    /// The one that who gets the room will have.
+    pub(super) role: Role,
+    pub(super) button: Rect,
 }
 
 impl OfficeMap {
@@ -111,23 +119,38 @@ impl OfficeMap {
         let people: Vec<PersonPlace> = scene
             .stations
             .iter()
-            .filter(|station| !station.is_leaving)
+            .filter(|station| station.occupancy.is_taken())
             .map(|station| person_place(station, points, height_of_plate(station.role)))
             .collect();
         let floor = scaled(floor_of(scene.bounds), points);
-        let half = ADD_BUTTON / 2.0;
-        // Beside the last room of each side, a little lower, where the wall of the next one would start.
-        let beside = |x: f32, tiles: i32| {
-            let y = scaled_length(tiles * TILE_HEIGHT / 2, points);
-            Rect::from_center_size(pos2(x, y), ADD_BUTTON)
+        // After it there may be one that is taken apart.
+        let first_free = |is_of_the_side: fn(Role) -> bool| {
+            let mut free = scene
+                .stations
+                .iter()
+                .filter(|station| !station.occupancy.is_taken());
+            free.find(|station| is_of_the_side(station.role))
         };
-        let add_implementer = beside(floor.right() + half.x + MARGIN, scene.bounds.right() + 1);
-        let add_reviewer = beside(floor.left() - half.x - MARGIN, scene.bounds.front() + 1);
+        let free_rooms: Vec<FreeRoom> = [
+            first_free(|role| matches!(role, Role::Implementer(_))),
+            first_free(|role| matches!(role, Role::Reviewer(_))),
+        ]
+        .into_iter()
+        .flatten()
+        .map(|station| {
+            let plate = person_place(station, points, ADD_BUTTON.y).plate;
+            FreeRoom {
+                role: station.role,
+                button: Align2::CENTER_BOTTOM.anchor_size(plate.center_bottom(), ADD_BUTTON),
+            }
+        })
+        .collect();
 
         let all = people
             .iter()
             .map(|person| person.column)
-            .chain([floor, add_implementer, add_reviewer])
+            .chain(free_rooms.iter().map(|room| room.button))
+            .chain([floor])
             .fold(Rect::NOTHING, Rect::union)
             .expand(MARGIN);
         let to_the_corner = -all.min.to_vec2();
@@ -138,8 +161,10 @@ impl OfficeMap {
                 .into_iter()
                 .map(|person| person.translate(to_the_corner))
                 .collect(),
-            add_implementer: add_implementer.translate(to_the_corner),
-            add_reviewer: add_reviewer.translate(to_the_corner),
+            free_rooms: free_rooms
+                .into_iter()
+                .map(|room| room.translate(to_the_corner))
+                .collect(),
         }
     }
 
@@ -153,8 +178,11 @@ impl OfficeMap {
                 .into_iter()
                 .map(|person| person.translate(by))
                 .collect(),
-            add_implementer: self.add_implementer.translate(by),
-            add_reviewer: self.add_reviewer.translate(by),
+            free_rooms: self
+                .free_rooms
+                .into_iter()
+                .map(|room| room.translate(by))
+                .collect(),
         }
     }
 
@@ -166,6 +194,15 @@ impl OfficeMap {
 
     pub(super) fn place_of(&self, role: Role) -> Option<&PersonPlace> {
         self.people.iter().find(|person| person.role == role)
+    }
+}
+
+impl FreeRoom {
+    fn translate(self, by: Vec2) -> Self {
+        Self {
+            role: self.role,
+            button: self.button.translate(by),
+        }
     }
 }
 
@@ -249,7 +286,7 @@ mod tests {
     use jiff::civil::time;
 
     use super::*;
-    use crate::office_life::{Moment, OfficeFacts, OfficeLife, Situation};
+    use crate::office_life::{Moment, Occupancy, OfficeFacts, OfficeLife, Situation};
     use crate::office_style::OfficeStyle;
     use crate::pixel_art::{Picture, PlacedPicture, height_of_head, office_pictures};
 
@@ -262,7 +299,8 @@ mod tests {
             reviewers: vec![situation; reviewers],
             is_running: false,
             outcome: None,
-            rejected_by: None,
+            rejected_by: Vec::new(),
+            may_be_corrected: false,
             has_less_movement: false,
             has_balloons: true,
         }
@@ -301,7 +339,7 @@ mod tests {
             for pixel in scales() {
                 let map = OfficeMap::of(&scene, pixel, |_| HIGH_PLATE);
                 assert_eq!(map.people.len(), 1 + implementers + reviewers);
-                let buttons = [map.add_implementer, map.add_reviewer];
+                let buttons = map.free_rooms.iter().map(|room| room.button);
                 let places = map.people.iter().map(|person| person.column);
                 let all: Vec<Rect> = places.chain(buttons).collect();
                 let whole = Rect::from_min_size(Pos2::ZERO, map.size);
@@ -378,7 +416,22 @@ mod tests {
     }
 
     #[test]
-    fn who_is_leaving_has_no_place() {
+    fn each_side_has_the_button_over_its_first_free_room() {
+        for (implementers, reviewers) in teams() {
+            let scene = scene(facts(implementers, reviewers, Situation::Waiting));
+            let map = OfficeMap::of(&scene, PixelSize::of(2, 1.0), |_| HIGH_PLATE);
+            let roles: Vec<Role> = map.free_rooms.iter().map(|room| room.role).collect();
+            let next = [
+                Role::Implementer(implementers + 1),
+                Role::Reviewer(reviewers + 1),
+            ];
+            assert_eq!(roles, next);
+        }
+    }
+
+    /// The person is still on the way out, and the room is of nobody.
+    #[test]
+    fn who_left_the_team_has_no_place() {
         let mut life = OfficeLife::default();
         let start = Instant::now();
         let mut frame = |facts, milliseconds| {
@@ -391,12 +444,22 @@ mod tests {
                 },
             )
         };
-        frame(facts(2, 1, Situation::Waiting), 0);
-        let scene = frame(facts(1, 1, Situation::Waiting), 10);
-        assert_eq!(scene.stations.len(), 4);
+        frame(facts(2, 1, Situation::Finished), 0);
+        let scene = frame(facts(1, 1, Situation::Finished), 10);
+        assert!(
+            scene
+                .characters
+                .iter()
+                .any(|who| who.role == Role::Implementer(2))
+        );
+        assert_eq!(scene.stations.len(), 6);
+        let taken = scene.stations.iter().filter(|one| one.occupancy.is_taken());
+        assert_eq!(taken.count(), 3);
+        assert_eq!(scene.stations[2].occupancy, Occupancy::Free);
         let map = OfficeMap::of(&scene, PixelSize::of(2, 1.0), |_| HIGH_PLATE);
         assert_eq!(map.people.len(), 3);
         assert_eq!(map.place_of(Role::Implementer(2)), None);
+        assert_eq!(map.free_rooms[0].role, Role::Implementer(2));
     }
 
     #[test]

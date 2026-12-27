@@ -2,7 +2,7 @@
 
 use super::arrangement::{Shadow, Thing, on_the_sidewalk};
 use super::vehicles::ground_of;
-use crate::office_life::{BuildingOutline, Direction, StreetArea, ViewOfTheStreet};
+use crate::office_life::{BuildingOutline, Direction, SeenPart, StreetArea};
 use crate::pixel_art::canvas::Canvas;
 use crate::pixel_art::palette::Material;
 
@@ -36,14 +36,14 @@ fn step_at(x: i32, y: i32) -> (i32, i32) {
 
 /// Which pixels are in a shadow, row by row.
 struct ShadowMap {
-    view: ViewOfTheStreet,
+    view: SeenPart,
     is_dark: Vec<bool>,
 }
 
 impl ShadowMap {
     /// Where two shadows meet it is not darker.
     fn darken(&mut self, area: StreetArea, is_shadow: impl Fn(i32, i32) -> bool) {
-        let ViewOfTheStreet {
+        let SeenPart {
             left,
             top,
             right,
@@ -67,11 +67,7 @@ impl ShadowMap {
     }
 }
 
-pub(super) fn shadows_in(
-    view: ViewOfTheStreet,
-    building: BuildingOutline,
-    things: &[Thing],
-) -> Vec<bool> {
+pub(super) fn shadows_in(view: SeenPart, building: BuildingOutline, things: &[Thing]) -> Vec<bool> {
     let area = (view.right - view.left) * (view.bottom - view.top);
     let mut map = ShadowMap {
         view,

@@ -7,16 +7,19 @@ use std::time::Duration;
 use botbullpen::orchestration::Role;
 
 use super::activity::{Activity, Errand};
+use super::break_spots::Pastime;
 use super::common_area::{
-    Area, LEAST_DEPTH, LEAST_WIDTH, areas, floor_of_the_common_area, furniture, hall,
+    Area, LEAST_DEPTH, LEAST_WIDTH, areas, floor_of_the_common_area, furniture,
 };
 use super::facts::Situation;
 use super::floor_plan::{
     CORRIDOR_WIDTH, Direction, GridPoint, GridRect, Place, ROOM_DEPTH, RoomKind, Tile, Window,
     corridor, place_of,
 };
-use super::furniture::{Object, ObjectKind};
+use super::furniture::{Object, ObjectKind, Screen};
 use super::look::{Habit, Look, Pose, balloon_of, screen_of};
+use super::rhythm::{GOODBYE_TIME, REST_BEAT};
+use super::room_work::{Piece, RoomWork};
 use super::sky::Sky;
 use super::words::Words;
 
@@ -32,16 +35,14 @@ pub struct Scene {
     pub common_area: GridRect,
     /// What each part of that floor is for.
     pub areas: Vec<Area>,
-    /// The floor before a review room that is shorter than the office. It is open to the corridor, and its left side is
-    /// a wall at the back.
-    pub hall: Option<GridRect>,
     pub rooms: Vec<Room>,
-    /// One for each role of the team, in the order in which they work, and also for who is leaving.
+    /// One for each role of the team, in the order in which they work, and after the last one of each side the one that is
+    /// free. While a room is taken apart it is here too.
     pub stations: Vec<Station>,
     pub windows: Vec<Window>,
     /// Of two things on the same tile, the last one is on top. Who sits is between the parts of the chair.
     pub objects: Vec<Object>,
-    /// One for each role of the team, except while its room is built, and also who is leaving.
+    /// Only who is in the office, also somebody who left the team and is still on the way out.
     pub characters: Vec<Character>,
     /// The balloons with words. Who has one has no drawn one.
     pub spoken: Vec<Spoken>,
@@ -113,8 +114,35 @@ pub struct Station {
     /// The weekly limit was reached. In the review room the others may still work, so the padlock of a reviewer
     /// is on the desk, and the door only has one when every reviewer is like this.
     pub is_locked: bool,
-    /// Somebody who left the team: it cannot be clicked, and it has no name plate.
-    pub is_leaving: bool,
+    pub occupancy: Occupancy,
+}
+
+impl Station {
+    /// Whether somebody who is there is in this part of the office.
+    #[must_use]
+    pub fn has(&self, at: GridPoint) -> bool {
+        self.area.contains(at.tile())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Occupancy {
+    /// The light is on: somebody is here, or is somewhere else in the office.
+    InUse,
+    /// Of somebody who is not in the office. It has a name plate, and can be clicked.
+    Empty,
+    /// Of nobody yet.
+    Free,
+    /// Of nobody, and it is built or taken apart.
+    BuildingSite,
+}
+
+impl Occupancy {
+    /// Whether a role of the team has it.
+    #[must_use]
+    pub fn is_taken(self) -> bool {
+        matches!(self, Self::InUse | Self::Empty)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -177,38 +205,21 @@ pub struct Spoken {
     pub is_small: bool,
 }
 
-/// The pieces of a room, in the order in which they appear.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) enum Piece {
-    Floor,
-    Walls,
-    Desk,
-    Chair,
-    Computer,
-    Lamp,
-    Decorations,
-}
-
-impl Piece {
-    pub(super) const COUNT: u32 = Self::Decorations as u32 + 1;
-
-    fn is_among(self, pieces: u32) -> bool {
-        (self as u32) < pieces
-    }
-}
-
-/// One role in one frame, before it becomes things to draw.
-pub(super) struct Occupant<'a> {
+/// One room, or one part of the review room, in one frame, before it becomes things to draw.
+pub(super) struct RoomNow<'a> {
+    /// Who has it, or will have it.
     pub(super) role: Role,
-    /// `None` is somebody who left the team.
+    /// `None` when the team does not have this role.
     pub(super) situation: Option<Situation>,
+    /// `None` when that person is not in the office.
     pub(super) activity: Option<&'a Activity>,
+    pub(super) work: Option<RoomWork>,
     pub(super) habit: Habit,
     pub(super) is_celebrating: bool,
 }
 
-impl Occupant<'_> {
-    /// The facts do not tell anymore how somebody who left ended the last run, so they look like who waits.
+impl RoomNow<'_> {
+    /// The facts do not tell anymore how somebody who left the team ended the last run, so they look like who waits.
     fn shown_situation(&self) -> Situation {
         self.situation.unwrap_or(Situation::Waiting)
     }
@@ -218,8 +229,7 @@ impl Occupant<'_> {
     }
 
     fn pieces(&self, clock: Duration) -> u32 {
-        self.activity
-            .map_or(Piece::COUNT, |activity| activity.pieces(clock))
+        self.work.map_or(Piece::COUNT, |work| work.pieces(clock))
     }
 
     fn look(&self, place: &Place) -> Look {
@@ -231,25 +241,69 @@ impl Occupant<'_> {
         )
     }
 
+    /// Who comes in turns the light on, and who leaves turns it off. A role that left the team has no room, even while that
+    /// person is still there.
+    fn occupancy(&self, place: &Place, who: Option<&Character>) -> Occupancy {
+        let is_here = who.is_some_and(|who| {
+            let is_on_the_way = matches!(
+                self.activity,
+                Some(Activity::Walking {
+                    errand: Errand::Enter { .. } | Errand::Leave,
+                    ..
+                })
+            );
+            !is_on_the_way || place.area.contains(who.at.tile())
+        });
+        match self.situation {
+            Some(_) if is_here => Occupancy::InUse,
+            Some(_) => Occupancy::Empty,
+            None if self.work.is_some() => Occupancy::BuildingSite,
+            None => Occupancy::Free,
+        }
+    }
+
     fn character(&self, place: &Place, clock: Duration) -> Option<Character> {
-        let (at, facing, pose, frame) = match self.activity {
-            Some(Activity::Building { .. } | Activity::TakingApart { .. }) => return None,
-            Some(Activity::Walking { errand, walk }) => {
+        let at_the_desk = || {
+            let Look { pose, at, facing } = self.look(place);
+            (at.into(), facing, pose, pose.frame_at(clock))
+        };
+        let (at, facing, pose, frame) = match self.activity? {
+            Activity::AtTheDesk => at_the_desk(),
+            Activity::Walking { errand, walk } if !walk.has_started(clock) => match errand {
+                // Still outside.
+                Errand::Enter { .. } => return None,
+                Errand::Leave if walk.has_started(clock + GOODBYE_TIME) => {
+                    let pose = Pose::SayingGoodbye;
+                    let (at, _) = walk.position(clock);
+                    (at, Direction::SouthEast, pose, pose.frame_at(clock))
+                }
+                _ => at_the_desk(),
+            },
+            Activity::Walking { errand, walk } => {
                 let pose = match errand {
                     Errand::Deliver { .. } => Pose::WalkingWithSheet,
-                    Errand::Enter | Errand::Return { .. } | Errand::Leave => Pose::Walking,
+                    Errand::Enter { .. }
+                    | Errand::Return { .. }
+                    | Errand::TakeABreak { .. }
+                    | Errand::Leave => Pose::Walking,
                 };
                 let (at, facing) = walk.position(clock);
                 (at, facing, pose, pose.frame_at(clock))
             }
-            Some(Activity::HandingOver { to, .. }) => {
+            Activity::HandingOver { to, .. } => {
                 let there = place_of(*to);
                 let at = there.visitor.into();
                 (at, there.visitor_faces, Pose::WalkingWithSheet, 0)
             }
-            None => {
-                let Look { pose, at, facing } = self.look(place);
-                (at.into(), facing, pose, pose.frame_at(clock))
+            Activity::OnABreak { spot, since, .. } => {
+                let (pose, facing) = match spot.pastime {
+                    Pastime::Sit => (Pose::Sitting, spot.facing),
+                    Pastime::Look => (Pose::Standing, spot.facing),
+                    // First the machine, and then a turn with the mug in the hand.
+                    Pastime::Coffee if clock < *since + REST_BEAT => (Pose::Standing, spot.facing),
+                    Pastime::Coffee => (Pose::DrinkingCoffee, Direction::SouthEast),
+                };
+                (spot.at.into(), facing, pose, pose.frame_at(clock))
             }
         };
         Some(Character {
@@ -258,35 +312,57 @@ impl Occupant<'_> {
             facing,
             pose,
             frame,
-            balloon: self.situation.and_then(balloon_of),
+            // It is a sign of the own place: on the way out nobody carries it along.
+            balloon: self
+                .situation
+                .filter(|_| pose == self.look(place).pose && place.area.contains(at.tile()))
+                .and_then(balloon_of),
         })
     }
 
-    fn objects(&self, place: &Place, clock: Duration, is_dark: bool) -> Vec<Object> {
-        let look = self.look(place);
-        let is_seated = self.activity.is_none() && look.at == place.chair;
-        let facing = if is_seated {
-            look.facing
+    fn objects(
+        &self,
+        place: &Place,
+        who: Option<&Character>,
+        clock: Duration,
+        is_dark: bool,
+    ) -> Vec<Object> {
+        let is_in_use = self.occupancy(place, who) == Occupancy::InUse;
+        let facing = who
+            .filter(|who| who.pose.is_seated() && who.at == place.chair.into())
+            .map_or(place.desk_is_to_the, |who| who.facing);
+        let screen = if is_in_use {
+            screen_of(self.shown_situation(), clock)
         } else {
-            Direction::NorthWest
+            Screen::Off
         };
-        let chair = if self.role == Role::Orchestrator {
-            ObjectKind::Armchair { facing }
-        } else {
-            ObjectKind::Chair { facing }
-        };
-        let screen = screen_of(self.shown_situation(), clock);
+        let is_lit = is_dark && is_in_use;
         let lamp = ObjectKind::Lamp {
-            is_on: is_dark,
+            is_on: is_lit,
             wall: place.window.side,
         };
+        let (cabinet, chair, computer, its_desk) = if self.role == Role::Orchestrator {
+            (
+                ObjectKind::Credenza,
+                ObjectKind::Armchair { facing },
+                ObjectKind::Laptop(screen),
+                place.chair.next_to(Direction::SouthEast),
+            )
+        } else {
+            (
+                ObjectKind::Desk,
+                ObjectKind::Chair { facing },
+                ObjectKind::Computer(screen),
+                place.desk,
+            )
+        };
         let furniture = [
-            (Piece::Desk, ObjectKind::Desk, place.desk),
+            (Piece::Desk, cabinet, place.desk),
             (Piece::Chair, chair, place.chair),
-            (Piece::Computer, ObjectKind::Computer(screen), place.desk),
+            (Piece::Computer, computer, its_desk),
             (Piece::Lamp, lamp, place.lamp),
         ];
-        let decorations = decorations_of(self.role, place, is_dark)
+        let decorations = decorations_of(self.role, place, is_lit)
             .into_iter()
             .map(|Object { kind, tile }| (Piece::Decorations, kind, tile));
         let pieces = self.pieces(clock);
@@ -301,12 +377,12 @@ impl Occupant<'_> {
 
 /// What makes each room different: something in its corner, and something on its wall. Two rooms side by side never have
 /// the same.
-fn decorations_of(role: Role, place: &Place, is_dark: bool) -> Vec<Object> {
+fn decorations_of(role: Role, place: &Place, is_lit: bool) -> Vec<Object> {
     let facing = match place.window.side {
         Direction::NorthWest => Direction::SouthEast,
         _ => Direction::SouthWest,
     };
-    let light = ObjectKind::StandingLight { is_on: is_dark };
+    let light = ObjectKind::StandingLight { is_on: is_lit };
     let storage = ObjectKind::Storage { facing };
     let (in_the_corner, number) = match role {
         Role::Orchestrator => return decorations_of_the_orchestrator(place),
@@ -361,7 +437,7 @@ fn one_of<T: Copy, const COUNT: usize>(things: [T; COUNT], number: usize) -> T {
 
 /// Puts everything together. `clock` is the one of the animations. The caller, who knows it, tells when the next
 /// frame is.
-pub(super) fn draw(occupants: &[Occupant], clock: Duration, sky: Sky) -> Scene {
+pub(super) fn draw(all: &[RoomNow], clock: Duration, sky: Sky) -> Scene {
     let mut rooms: Vec<Room> = Vec::new();
     let mut stations = Vec::new();
     let mut windows = Vec::new();
@@ -370,12 +446,15 @@ pub(super) fn draw(occupants: &[Occupant], clock: Duration, sky: Sky) -> Scene {
     // The floor of everybody grows with the one of a new room, and its furniture comes with the last thing of it.
     let (mut built_width, mut built_depth) = (LEAST_WIDTH, LEAST_DEPTH);
     let (mut ready_width, mut ready_depth) = (LEAST_WIDTH, LEAST_DEPTH);
-    for occupant in occupants {
-        let place = place_of(occupant.role);
-        let pieces = occupant.pieces(clock);
+    for room in all {
+        let place = place_of(room.role);
+        let pieces = room.pieces(clock);
         if Piece::Floor.is_among(pieces) {
             let walls = Piece::Walls.is_among(pieces).then_some(place.area);
-            add_to_room(&mut rooms, &place, walls, occupant.is_locked());
+            // Nobody uses a free room, so it says nothing about the door that it shares.
+            let is_a_free_part = room.situation.is_none() && place.room == RoomKind::Review;
+            let is_locked = is_a_free_part || room.is_locked();
+            add_to_room(&mut rooms, &place, walls, is_locked);
             built_width = built_width.max(place.area.right());
             built_depth = built_depth.max(place.area.front());
         }
@@ -386,32 +465,26 @@ pub(super) fn draw(occupants: &[Occupant], clock: Duration, sky: Sky) -> Scene {
             ready_width = ready_width.max(place.area.right());
             ready_depth = ready_depth.max(place.area.front());
         }
+        let who = room.character(&place, clock);
         stations.push(Station {
-            role: occupant.role,
+            role: room.role,
             area: place.area,
-            is_highlighted: occupant.situation == Some(Situation::NeedsYou),
-            is_locked: occupant.is_locked(),
-            is_leaving: occupant.situation.is_none(),
+            is_highlighted: room.situation == Some(Situation::NeedsYou),
+            is_locked: room.is_locked(),
+            occupancy: room.occupancy(&place, who.as_ref()),
         });
-        objects.extend(occupant.objects(&place, clock, sky.is_dark));
-        characters.extend(occupant.character(&place, clock));
+        objects.extend(room.objects(&place, who.as_ref(), clock, sky.is_dark));
+        characters.extend(who);
     }
-    let end_of_the_reviewers = stations
-        .iter()
-        .filter(|station| matches!(station.role, Role::Reviewer(_)))
-        .map(|station| station.area.front())
-        .fold(ROOM_DEPTH, i32::max);
-    let width = stations
-        .iter()
-        .map(|station: &Station| station.area.right())
+    let areas_of_all = || stations.iter().map(|station: &Station| station.area);
+    let width = areas_of_all()
+        .map(GridRect::right)
         .fold(LEAST_WIDTH, i32::max);
-    let depth = end_of_the_reviewers.max(LEAST_DEPTH);
-    let hall = hall(end_of_the_reviewers, built_depth);
+    let depth = areas_of_all()
+        .map(GridRect::front)
+        .fold(LEAST_DEPTH, i32::max);
     let ready_part = floor_of_the_common_area(ready_width, ready_depth);
-    if let Some(hall) = hall {
-        windows.push(window_of_the_hall(hall));
-    }
-    objects.extend(furniture(ready_part, hall, sky.is_dark));
+    objects.extend(furniture(ready_part, sky.is_dark));
     Scene {
         bounds: GridRect {
             x: 0,
@@ -428,7 +501,6 @@ pub(super) fn draw(occupants: &[Occupant], clock: Duration, sky: Sky) -> Scene {
         corridor: corridor(built_width, built_depth),
         common_area: floor_of_the_common_area(built_width, built_depth),
         areas: areas(ready_part),
-        hall,
         rooms,
         stations,
         windows,
@@ -437,18 +509,6 @@ pub(super) fn draw(occupants: &[Occupant], clock: Duration, sky: Sky) -> Scene {
         spoken: Vec::new(),
         sky,
         next_frame: None,
-    }
-}
-
-fn window_of_the_hall(hall: GridRect) -> Window {
-    Window {
-        tiles: GridRect {
-            y: hall.y + 1,
-            width: 1,
-            depth: hall.depth - 1,
-            ..hall
-        },
-        side: Direction::NorthWest,
     }
 }
 

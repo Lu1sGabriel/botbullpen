@@ -83,13 +83,15 @@ fn balloons_with_a_place<'a>(
         .people
         .iter()
         .map(|person| person.plate)
-        .chain([map.add_implementer, map.add_reviewer])
+        .chain(map.free_rooms.iter().map(|room| room.button))
         .chain(drawn.map(|character| area_of_a_drawn_one(character, map, pixel)))
         .collect();
     let tail = SHORTEST_TAIL * line_of(ui.painter());
     let mut balloons = Vec::new();
     for spoken in &scene.spoken {
-        let place = Place::of(spoken, scene, map, pixel, tail);
+        // The words of who is out of sight are not even laid out.
+        let place = Place::of(spoken, scene, map, pixel, tail)
+            .filter(|place| ui.clip_rect().intersects(place.column));
         let balloon = place.and_then(|place| place.balloon(ui, spoken, &taken, tokens));
         if let Some(balloon) = balloon {
             taken.push(balloon.area);
@@ -425,9 +427,18 @@ mod tests {
             self.receive(role, AgentEvent::Text(text.to_owned()));
         }
 
-        fn everybody_says(&mut self, text: &str) {
+        /// From the street to the own desks.
+        fn everybody_comes(&mut self) {
             for role in self.state.roles() {
                 self.receive(role, AgentEvent::Started { model: None });
+            }
+            self.draw();
+            self.after(40_000);
+        }
+
+        fn everybody_says(&mut self, text: &str) {
+            self.everybody_comes();
+            for role in self.state.roles() {
                 self.say(role, text);
             }
             // The first frame is still small.
@@ -629,9 +640,7 @@ mod tests {
                 for space in SPACES {
                     let case = format!("{scale} x {zoom} in {space}");
                     let mut office = SpeakingOffice::at_scale(scale, (1, 1), space, zoom);
-                    for role in office.state.roles() {
-                        office.receive(role, AgentEvent::Started { model: None });
-                    }
+                    office.everybody_comes();
                     for text in &texts {
                         for role in office.state.roles() {
                             office.say(role, text);
@@ -820,8 +829,10 @@ mod tests {
                 (Role::Orchestrator, Role::Implementer(1)),
                 (Role::Implementer(1), Role::Reviewer(1)),
             ] {
-                let mut office = SpeakingOffice::new(2, 2, space, 1.0);
+                let mut office = SpeakingOffice::new(1, 1, space, 1.0);
                 office.receive(from, AgentEvent::Started { model: None });
+                office.draw();
+                office.after(20_000);
                 office.say(from, LONG);
                 office.receive(from, AgentEvent::Finished);
                 office.receive(to, AgentEvent::Started { model: None });

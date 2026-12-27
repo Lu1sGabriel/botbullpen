@@ -204,15 +204,19 @@ pub(super) fn fountain() -> Canvas {
 /// How far the steps before the entrance go out of the building.
 pub(super) const DEPTH_OF_THE_STEPS: i32 = 10;
 
+/// How high they are that far from the building: two steps, the first one as high as the floor.
+pub(super) fn height_of_the_steps(from_the_wall: i32, high: i32) -> i32 {
+    if from_the_wall < DEPTH_OF_THE_STEPS / 2 {
+        high
+    } else {
+        high / 2
+    }
+}
+
 /// Up to the floor of the office.
 pub(super) fn steps(wide: i32, high: i32) -> Canvas {
     let mut canvas = voxels(0..DEPTH_OF_THE_STEPS, 0..wide, 0..high, |a, _, h, face| {
-        let height = if a < DEPTH_OF_THE_STEPS / 2 {
-            high
-        } else {
-            high / 2
-        };
-        (h < height).then(|| match face {
+        (h < height_of_the_steps(a, high)).then(|| match face {
             Face::Top => Material::Pavement.light(),
             Face::Left => Material::Pavement.shade(),
             Face::Right => Material::Pavement.deep(),

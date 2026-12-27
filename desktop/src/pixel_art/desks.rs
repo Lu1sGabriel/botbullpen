@@ -439,7 +439,7 @@ pub(super) fn screen_light_on_desk() -> Canvas {
 }
 
 /// Round clouds that go up from the top of the screen.
-fn smoke(frame: u8) -> Canvas {
+pub(super) fn smoke(frame: u8) -> Canvas {
     let mut smoke = canvas();
     let clouds: [(i32, i32, i32); 4] = if frame == 0 {
         [(-10, -36, 4), (-5, -42, 5), (-11, -49, 4), (-4, -53, 2)]

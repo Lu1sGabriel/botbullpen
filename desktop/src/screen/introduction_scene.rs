@@ -21,7 +21,7 @@ use super::living_office::ShownOffice;
 use super::office_map::floor_of;
 use super::pixel_frame::{FRAME_WIDTH, FrameColors, pixel_frame};
 use super::theme::Tokens;
-use crate::office_life::{GridPoint, HORIZON, OfficeFacts, Scene, Situation, ViewOfTheStreet};
+use crate::office_life::{GridPoint, HORIZON, OfficeFacts, Scene, SeenPart, Situation};
 use crate::office_state::{Introduction, IntroductionStep, OutcomeKind, SetupRow, SignInProgress};
 use crate::office_style::OfficeStyle;
 use crate::pixel_art::{
@@ -30,7 +30,7 @@ use crate::pixel_art::{
 };
 
 /// What is seen of the art around the orchestrator, from the middle of the desk: left, top, right and bottom.
-const AROUND_THE_ORCHESTRATOR: [i32; 4] = [-46, -58, 46, 26];
+const AROUND_THE_ORCHESTRATOR: [i32; 4] = [-34, -58, 58, 26];
 
 /// In pixels of the art.
 const LEAST_HEIGHT_OF_THE_SKY: i32 = 100;
@@ -43,12 +43,14 @@ pub(super) fn facts_of(introduction: &Introduction, office: &OfficeFacts) -> Off
         && introduction.rows().iter().all(SetupRow::is_ready);
     OfficeFacts {
         orchestrator,
-        // The team of who begins.
-        implementers: vec![Situation::Waiting],
-        reviewers: vec![Situation::Waiting],
+        // The team of who begins. Who waits before a run is not in the office yet, and here everybody is to be seen.
+        implementers: vec![Situation::Finished],
+        reviewers: vec![Situation::Finished],
         is_running: false,
         outcome: is_all_done.then_some(OutcomeKind::Approved),
-        rejected_by: None,
+        rejected_by: Vec::new(),
+        // With nothing more to wait for, the team would go home.
+        may_be_corrected: true,
         has_less_movement: office.has_less_movement,
         has_balloons: office.has_balloons,
     }
@@ -185,9 +187,9 @@ impl View {
         (height.unsigned_abs(), horizon - height)
     }
 
-    fn of_the_street(self) -> ViewOfTheStreet {
+    fn seen_part(self) -> SeenPart {
         let (left, top) = (-self.origin.0, -self.origin.1);
-        ViewOfTheStreet {
+        SeenPart {
             left,
             top,
             right: left + self.width.cast_signed(),
@@ -280,10 +282,10 @@ impl PaintedScene {
         for placed in &mut pictures {
             placed.at.1 += top;
         }
-        let street = self
-            .street
-            .pictures(shown.street, sky, view.of_the_street());
-        let office = self.office.follow(shown.scene, shown.style);
+        let seen = view.seen_part();
+        let people = &shown.scene.characters;
+        let street = self.street.pictures(shown.street, sky, people, seen);
+        let office = self.office.follow(shown.scene, shown.style, seen);
         let outside_and_inside = street
             .behind_the_office
             .iter()
@@ -364,7 +366,7 @@ fn mixed(below: Color32, [red, green, blue, alpha]: [u8; 4], placed: &PlacedPict
 
 #[cfg(test)]
 mod tests {
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
 
     use jiff::Timestamp;
     use jiff::civil::time;
@@ -390,6 +392,29 @@ mod tests {
         }
     }
 
+    /// The picture shows a whole team, for as long as the introduction is open.
+    #[test]
+    fn everybody_is_in_the_invented_office_and_stays_there() {
+        let mut office = OfficeState::new(UserSettings::default());
+        let start = Instant::now();
+        office.begin_introduction(start);
+        let mut life = OfficeLife::default();
+        for second in 0..600 {
+            let of_the_user = OfficeFacts::of(&office, Timestamp::now());
+            let facts = facts_of(office.introduction().unwrap(), &of_the_user);
+            let moment = Moment {
+                now: start + Duration::from_secs(second),
+                time_of_day: time(12, 0, 0, 0),
+                is_minimized: false,
+            };
+            let scene = life.update(facts, &moment);
+            assert_eq!(scene.characters.len(), 3, "after {second} s");
+            let boss = &scene.characters[0];
+            assert_eq!(boss.role, Role::Orchestrator);
+            assert!(!boss.pose.is_walking(), "the picture is about them");
+        }
+    }
+
     /// The ground and the sky meet, and between them they leave nothing empty, by day and by night.
     #[test]
     fn the_office_stands_on_the_street_and_not_in_the_sky() {
@@ -401,7 +426,8 @@ mod tests {
                 reviewers: vec![Situation::Waiting],
                 is_running: false,
                 outcome: None,
-                rejected_by: None,
+                rejected_by: Vec::new(),
+                may_be_corrected: false,
                 has_less_movement: false,
                 has_balloons: true,
             };

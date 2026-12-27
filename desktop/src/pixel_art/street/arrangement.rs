@@ -4,6 +4,7 @@
 use super::animals::COATS;
 use super::furniture::{
     DEPTH_OF_THE_STEPS, HEIGHT_OF_A_STREET_LAMP, RADIUS_OF_THE_FOUNTAIN, REACH_OF_A_LAMP,
+    height_of_the_steps,
 };
 use super::ground::{COURT, COURT_SIZE, FOUNTAIN, PARKING, PARKING_PLACE, is_path_of_the_park};
 use super::houses::{HIGHEST_ROOF, House};
@@ -12,9 +13,10 @@ use super::vehicles::{Body, Car, SIZE_OF_A_CAR, ground_of};
 use super::voxels::scatter;
 use super::{HIGHEST_PLACE, HORIZON, Kind};
 use crate::office_life::{
-    Block, BuildingOutline, Direction, ROAD, SIDEWALK, StreetArea, StreetPlan, Tenant,
-    ViewOfTheStreet,
+    Block, BuildingOutline, Direction, GridPoint, ROAD, SIDEWALK, SeenPart, StreetArea, StreetPlan,
+    Tenant, steps_of,
 };
+use crate::pixel_art::composition::place_on_the_screen;
 use crate::pixel_art::palette::Material;
 use crate::pixel_art::shell::FOUNDATION_HEIGHT;
 
@@ -77,32 +79,35 @@ pub(super) fn on_the_sidewalk((a, b): (i32, i32)) -> (i32, i32) {
     (a - b, (a + b).div_euclid(2) + FOUNDATION_HEIGHT)
 }
 
+/// Where somebody of the office is on the screen: on its floor, on the steps before the door or on the ground outside.
+#[must_use]
+pub fn place_of_somebody(at: GridPoint, building: BuildingOutline) -> (i32, i32) {
+    let (x, y) = place_on_the_screen(at);
+    let (a, b) = steps_of(at);
+    let is_before_the_door = b >= 0;
+    let below_the_floor = if !building.is_outside(at) {
+        0
+    } else if is_before_the_door && a < building.right + DEPTH_OF_THE_STEPS {
+        FOUNDATION_HEIGHT - height_of_the_steps(a - building.right, FOUNDATION_HEIGHT)
+    } else {
+        FOUNDATION_HEIGHT
+    };
+    (x, y + below_the_floor)
+}
+
 /// How far a thing or its shadow goes on the screen from its place, for the widest house.
 const REACH: i32 = 130;
 
-pub(super) fn is_near((x, y): (i32, i32), view: ViewOfTheStreet) -> bool {
+pub(super) fn is_near((x, y): (i32, i32), view: SeenPart) -> bool {
     (view.left - REACH..view.right + REACH).contains(&x)
         && (view.top - REACH..view.bottom + REACH).contains(&y)
-}
-
-/// Everything of the street, from what is behind to what is in front.
-pub(super) fn all_in_order(plan: &StreetPlan, building: BuildingOutline) -> Vec<Thing> {
-    /// Farther than anything of the street is.
-    const FAR: i32 = 10_000;
-    let everywhere = ViewOfTheStreet {
-        left: -FAR,
-        top: -FAR,
-        right: FAR,
-        bottom: FAR,
-    };
-    in_order(&things_in(plan, building, everywhere))
 }
 
 /// Everything that may be seen in that part of the screen, or have its shadow there.
 pub(super) fn things_in(
     plan: &StreetPlan,
     building: BuildingOutline,
-    view: ViewOfTheStreet,
+    view: SeenPart,
 ) -> Vec<Thing> {
     let mut things: Vec<Thing> = houses(plan).collect();
     things.extend(before_the_office(plan, building));
@@ -199,11 +204,13 @@ fn along_the_far_sidewalks(plan: &StreetPlan) -> Vec<Thing> {
     const FROM_THE_KERB: i32 = 6;
     const FROM_THE_CORNER: i32 = 52;
     const BETWEEN: i32 = 104;
+    const AFTER_THE_CORNER: i32 = 10;
     let (beyond_a, beyond_b) = (plan.road_along_a + ROAD, plan.road_along_b + ROAD);
     let mut things = Vec::new();
+    let up_to_the_mist = (plan.road_along_a + plan.road_along_b) / BETWEEN;
     let is_low_enough =
         |at: (i32, i32)| on_the_sidewalk(at).1 - HEIGHT_OF_A_STREET_LAMP >= HIGHEST_PLACE;
-    for number in 0..12 {
+    for number in 0..up_to_the_mist + AFTER_THE_CORNER {
         let along = FROM_THE_CORNER + number * BETWEEN;
         let places = [
             (plan.road_along_b - along, Direction::NorthEast),
@@ -351,14 +358,19 @@ fn at_the_court(plan: &StreetPlan) -> Vec<Thing> {
     things
 }
 
-/// One for each square of a large grid, moved a little, where there is nothing else. The grid starts at the corner of the
+/// One for each square of a grid without an end, moved a little, where there is nothing else. The grid starts at the corner of the
 /// office, so that the trees go with the street.
-fn trees(plan: &StreetPlan, view: ViewOfTheStreet, others: &[Thing]) -> Vec<Thing> {
+fn trees(plan: &StreetPlan, view: SeenPart, others: &[Thing]) -> Vec<Thing> {
     const STEP: i32 = 46;
-    const COUNT: i32 = 30;
-    let office = plan.office();
+    let (office, passage) = (plan.office(), plan.passage());
+    // Only the squares that may be seen, or the ones of a very large office would take longer than a frame.
+    let (left, right) = (view.left - REACH, view.right + REACH);
+    let (top, bottom) = (view.top - REACH, view.bottom + REACH);
+    let squares = |first: i32, last: i32| first.div_euclid(STEP) - 1..=last.div_euclid(STEP);
+    let along_a = squares(top + left / 2 - office.a.1, bottom + right / 2 - office.a.1);
+    let along_b = squares(top - right / 2 - office.b.1, bottom - left / 2 - office.b.1);
     let mut trees = Vec::new();
-    for (i, j) in (-COUNT..COUNT).flat_map(|i| (-COUNT..COUNT).map(move |j| (i, j))) {
+    for (i, j) in along_a.flat_map(|i| along_b.clone().map(move |j| (i, j))) {
         let turn = scatter(i * 3 + 1, j * 5 + 2);
         let at = (
             office.a.1 + i * STEP + turn % 19,
@@ -372,7 +384,8 @@ fn trees(plan: &StreetPlan, view: ViewOfTheStreet, others: &[Thing]) -> Vec<Thin
             continue;
         };
         let room = StreetArea::around(at, 13, 13);
-        if others.iter().any(|other| other.ground.touches(&room)) {
+        let is_taken = |other: &Thing| other.ground.touches(&room);
+        if passage.touches(&room) || others.iter().any(is_taken) {
             continue;
         }
         let wanted = kinds[usize::try_from(turn / 7).unwrap_or(0) % kinds.len()];
@@ -464,7 +477,7 @@ pub(super) fn coat_of(number: usize) -> Material {
 }
 
 /// From what is behind to what is in front. The ones of which nothing says who is first go by their distance.
-fn in_order(things: &[Thing]) -> Vec<Thing> {
+pub(super) fn in_order(things: &[Thing]) -> Vec<Thing> {
     let count = things.len();
     let mut waits: Vec<usize> = things
         .iter()

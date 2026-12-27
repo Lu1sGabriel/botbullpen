@@ -17,6 +17,8 @@
 //! - `--less-movement`: as the user can choose in the settings;
 //! - `--stop-in-another-program`: the same, for when the user is in another program;
 //! - `--run`: starts a run by itself, with agents that work for minutes;
+//! - `--pace 10`: with `--run`, how many seconds the agents wait before each message;
+//! - `--everybody works` or `--everybody walks`: all the team at the same time, which no run does. No agent runs;
 //! - `--busy`: with `--run`, they tell something every second and a half instead;
 //! - `--with-panel`: with `--run`, opens the panel of the first agent;
 //! - `--with-result`: opens the panel of an invented result with the largest diff, and stays at rest;
@@ -53,10 +55,11 @@ use bevy::app::AppExit;
 use bevy::diagnostic::FrameCount;
 use bevy::prelude::*;
 use bevy::window::{PrimaryWindow, RequestRedraw};
-use botbullpen::orchestration::Role;
+use botbullpen::agents::AgentEvent;
+use botbullpen::orchestration::{Role, RunEvent};
 use botbullpen_desktop::agent_factory::AgentFactory;
 use botbullpen_desktop::failure_log::hide_text_of_panics;
-use botbullpen_desktop::office_state::Phase;
+use botbullpen_desktop::office_state::{BridgeEvent, Phase};
 use botbullpen_desktop::office_style::OfficeStyle;
 use botbullpen_desktop::screen::{AgentSource, Office, ScreenPlugin, TimeOfDay, UserAction};
 use botbullpen_desktop::user_settings::{LoadedSettings, ThemeChoice, UserSettings};
@@ -83,6 +86,17 @@ const BUSY_FOR_A_MINUTE: Pace = Pace {
     rounds_of_reading: 8,
 };
 
+/// What the whole team does at the same time.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Everybody {
+    Works,
+    Walks,
+}
+
+/// Long enough for a sheet to get to the next desk.
+const BEFORE_THE_NEXT_WALK: Duration = Duration::from_secs(4);
+const BEFORE_THE_NEXT_FILE: Duration = Duration::from_secs(3);
+
 /// How long the agents have to leave the project after the window closed.
 const LONGEST_END: Duration = Duration::from_secs(20);
 
@@ -106,6 +120,8 @@ struct Options {
     stops_in_another_program: bool,
     is_full_screen: bool,
     is_run: bool,
+    pace: Option<Duration>,
+    everybody: Option<Everybody>,
     is_busy: bool,
     has_panel: bool,
     has_result: bool,
@@ -141,6 +157,18 @@ impl Options {
                 "--stop-in-another-program" => options.stops_in_another_program = true,
                 "--full-screen" => options.is_full_screen = true,
                 "--run" => options.is_run = true,
+                "--pace" => {
+                    let seconds = arguments.next().and_then(|seconds| seconds.parse().ok());
+                    let seconds = seconds.ok_or("--pace precisa de segundos")?;
+                    options.pace = Some(Duration::from_secs(seconds));
+                }
+                "--everybody" => {
+                    options.everybody = Some(match arguments.next().as_deref() {
+                        Some("works") => Everybody::Works,
+                        Some("walks") => Everybody::Walks,
+                        _ => return Err("--everybody precisa de works ou walks".to_owned()),
+                    });
+                }
                 "--busy" => options.is_busy = true,
                 "--with-panel" => options.has_panel = true,
                 "--with-result" => options.has_result = true,
@@ -243,13 +271,16 @@ fn main() -> Result<(), Box<dyn Error>> {
     // It may have a lot to delete, and the window does not wait. What is left when this one closes waits for the next.
     thread::spawn(|| delete_abandoned_folders(&env::temp_dir()));
     let project = DemoProject::create()?;
-    let pace = if options.is_busy {
+    let mut pace = if options.is_busy {
         BUSY_FOR_A_MINUTE
     } else if options.is_run {
         AT_WORK_FOR_MINUTES
     } else {
         Pace::default()
     };
+    if let Some(before_each_message) = options.pace {
+        pace.before_each_message = before_each_message;
+    }
     let mut agents = project.agents(pace);
     if options.screenshots.is_some() {
         agents = demo_screenshots::slow_to_stop(agents);
@@ -328,6 +359,10 @@ fn open_window(options: &Options, project: &DemoProject, agents: AgentFactory) -
     if options.is_run {
         app.add_systems(Update, start_a_run);
     }
+    if let Some(everybody) = options.everybody {
+        app.add_systems(PostStartup, start_without_agents);
+        app.add_systems(Update, keep_everybody_busy(everybody));
+    }
     if options.has_panel {
         app.add_systems(Update, open_a_panel);
     }
@@ -398,6 +433,65 @@ fn start_a_run(
     }
     *steps += 1;
     redraw.write(RequestRedraw);
+}
+
+/// Only the window knows of this run: no agent gets an order.
+fn start_without_agents(mut office: ResMut<Office>) {
+    let office = &mut office.0;
+    office.accept_notice();
+    if let Some(request) = office.request_mut() {
+        request.push_str(demo_screenshots::REQUEST);
+    }
+    if let Err(refusal) = office.start() {
+        eprintln!("A execução inventada não começou: {refusal:?}");
+    }
+}
+
+/// Everybody starts together, and then reads one file after the other. Or every other implementer takes the work to the next
+/// one, who works, and then it is the turn of those: half of them goes while the other half comes back.
+fn keep_everybody_busy(
+    everybody: Everybody,
+) -> impl FnMut(ResMut<Office>, Res<Time<Real>>, MessageWriter<RequestRedraw>) {
+    let pause = match everybody {
+        Everybody::Works => BEFORE_THE_NEXT_FILE,
+        Everybody::Walks => BEFORE_THE_NEXT_WALK,
+    };
+    let mut last = None;
+    let mut times = 0_usize;
+    move |mut office, time, mut redraw| {
+        let now = time.elapsed();
+        if last.is_some_and(|last| now.saturating_sub(last) < pause) {
+            return;
+        }
+        last = Some(now);
+        let events = |role| match everybody {
+            Everybody::Works if times > 0 => vec![AgentEvent::ToolUse {
+                name: "Read".to_owned(),
+                summary: format!("pagina{times}.html"),
+            }],
+            Everybody::Walks if times > 0 && is_the_turn_of(role, times) => vec![
+                AgentEvent::Text("Pronto, pode conferir.".to_owned()),
+                AgentEvent::Finished,
+            ],
+            _ => vec![AgentEvent::Started { model: None }],
+        };
+        let team = &office.0.settings().team;
+        let implementers = (1..=team.implementers.len()).map(Role::Implementer);
+        let reviewers = (1..=team.reviewers.len()).map(Role::Reviewer);
+        let roles: Vec<Role> = implementers.chain(reviewers).collect();
+        for role in roles {
+            for event in events(role) {
+                let event = RunEvent::Agent { role, event };
+                office.0.receive(BridgeEvent::Run(event));
+            }
+        }
+        times += 1;
+        redraw.write(RequestRedraw);
+    }
+}
+
+fn is_the_turn_of(role: Role, times: usize) -> bool {
+    matches!(role, Role::Implementer(number) if number % 2 == times % 2)
 }
 
 fn open_a_panel(

@@ -31,10 +31,13 @@ placas e todos os textos.
   (`click_on_person`, `click_on_nobody`). Não sabe como o escritório é desenhado.
 - `office_map.rs`: só contas, testadas para todo tamanho de equipe: a ampliação (`PixelSize`), o lugar de cada placa, de
   cada pessoa e dos botões `+`.
-- `office_view.rs`: a parte do egui: a rolagem, as placas, os cliques, e trazer para a vista quem precisa do usuário.
+- `office_view/`: a parte do egui: `mod.rs` junta tudo e recebe os cliques, `name_plates.rs` são as placas, e `scrolling.rs` é
+  qual parte se vê: a rolagem, e trazer para a vista quem precisa do usuário.
 - `speech_balloons.rs`: os balões com palavras. Só pinta: quem fala e até quando é do `office_life`.
 - `pixel_scene.rs`: a parte do Bevy: põe a lista de `pixel_art` em quadrados (`Mesh2d`), no lugar que `office_view` disse
-  (`OfficeView`). Pinta cada imagem na primeira vez e guarda. Outro estilo solta todas as do anterior.
+  (`OfficeView`). Pinta cada imagem na primeira vez e guarda. Solta as do estilo anterior, as do
+  céu de outra hora e as de quem saiu da vista. A luz fica na cor do quadrado, e não no material: assim uma sala escura usa
+  o mesmo material das outras.
 - `pixel_frame.rs`: a cara de jogo do que é do egui: a moldura (`pixel_frame`), a borda das barras, o canto cortado de um
   campo e o botão que afunda (`PixelButton`).
 - `side_panel.rs`: o lugar do painel, ao lado do escritório ou no lugar dele (ampliado), com "Ampliar" e "Fechar". Cada
@@ -150,7 +153,9 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - Com o limite esgotado, só o modelo sai da placa: o agente fica ao lado do "Trocar", e a renovação entra acima deles.
   Nada disso é cortado nem fica a menos de 3 pontos da moldura: `texts::renewal_lines` só tem linhas que cabem na placa
   mais estreita (uma data longe tem o ano e fica sem a hora), e um teste mede as letras de verdade.
-- A coluna inteira (placa e mesa) é o clique e o foco de uma pessoa. Quem anda também recebe clique onde é visto, sem foco.
+- A coluna inteira (placa e mesa) é o clique e o foco de uma pessoa, também quando ela não está no escritório. Quem anda ou
+  faz uma pausa também recebe clique onde é visto, sem foco.
+- O botão "+ Mais um" fica sobre a sala livre de cada lado, no lugar da placa (`OfficeMap::free_rooms`).
 - Quem passa a precisar do usuário, ou então quem está aberto no painel, é trazido para a vista uma vez, e de novo se a
   largura mudar. A altura não conta: um aviso que aparece não pode puxar a vista. Quem acabou de entrar na
   equipe também, para o usuário ver a sala ser montada. Depois disso a vista é do usuário.
@@ -328,6 +333,7 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - "Conferir de novo" não se desliga durante a conferência, senão perderia o foco do teclado. O clique repetido não faz nada.
 - Nenhum texto daqui manda abrir um terminal. O comando do login só aparece depois que a janela não abriu duas vezes.
 - O escritório das figuras é outro `OfficeLife`, com fatos inventados (`facts_of`). O do usuário continua contando só a verdade.
+  A equipe já está nele e não vai embora: no do usuário ela só chega para trabalhar.
   Ninguém nele tem balão com palavras, porque nenhum agente contou nada ali; os desenhados seguem a opção "Balões".
   Ele fica na rua, no estilo escolhido. Ali ninguém passa: cada carro faria a figura toda ser refeita em cada quadro.
 - O Bevy desenha atrás do egui, e a figura fica dentro de um painel. Por isso ela é montada na memória e vira uma textura do

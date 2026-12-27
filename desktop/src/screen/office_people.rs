@@ -16,6 +16,7 @@ use super::agent_text::drawable;
 use super::escape_key::take_the_focus_after;
 use super::seen_panel::{began_with_a_menu, is_right_after_another_click, was_seen_by_the_click};
 use crate::clean_text::CleanText;
+use crate::office_life::{Occupancy, Scene};
 use crate::office_state::{DeskStatus, OfficeState, Panel};
 use crate::texts;
 
@@ -34,6 +35,8 @@ pub(super) struct Person {
     pub(super) renewal_lines: Option<Vec<String>>,
     /// The panel shows this person.
     pub(super) is_open: bool,
+    /// They wait for the work, and the room is still empty.
+    is_not_here_yet: bool,
     /// The current permission request is of this person, and the panel is closed or shows something else.
     has_a_request_out_of_sight: bool,
 }
@@ -76,7 +79,18 @@ impl Person {
                 && office
                     .current_request()
                     .is_some_and(|request| request.role == role),
+            is_not_here_yet: false,
         }
+    }
+
+    /// The same one, with what only the scene tells.
+    pub(super) fn seen_in(mut self, scene: &Scene) -> Self {
+        let has_an_empty_room = scene
+            .stations
+            .iter()
+            .any(|station| station.role == self.role && station.occupancy == Occupancy::Empty);
+        self.is_not_here_yet = self.status == DeskStatus::Waiting && has_an_empty_room;
+        self
     }
 
     /// The one that the user chose.
@@ -103,15 +117,18 @@ impl Person {
         })
     }
 
+    pub(super) fn tooltip(&self, ui: &mut Ui) {
+        ui.label(drawable(ui.ctx(), &self.whole()));
+    }
+
     /// Everything in one text, for the tooltip and for a screen reader.
     fn whole(&self) -> String {
-        let mut whole = format!(
-            "{}, {}\n{}, {}",
-            self.name,
-            texts::desk_status(&self.status),
-            self.agent,
-            self.model()
-        );
+        let status = if self.is_not_here_yet {
+            texts::NOT_HERE_YET
+        } else {
+            texts::desk_status(&self.status)
+        };
+        let mut whole = format!("{}, {status}\n{}, {}", self.name, self.agent, self.model());
         if let Some(renewal) = &self.renewal {
             whole = format!("{whole}\n{}: {renewal}", texts::RENEWAL);
         }
@@ -131,9 +148,7 @@ pub(super) fn person_area(
     let response = ui
         .interact(area, person.id(), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand)
-        .on_hover_ui_at_pointer(|ui| {
-            ui.label(drawable(ui.ctx(), &person.whole()));
-        });
+        .on_hover_ui_at_pointer(|ui| person.tooltip(ui));
     response.widget_info(|| {
         WidgetInfo::selected(WidgetType::Button, true, person.is_open, person.whole())
     });

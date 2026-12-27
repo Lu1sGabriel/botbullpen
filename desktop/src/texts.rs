@@ -132,6 +132,8 @@ pub const WITH_DEFAULT_MODEL: &str = "(padrão)";
 pub const ADD_IMPLEMENTER: &str = "Mais um implementador";
 pub const ADD_REVIEWER: &str = "Mais um revisor";
 pub const CHANGE: &str = "Trocar";
+/// Of somebody who waits for the work out of the office, with the room still dark.
+pub const NOT_HERE_YET: &str = "Ainda não chegou";
 pub const RENEWAL: &str = "Renovação";
 
 pub const MESSAGES: &str = "Mensagens";

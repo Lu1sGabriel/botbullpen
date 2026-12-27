@@ -90,12 +90,14 @@ pub(super) struct ShownOffice<'a> {
 struct OfficeOfTheIntroduction {
     life: OfficeLife,
     scene: Scene,
+    street_life: StreetLife,
     street: StreetScene,
 }
 
 impl OfficeOfTheIntroduction {
     fn follow(before: Option<Self>, facts: OfficeFacts, moment: &Moment) -> Self {
-        let mut life = before.map_or_default(|before| before.life);
+        let (mut life, mut street_life) =
+            before.map_or_default(|before| (before.life, before.street_life));
         let scene = life.update(facts, moment);
         // Its picture is put together by the CPU, so nobody passes: a car would have the whole of it made again in each frame.
         let still = StreetMoment {
@@ -103,10 +105,11 @@ impl OfficeOfTheIntroduction {
             is_still: true,
             view: None,
         };
-        let street = StreetLife::default().update(building_outline(&scene), &still);
+        let street = street_life.update(building_outline(&scene), &still);
         Self {
             life,
             scene,
+            street_life,
             street,
         }
     }
@@ -192,6 +195,13 @@ fn is_in_another_program(entity: Entity, window: &Window, office: &OfficeState) 
     !(window.focused && has_focus(entity)) && *office.project_choice() != ProjectChoice::InTheDialog
 }
 
+/// As with less movement, everybody stays at the own desk: a run that goes on draws frames too, and somebody who stopped in
+/// the middle of a walk would jump at each one.
+fn for_the_eyes_of_the_user(mut facts: OfficeFacts, animation: Animation) -> OfficeFacts {
+    facts.has_less_movement |= animation.is_still();
+    facts
+}
+
 /// Also while it is minimized: when the window comes back, everybody is already where they belong.
 fn live(
     office: Res<Office>,
@@ -220,11 +230,8 @@ fn live(
         is_minimized: is_out_of_sight,
     };
     living.life.listen(&office.0);
-    let mut facts = OfficeFacts::of(&office.0, Timestamp::now());
-    // As with less movement, everybody stays at the own desk: a run that goes on draws frames too, and somebody who
-    // stopped in the middle of a walk would jump at each one. From here on nothing reads the setting: everything that
-    // moves follows this.
-    facts.has_less_movement |= animation.is_still();
+    // From here on nothing reads the setting: everything that moves follows these facts.
+    let facts = for_the_eyes_of_the_user(OfficeFacts::of(&office.0, Timestamp::now()), animation);
     living.has_less_movement = facts.has_less_movement;
     let is_street_still = facts.has_less_movement || is_out_of_sight;
     let facts_of_the_introduction = office
@@ -238,7 +245,7 @@ fn live(
         &StreetMoment {
             now,
             is_still: is_street_still,
-            view: view.of_the_street(),
+            view: view.seen_part(),
         },
     );
     living.introduction = facts_of_the_introduction.map(|facts| {
@@ -289,4 +296,87 @@ fn set_the_alarm(
         toasts.next_moment(drawn_after),
     ];
     alarm.set(moments.into_iter().flatten().min());
+}
+
+#[cfg(test)]
+mod tests {
+    use botbullpen::orchestration::Role;
+    use jiff::civil::time;
+
+    use super::*;
+    use crate::office_life::Situation;
+
+    /// The run ended, and nobody waits for anything.
+    fn end_of_a_run() -> OfficeFacts {
+        OfficeFacts {
+            orchestrator: Situation::Finished,
+            implementers: vec![Situation::Finished],
+            reviewers: vec![Situation::Finished],
+            is_running: false,
+            outcome: None,
+            rejected_by: Vec::new(),
+            may_be_corrected: false,
+            has_less_movement: false,
+            has_balloons: false,
+        }
+    }
+
+    /// The scene of that second, as [`live`] asks for it.
+    fn at(life: &mut OfficeLife, start: Instant, second: u64, animation: Animation) -> Scene {
+        let moment = Moment {
+            now: start + Duration::from_secs(second),
+            time_of_day: time(12, 0, 0, 0),
+            is_minimized: animation.is_out_of_sight(),
+        };
+        life.update(for_the_eyes_of_the_user(end_of_a_run(), animation), &moment)
+    }
+
+    fn who_walks(scene: &Scene) -> Vec<Role> {
+        let people = scene.characters.iter();
+        people
+            .filter(|person| person.pose.is_walking())
+            .map(|person| person.role)
+            .collect()
+    }
+
+    /// Or the user would come back to an empty office, without knowing who worked.
+    #[test]
+    fn nobody_leaves_while_the_user_cannot_say_goodbye() {
+        const AWAY: u64 = 120;
+        for animation in [
+            Animation::WaitsForTheFullScreen,
+            Animation::WaitsForTheWindow,
+        ] {
+            let mut life = OfficeLife::default();
+            let start = Instant::now();
+            for second in 0..=AWAY {
+                let scene = at(&mut life, start, second, animation);
+                assert_eq!(scene.characters.len(), 3, "{animation:?} at {second}");
+                assert_eq!(who_walks(&scene), [], "{animation:?} at {second}");
+            }
+            let back = at(&mut life, start, AWAY + 1, Animation::Moves);
+            assert_eq!(back.characters.len(), 3, "{animation:?}");
+            assert_eq!(who_walks(&back), [], "{animation:?}");
+
+            let somebody_leaves = (AWAY + 2..AWAY + 40).any(|second| {
+                let scene = at(&mut life, start, second, Animation::Moves);
+                !who_walks(&scene).is_empty()
+            });
+            assert!(somebody_leaves, "{animation:?}");
+        }
+    }
+
+    /// This office is still on the screen: nobody walks, and nobody waits for a goodbye either.
+    #[test]
+    fn who_stands_still_in_sight_leaves_as_with_less_movement() {
+        let mut life = OfficeLife::default();
+        let start = Instant::now();
+        let mut left = 3;
+        for second in 0..=60 {
+            let scene = at(&mut life, start, second, Animation::StandsStill);
+            assert_eq!(who_walks(&scene), [], "at {second}");
+            left = scene.characters.len();
+        }
+        assert_eq!(left, 1, "only the orchestrator");
+    }
 }
