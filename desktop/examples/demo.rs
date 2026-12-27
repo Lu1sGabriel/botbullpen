@@ -14,6 +14,7 @@
 //! - `--hour 21:30`: the hour in the office, instead of the one of the computer;
 //! - `--day-in 60`: a whole day passes in that many seconds, from that hour;
 //! - `--less-movement`: as the user can choose in the settings;
+//! - `--stop-in-another-program`: the same, for when the user is in another program;
 //! - `--run`: starts a run by itself, with agents that work for minutes;
 //! - `--with-panel`: with `--run`, opens the panel of the first agent;
 //! - `--with-result`: opens the panel of an invented result with the largest diff, and stays at rest;
@@ -88,6 +89,7 @@ struct Options {
     /// In how many seconds a day passes.
     day_in: Option<f64>,
     has_less_movement: bool,
+    stops_in_another_program: bool,
     is_full_screen: bool,
     is_run: bool,
     has_panel: bool,
@@ -119,6 +121,7 @@ impl Options {
                         style.ok_or("--style precisa de startup, corporate ou gamer")?;
                 }
                 "--less-movement" => options.has_less_movement = true,
+                "--stop-in-another-program" => options.stops_in_another_program = true,
                 "--full-screen" => options.is_full_screen = true,
                 "--run" => options.is_run = true,
                 "--with-panel" => options.has_panel = true,
@@ -231,6 +234,7 @@ fn settings(project: &DemoProject, options: &Options) -> UserSettings {
     let mut settings = project.settings();
     settings.theme = options.theme;
     settings.reduce_motion = options.has_less_movement;
+    settings.stop_animations_in_another_program = options.stops_in_another_program;
     settings.full_screen = options.is_full_screen;
     settings.office_style = options.style;
     if let Some((implementers, reviewers)) = options.team {
