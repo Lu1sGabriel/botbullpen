@@ -11,8 +11,8 @@ use bevy_egui::egui::{
     ScrollArea, Stroke, Ui, UiBuilder, vec2,
 };
 use botbullpen::agent_installation::{
-    Account, CAN_INSTALL, InstallFailure, OfficialAddress, SetupProgram, oldest_version_of_claude,
-    recipe_of, sign_in_command_of,
+    Account, CAN_INSTALL, FoundIn, InstallFailure, OfficialAddress, SetupProgram,
+    oldest_version_of_claude, recipe_of, sign_in_command_of,
 };
 
 use super::UserAction;
@@ -332,10 +332,7 @@ impl Screen<'_> {
             SetupState::NoAnswerYet => paragraph(ui, words::NO_ANSWER_YET_EXPLAINED),
             SetupState::WrongPath => {
                 paragraph(ui, texts::CORRECT_THE_PATH);
-                let open = PixelButton::new(texts::OPEN_THE_SETTINGS, self.tokens).small();
-                if add_button(ui, open).clicked() {
-                    self.actions.push(UserAction::OpenSettings);
-                }
+                self.open_the_settings(ui);
             }
             SetupState::CouldNotLook => paragraph(ui, words::COULD_NOT_LOOK),
             SetupState::NotChecked | SetupState::Checking | SetupState::Installed { .. } => {
@@ -345,14 +342,31 @@ impl Screen<'_> {
         }
     }
 
+    fn open_the_settings(&mut self, ui: &mut Ui) {
+        let open = PixelButton::new(texts::OPEN_THE_SETTINGS, self.tokens).small();
+        if add_button(ui, open).clicked() {
+            self.actions.push(UserAction::OpenSettings);
+        }
+    }
+
+    fn open_the_folder(&mut self, ui: &mut Ui, program: SetupProgram) {
+        let name = format!(
+            "{}: {}",
+            words::OPEN_THE_FOLDER,
+            words::program_name(program)
+        );
+        let open = PixelButton::new(words::OPEN_THE_FOLDER, self.tokens)
+            .small()
+            .name(&name);
+        if add_button(ui, open).clicked() {
+            self.actions.push(UserAction::OpenProgramFolder(program));
+        }
+    }
+
     /// The file that is there and does not work, and the way out of it. Only the button that names the file removes it,
     /// and only when an installation of this window left it.
     fn about_the_broken_file(&mut self, ui: &mut Ui, row: &SetupRow) {
-        let SetupState::DoesNotAnswer {
-            file,
-            is_of_its_script,
-        } = &row.state
-        else {
+        let SetupState::DoesNotAnswer { file, found_in } = &row.state else {
             return;
         };
         let path = &file.path;
@@ -370,28 +384,27 @@ impl Screen<'_> {
             self.button_of_an_installation(ui, &text, row, action);
             return;
         }
+        let way_out = match found_in {
+            FoundIn::TheSettings => {
+                paragraph(ui, texts::CORRECT_THE_PATH);
+                ui.horizontal(|ui| {
+                    self.open_the_settings(ui);
+                    self.open_the_folder(ui, row.program);
+                });
+                return;
+            }
+            FoundIn::TheFolderOfItsScript => words::REMOVE_BY_HAND,
+            FoundIn::AnotherFolder => words::INSTALL_OVER_BY_THE_PAGE,
+        };
         let is_installing = self.introduction.step() == IntroductionStep::Installation;
         let next = if is_installing {
             texts::TRY_AGAIN
         } else {
             texts::CHECK_AGAIN
         };
-        let way_out = if *is_of_its_script {
-            words::REMOVE_BY_HAND
-        } else {
-            words::INSTALL_OVER_BY_THE_PAGE
-        };
         paragraph(ui, &words::and_then_click(way_out, next));
         ui.horizontal(|ui| {
-            let program = words::program_name(row.program);
-            let name = format!("{}: {program}", words::OPEN_THE_FOLDER);
-            let open = PixelButton::new(words::OPEN_THE_FOLDER, self.tokens)
-                .small()
-                .name(&name);
-            if add_button(ui, open).clicked() {
-                let action = UserAction::OpenProgramFolder(row.program);
-                self.actions.push(action);
-            }
+            self.open_the_folder(ui, row.program);
             if is_installing {
                 let action = UserAction::InstallAgain(row.program);
                 self.button_of_an_installation(ui, texts::TRY_AGAIN, row, action);

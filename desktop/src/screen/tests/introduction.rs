@@ -5,9 +5,10 @@ use std::collections::{HashMap, VecDeque};
 use std::io;
 
 use botbullpen::agent_installation::{
-    Account, InstallFailure, InstallationEnd, ProgramFile, SetupCheck, SetupProgram, SignInFailure,
-    recipe_of,
+    Account, FoundIn, InstallFailure, InstallationEnd, ProgramFile, SetupCheck, SetupProgram,
+    SignInFailure, recipe_of,
 };
+use botbullpen::agents::AgentKind;
 
 use super::*;
 use crate::office_state::{InstallOrder, InstallProgress, InstallTask, IntroductionStep, SetupRow};
@@ -89,7 +90,7 @@ impl Computer {
         if self.leaves_half && order.task == InstallTask::Install {
             let check = SetupCheck::DoesNotAnswer {
                 file: half(),
-                is_of_its_script: true,
+                found_in: FoundIn::TheFolderOfItsScript,
             };
             self.found.lock().unwrap().insert(program, check);
             return InstallationEnd {
@@ -382,7 +383,7 @@ fn half_of_a_program_is_told_and_its_button_names_the_file() {
 fn a_broken_program_of_before_is_only_shown() {
     let check = SetupCheck::DoesNotAnswer {
         file: half(),
-        is_of_its_script: true,
+        found_in: FoundIn::TheFolderOfItsScript,
     };
     let computer = Arc::new(everything_ready_but(SetupProgram::Antigravity, check));
     let mut window = at_the_programs(&computer);
@@ -406,6 +407,26 @@ fn a_broken_program_of_before_is_only_shown() {
     let folder = Path::new(HALF).parent().unwrap().to_owned();
     assert_eq!(*opened.lock().unwrap(), [folder]);
     assert_eq!(computer.asked(), [""; 0]);
+}
+
+/// The official page would not help: only the path in the settings counts.
+#[test]
+fn a_configured_program_that_does_not_open_leads_to_the_settings() {
+    let check = SetupCheck::DoesNotAnswer {
+        file: half(),
+        found_in: FoundIn::TheSettings,
+    };
+    let computer = Arc::new(everything_ready_but(SetupProgram::Antigravity, check));
+    let mut window = window_with(&computer);
+    let office = window.window.office();
+    office.change_program_path(AgentKind::Gemini, Some(HALF.into()));
+    window.window.act(UserAction::PreparePrograms);
+    settle(&mut window);
+    assert!(sees_part(&window, HALF));
+    assert!(!sees(&window, words::OFFICIAL_PAGE));
+    assert_eq!(window.drawn.cut_texts, []);
+    window.click(texts::OPEN_THE_SETTINGS);
+    assert_eq!(window.window.office().panel(), Panel::Settings);
 }
 
 #[test]

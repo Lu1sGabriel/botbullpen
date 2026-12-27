@@ -66,8 +66,7 @@ pub enum SetupCheck {
     /// blocks it.
     DoesNotAnswer {
         file: ProgramFile,
-        /// It is where the script of its maker puts it. Without this file, the program is only missing.
-        is_of_its_script: bool,
+        found_in: FoundIn,
     },
     /// It is there, and the check was cancelled or took too long, as in a computer that is busy. Nobody knows whether it
     /// works.
@@ -101,6 +100,16 @@ impl ProgramFile {
     }
 }
 
+/// Where a program that does not work is, because the way out depends on it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FoundIn {
+    /// Where the script of its maker puts it. Without this file, the program is only missing.
+    TheFolderOfItsScript,
+    /// The path that the user configured, the only one that counts then.
+    TheSettings,
+    AnotherFolder,
+}
+
 /// Whether the program has a session of the user.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Account {
@@ -130,7 +139,7 @@ pub fn check_setup(
         Err(error) if says_nothing_about_the_program(&error) => return SetupCheck::NoAnswerYet,
         Err(_) => {
             return SetupCheck::DoesNotAnswer {
-                is_of_its_script: is_of_its_script(program, &path, places),
+                found_in: found_in(program, &path, places),
                 file: ProgramFile::at(path),
             };
         }
@@ -154,14 +163,19 @@ fn says_nothing_about_the_program(error: &AgentError) -> bool {
     )
 }
 
-/// Whether this file is where the script of its maker puts it. A path that the user configured never is.
-fn is_of_its_script(program: SetupProgram, path: &Path, places: &SetupPlaces) -> bool {
+fn found_in(program: SetupProgram, path: &Path, places: &SetupPlaces) -> FoundIn {
+    if places.configured.is_some() {
+        return FoundIn::TheSettings;
+    }
     let folders = places.programs.installer_folders(program);
-    places.configured.is_none()
-        && recipe_of(program).method == Method::Script
-        && folders
-            .iter()
-            .any(|folder| path.parent() == Some(folder.as_path()))
+    let mut folders = folders.iter();
+    let is_of_its_script = recipe_of(program).method == Method::Script
+        && folders.any(|folder| path.parent() == Some(folder.as_path()));
+    if is_of_its_script {
+        FoundIn::TheFolderOfItsScript
+    } else {
+        FoundIn::AnotherFolder
+    }
 }
 
 /// The oldest version of Claude that a run accepts, to tell the user.

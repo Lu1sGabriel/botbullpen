@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 use std::{fs, thread};
 
 use botbullpen::agent_installation::{
-    Account, InstallFailure, InstallationEnd, ProgramFile, SetupCheck, SetupPlaces, SetupProgram,
-    SignInFailure, check_setup, install_program, open_official_page, recipe_of,
+    Account, FoundIn, InstallFailure, InstallationEnd, ProgramFile, SetupCheck, SetupPlaces,
+    SetupProgram, SignInFailure, check_setup, install_program, open_official_page, recipe_of,
     replace_what_was_left, update_claude, wait_for_the_sign_in,
 };
 use botbullpen::agents::{CancelToken, ProgramPlaces};
@@ -444,7 +444,11 @@ fn half_of_a_program_is_not_an_installed_one() {
         break_it(&path);
         let expected = SetupCheck::DoesNotAnswer {
             file: file_at(&path),
-            is_of_its_script: program != SetupProgram::Git,
+            found_in: if program == SetupProgram::Git {
+                FoundIn::AnotherFolder
+            } else {
+                FoundIn::TheFolderOfItsScript
+            },
         };
         assert_eq!(computer.check(program), expected);
     }
@@ -592,6 +596,11 @@ fn nothing_else_is_ever_removed() {
         ..computer.places()
     };
     is_kept(&computer, &places, &configured);
+    let of_the_settings = SetupCheck::DoesNotAnswer {
+        file: file_at(&configured),
+        found_in: FoundIn::TheSettings,
+    };
+    assert_eq!(check_setup(program, &places, &cancel), of_the_settings);
 }
 
 /// Without a size and a date, nobody knows whether it is still the same.

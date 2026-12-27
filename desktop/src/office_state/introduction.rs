@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use botbullpen::agent_installation::{
-    Account, CAN_INSTALL, InstallFailure, InstallationEnd, OfficialAddress, ProgramFile,
+    Account, CAN_INSTALL, FoundIn, InstallFailure, InstallationEnd, OfficialAddress, ProgramFile,
     SetupCheck, SetupProgram, SignInFailure,
 };
 use botbullpen::agents::AgentKind;
@@ -44,8 +44,7 @@ pub enum SetupState {
     /// There is a file, and it does not work.
     DoesNotAnswer {
         file: ProgramFile,
-        /// Without this file, it can be installed again.
-        is_of_its_script: bool,
+        found_in: FoundIn,
     },
     /// It is there, and took too long to answer.
     NoAnswerYet,
@@ -656,13 +655,9 @@ impl OfficeState {
             Some(SetupCheck::NotInstalled) => SetupState::NotInstalled,
             Some(SetupCheck::WrongPath) => SetupState::WrongPath,
             Some(SetupCheck::TooOld { version }) => SetupState::TooOld(CleanText::name(&version)),
-            Some(SetupCheck::DoesNotAnswer {
-                file,
-                is_of_its_script,
-            }) => SetupState::DoesNotAnswer {
-                file,
-                is_of_its_script,
-            },
+            Some(SetupCheck::DoesNotAnswer { file, found_in }) => {
+                SetupState::DoesNotAnswer { file, found_in }
+            }
             Some(SetupCheck::NoAnswerYet) => SetupState::NoAnswerYet,
             Some(SetupCheck::Installed { version, account }) => SetupState::Installed {
                 version: CleanText::name(&version),

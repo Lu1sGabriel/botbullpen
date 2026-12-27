@@ -10,7 +10,8 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use botbullpen::agent_installation::{
-    Account, InstallFailure, InstallationEnd, ProgramFile, SetupCheck, SetupProgram, SignInFailure,
+    Account, FoundIn, InstallFailure, InstallationEnd, ProgramFile, SetupCheck, SetupProgram,
+    SignInFailure,
 };
 use botbullpen::agents::CancelToken;
 use botbullpen_desktop::office_state::{InstallOrder, InstallTask};
@@ -82,14 +83,8 @@ impl InventedComputer {
         } else if program == LEAVES_HALF && is_first && order.task == InstallTask::Install {
             let file = broken_file(PATH_OF_THE_HALF);
             left = Some(file.clone());
-            let is_of_its_script = true;
-            self.note(
-                program,
-                SetupCheck::DoesNotAnswer {
-                    file,
-                    is_of_its_script,
-                },
-            );
+            let found_in = FoundIn::TheFolderOfItsScript;
+            self.note(program, SetupCheck::DoesNotAnswer { file, found_in });
             Err(InstallFailure::DiskIsFull)
         } else if program == LOSES_THE_CONNECTION && is_first {
             Err(InstallFailure::DownloadWasCut)

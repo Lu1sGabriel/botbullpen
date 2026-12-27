@@ -1,7 +1,8 @@
 //! The programs that a run needs: nothing is installed without the click, one at a time, and never together with a run.
 
 use botbullpen::agent_installation::{
-    Account, InstallFailure, InstallationEnd, ProgramFile, SetupCheck, SetupProgram, SignInFailure,
+    Account, FoundIn, InstallFailure, InstallationEnd, ProgramFile, SetupCheck, SetupProgram,
+    SignInFailure,
 };
 
 use super::*;
@@ -424,7 +425,7 @@ fn file(path: &str) -> ProgramFile {
 fn broken(file: ProgramFile) -> SetupCheck {
     SetupCheck::DoesNotAnswer {
         file,
-        is_of_its_script: true,
+        found_in: FoundIn::TheFolderOfItsScript,
     }
 }
 

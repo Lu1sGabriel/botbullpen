@@ -12,8 +12,8 @@ use std::time::Duration;
 use super::powershell::powershell;
 use super::recipes::{Method, OfficialAddress, recipe_of};
 use super::{
-    CAN_INSTALL, ProgramFile, SetupCheck, SetupPlaces, check_setup, find, folder_of,
-    is_of_its_script, wait_for_exit,
+    CAN_INSTALL, FoundIn, ProgramFile, SetupCheck, SetupPlaces, check_setup, find, folder_of,
+    found_in, wait_for_exit,
 };
 use crate::agents::{AgentError, CancelToken, ProgramPlaces, SetupProgram, agent_command};
 use crate::process_tree::ProcessTree;
@@ -112,7 +112,7 @@ pub fn install_program(
     let left = find(program, places).ok();
     InstallationEnd {
         left: left
-            .filter(|path| is_of_its_script(program, path, places))
+            .filter(|path| found_in(program, path, places) == FoundIn::TheFolderOfItsScript)
             .map(ProgramFile::at),
         ..end
     }
@@ -136,7 +136,7 @@ pub fn replace_what_was_left(
     }
     if let SetupCheck::DoesNotAnswer {
         file,
-        is_of_its_script: true,
+        found_in: FoundIn::TheFolderOfItsScript,
     } = check
         && file.is_the_same_as(left)
         && let Err(error) = fs::remove_file(&file.path)
