@@ -670,7 +670,9 @@ impl Conversation<'_> {
 
         let (sender, reply) = sync_channel(1);
         let details = approval_details(asked, item).to_string();
-        let request = PermissionRequest::new(tool, details, sender);
+        // Codex does not tell for which commands it is so.
+        let request = PermissionRequest::new(tool, details, sender)
+            .with_unprotected_run(asked.kind == ApprovalKind::Command);
         self.pending_approvals.push(PendingApproval {
             id: asked.id.clone(),
             permission_id: request.id,

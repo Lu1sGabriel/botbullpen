@@ -24,8 +24,8 @@ use bevy::ecs::message::Messages;
 use bevy::window::{PrimaryWindow, RequestRedraw, WindowCloseRequested, WindowFocused};
 use bevy_egui::egui::{Area, Event, Id, Key, Modifiers, Order, PointerButton, Pos2, Rect};
 use botbullpen::agents::{
-    Agent, AgentError, AgentEvent, AgentMode, AgentTask, CancelToken, Decision, PermissionId,
-    PermissionRequest,
+    Agent, AgentError, AgentEvent, AgentKind, AgentMode, AgentTask, CancelToken, Decision,
+    PermissionId, PermissionRequest,
 };
 use botbullpen::orchestration::{Role, RunEvent};
 use botbullpen::program_check::{AgentCheck, CheckStatus, ProgramCheck};

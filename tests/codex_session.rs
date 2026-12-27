@@ -576,6 +576,24 @@ fn the_news_of_the_own_conversations_end_nothing() {
     assert_eq!(outcome.params_of("turn/start")["threadId"], "thr_123");
 }
 
+/// The message of Codex does not tell it, so the program does. A patch does only the changes that it shows.
+#[test]
+fn only_a_command_may_run_outside_of_the_protection() {
+    for (steps, may_run_unprotected) in [
+        (vec![asks_command(3, &json!({}))], true),
+        (vec![starts(&patch("inProgress")), asks_patch(3)], false),
+    ] {
+        let steps = [steps, vec![waits_answer(3), ends("completed")]].concat();
+        let run = manual(&steps).start();
+
+        let request = run.next_permission();
+
+        assert_eq!(request.may_run_unprotected, may_run_unprotected);
+        request.reply.send(Decision::Deny).expect("the run waits");
+        run.finish();
+    }
+}
+
 /// A change of files does not tell where it happens, so the conversation has to.
 #[test]
 fn a_conversation_in_another_place_gets_no_prompt() {

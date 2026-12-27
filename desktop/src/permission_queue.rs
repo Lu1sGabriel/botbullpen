@@ -31,6 +31,8 @@ pub struct PendingRequest {
     pub tool: CleanText,
     /// The whole text, whatever its size is.
     pub details: CleanText,
+    /// The program tells it to the user, because the text of the agent does not.
+    pub may_run_unprotected: bool,
 }
 
 /// What became of a click that decided a request.
@@ -115,6 +117,7 @@ impl PermissionQueue {
             id,
             tool,
             details,
+            may_run_unprotected,
             reply,
         } = request;
         self.waiting.push_back(WaitingRequest {
@@ -123,6 +126,7 @@ impl PermissionQueue {
                 role,
                 tool: CleanText::whole_name(&tool),
                 details: CleanText::request_details(&details),
+                may_run_unprotected,
             },
             reply,
             visible_since: None,

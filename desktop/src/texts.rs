@@ -539,6 +539,8 @@ pub const REQUEST_HAS_CODES: &str =
 pub const BROKEN_ROW: &str = "↩";
 pub const WHAT_A_BROKEN_ROW_IS: &str = " a linha continua embaixo";
 pub const GEMINI_STOPS_AT_A_DENIAL: &str = "O Gemini costuma parar no primeiro “não”.";
+pub const MAY_RUN_UNPROTECTED: &str = "Se você permitir, o comando pode rodar fora da proteção do Codex: pode mexer em \
+                                       qualquer pasta sua e usar a internet.";
 pub const END_OF_THE_REQUEST: &str = "O texto acaba aqui.";
 
 #[must_use]

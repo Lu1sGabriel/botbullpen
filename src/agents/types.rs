@@ -151,6 +151,8 @@ pub struct PermissionRequest {
     pub id: PermissionId,
     pub tool: String,
     pub details: String,
+    /// Allowing it may also let it run outside of the sandbox of the agent, and `details` does not tell that.
+    pub may_run_unprotected: bool,
     pub reply: SyncSender<Decision>,
 }
 
@@ -162,7 +164,17 @@ impl PermissionRequest {
             id: PermissionId::next(),
             tool,
             details,
+            may_run_unprotected: false,
             reply,
+        }
+    }
+
+    /// Changes whether the user is told that it may run outside of the sandbox, which is false at first.
+    #[must_use]
+    pub fn with_unprotected_run(self, may_run_unprotected: bool) -> Self {
+        Self {
+            may_run_unprotected,
+            ..self
         }
     }
 }
