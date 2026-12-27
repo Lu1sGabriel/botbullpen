@@ -5,7 +5,9 @@ use std::hint::black_box;
 use std::time::Instant;
 
 use botbullpen::orchestration::Role;
-use botbullpen_desktop::office_life::{Direction, OfficeFacts, Pose, Scene, Situation, Sky};
+use botbullpen_desktop::office_life::{
+    Direction, FRAME, Moment, OfficeFacts, OfficeLife, Pose, Scene, Situation, Sky,
+};
 use botbullpen_desktop::office_style::OfficeStyle;
 use botbullpen_desktop::pixel_art::{
     PartOfThePerson, Picture, PixelImage, SkyColors, office_pictures,
@@ -40,8 +42,9 @@ pub fn print() {
         measure("  everything, for 1+5+4", &all, style);
     }
     measure("the sky of one hour", &sky, OfficeStyle::default());
-    for (implementers, reviewers) in [(1, 1), (3, 3), (5, 4)] {
+    for (implementers, reviewers) in [(1, 1), (3, 3), (5, 4), (10, 10), (25, 25), (50, 50)] {
         order(implementers, reviewers);
+        life(implementers, reviewers);
     }
 }
 
@@ -74,6 +77,40 @@ fn order(implementers: usize, reviewers: usize) {
     }
     let milliseconds = start.elapsed().as_secs_f64() * 1000.0 / f64::from(TIMES);
     println!("the list for 1+{implementers}+{reviewers}: {count} pictures, {milliseconds:.3} ms");
+}
+
+/// How long the life of the office takes in one frame of a run, where everybody waits, works or has a break. The longest one
+/// is when the breaks begin.
+fn life(implementers: usize, reviewers: usize) {
+    const FRAMES: u32 = 12 * 120;
+    let facts = OfficeFacts {
+        orchestrator: Situation::Working,
+        implementers: vec![Situation::Finished; implementers],
+        reviewers: vec![Situation::Finished; reviewers],
+        is_running: true,
+        outcome: None,
+        rejected_by: Vec::new(),
+        has_less_movement: false,
+    };
+    let mut life = OfficeLife::default();
+    let first = Instant::now();
+    let (mut all, mut longest) = (0.0, 0.0_f64);
+    for frame in 0..FRAMES {
+        let moment = Moment {
+            now: first + FRAME * frame,
+            time_of_day: NIGHT,
+            is_minimized: false,
+        };
+        let start = Instant::now();
+        black_box(life.update(facts.clone(), &moment));
+        let milliseconds = start.elapsed().as_secs_f64() * 1000.0;
+        all += milliseconds;
+        longest = longest.max(milliseconds);
+    }
+    let usual = all / f64::from(FRAMES);
+    println!(
+        "the life of 1+{implementers}+{reviewers}: {usual:.3} ms, and {longest:.1} ms in the longest frame"
+    );
 }
 
 fn of_people(implementers: usize, reviewers: usize) -> HashSet<Picture> {
