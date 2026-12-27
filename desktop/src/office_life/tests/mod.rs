@@ -29,6 +29,7 @@ fn waiting_team(implementers: usize, reviewers: usize) -> OfficeFacts {
         is_running: false,
         outcome: None,
         rejected_by: Vec::new(),
+        may_be_corrected: false,
         has_less_movement: false,
     }
 }

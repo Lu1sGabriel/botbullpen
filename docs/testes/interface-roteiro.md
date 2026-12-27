@@ -79,7 +79,7 @@ cargo run --release -p botbullpen-desktop --example demo
   pela porta, vai até a sala dele e a luz acende. O pedido, o modo e o projeto ficam travados, e "Parar tudo" acende.
 - [ ] **4.3** Espere o fim e olhe por meio minuto. → Quem terminou acena e sai pela porta, um de cada vez. O Orquestrador
   fica. Durante a execução, quem espera às vezes senta, joga ou toma um café, e volta.
-  Depois de um "reprovado", ficam também os implementadores e quem reprovou. A sala vazia ainda abre com um clique.
+  Depois de um "reprovado", ficam também os implementadores e quem reprovou, e todos ficam depois de uma correção parada. A sala vazia ainda abre com um clique.
 
 ### 5. Permissão
 

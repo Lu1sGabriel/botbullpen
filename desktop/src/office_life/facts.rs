@@ -47,6 +47,9 @@ pub struct OfficeFacts {
     pub outcome: Option<OutcomeKind>,
     /// The numbers of the reviewers who rejected the work, when that is how the run ended.
     pub rejected_by: Vec<usize>,
+    /// Whether the user may still ask for the correction of rejected work, also after a correction that failed or was
+    /// stopped.
+    pub may_be_corrected: bool,
     pub has_less_movement: bool,
 }
 
@@ -72,6 +75,8 @@ impl OfficeFacts {
             } else {
                 Vec::new()
             },
+            // The criticism is already in the bar, or "Mandar corrigir" is there.
+            may_be_corrected: office.can_correct() || office.request_under_correction().is_some(),
             has_less_movement: office.settings().reduce_motion,
         }
     }
@@ -133,16 +138,17 @@ impl OfficeFacts {
     }
 
     /// Whether this role still waits for something, so that the person stays in the office: another agent during a run, the
-    /// user, the renewal of the usage, or the correction of what was rejected. The orchestrator always stays.
+    /// user, the renewal of the usage, or the correction of what was rejected. A correction that failed or was stopped does
+    /// not tell who rejected the work, so all of them stay. The orchestrator always stays.
     pub(super) fn has_to_stay(&self, role: Role) -> bool {
         let Some(situation) = self.situation_of(role) else {
             return false;
         };
-        let may_correct = self.outcome == Some(OutcomeKind::Rejected)
-            && match role {
-                Role::Reviewer(number) => self.rejected_by.contains(&number),
-                Role::Orchestrator | Role::Implementer(_) => true,
-            };
+        let is_rejected = self.outcome == Some(OutcomeKind::Rejected);
+        let waits_for_a_correction = match role {
+            Role::Reviewer(number) if is_rejected => self.rejected_by.contains(&number),
+            _ => is_rejected || self.may_be_corrected,
+        };
         let is_busy = match situation {
             Situation::Working
             | Situation::Reading
@@ -153,7 +159,7 @@ impl OfficeFacts {
                 false
             }
         };
-        role == Role::Orchestrator || self.is_running || may_correct || is_busy
+        role == Role::Orchestrator || self.is_running || waits_for_a_correction || is_busy
     }
 
     pub(super) fn last_implementer(&self) -> Role {

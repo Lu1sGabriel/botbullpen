@@ -481,6 +481,27 @@ fn after_a_rejection_who_waits_for_the_correction_stays() {
     assert!(!entrance.contains(character(&scene, Role::Reviewer(2)).at.tile()));
 }
 
+/// The user may ask for the same correction again, and it is not known who will be needed.
+#[test]
+fn after_a_correction_that_did_not_end_everybody_stays() {
+    for outcome in [OutcomeKind::Failed, OutcomeKind::Stopped] {
+        let mut office = finished_run(2, 2);
+        office.change(|facts| {
+            facts.is_running = false;
+            facts.outcome = Some(outcome);
+            facts.may_be_corrected = true;
+        });
+
+        office.after(LONG_ENOUGH);
+        assert_eq!(who_is_there(&office.after(LONG_ENOUGH)).len(), 5);
+
+        // Another project, for example.
+        office.change(|facts| facts.may_be_corrected = false);
+        office.after(LONG_ENOUGH);
+        assert_eq!(who_is_there(&office.after(LONG_ENOUGH)), [ORCHESTRATOR]);
+    }
+}
+
 #[test]
 fn who_has_no_usage_waits_for_the_renewal() {
     let mut office = TestOffice::running(1, 1);

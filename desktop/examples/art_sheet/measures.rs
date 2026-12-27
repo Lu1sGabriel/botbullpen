@@ -90,6 +90,7 @@ fn life(implementers: usize, reviewers: usize) {
         is_running: true,
         outcome: None,
         rejected_by: Vec::new(),
+        may_be_corrected: false,
         has_less_movement: false,
     };
     let mut life = OfficeLife::default();
@@ -178,6 +179,7 @@ fn scene_with(implementers: usize, reviewers: usize, situation: Situation, hour:
         is_running: true,
         outcome: None,
         rejected_by: Vec::new(),
+        may_be_corrected: false,
         has_less_movement: false,
     };
     scene_of(facts, hour)

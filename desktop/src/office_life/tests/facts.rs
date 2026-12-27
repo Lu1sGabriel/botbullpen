@@ -6,10 +6,11 @@ use botbullpen::agents::{
     AgentError, AgentEvent, AgentKind, PermissionRequest, QuotaWindow, ResetTime, WindowKind,
 };
 use botbullpen::orchestration::{
-    Evidence, Review, RunEvent, RunOutcome, RunReport, RunSettings, Unreviewed, Verdict,
+    Baseline, Evidence, Review, RunEvent, RunOutcome, RunReport, RunSettings, Unreviewed, Verdict,
 };
 
 use super::*;
+use crate::office_state::tests::new_baseline;
 use crate::office_state::{BridgeEvent, OfficeState};
 use crate::user_settings::UserSettings;
 
@@ -46,6 +47,15 @@ fn use_tool(office: &mut OfficeState, role: Role, name: &str) {
 }
 
 fn end(office: &mut OfficeState, outcome: RunOutcome, verdicts: &[Verdict]) {
+    end_with(office, outcome, verdicts, None);
+}
+
+fn end_with(
+    office: &mut OfficeState,
+    outcome: RunOutcome,
+    verdicts: &[Verdict],
+    baseline: Option<Baseline>,
+) {
     let reviews = (1..)
         .zip(verdicts)
         .map(|(reviewer, verdict)| Review {
@@ -60,7 +70,7 @@ fn end(office: &mut OfficeState, outcome: RunOutcome, verdicts: &[Verdict]) {
             reviews,
             ..Evidence::default()
         },
-        baseline: None,
+        baseline,
     })));
 }
 
@@ -145,6 +155,32 @@ fn a_rejection_that_did_not_decide_the_outcome_does_not_count() {
     end(&mut office, RunOutcome::Stopped, &[Verdict::Rejected]);
 
     assert_eq!(facts_of(&office).rejected_by, Vec::<usize>::new());
+}
+
+/// "Mandar corrigir" is there again after a correction that was stopped, and the criticism in the bar is one too.
+#[test]
+fn rejected_work_waits_for_the_user_until_it_is_approved() {
+    let mut office = running_office();
+    assert!(!facts_of(&office).may_be_corrected);
+    let rejected = RunOutcome::Rejected(Unreviewed::default());
+    let baseline = Some(new_baseline());
+    end_with(&mut office, rejected, &[Verdict::Rejected], baseline);
+    assert!(facts_of(&office).may_be_corrected);
+
+    office.prepare_correction();
+    assert!(facts_of(&office).may_be_corrected);
+    assert!(office.start().is_ok());
+    let baseline = Some(new_baseline());
+    end_with(&mut office, RunOutcome::Stopped, &[], baseline);
+    assert!(office.can_correct());
+    assert!(facts_of(&office).may_be_corrected);
+
+    office.prepare_correction();
+    assert!(office.start().is_ok());
+    let approved = RunOutcome::Approved(Unreviewed::default());
+    let baseline = Some(new_baseline());
+    end_with(&mut office, approved, &[Verdict::Approved], baseline);
+    assert!(!facts_of(&office).may_be_corrected);
 }
 
 #[test]

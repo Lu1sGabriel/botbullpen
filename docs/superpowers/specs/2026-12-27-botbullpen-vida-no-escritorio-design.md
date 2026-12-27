@@ -20,7 +20,7 @@ escritório mesmo sem trabalho, a sala nova aparece do nada, e ninguém usa a á
    - Ficam enquanto esperam algo: uma permissão, outro agente, a revisão, a renovação do limite ou uma correção. Por isso o
      implementador fica até o fim da revisão. O revisor também, porque o programa só conhece os vereditos no fim da execução.
    - Depois do fim, e de o usuário ter podido ver a entrega, despedem-se e saem. Em um trabalho reprovado ficam os
-     implementadores e quem reprovou, até a correção ou outro pedido.
+     implementadores e quem reprovou, até a correção ou outro pedido. Se a correção falha ou é parada, todos ficam.
    - Com a janela minimizada, o tempo da despedida não conta.
 4. **A verdade vem antes do passo.** A placa, o painel e o resultado nunca esperam uma caminhada. Quem pede permissão, falha, para ou fica
    sem uso aparece na própria sala no mesmo quadro. Só quem começa a trabalhar vem andando, e apressado se já estava lá dentro.

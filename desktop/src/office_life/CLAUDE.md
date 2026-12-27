@@ -37,7 +37,7 @@ Para testar sem janela o que o usuário vê se mexer, e para a cena nunca contar
 - O orquestrador está sempre no escritório. Os outros entram pela porta quando o trabalho começa, um depois do outro
   (`GAP_AT_THE_DOOR`), e acendem a luz da sala. Quem ainda não trabalhou não está lá.
 - Quem espera algo fica (`OfficeFacts::has_to_stay`): até o fim da execução, por uma permissão, pela renovação do uso ou pela
-  correção depois de um "reprovado". Os outros se despedem e saem `FAREWELL_TIME` depois do fim. Esse tempo não passa com a
+  correção depois de um "reprovado", também quando ela falha ou é parada e "Mandar corrigir" volta. Os outros se despedem e saem `FAREWELL_TIME` depois do fim. Esse tempo não passa com a
   janela minimizada: o usuário acharia um escritório vazio sem ter visto quem trabalhou.
 - Pedido de permissão, falha, parada e limite nunca esperam alguém chegar: a pessoa está na própria sala no mesmo quadro,
   esteja onde estiver. O balão só aparece no próprio lugar.
