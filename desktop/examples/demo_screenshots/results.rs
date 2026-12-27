@@ -66,6 +66,17 @@ pub(super) fn steps() -> Vec<Step> {
     steps
 }
 
+pub(super) fn steps_of_the_study() -> Vec<Step> {
+    vec![Step {
+        name: "6-resultado",
+        begin: |world| {
+            world.resource_mut::<Office>().0.accept_notice();
+            end_with_diff(world, DIFF.to_owned());
+        },
+        is_ready: |_| true,
+    }]
+}
+
 /// Denies whatever the agents of the demonstration ask.
 pub(super) fn deny_every_request(world: &mut World) {
     if world.resource::<Office>().0.waiting_requests() > 0 {
