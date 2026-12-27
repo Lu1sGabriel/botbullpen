@@ -105,19 +105,104 @@ fn under_a_full_screen_the_window_only_looks_whether_it_ended() {
     assert!(wakes >= 5, "{wakes}");
 }
 
-/// The covered office must not cost more than the one that everybody sees.
+/// It is the only thing that wakes the window, also when nobody works: the user may close the full screen at any moment.
 #[test]
-fn an_office_at_rest_is_not_woken_sooner_because_it_is_covered() {
+fn a_covered_office_at_rest_looks_too() {
     let mut window = TestWindow::new(0);
     window.settle();
     window.app.insert_resource(Toasts::default());
     window.focus(false);
     window.cover_with_a_full_screen(true);
+    let wakes = wakes_of_the_scene_in(&mut window, Duration::from_millis(2_500));
+    assert!((1..=3).contains(&wakes), "{wakes}");
+}
+
+/// Nobody drew what happened under the full screen, so the first picture after it may not have anybody on the way: they
+/// would jump. And who says goodbye waits until somebody can see it.
+#[test]
+fn under_a_full_screen_everybody_is_where_they_belong() {
+    let mut window = at_work();
+    window.focus(false);
+    let finishes = |window: &mut TestWindow, role| {
+        let event = AgentEvent::Finished;
+        window
+            .office()
+            .receive(BridgeEvent::Run(RunEvent::Agent { role, event }));
+        window.frame();
+    };
+    finishes(&mut window, Role::Orchestrator);
+    assert!(somebody_walks(&window), "with the sheet of the plan");
+
+    window.cover_with_a_full_screen(true);
     window.frame();
-    let next = window.next_frame().unwrap();
-    assert!(next > Duration::from_secs(2), "{next:?}");
-    let wakes = wakes_of_the_scene_in(&mut window, Duration::from_millis(1_500));
-    assert_eq!(wakes, 0);
+    assert!(!somebody_walks(&window));
+    finishes(&mut window, Role::Implementer(1));
+    assert!(!somebody_walks(&window), "also who finishes there");
+    assert_eq!(window.next_frame(), None, "for the scene nobody sees it");
+
+    window.cover_with_a_full_screen(false);
+    window.frame();
+    assert!(!somebody_walks(&window));
+    assert!(!window.stands_still());
+}
+
+fn somebody_walks(window: &TestWindow) -> bool {
+    let living = window.app.world().resource::<LivingOffice>();
+    let mut people = living.scene.as_ref().unwrap().characters.iter();
+    people.any(|person| person.pose.is_walking())
+}
+
+/// The office, the street, the invented office of the introduction and the interface: one decision for all.
+#[test]
+fn everything_that_moves_follows_the_same_decision() {
+    type Change = fn(&mut TestWindow);
+    let cases: [(&str, Change, bool); 5] = [
+        ("with the focus", |window| window.focus(true), true),
+        ("on the other monitor", |_| {}, true),
+        (
+            "with the setting",
+            |window| {
+                window
+                    .office()
+                    .change_stop_animations_in_another_program(true);
+            },
+            false,
+        ),
+        (
+            "covered",
+            |window| window.cover_with_a_full_screen(true),
+            false,
+        ),
+        (
+            "less movement",
+            |window| window.office().change_reduce_motion(true),
+            false,
+        ),
+    ];
+    for has_introduction in [false, true] {
+        for (name, change, moves) in cases {
+            let mut window = TestWindow::new(0);
+            window.settle();
+            if has_introduction {
+                window.office().begin_introduction(Instant::now());
+                assert_eq!(window.office().panel(), Panel::Introduction);
+            }
+            window.focus(false);
+            change(&mut window);
+            window.frame();
+            let living = window.app.world().resource::<LivingOffice>();
+            let shown = living.shown_office().unwrap();
+            let a_moment = Duration::from_secs(30);
+            let soon = |next: Option<Duration>| next.is_some_and(|next| next < a_moment);
+            assert_eq!(soon(shown.scene.next_frame), moves, "{name}: the office");
+            assert_eq!(living.has_less_movement, !moves, "{name}: the interface");
+            if !has_introduction {
+                let street = shown.street.next_frame;
+                assert_eq!(street.is_some(), moves, "{name}: the street");
+                assert!(moves || shown.street.now.passers.is_empty(), "{name}");
+            }
+        }
+    }
 }
 
 #[test]

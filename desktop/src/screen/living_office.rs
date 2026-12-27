@@ -14,14 +14,18 @@ use jiff::{Timestamp, ZonedDateTime};
 
 use super::Office;
 use super::frame_alarm::FrameAlarm;
+use super::introduction_scene::facts_of;
+use super::pixel_scene::OfficeView;
 use super::program_checks::ProgramChecks;
 use super::settings_saving::keep_the_settings;
 use super::toasts::Toasts;
 use super::when_to_animate::{Animation, WindowFacts, animation, is_covered_by};
 use super::window_in_front::{place_of_monitor, window_in_front};
 use super::window_rules::{Wake, follow_visibility, has_focus};
-use crate::office_life::{Moment, OfficeFacts, OfficeLife, Scene};
-use crate::office_state::{OfficeState, ProjectChoice};
+use crate::office_life::{
+    Moment, OfficeFacts, OfficeLife, Scene, StreetLife, StreetMoment, StreetScene, building_outline,
+};
+use crate::office_state::{OfficeState, Panel, ProjectChoice};
 use crate::office_style::OfficeStyle;
 use crate::permission_queue::WhenToAllow;
 use crate::settings_keeper::SettingsKeeper;
@@ -46,11 +50,66 @@ pub(super) struct LivingOffice {
     life: OfficeLife,
     /// `None` only before the first frame.
     pub(super) scene: Option<Scene>,
+    street_life: StreetLife,
+    /// Around the building of the scene.
+    pub(super) street: Option<StreetScene>,
+    /// The other office, with invented facts, that only the introduction shows. `None` while it is not open.
+    introduction: Option<OfficeOfTheIntroduction>,
     /// The one of the settings in this frame.
     pub(super) style: OfficeStyle,
+    /// The setting, or that the user is where nothing should move.
+    pub(super) has_less_movement: bool,
     next_frame: Option<Instant>,
     /// When the office of this frame was updated, before anything of it was drawn.
     updated_at: Option<Instant>,
+}
+
+impl LivingOffice {
+    /// The one that the introduction shows, or else the one of the user.
+    pub(super) fn shown_office(&self) -> Option<ShownOffice<'_>> {
+        let (scene, street) = match &self.introduction {
+            Some(introduction) => (&introduction.scene, &introduction.street),
+            None => (self.scene.as_ref()?, self.street.as_ref()?),
+        };
+        Some(ShownOffice {
+            scene,
+            street,
+            style: self.style,
+        })
+    }
+}
+
+/// An office, on its street.
+#[derive(Clone, Copy)]
+pub(super) struct ShownOffice<'a> {
+    pub(super) scene: &'a Scene,
+    pub(super) street: &'a StreetScene,
+    pub(super) style: OfficeStyle,
+}
+
+struct OfficeOfTheIntroduction {
+    life: OfficeLife,
+    scene: Scene,
+    street: StreetScene,
+}
+
+impl OfficeOfTheIntroduction {
+    fn follow(before: Option<Self>, facts: OfficeFacts, moment: &Moment) -> Self {
+        let mut life = before.map_or_default(|before| before.life);
+        let scene = life.update(facts, moment);
+        // Its picture is put together by the CPU, so nobody passes: a car would have the whole of it made again in each frame.
+        let still = StreetMoment {
+            now: moment.now,
+            is_still: true,
+            view: None,
+        };
+        let street = StreetLife::default().update(building_outline(&scene), &still);
+        Self {
+            life,
+            scene,
+            street,
+        }
+    }
 }
 
 /// Bevy does not tell it, so it is asked to the system. Without a window of the system, as in the tests, it stays as it
@@ -75,6 +134,7 @@ impl FullScreenOverTheWindow {
 pub(super) fn add_living_office(app: &mut App, wake: Wake) {
     app.insert_resource(TimeOfDay::of_the_computer())
         .init_resource::<LivingOffice>()
+        .init_resource::<OfficeView>()
         .init_resource::<IsMinimized>()
         .init_resource::<FullScreenOverTheWindow>()
         .add_systems(
@@ -138,6 +198,7 @@ fn live(
     window: Single<(Entity, &Window), With<PrimaryWindow>>,
     (is_minimized, full_screen): (Res<IsMinimized>, Res<FullScreenOverTheWindow>),
     time_of_day: Res<TimeOfDay>,
+    view: Res<OfficeView>,
     mut living: ResMut<LivingOffice>,
     _main_thread: NonSendMarker,
 ) {
@@ -151,24 +212,50 @@ fn live(
         stops_in_another_program: settings.stop_animations_in_another_program,
         has_less_movement: settings.reduce_motion,
     });
+    // For the scene, a window under a full screen is as a minimized one.
+    let is_out_of_sight = animation.is_out_of_sight();
+    let moment = Moment {
+        now,
+        time_of_day: (time_of_day.0)(),
+        is_minimized: is_out_of_sight,
+    };
+    living.life.listen(&office.0);
     let mut facts = OfficeFacts::of(&office.0, Timestamp::now());
     // As with less movement, everybody stays at the own desk: a run that goes on draws frames too, and somebody who
-    // stopped in the middle of a walk would jump at each one.
-    facts.has_less_movement |= animation == Animation::StandsStill;
-    let scene = living.life.update(
-        facts,
-        &Moment {
+    // stopped in the middle of a walk would jump at each one. From here on nothing reads the setting: everything that
+    // moves follows this.
+    facts.has_less_movement |= animation.is_still();
+    living.has_less_movement = facts.has_less_movement;
+    let is_street_still = facts.has_less_movement || is_out_of_sight;
+    let facts_of_the_introduction = office
+        .0
+        .introduction()
+        .filter(|_| office.0.panel() == Panel::Introduction)
+        .map(|introduction| facts_of(introduction, &facts));
+    let scene = living.life.update(facts, &moment);
+    let street = living.street_life.update(
+        building_outline(&scene),
+        &StreetMoment {
             now,
-            time_of_day: (time_of_day.0)(),
-            is_minimized: is_minimized.0,
+            is_still: is_street_still,
+            view: view.of_the_street(),
         },
     );
-    living.next_frame = scene.next_frame.map(|wait| now + wait);
-    if animation == Animation::WaitsForTheFullScreen {
-        // Never sooner than the scene asks: at rest it changes only once in some seconds.
-        let next_look = full_screen.next_look(now);
-        living.next_frame = living.next_frame.map(|moment| moment.max(next_look));
-    }
+    living.introduction = facts_of_the_introduction.map(|facts| {
+        let before = living.introduction.take();
+        OfficeOfTheIntroduction::follow(before, facts, &moment)
+    });
+    // The other one is behind the panel, and catches up when it is seen again.
+    let waits = match &living.introduction {
+        Some(introduction) => [introduction.scene.next_frame, None],
+        None => [scene.next_frame, street.next_frame],
+    };
+    living.next_frame = if animation == Animation::WaitsForTheFullScreen {
+        Some(full_screen.next_look(now))
+    } else {
+        waits.into_iter().flatten().min().map(|wait| now + wait)
+    };
+    living.street = Some(street);
     living.updated_at = Some(now);
     living.scene = Some(scene);
     living.style = settings.office_style;

@@ -32,6 +32,19 @@ pub(super) enum Animation {
     WaitsForTheWindow,
 }
 
+impl Animation {
+    /// Everybody at the own desk, nobody on the street and no transition. Under a full screen too: what is drawn there is
+    /// up to one look old when it ends, and who was on the way would jump in front of the user.
+    pub(super) fn is_still(self) -> bool {
+        matches!(self, Self::StandsStill | Self::WaitsForTheFullScreen)
+    }
+
+    /// Nobody can see it, so what is only worth it for who looks has to wait.
+    pub(super) fn is_out_of_sight(self) -> bool {
+        matches!(self, Self::WaitsForTheFullScreen | Self::WaitsForTheWindow)
+    }
+}
+
 /// The focus alone never stops the office: the user may have it on a second monitor.
 pub(super) fn animation(facts: WindowFacts) -> Animation {
     if facts.is_minimized {
@@ -164,6 +177,25 @@ mod tests {
         ];
         for (case, facts, expected) in table {
             assert_eq!(animation(facts), expected, "{case}");
+        }
+    }
+
+    #[test]
+    fn what_nobody_sees_and_what_stands_still_are_two_things() {
+        let table = [
+            (Animation::Moves, false, false),
+            (Animation::StandsStill, true, false),
+            (Animation::WaitsForTheFullScreen, true, true),
+            // It has no picture that could jump: the first one after it is new.
+            (Animation::WaitsForTheWindow, false, true),
+        ];
+        for (animation, is_still, is_out_of_sight) in table {
+            assert_eq!(animation.is_still(), is_still, "{animation:?}");
+            assert_eq!(
+                animation.is_out_of_sight(),
+                is_out_of_sight,
+                "{animation:?}"
+            );
         }
     }
 

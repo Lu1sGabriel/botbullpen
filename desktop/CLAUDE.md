@@ -17,7 +17,7 @@ conferência dos programas e muda as configurações, e o que ele escolhe é gua
   nem relógio (quem chama passa a hora).
 - `office_state/`: o estado que a janela desenha: execução, mesas, painel, resultado, correção e verificações (tem
   o próprio `CLAUDE.md`).
-- `office_life/`: as regras do escritório vivo: salas, caminhos, poses, quem anda e o céu. Só diz o que desenhar
+- `office_life/`: as regras do escritório vivo: salas, caminhos, poses, quem anda, a rua e o céu. Só diz o que desenhar
   (tem o próprio `CLAUDE.md`).
 - `office_style.rs`: os três estilos do escritório. A lista é fixa no código; qual deles é uma configuração do usuário.
 - `pixel_art/`: a arte do escritório, desenhada no código, como imagens em memória, e a ordem de pôr
@@ -29,14 +29,15 @@ conferência dos programas e muda as configurações, e o que ele escolhe é gua
 - `agent_factory.rs`: quais agentes uma execução usa: os de verdade (`real_agents`) ou os de um teste.
 - `clean_text.rs`: o único caminho de um texto de fora até a tela.
 - `messages.rs`: as mensagens de cada papel, no máximo 2.000.
-- `texts.rs`: os textos em português que são só da janela. Os do que o núcleo conta ficam em
+- `texts.rs` e `texts/introduction.rs`: os textos em português que são só da janela. Os do que o núcleo conta ficam em
   `src/presentation`.
 - `screen/`: a janela. O único lugar com Bevy e egui (tem o próprio `CLAUDE.md`).
 - `main.rs`: inicia o registro de falhas, lê as configurações e abre a janela. O programa final não tem terminal
   (`windows_subsystem`), então uma falha que fecha a janela é contada em uma mensagem do sistema (`window_end.rs`). É o único lugar que liga as conferências de
-  verdade (`CheckSource::real`): testes e demonstração têm as deles.
+  verdade e quem instala e abre logins (`CheckSource::real` e `SetupSource::real`): testes e demonstração têm os deles.
 - `examples/demo.rs`: a janela com os agentes de demonstração, sem tocar nas configurações do usuário.
   `examples/demo_screenshots/` tira as fotos das telas (`--settings` tem o projeto, a conferência e as configurações, com respostas inventadas), e `examples/demo_film/` as de uma execução inteira em movimento.
+  `--introduction` abre como no primeiro uso, com um computador inventado (`demo_setup/`) onde nada é instalado de verdade.
   As opções estão no começo do `demo.rs`: a hora do céu (`--hour`, `--day-in`), a equipe (`--team 5x4`), o estilo (`--style`), o tamanho, a medida.
 - `examples/art_sheet/`: grava a arte em PNG, com cenas de verdade do `office_life`, para conferir sem a janela. Nada
   disso entra no programa (tem o próprio `CLAUDE.md`).
@@ -49,7 +50,9 @@ conferência dos programas e muda as configurações, e o que ele escolhe é gua
   próprio `CLAUDE.md`).
 - `docs/testes/interface-roteiro.md`, na raiz: o roteiro para conferir a janela à mão, com o que já foi testado. Quem muda
   algo que se vê na janela confere os passos dele.
-- `test_folder.rs`: pasta temporária dos testes. Nenhum teste toca a pasta do usuário.
+- `test_folder.rs`: pasta temporária dos testes, apagada no fim, também quando o teste falha. Nenhum teste toca a pasta do usuário.
+  Quem abre uma janela ou grava em outra thread espera esse trabalho acabar antes de apagar (`Drop` de `TestWindow` e de `Kept`):
+  sem isso, a gravação recria a pasta depois de apagada.
 
 ## Por que existe
 Separado do núcleo para os testes dele não compilarem o Bevy (ADR 0003).
@@ -81,9 +84,10 @@ Separado do núcleo para os testes dele não compilarem o Bevy (ADR 0003).
   Unicode: ele impediria toda gravação. Quem pergunta pelo aviso guarda a resposta também em memória, ou esse
   projeto perguntaria sem parar.
 - Ao mudar o formato de um jeito que a versão anterior perderia dados, aumente `CURRENT_VERSION`. Um campo novo já
-  é um desses casos: a versão anterior o ignora ao ler e o apaga ao gravar. A versão 2 tem `full_screen`, e a 4,
-  `stop_animations_in_another_program`. Um programa da
-  versão 1 trata um arquivo da 2 como de versão mais nova: abre com o padrão e não grava nada.
+  é um desses casos: a versão anterior o ignora ao ler e o apaga ao gravar. A versão 2 tem `full_screen`, a 3
+  tem o estilo do escritório e o Codex, e a 4 tem `show_balloons`, `is_introduction_unfinished` e
+  `stop_animations_in_another_program`. Um programa da versão 1 trata um arquivo da 2 como de versão mais nova: abre com o padrão
+  e não grava nada.
 - Em toda versão futura, `version` continua um número inteiro no primeiro nível, e o arquivo continua com até
   1 MiB. Sem isso, uma versão antiga trata um arquivo bom como estragado.
 - Nada de pedido, texto de agente, senha ou token no arquivo.

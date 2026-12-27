@@ -29,58 +29,13 @@ mod tests {
     use std::sync::mpsc::{Receiver, channel};
     use std::time::{Duration, Instant};
 
-    use bevy::app::{PanicHandlerPlugin, TerminalCtrlCHandlerPlugin};
-    use bevy::camera::RenderTarget;
-    use bevy::log::LogPlugin;
-    use bevy::render::RenderPlugin;
-    use bevy::render::pipelined_rendering::PipelinedRenderingPlugin;
-    use bevy::render::render_resource::TextureFormat;
-    use bevy::render::settings::{Backends, WgpuSettings};
-    use bevy::window::ExitCondition;
-    use bevy::winit::WinitPlugin;
-
     use super::*;
+    use crate::screen::renderer_without_a_window::{
+        AppAloneWithTheDriver, DEADLINE, app_that_draws_in_an_image,
+    };
 
     /// Without a wake for this long, the window is asleep.
     const QUIET: Duration = Duration::from_millis(500);
-    /// Only stops a test that would never end.
-    const DEADLINE: Duration = Duration::from_secs(120);
-
-    /// The real renderer without a window. It draws with the processor, which every Windows can do.
-    fn app_that_draws_in_an_image() -> App {
-        let mut app = App::new();
-        app.add_plugins(
-            DefaultPlugins
-                .build()
-                .disable::<PanicHandlerPlugin>()
-                .disable::<TerminalCtrlCHandlerPlugin>()
-                .disable::<LogPlugin>()
-                .disable::<WinitPlugin>()
-                // The test looks at what the renderer has between two frames.
-                .disable::<PipelinedRenderingPlugin>()
-                .set(WindowPlugin {
-                    primary_window: None,
-                    exit_condition: ExitCondition::DontExit,
-                    ..default()
-                })
-                .set(RenderPlugin {
-                    render_creation: WgpuSettings {
-                        backends: Some(Backends::DX12),
-                        force_fallback_adapter: true,
-                        ..default()
-                    }
-                    .into(),
-                    ..default()
-                }),
-        );
-        let image = Image::new_target_texture(64, 64, TextureFormat::Rgba8UnormSrgb, None);
-        let image = app.world_mut().resource_mut::<Assets<Image>>().add(image);
-        app.world_mut()
-            .spawn((Camera2d, Msaa::Off, RenderTarget::Image(image.into())));
-        app.world_mut()
-            .spawn(Sprite::from_color(Color::WHITE, Vec2::splat(32.0)));
-        app
-    }
 
     /// As the window does: the first frame comes by itself, and each other one only after a wake.
     fn draw_until_it_sleeps(app: &mut App, wakes: &Receiver<()>) {
@@ -93,7 +48,7 @@ mod tests {
     }
 
     /// The app after its first sleep, and what it hears when it is awakened.
-    fn app_asleep() -> (App, Receiver<()>) {
+    fn app_asleep() -> (AppAloneWithTheDriver, Receiver<()>) {
         let mut app = app_that_draws_in_an_image();
         let (sender, wakes) = channel();
         let wake: Wake = Arc::new(move || {

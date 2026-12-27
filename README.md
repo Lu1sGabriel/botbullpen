@@ -9,6 +9,8 @@ acompanha e confere tudo com o mouse. Há também um exemplo de console, usado p
 
 ## Requisitos
 
+Na primeira vez, a janela oferece instalar o que faltar entre os quatro primeiros itens da lista. Só o login é com você.
+
 - Claude Code (`claude`) 2.1.295 ou mais novo, instalado e com login feito. Uma versão mais antiga
   segue em frente quando o programa não responde a um pedido de permissão. O programa confere a versão
   em cada tarefa: com uma mais antiga, ou que não dê para ler, a tarefa termina com erro. O Claude só
@@ -16,7 +18,8 @@ acompanha e confere tudo com o mouse. Há também um exemplo de console, usado p
 - Antigravity CLI (`agy`), instalado e com login feito (testado na 1.6.4).
 - Codex CLI (`codex`) 0.180.0 ou mais novo, só se você quiser usá-lo em algum papel. **Ainda não testado com uma conta de
   verdade.** Precisa ser o `codex.exe` do instalador oficial; o do `npm` não é achado. Versões de teste (alpha e beta) são
-  recusadas. Quem tem conta pode testar com [este roteiro](docs/testes/codex-roteiro.md).
+  recusadas. A janela também instala e abre o login dele. Quem tem conta pode testar com
+  [este roteiro](docs/testes/codex-roteiro.md).
 - Git. A pasta do projeto precisa estar em um repositório Git.
 - Rust. A versão certa vem do `rust-toolchain.toml`.
 - Windows 10 ou 11, de 64 bits. Só foi testado no 11. Nos outros sistemas nada foi testado.
@@ -77,8 +80,13 @@ cargo run --release -p botbullpen-desktop --example demo
 
 Ela abre maximizada. A tela cheia é uma opção das configurações, desligada no começo.
 
+Para ver a introdução sem instalar nada, acrescente `-- --introduction` no fim.
+
 O que ela mostra e faz:
 
+- **Introdução:** no primeiro uso, mostra o que falta e instala com um clique em "Instalar tudo", com o instalador oficial de
+  cada programa. Um Claude antigo tem o botão "Atualizar". "Entrar" abre o login do próprio programa: o BotBullpen nunca pede nem vê uma senha. Para voltar a ela, use
+  "Preparar os programas" nas configurações.
 - **Projeto:** você escolhe a pasta na barra de cima, e os últimos 8 ficam no menu. A pasta precisa estar em um
   repositório Git.
 - **Conferência:** se o Claude, o Gemini, o Codex e o Git estão instalados, com versão que serve e com login. Com problema certo,
@@ -86,7 +94,12 @@ O que ela mostra e faz:
 - **Equipe:** o orquestrador, os implementadores e os revisores. Clique em uma pessoa para ver as mensagens dela e mudar
   o agente, o modelo e as instruções. Clique nela de novo, ou no escritório vazio, para fechar o painel. "+ Mais um"
   acrescenta alguém.
+- **Rua:** é só cenário. Quem passa nela não é um agente. Com "menos movimento", ninguém passa.
 - **Pedido:** escreva embaixo e clique em "Começar". No primeiro uso de cada projeto, a janela pergunta antes de enviar.
+- **Balões:** mostram o que cada agente está fazendo e o começo do que ele disse. O texto inteiro fica no painel da pessoa:
+  de um comando, o balão mostra só o programa, porque o resto pode ter uma senha. Da fala, o que não é palavra comum (código,
+  pastas, chaves, o seu nome de usuário) vira "…". Os desenhos são enfeite, menos o `!`, o `x` e o sono, que são avisos. As
+  configurações escondem os balões, menos os avisos.
 - **Pedido de permissão:** a pessoa levanta a mão. Leia o texto até o fim: só então "Permitir" funciona, e só com o mouse.
   "Negar" funciona sem ler tudo, e também com o teclado. Só não vale no meio segundo depois de outra resposta: assim, um
   clique duplo não nega o pedido seguinte. Fechar o painel não responde: o pedido continua esperando, e um clique na pessoa
@@ -95,7 +108,8 @@ O que ela mostra e faz:
 - **Resultado:** aprovado, reprovado ou sem revisão, com o que nenhum revisor viu, o que mudou no Git, o diff, o plano, as
   revisões e o resumo do implementador.
 - **Configurações** (a engrenagem): tema, estilo do escritório (Startup, Corporativo ou Gamer), menos movimento, parar as
-  animações quando você estiver em outro programa, tela cheia, o caminho do `claude`, do `agy` e do `codex`, e os conectores.
+  animações quando você estiver em outro programa, balões, tela cheia, o caminho do `claude`, do `agy` e do `codex`, e os
+  conectores.
 
 O teclado faz tudo, menos permitir: Tab, Shift+Tab, Enter e Espaço. Esc fecha o painel ao lado. Ctrl e `+`,
 `-` ou `0` mudam o zoom.
@@ -124,6 +138,8 @@ Em `%APPDATA%\BotBullpen`:
 
 - Linux e macOS não foram testados. No macOS, a escolha da pasta não deve funcionar: a biblioteca (`rfd`) só abre essa
   janela na thread principal, e o programa a abre em outra.
+- A introdução só instala no Windows. Nos outros sistemas ela mostra os endereços oficiais.
+- Cancelar uma instalação encerra tudo o que ela abriu, menos o que o Windows abriu como administrador.
 - Com duas janelas do programa abertas, valem as configurações da que gravou por último.
 - Um projeto cujo caminho tem caracteres inválidos em Unicode só vale até fechar o programa.
 - O aviso de que um trabalho reprovado ficou fora da revisão se perde quando o programa fecha.
@@ -313,8 +329,8 @@ o Claude no papel do Gemini.
 - No modo manual, ele pergunta antes de cada mudança e de cada comando que escreve ou usa a rede. Pedido de rede é sempre
   negado, porque a resposta valeria para mais de um.
 
-**Onde os programas são procurados:** `claude`, `agy`, `codex` e `git`, no `PATH` (os três primeiros, também na pasta
-do instalador), nunca dentro do repositório do projeto nem por um atalho que passe por ele. Vale o
+**Onde os programas são procurados:** `claude`, `agy`, `codex` e `git`, no `PATH` e na pasta em que o instalador oficial de
+cada um os põe, nunca dentro do repositório do projeto nem por um atalho que passe por ele. Vale o
 repositório mais externo: se a sua pasta pessoal inteira for um repositório Git, os programas instalados nela
 não são achados. Na janela, você pode informar o caminho do `claude`, do `agy` e do `codex` nas configurações, fora da pasta do
 projeto. O do `git`, não. O exemplo de console não tem essa opção.

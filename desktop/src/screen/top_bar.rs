@@ -237,9 +237,12 @@ fn settings_button(
 ) {
     let button = settings(tokens, office.panel() == OpenPanel::Settings);
     let response = ui.add(button).on_hover_text(texts::SETTINGS);
-    // The check has no button that is always there, and the panel of the settings leads to it.
+    // The check and the introduction have no button that is always there, and the panel of the settings leads to them.
     take_the_focus_after(&response, |panel| {
-        matches!(panel, OpenPanel::Settings | OpenPanel::Check)
+        matches!(
+            panel,
+            OpenPanel::Settings | OpenPanel::Check | OpenPanel::Introduction
+        )
     });
     if response.clicked() {
         actions.push(UserAction::OpenSettings);

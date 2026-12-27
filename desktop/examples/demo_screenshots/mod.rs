@@ -1,6 +1,7 @@
 //! Goes through the screens of the window by itself and saves an image of each one, taken by Bevy: only the
 //! window is in it, and never the rest of the screen of the user.
 
+mod introduction;
 mod panels;
 mod results;
 mod settings;
@@ -77,6 +78,11 @@ pub fn play_panels(app: &mut App, folder: PathBuf) {
 pub fn play_results(app: &mut App, folder: PathBuf) {
     play_steps(app, folder, results::steps());
     app.add_systems(Update, results::deny_every_request);
+}
+
+/// The introduction, step by step.
+pub fn play_introduction(app: &mut App, folder: PathBuf) {
+    play_steps(app, folder, introduction::steps());
 }
 
 /// The project, the check of the programs and the settings.

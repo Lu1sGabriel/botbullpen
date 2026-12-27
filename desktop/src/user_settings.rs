@@ -23,7 +23,8 @@ const FILE_NAME: &str = "settings.json";
 /// In every future version, `version` stays a whole number at the first level of the JSON, and the file
 /// stays within [`LARGEST_FILE_BYTES`]. Otherwise an older program takes a good file for a damaged one.
 ///
-/// 2: `full_screen`. 3: `office_style`, `codex_path` and the agent Codex. 4: `stop_animations_in_another_program`.
+/// 2: `full_screen`. 3: `office_style`, `codex_path` and the agent Codex. 4: `show_balloons`,
+/// `is_introduction_unfinished` and `stop_animations_in_another_program`.
 const CURRENT_VERSION: u32 = 4;
 
 /// Far more than any real file, whose largest texts are the instructions of the agents.
@@ -44,6 +45,10 @@ pub enum ThemeChoice {
 /// What the user chose. It has no password, token or text of a request.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each one is a choice of its own in the file, and not a state"
+)]
 pub struct UserSettings {
     /// The format of the file.
     pub version: u32,
@@ -51,6 +56,8 @@ pub struct UserSettings {
     pub reduce_motion: bool,
     /// While the user works in another program, the office on the screen stands still.
     pub stop_animations_in_another_program: bool,
+    /// Over the heads of the people, with what they do and say.
+    pub show_balloons: bool,
     /// Without the frame of the window and over the bar of the system. Off, the window opens maximized.
     pub full_screen: bool,
     /// A style that this program does not know is only a look: it never costs the user the other choices.
@@ -68,6 +75,8 @@ pub struct UserSettings {
     pub gemini_path: Option<PathBuf>,
     /// `None` searches for the program.
     pub codex_path: Option<PathBuf>,
+    /// The program was closed in the middle of the introduction of the first use, so it opens with it again.
+    pub is_introduction_unfinished: bool,
 }
 
 impl Default for UserSettings {
@@ -77,6 +86,7 @@ impl Default for UserSettings {
             theme: ThemeChoice::default(),
             reduce_motion: false,
             stop_animations_in_another_program: false,
+            show_balloons: true,
             full_screen: false,
             office_style: OfficeStyle::default(),
             team: RunSettings::default(),
@@ -85,6 +95,7 @@ impl Default for UserSettings {
             claude_path: None,
             gemini_path: None,
             codex_path: None,
+            is_introduction_unfinished: false,
         }
     }
 }
@@ -350,10 +361,12 @@ mod tests {
             theme: ThemeChoice::Dark,
             reduce_motion: true,
             stop_animations_in_another_program: true,
+            show_balloons: false,
             full_screen: true,
             office_style: OfficeStyle::GamerStudio,
             informed_projects: vec![PathBuf::from("C:/projects/ação")],
             claude_path: Some(PathBuf::from("C:/programs/claude.exe")),
+            is_introduction_unfinished: true,
             ..UserSettings::default()
         };
         settings.team.mode = AgentMode::Manual;
@@ -557,6 +570,29 @@ mod tests {
         );
     }
 
+    /// What the program wrote before the balloons and the introduction existed. Who already uses it is not at the first
+    /// use, so the introduction does not open.
+    #[test]
+    fn a_file_without_the_balloons_keeps_everything_and_has_them() {
+        let old = json!({
+            "version": 3,
+            "theme": "Dark",
+            "reduce_motion": true,
+            "office_style": "GamerStudio",
+            "codex_path": "C:/programs/codex.exe",
+        });
+        let expected = UserSettings {
+            theme: ThemeChoice::Dark,
+            reduce_motion: true,
+            show_balloons: true,
+            office_style: OfficeStyle::GamerStudio,
+            codex_path: Some("C:/programs/codex.exe".into()),
+            is_introduction_unfinished: false,
+            ..UserSettings::default()
+        };
+        assert_eq!(load_json(&old), LoadedSettings::Found(expected));
+    }
+
     /// What the program wrote before the full screen, the styles and Codex existed, when there was only one look.
     #[test]
     fn a_file_of_the_first_version_opens_with_everything_that_it_has() {
@@ -613,6 +649,29 @@ mod tests {
             ..UserSettings::default()
         };
         expected.team.mode = AgentMode::Manual;
+        assert_eq!(load_json(&before), LoadedSettings::Found(expected));
+    }
+
+    /// Only who tested the program between two of its fronts has such a file.
+    #[test]
+    fn a_file_without_the_stop_in_another_program_keeps_the_rest_of_its_version() {
+        let before = json!({
+            "version": 4,
+            "theme": "Light",
+            "reduce_motion": true,
+            "show_balloons": false,
+            "is_introduction_unfinished": true,
+            "gemini_path": "C:/programs/agy.exe",
+        });
+        let expected = UserSettings {
+            theme: ThemeChoice::Light,
+            reduce_motion: true,
+            stop_animations_in_another_program: false,
+            show_balloons: false,
+            is_introduction_unfinished: true,
+            gemini_path: Some("C:/programs/agy.exe".into()),
+            ..UserSettings::default()
+        };
         assert_eq!(load_json(&before), LoadedSettings::Found(expected));
     }
 

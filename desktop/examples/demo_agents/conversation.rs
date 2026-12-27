@@ -21,6 +21,8 @@ pub struct Pace {
     pub before_each_message: Duration,
     /// How long the request that expires waits for an answer.
     pub expiry: Duration,
+    /// How many times the orchestrator and each implementer look at the project before the work.
+    pub rounds_of_reading: usize,
 }
 
 impl Default for Pace {
@@ -28,6 +30,7 @@ impl Default for Pace {
         Self {
             before_each_message: Duration::from_millis(900),
             expiry: Duration::from_secs(5),
+            rounds_of_reading: 1,
         }
     }
 }
@@ -43,7 +46,7 @@ pub(super) struct Conversation<'a> {
     pub(super) task: &'a AgentTask,
     events: &'a SyncSender<AgentEvent>,
     cancel: &'a CancelToken,
-    pace: Pace,
+    pub(super) pace: Pace,
 }
 
 impl<'a> Conversation<'a> {

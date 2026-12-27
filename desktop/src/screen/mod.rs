@@ -18,8 +18,12 @@ mod escape_key;
 mod folder_opening;
 mod frame_alarm;
 mod frames_until_drawn;
+mod introduction;
+mod introduction_jobs;
+mod introduction_scene;
 mod living_office;
 mod long_text;
+mod minimized_window;
 mod mouse_after_zoom;
 mod mouse_clicks_on_allow;
 mod notice_strip;
@@ -37,6 +41,8 @@ mod program_checks;
 mod project_menu;
 mod project_picker;
 mod render_settings;
+#[cfg(test)]
+mod renderer_without_a_window;
 mod request_bar;
 mod request_rows;
 mod result_panel;
@@ -45,6 +51,7 @@ mod seen_panel;
 mod settings_panel;
 mod settings_saving;
 mod side_panel;
+mod speech_balloons;
 mod style_cards;
 #[cfg(test)]
 mod tests;
@@ -76,6 +83,7 @@ use bevy_egui::egui::{self, LayerId, Ui, UiBuilder};
 use bevy_egui::{EguiContexts, EguiPlugin, EguiPrimaryContextPass};
 
 pub use agent_text::agent_text;
+pub use introduction_jobs::SetupSource;
 pub use living_office::TimeOfDay;
 pub use program_checks::{CheckSource, CheckedPlaces};
 pub use theme::{ActualTheme, Tokens, tokens};
@@ -83,7 +91,8 @@ pub use window_rules::UserAction;
 
 use self::folder_opening::FolderOpening;
 use self::frames_until_drawn::add_frames_until_drawn;
-use self::living_office::{LivingOffice, add_living_office};
+use self::living_office::{LivingOffice, ShownOffice, add_living_office};
+use self::minimized_window::add_minimized_window;
 use self::pixel_scene::{OfficeView, add_pixel_scene};
 use self::render_settings::light_on_memory;
 use self::settings_saving::open_office;
@@ -91,8 +100,7 @@ use self::toasts::{ShownToast, ToastPlace, Toasts};
 use self::window_rules::{Dialog, OpenDialog, Wake, add_office};
 use self::window_size::{add_window_size, first_window};
 use crate::agent_factory::AgentFactory;
-use crate::office_life::Scene;
-use crate::office_state::OfficeState;
+use crate::office_state::{OfficeState, Panel};
 use crate::permission_queue::LEAST_TIME_ON_SCREEN;
 use crate::user_settings::{LoadedSettings, ThemeChoice};
 use crate::window_end::watch_video_start;
@@ -118,6 +126,7 @@ pub struct ScreenPlugin {
     pub settings: LoadedSettings,
     pub agents: AgentSource,
     pub checks: CheckSource,
+    pub setup: SetupSource,
 }
 
 impl Plugin for ScreenPlugin {
@@ -129,6 +138,7 @@ impl Plugin for ScreenPlugin {
             .add_systems(Startup, add_camera)
             .add_systems(Update, window_icon::follow_the_scale);
         add_window_size(app);
+        add_minimized_window(app);
         add_drawing(app);
         add_pixel_scene(app);
         let wake = wake_of(app);
@@ -142,7 +152,16 @@ impl Plugin for ScreenPlugin {
         let checks = self.checks.clone();
         let folders = FolderOpening::new(self.data_folder.clone(), Arc::clone(&wake));
         app.insert_non_send(folders);
-        add_office(app, office, self.agents.clone(), keeper, checks, wake);
+        let setup = self.setup.clone();
+        add_office(
+            app,
+            office,
+            self.agents.clone(),
+            keeper,
+            checks,
+            setup,
+            wake,
+        );
     }
 }
 
@@ -220,6 +239,7 @@ fn add_camera(mut commands: Commands) {
 fn choose_theme(
     mut contexts: EguiContexts,
     office: Res<Office>,
+    living: Res<LivingOffice>,
     window: Single<(Entity, &mut Window), With<PrimaryWindow>>,
     mut current: ResMut<Tokens>,
     // `None` only in the first frame.
@@ -239,7 +259,7 @@ fn choose_theme(
         Some(WindowTheme::Dark) => ActualTheme::Dark,
         None => system_theme(entity),
     };
-    let wanted = tokens(theme, settings.reduce_motion);
+    let wanted = tokens(theme, living.has_less_movement);
     if is_first_frame {
         prepare(context);
     } else if *current == wanted {
@@ -292,7 +312,7 @@ fn draw_screen(
     everything(
         &mut ui,
         office,
-        living.scene.as_ref(),
+        living.shown_office(),
         OverTheScreen {
             dialog: dialog.0,
             toast: toasts.current(Instant::now()),
@@ -316,7 +336,7 @@ struct OverTheScreen {
 fn everything(
     ui: &mut Ui,
     office: &mut OfficeState,
-    scene: Option<&Scene>,
+    shown: Option<ShownOffice<'_>>,
     over: OverTheScreen,
     tokens: &Tokens,
     view: &mut OfficeView,
@@ -326,14 +346,17 @@ fn everything(
     escape_key::close_the_panel(ui, office, over.dialog.is_some(), actions);
     top_bar::top_bar(ui, office, tokens, actions);
     notice_strip::notice_strip(ui, office, tokens, actions);
-    request_bar::request_bar(ui, office, tokens, actions);
+    // Its button would be a second main one, for something that the introduction only prepares.
+    if office.panel() != Panel::Introduction || office.is_running() {
+        request_bar::request_bar(ui, office, tokens, actions);
+    }
     let whole_space = ui.available_rect_before_wrap();
-    side_panel::side_panel(ui, office, tokens, actions);
+    side_panel::side_panel(ui, office, shown, tokens, actions);
     let space_of_the_office = ui.available_rect_before_wrap();
-    if let Some(scene) = scene
+    if let Some(shown) = shown
         && !side_panel::is_the_whole_space(office)
     {
-        office_view::office(ui, office, scene, tokens, view, actions);
+        office_view::office(ui, office, shown.scene, tokens, view, actions);
     }
     // Nothing is ever over a permission request.
     if let Some(toast) = over.toast

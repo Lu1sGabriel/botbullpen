@@ -12,7 +12,7 @@ use std::{env, fs, mem, thread};
 
 use super::SnapshotError;
 use super::temporary_folder::TemporaryFolder;
-use crate::agents::{CancelToken, locate_outside_project};
+use crate::agents::{CancelToken, locate_git};
 use crate::process_tree::ProcessTree;
 
 /// How often a running git is checked. The standard library cannot wait for a process and for a
@@ -223,5 +223,5 @@ impl<'a> GitRunner<'a> {
 fn git_program(project_folder: &Path) -> Result<PathBuf, SnapshotError> {
     // Without the folder nobody knows which programs are in the project.
     fs::read_dir(project_folder).map_err(|_| SnapshotError::FolderNotReadable)?;
-    locate_outside_project("git", None, Some(project_folder)).ok_or(SnapshotError::GitNotFound)
+    locate_git(Some(project_folder)).ok_or(SnapshotError::GitNotFound)
 }

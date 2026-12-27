@@ -1,4 +1,5 @@
-//! The sky behind the whole office, in layers, and the city that is seen through the windows.
+//! The sky behind the whole street, in layers, down to the line where the ground starts: far behind it there is a city, and
+//! on it some trees in the mist.
 //!
 //! No image has the size of the screen. The gradient and the city are narrow and repeat to the side, the stars repeat
 //! to all sides, and the sun, the moon and the clouds are small images that move. So nothing is painted again in a
@@ -7,9 +8,8 @@
 //! The colors change little by little with the hour, so they are mixed here and do not come from the palette.
 
 use super::canvas::{Canvas, PixelImage};
-use super::isometric::IsoBox;
-use super::palette::{Ink, Material, Tone};
-use crate::office_life::{Direction, Sky, SkyPhase, SkyPoint};
+use super::palette::Material;
+use crate::office_life::{Sky, SkyPhase, SkyPoint};
 
 type Color = [f64; 3];
 const WHITE: Color = [255.0; 3];
@@ -112,11 +112,18 @@ impl SkyColors {
     #[must_use]
     pub fn light_in_the_office(self) -> [f32; 3] {
         let color = self.mix([1.0, 1.0, 1.0], [1.0, 0.86, 0.79], [0.74, 0.61, 0.60]);
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "a part from 0 to 1 needs no more precision"
-        )]
-        color.map(|part| part as f32)
+        as_light(color)
+    }
+
+    /// The same for everything in the street. There the night is cold.
+    #[must_use]
+    pub fn light_outside(self) -> [f32; 3] {
+        as_light(self.mix([1.0, 1.0, 1.0], [0.98, 0.76, 0.76], [0.37, 0.41, 0.66]))
+    }
+
+    /// What is between here and what is far away.
+    fn air(self) -> Color {
+        self.mix(DAY[2], TWILIGHT[1], NIGHT[2])
     }
 
     /// How much the stars are seen, from 0 to 1.
@@ -128,20 +135,46 @@ impl SkyColors {
     }
 }
 
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "a part from 0 to 1 needs no more precision"
+)]
+fn as_light(color: Color) -> [f32; 3] {
+    color.map(|part| part as f32)
+}
+
 fn mix(from: Color, to: Color, part: f64) -> Color {
     [0, 1, 2].map(|index| from[index] + (to[index] - from[index]) * part)
 }
 
-/// Where the sun or the moon is, from the upper left corner of a sky of that size. When it rises and when it sets it is
-/// below the lower edge, behind the [`skyline`], so one of them comes only after the other one is gone.
+/// Where the sun or the moon is, from the upper left corner of a sky of that size. It is always over the highest roof
+/// and the highest tree of the street, and [`opacity_of_light`] hides it when it rises and when it sets.
 #[must_use]
 pub fn place_of_light(at: SkyPoint, width: u32, height: u32) -> (i32, i32) {
-    let highest = f64::from(height) * HIGHEST_PLACE;
-    let lowest = f64::from(height) + LIGHT_BELOW_THE_EDGE;
-    // A power below 1 keeps it higher for longer, so it is still seen over the city when the dusk starts. It goes
-    // through the last part faster.
+    let height_of_sky = f64::from(height);
+    // The whole of it is in the window, if there is space.
+    let highest = (height_of_sky * HIGHEST_PLACE)
+        .max(f64::from(RADIUS_OF_THE_SUN))
+        .min((height_of_sky / 2.0).floor());
+    let lowest =
+        (height_of_sky - f64::from(HIGHEST_OF_THE_STREET + RADIUS_OF_THE_SUN)).max(highest);
+    // A power below 1 keeps it higher for longer. It goes through the last part faster.
     let y = rounded(lowest + (highest - lowest) * at.height.powf(0.85));
     (part_of(width, at.across), y)
+}
+
+/// How much the sun or the moon is seen, from 0 to 1. It comes out of the mist and goes back into it, so one of them
+/// comes only after the other one is gone.
+#[must_use]
+pub fn opacity_of_light(at: SkyPoint) -> f32 {
+    /// It takes about twenty minutes.
+    const CLEAR_FROM: f64 = 0.08;
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "a part from 0 to 1 needs no more precision"
+    )]
+    let part = (at.height / CLEAR_FROM).clamp(0.0, 1.0) as f32;
+    part
 }
 
 /// The same for a cloud. It starts and ends outside, because it comes back on the other side.
@@ -156,9 +189,11 @@ pub fn place_of_cloud(at: SkyPoint, width: u32, height: u32) -> (i32, i32) {
 
 /// A little below the upper edge, as a part of the height of the sky.
 const HIGHEST_PLACE: f64 = 0.12;
-/// Enough for the highest pixel of the sun, with its glow, to be behind the lowest house. In pixels, because the city
-/// has the same height in every window.
-const LIGHT_BELOW_THE_EDGE: f64 = 10.0;
+/// The line where the ground starts is the lower edge of the sky. Nothing of the street goes higher over it than
+/// this. In pixels, because a street has the same size in every window.
+pub(super) const HIGHEST_OF_THE_STREET: i32 = 38;
+/// With its glow, and a little sky below it.
+const RADIUS_OF_THE_SUN: i32 = 25;
 
 fn part_of(length: u32, part: f64) -> i32 {
     rounded(f64::from(length) * part)
@@ -384,8 +419,6 @@ const CITY: [(i32, i32); 12] = [
 const CITY_WIDTH: i32 = 112;
 /// Each time that the houses come again they are a little higher or lower, until this many times.
 const CITY_ROWS: i32 = 3;
-/// After this many tiles the city behind the windows is the same again.
-pub const TILES_OF_THE_CITY: i32 = CITY_WIDTH * CITY_ROWS / 16;
 
 /// What a point of the city shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -453,7 +486,7 @@ pub fn skyline(colors: SkyColors) -> PixelImage {
     const HEIGHT: i32 = 44;
     let mut picture = Picture::new(SKYLINE_WIDTH.cast_signed(), HEIGHT);
     // There is more air before the far houses, so they are paler.
-    let air = colors.mix(DAY[2], TWILIGHT[1], NIGHT[2]);
+    let air = colors.air();
     for y in 0..HEIGHT {
         for x in 0..picture.width {
             let height = HEIGHT - 1 - y;
@@ -470,45 +503,71 @@ pub fn skyline(colors: SkyColors) -> PixelImage {
     picture.into_image((0, HEIGHT))
 }
 
-/// The city behind the window of one tile. `number` is the one of the tile along the wall. It goes on the tile, before
-/// the wall, and it already has the colors of the hour.
+pub(super) const MIST_WIDTH: u32 = 64;
+
+/// The air over the farthest part of the ground, which there gets the color of the feet of the city. It starts at the
+/// line, and repeats to the side.
 #[must_use]
-pub fn city_behind_window(side: Direction, number: i32, colors: SkyColors) -> PixelImage {
-    let mut city = Canvas::new(40, 60, (20, 48));
-    // The tones only carry the part until the colors are known.
-    let ink_of = |along: i32, h: i32| {
-        city_part(along + 8 + number * 16, h - 16, colors.is_dark).map(|part| match part {
-            CityPart::LitWindow => Material::Mist.light(),
-            CityPart::Wall => Material::Mist.base(),
-            CityPart::OtherWall => Material::Mist.shade(),
-            CityPart::Window => Material::Mist.deep(),
-        })
-    };
-    // The same surface as the wall.
-    let (tile, behind, h) = (-8..8, -10..-8, 14..48);
-    if side == Direction::NorthWest {
-        IsoBox {
-            a: behind,
-            b: tile,
-            h,
+pub fn mist(colors: SkyColors) -> PixelImage {
+    const HEIGHT: i32 = 56;
+    const STEPS: i32 = 8;
+    let mut picture = Picture::new(MIST_WIDTH.cast_signed(), HEIGHT);
+    for y in 0..HEIGHT {
+        for x in 0..picture.width {
+            // Where two steps meet, their pixels alternate.
+            let is_next = y * STEPS % HEIGHT > HEIGHT * 3 / 5 && (x + y) % 2 == 0;
+            let step = y * STEPS / HEIGHT + i32::from(is_next);
+            let part = 1.0 - f64::from(step) / f64::from(STEPS);
+            picture.set(x, y, colors.air(), to_byte(part.powf(1.4) * 235.0));
         }
-        .paint_right(&mut city, ink_of);
-    } else {
-        IsoBox {
-            a: tile,
-            b: behind,
-            h,
-        }
-        .paint_left(&mut city, ink_of);
     }
-    city.into_image_with(|Ink { tone, .. }| {
-        let part = match tone {
-            Tone::Light => CityPart::LitWindow,
-            Tone::Base => CityPart::Wall,
-            Tone::Shade => CityPart::OtherWall,
-            Tone::Deep | Tone::Line => CityPart::Window,
-        };
-        let [red, green, blue] = city_color(part, colors).map(to_byte);
-        [red, green, blue, u8::MAX]
-    })
+    picture.into_image((0, 0))
+}
+
+pub(super) const TREE_LINE_WIDTH: u32 = 336;
+/// One row before the other.
+pub(super) const TREE_LINES: usize = 2;
+
+/// Trees so far away that they are only round shapes in the mist. They stand on the line, so that nobody sees where the
+/// ground ends. The row 0 is the farthest one. The anchor is at the left, on the ground, and it repeats to the side.
+#[must_use]
+pub fn tree_line(row: usize, colors: SkyColors) -> PixelImage {
+    const HEIGHT: i32 = 26;
+    const GROUND: i32 = 22;
+    const COUNT: i32 = 48;
+    let width = TREE_LINE_WIDTH.cast_signed();
+    let (part_of_air, up, size) = [(0.62, 5, 9), (0.40, 0, 8)][row % TREE_LINES];
+    let mut trees = Canvas::new(width, HEIGHT, (0, GROUND));
+    for number in 0..COUNT {
+        let turn = (number * 7919 + i32::from(row > 0) * 311 + 131) % 997;
+        let (middle, radius) = (number * width / COUNT + turn % 5, size - 3 + turn / 5 % 6);
+        for x in middle - radius..=middle + radius {
+            for h in 0..=radius + 3 {
+                let (dx, dh) = (x - middle, (h - 3).max(0));
+                if dx * dx + dh * dh > radius * radius + radius / 2 {
+                    continue;
+                }
+                let ink = if dh * 2 - dx > radius {
+                    Material::Leaves.base()
+                } else if dx * 2 - dh > radius {
+                    Material::Leaves.deep()
+                } else {
+                    Material::Leaves.shade()
+                };
+                trees.set(x.rem_euclid(width), -h - up, ink);
+            }
+        }
+    }
+    let light = colors.light_outside().map(f64::from);
+    let mut picture = Picture::new(width, HEIGHT);
+    for (x, y) in trees.positions() {
+        let Some(ink) = trees.get(x, y) else { continue };
+        let [red, green, blue, _] = ink.rgba().map(f64::from);
+        let own = [red * light[0], green * light[1], blue * light[2]];
+        // The feet of the trees are already in the mist.
+        let low = (7 + y + (x + y).rem_euclid(2) * 2).clamp(0, 8) / 2;
+        let part = (part_of_air + f64::from(low) * 0.13).min(1.0);
+        picture.set(x, y + GROUND, mix(own, colors.air(), part), u8::MAX);
+    }
+    picture.into_image((0, GROUND))
 }

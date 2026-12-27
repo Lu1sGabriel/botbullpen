@@ -167,6 +167,10 @@ impl OfficeState {
         self.settings.stop_animations_in_another_program = do_stop;
     }
 
+    pub fn change_show_balloons(&mut self, are_shown: bool) {
+        self.settings.show_balloons = are_shown;
+    }
+
     pub fn change_full_screen(&mut self, is_full: bool) {
         self.settings.full_screen = is_full;
     }

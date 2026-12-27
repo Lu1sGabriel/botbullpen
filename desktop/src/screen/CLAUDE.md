@@ -24,19 +24,26 @@ placas e todos os textos.
 - `window_in_front.rs`: pergunta ao Windows qual janela está na frente e o lugar de um monitor. O único `unsafe` do programa
   (ADR 0005).
 - `frames_until_drawn.rs`: pede outro quadro enquanto a placa de vídeo ainda não consegue desenhar tudo.
+- `minimized_window.rs`: solta as imagens da janela enquanto ela está minimizada.
+- `renderer_without_a_window.rs`: só para testes: o desenho de verdade do Bevy em uma imagem, sem janela.
 - `office_people.rs`: quem está no escritório e o que se mostra de cada um (`people`), e a área que recebe o clique, o
   teclado, a dica e o leitor de tela (`person_area`). Diz também o que um clique em alguém ou em ninguém faz com o painel
   (`click_on_person`, `click_on_nobody`). Não sabe como o escritório é desenhado.
 - `office_map.rs`: só contas, testadas para todo tamanho de equipe: a ampliação (`PixelSize`), o lugar de cada placa, de
   cada pessoa e dos botões `+`.
 - `office_view.rs`: a parte do egui: a rolagem, as placas, os cliques, e trazer para a vista quem precisa do usuário.
+- `speech_balloons.rs`: os balões com palavras. Só pinta: quem fala e até quando é do `office_life`.
 - `pixel_scene.rs`: a parte do Bevy: põe a lista de `pixel_art` em quadrados (`Mesh2d`), no lugar que `office_view` disse
   (`OfficeView`). Pinta cada imagem na primeira vez e guarda. Outro estilo solta todas as do anterior.
 - `pixel_frame.rs`: a cara de jogo do que é do egui: a moldura (`pixel_frame`), a borda das barras, o canto cortado de um
   campo e o botão que afunda (`PixelButton`).
 - `side_panel.rs`: o lugar do painel, ao lado do escritório ou no lugar dele (ampliado), com "Ampliar" e "Fechar". Cada
   tipo de painel desenha o próprio conteúdo.
-- `check_panel.rs`: a conferência: cada programa e a pasta, com o que foi achado e o que fazer.
+- `check_panel.rs`: a conferência: cada programa e a pasta, com o que foi achado e o que fazer. Instalar, atualizar e
+  entrar levam a "Preparar os programas", nunca a um terminal.
+- `introduction.rs`: a introdução, no lugar do escritório: prepara os programas em cinco passos. `introduction_jobs.rs` roda as
+  conferências, a instalação e o login em outras threads (`SetupSource` diz quem faz), e `introduction_scene.rs` desenha quem
+  coordena a equipe reagindo a cada passo.
 - `settings_panel.rs`: o que o usuário escolhe para o programa inteiro. `style_cards.rs`: a escolha do estilo do escritório,
   com a miniatura de cada um.
 - `panel_parts.rs`: as partes comuns dos painéis: a primeira linha, a rolagem, títulos, avisos, campos e botões.
@@ -127,9 +134,16 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - A ampliação é a maior com que o escritório inteiro cabe, e nunca menos de 2 pontos por pixel: menos que isso, os textos
   não cabem nas placas. Ela depende só do espaço e da equipe (`height_at_rest`), nunca do que acontece na execução: os
   pixels não podem mudar de tamanho na frente do usuário. O que não cabe rola: roda, arrastar, barras, setas (sem foco em nada) e Tab.
-- As placas ficam acima das paredes do fundo, onde só há céu, cada uma na própria coluna da tela. As colunas não se tocam:
+- As placas ficam acima das paredes do fundo, onde só há céu e, longe, a rua, cada uma na própria coluna da tela. As colunas não se tocam:
   por isso nenhuma placa cobre outra, um rosto ou um balão, seja qual for a altura dela. Um texto novo na placa aumenta a
   altura, e é cortado na largura.
+- Um balão com palavras fica na coluna de quem fala (na entrega, na de quem recebe), acima da cabeça e do balão de
+  resposta. Se cobriria uma placa, um botão `+`, outro balão ou sairia da vista, tenta uma linha só, e senão não aparece.
+- A largura de um balão é contada em pixels inteiros do monitor, com a linha de verdade (`line_of`): 2 pontos são 3 pixels em
+  125%. O que não cabe na coluna não aparece. Nada de `f32::clamp` com limites calculados: ele fecha o programa quando o
+  mínimo passa do máximo. Um teste percorre as escalas do Windows e os zooms.
+- Balão não recebe clique, foco nem leitor de tela: a mensagem inteira está no painel. A parte do agente tem as cores de
+  `agent_text`. Nas palavras do programa ("Lendo"), as do painel.
 - Em 1024x640, todas as pessoas da equipe de quem começa (1 + 2) e os botões `+` aparecem sem rolar. Só a parte comum passa da
   borda de baixo. Um teste confere, com as barras de verdade.
 - O modelo padrão fica na linha do agente. O que o usuário escolheu tem a própria linha.
@@ -140,7 +154,10 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - Quem passa a precisar do usuário, ou então quem está aberto no painel, é trazido para a vista uma vez, e de novo se a
   largura mudar. A altura não conta: um aviso que aparece não pode puxar a vista. Quem acabou de entrar na
   equipe também, para o usuário ver a sala ser montada. Depois disso a vista é do usuário.
-- O céu enche o espaço e não rola. As barras são opacas: o que sobra do escritório passa por trás delas.
+- O céu vai do topo do que rola até a linha do chão, e a rua enche o resto. Os dois rolam com o escritório. Abaixo dele sobra
+  um pedaço de calçada e de rua (`STREET_BELOW`), que conta na ampliação; quando o escritório rola, a rua inteira.
+- O que não aparece da rua sai da memória (`forget_what_is_over`).
+- As barras são opacas: o que sobra do escritório passa por trás delas.
 - Não use `Sprite` na cena: no Bevy 0.20 ele põe cada imagem no lugar de outra com o DirectX 12, que é o que um computador
   sem Vulkan usa ([bevy#26509](https://github.com/bevyengine/bevy/issues/26509)). O `Mesh2d` com `ColorMaterial` sai certo
   nos dois. Um teste impede a volta.
@@ -148,13 +165,17 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   sem copiar para um `let`. Outra função recebe o índice como parâmetro, nunca a struct inteira para lê-lo lá dentro: isso
   também sai errado no DirectX 12 ([wgpu#4564](https://github.com/gfx-rs/wgpu/issues/4564)).
 - Imagens iguais usam o mesmo material. Com um material para cada quadrado, a janela gasta cerca de 100 MB a mais no
-  DirectX 12.
+  DirectX 12. Ele fica guardado junto com a imagem, até ela aparecer com outra cor: o próximo passo de quem anda já tem o seu.
 - O Bevy escolhe o Vulkan sozinho quando os dois existem, então quem desenvolve não vê um defeito do DirectX 12. Mudou o
   Bevy, o wgpu ou o desenho da cena, faça o passo 8.8 do roteiro (`docs/testes/interface-roteiro.md`): nenhum teste
   automático desenha na placa.
-- Uma imagem nova tem de entrar antes de `AssetEventSystems`, ou só aparece no quadro seguinte, que pode demorar segundos.
-- A imagem fica pronta antes do material (`ImagesBeforeMaterials`). O Bevy não garante isso, e um material que vem antes
-  espera o quadro seguinte: a peça some até lá. Outro tipo de material na cena precisa da mesma ordem.
+- Um teste que precisa do desenho de verdade usa `renderer_without_a_window`, que deixa abrir um dispositivo de vídeo por vez.
+  Com dois ao mesmo tempo, o programa de testes às vezes caía dentro do driver. O programa de verdade só abre um.
+- O que é novo na cena tem de aparecer no mesmo quadro: o seguinte pode demorar segundos. São três ordens, e o Bevy não garante
+  nenhuma: `show_pictures` antes de `AssetEventSystems` (a imagem), antes de
+  `mark_2d_meshes_as_changed_if_their_materials_changed` (o material de um quadrado que já existe), e a imagem pronta na placa
+  antes do material (`ImagesBeforeMaterials`; um teste pede a ordem errada, e o Bevy tem de recusar). Trocou o tipo do
+  material, troque nos três.
 - A cena só mostra. O cartão de um pedido de permissão nunca depende dela, e nada se mexe em volta dele.
 
 ### Cara de jogo
@@ -189,8 +210,8 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 ### Quadros
 - A janela só desenha quando algo acontece. Quem muda o estado depois do desenho pede outro quadro
   (`RequestRedraw`). O cursor de texto não pisca, porque manteria a janela desenhando.
-- O que se mexe sozinho no escritório é a exceção, e só no ritmo que `Scene::next_frame` pede: a cada quadro
-  `living_office` marca o `frame_alarm`, que chama o mesmo `Wake` das execuções. Minimizada, o pedido é `None`, e nada
+- O que se mexe sozinho no escritório e na rua é a exceção, e só no ritmo que `Scene::next_frame` e
+  `StreetScene::next_frame` pedem: a cada quadro `living_office` marca o `frame_alarm`, que chama o mesmo `Wake` das execuções. Minimizada, o pedido é `None`, e nada
   acorda a janela. A volta de minimizada já é um evento da janela, e desenha um quadro com a hora nova.
 - Perder o foco não para nada: o usuário deixa o escritório no segundo monitor. `when_to_animate.rs` decide, nesta ordem:
 
@@ -198,11 +219,15 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   |---|---|---|
   | Minimizada | Nada se mexe | O Windows avisa a volta |
   | "Menos movimento", ou em outro programa com a opção de parar ligada | Tudo parado, e o céu muda por minuto | O foco que volta, ou o minuto |
-  | Uma tela cheia de outro programa cobre o monitor | Um quadro por segundo, no máximo, para olhar se ela acabou | O despertador |
+  | Uma tela cheia de outro programa cobre o monitor | Tudo parado, e um quadro por segundo para olhar se ela acabou | O despertador |
   | Todo o resto, também atrás de uma janela maximizada | Se mexe | A cena |
 
   - O Windows não avisa quando uma tela cheia começa ou termina, então a janela olha (`look_for_a_full_screen`), no máximo uma vez
-    por segundo (`BETWEEN_LOOKS`), e só em um quadro que já ia ser desenhado. Coberta, ela nunca desenha antes do que a cena pede.
+    por segundo (`BETWEEN_LOOKS`), e só em um quadro que já ia ser desenhado. Coberta, só isso marca o despertador: nem a cena, nem a rua.
+  - Uma decisão só para tudo o que se mexe: escritório, rua, céu, balões, o escritório da introdução e as transições do egui leem
+    `has_less_movement` depois de `live` o decidir (`LivingOffice::has_less_movement`). Nada além de `live` lê `reduce_motion`.
+  - Coberta, a cena recebe também `is_minimized`: a despedida espera alguém poder ver. E todos ficam no próprio lugar, porque o que
+    está desenhado tem até um segundo quando a tela cheia acaba, e quem estivesse no caminho pularia na frente do usuário.
   - Nunca chame `size()` nem `name()` de um `MonitorHandle` do winit 0.30: se o monitor saiu entre duas chamadas, o programa cai.
     Use `place_of_monitor`, que nesse caso devolve `None`. Sem resposta do Windows, nada está coberto e as animações seguem.
   - O tempo entre os olhares e o que é uma tela cheia são fixos no código: são mecanismo. A opção é do usuário.
@@ -244,6 +269,18 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   - Um recurso novo do Bevy ou do egui que dependa da placa precisa sair de `disabled_features`. Antes, meça a RAM.
   - Em 2560x1400 a RAM ocupada é 195 MB, e a reservada, 272 MB. Depois de aumentar e diminuir a janela, a reservada fica em
     cerca de 309 MB, sem crescer para sempre. A janela do programa abre maximizada, e esse caminho não foi medido.
+  - Essa tabela é de antes dos blocos pequenos. O wgpu pede a memória da placa em blocos, e no `MemoryUsage` cada bloco novo
+    tem o dobro do anterior, até 64 MB. Voltar de minimizada reservava um inteiro para uma textura de 8 MB. Com blocos de 4 MB,
+    que é o mínimo do wgpu, isso não acontece. Uma textura maior que o bloco tem um só dela, que é devolvido com ela.
+  - O custo dos blocos pequenos é só enquanto a janela muda de tamanho: a mediana de um quadro sobe de 0,7 a 2,4 ms, porque as
+    texturas da tela são pedidas de novo à placa. Blocos fixos de 16 MB não têm esse custo, mas guardam cerca de 30 MB a mais
+    depois disso.
+  - A memória reservada ainda sobe com o uso, em degraus que não vêm desses blocos: até cerca de 25 MB com muitos quadros
+    seguidos. Em até 60 minutos a subida quase parou. Um dia inteiro não foi medido.
+- Minimizada, a janela tem tamanho zero, e o Bevy 0.20 deixa presas a imagem da janela e as texturas da tela inteira. No
+  DirectX 12 isso fechava o programa quando a janela voltava ([bevy#23399](https://github.com/bevyengine/bevy/issues/23399)).
+  `minimized_window` as solta antes de `create_surfaces`. Quando o Bevy tiver a correção
+  ([bevy#27230](https://github.com/bevyengine/bevy/pull/27230)), tire o arquivo e faça o passo 1.5 do roteiro no DirectX 12.
 
 - O `WinitSettings` fica fixo em `reactive_low_power(60 s)`. Mudar a espera a cada quadro faria o winit desenhar um quadro a
   mais por mudança, e o padrão de aplicativo desenha a cada 5 s e a cada movimento do mouse fora da janela.
@@ -265,9 +302,10 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 ### Conferência e configurações
 - `begin_what_is_not_checked` é o único lugar que começa uma conferência: tudo que o estado não sabe começa ali, e o que ele
   esqueceu é cancelado. Depois de um caminho novo há 1 segundo de pausa, para não conferir metade do que se digita.
-- Um comando (`claude update`, `agy login`) é só texto para copiar. A janela nunca executa um, nem abre a página oficial.
-- O painel abre sozinho só no primeiro uso: há pasta de dados, e o arquivo não existe nela. Depois, "Ver o motivo", abaixo do "Começar", leva a
-  ele. O botão tem o lugar reservado na largura da barra.
+- A conferência não instala, não atualiza e não entra em conta: o botão "Preparar os programas" leva à introdução, que faz
+  isso. O endereço de uma página é só texto para copiar, e só aparece para o que a introdução não faz. Nenhum texto manda rodar
+  um comando.
+- "Ver o motivo", abaixo do "Começar", leva a ela. O botão tem o lugar reservado na largura da barra.
 - Ligar os conectores só vale pela resposta do diálogo (`TurnConnectorsOn` com ele aberto). Desligar não pergunta.
 - Um caminho dentro da pasta do projeto é recusado pelo núcleo, e a tela mostra como programa que falta. Com um caminho
   configurado, o que fazer é corrigi-lo nas configurações, e não instalar (`WhatToDo::CorrectThePath`).
@@ -275,6 +313,29 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   recebe clique e não aparece enquanto um pedido de permissão espera. Com o painel ampliado ele fica na parte vazia da linha
   de "Reduzir" e "Fechar" (`take_empty_part_of_the_row`), porque um painel pode ter um botão em qualquer canto.
 - A faixa de avisos tem um `Id` por aviso: um clique que começou em um não fecha outro que tomou o lugar dele.
+
+### Introdução
+- Abre sozinha só no primeiro uso (há pasta de dados, e o arquivo não existe nela) ou quando o programa fechou no meio dela.
+  Depois, "Preparar os programas", nas configurações, leva a ela.
+- `UserAction::InstallPrograms`, `InstallAgain`, `UpdateProgram` e `ReplaceProgram` são as únicas ações que levam a uma
+  instalação. O botão da última sempre diz o nome do arquivo que apaga. `OpenOfficialPage` só aceita um
+  `OfficialAddress`, que só o núcleo cria: nenhum texto de fora vira endereço.
+- O botão que instala nunca começa com o foco: cada passo tem os próprios `Id`.
+- Nenhum botão do rodapé toma o lugar de outro quando uma conferência acaba. O que continua é sempre o da direita, o que
+  instala ou cancela é o último da esquerda, e cada um tem a largura do maior texto que pode ter (`least_width`).
+- "Cancelar", ou fechar o programa, encerra a instalação e a conferência logo depois dela, que pode levar um minuto por
+  pergunta (`IntroductionJobs::follow`). As outras conferências continuam.
+- "Conferir de novo" não se desliga durante a conferência, senão perderia o foco do teclado. O clique repetido não faz nada.
+- Nenhum texto daqui manda abrir um terminal. O comando do login só aparece depois que a janela não abriu duas vezes.
+- O escritório das figuras é outro `OfficeLife`, com fatos inventados (`facts_of`). O do usuário continua contando só a verdade.
+  Ninguém nele tem balão com palavras, porque nenhum agente contou nada ali; os desenhados seguem a opção "Balões".
+  Ele fica na rua, no estilo escolhido. Ali ninguém passa: cada carro faria a figura toda ser refeita em cada quadro.
+- O Bevy desenha atrás do egui, e a figura fica dentro de um painel. Por isso ela é montada na memória e vira uma textura do
+  egui, refeita só quando algo nela muda.
+- `Esc` sai da introdução como de qualquer painel, e o foco vai para a engrenagem. Uma instalação continua.
+- Um Codex antigo aparece como "Pronto" aqui: a introdução só atualiza o Claude. Quem recusa a versão é a conferência.
+- O que o instalador escreveu só aparece em "Detalhes", com `agent_text`, e nunca vai para o registro.
+- A barra do pedido some enquanto ela está aberta, menos durante uma execução, que precisa dela travada à vista.
 
 ### Resultado e correção
 - O painel só lê `OutcomeView` e `ShownEvidence`. As duas listas ficam logo abaixo do resultado, sempre abertas, antes das

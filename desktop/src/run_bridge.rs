@@ -239,6 +239,11 @@ impl<T: Send + 'static> Background<T> {
         Ok(Self { result, cancel })
     }
 
+    /// Asks the job to end early. Its result still comes, and tells when it ended.
+    pub fn cancel(&self) {
+        self.cancel.cancel();
+    }
+
     /// The result, once. It never waits: `None` before the end of the job, and after the result was taken.
     ///
     /// `Some(Err(JobPanicked))` tells that the job ended without a result, so the window stops waiting.

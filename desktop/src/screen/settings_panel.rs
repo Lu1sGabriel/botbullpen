@@ -38,6 +38,10 @@ const IN_ANOTHER_PROGRAM: [(bool, &str, &str); 2] = [
         texts::ANIMATIONS_STOP_IN_ANOTHER_PROGRAM,
     ),
 ];
+const BALLOONS: [(bool, &str); 2] = [
+    (true, texts::BALLOONS_ARE_SHOWN),
+    (false, texts::BALLOONS_ARE_HIDDEN),
+];
 const FULL_SCREEN: [(bool, &str); 2] = [
     (false, texts::FULL_SCREEN_IS_OFF),
     (true, texts::FULL_SCREEN_IS_ON),
@@ -118,6 +122,11 @@ fn appearance(ui: &mut Ui, office: &OfficeState, tokens: &Tokens, actions: &mut 
         actions.push(UserAction::StopAnimationsInAnotherProgram(do_stop));
     }
     explanation(ui, texts::IN_ANOTHER_PROGRAM_EXPLAINED, tokens);
+    title(ui, texts::BALLOONS);
+    if let Some(are_shown) = one_of(ui, &BALLOONS, settings.show_balloons, tokens) {
+        actions.push(UserAction::ShowBalloons(are_shown));
+    }
+    explanation(ui, texts::BALLOONS_EXPLAINED, tokens);
     title(ui, texts::FULL_SCREEN);
     if let Some(is_full) = one_of(ui, &FULL_SCREEN, settings.full_screen, tokens) {
         actions.push(UserAction::FullScreen(is_full));
@@ -148,6 +157,10 @@ fn programs(ui: &mut Ui, office: &mut OfficeState, tokens: &Tokens, actions: &mu
         }
         if add_button(ui, PixelButton::new(texts::SEE_THE_CHECK, tokens)).clicked() {
             actions.push(UserAction::OpenCheck);
+        }
+        let prepare = PixelButton::new(texts::introduction::PREPARE_PROGRAMS, tokens);
+        if add_button(ui, prepare).clicked() {
+            actions.push(UserAction::PreparePrograms);
         }
     });
 }

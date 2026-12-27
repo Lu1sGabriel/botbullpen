@@ -2,8 +2,8 @@
 
 use bevy_egui::egui::accesskit::{Node, NodeId};
 use bevy_egui::egui::{
-    Context, Event, FullOutput, Key, Memory, Modifiers, Order, OutputCommand, PointerButton, Pos2,
-    RawInput, Rect, Shape, Ui, Vec2,
+    Color32, Context, Event, FullOutput, Key, Memory, Modifiers, Order, OutputCommand,
+    PointerButton, Pos2, RawInput, Rect, Shape, Ui, Vec2, ViewportId,
 };
 
 use super::prepare;
@@ -17,6 +17,8 @@ pub(super) struct DrawnScreen {
     pub(super) tokens: Tokens,
     /// Without the zoom.
     pub(super) window: Vec2,
+    /// The one that the user chooses in Windows, such as 1.25.
+    pub(super) scale: f32,
 }
 
 /// What one frame drew.
@@ -28,6 +30,8 @@ pub(super) struct Drawn {
     pub(super) cut_texts: Vec<(String, Rect)>,
     /// Each rectangle, such as a button or a panel.
     pub(super) boxes: Vec<Rect>,
+    /// Each filled piece of them, from the back to the front.
+    pub(super) fills: Vec<(Rect, Color32)>,
     /// Everything that an accessibility tool finds, by its name, or by its words when it is only text.
     pub(super) nodes: Vec<(String, NodeId, Node)>,
     /// What this frame put in the clipboard.
@@ -45,6 +49,7 @@ impl DrawnScreen {
             context,
             tokens,
             window: LEAST_WINDOW,
+            scale: 1.0,
         }
     }
 
@@ -62,7 +67,7 @@ impl DrawnScreen {
         events: Vec<Event>,
         mut draw: impl FnMut(&mut Ui, &Tokens),
     ) -> Drawn {
-        let input = RawInput {
+        let mut input = RawInput {
             screen_rect: Some(Rect::from_min_size(
                 Pos2::ZERO,
                 self.window / self.context.zoom_factor(),
@@ -70,6 +75,8 @@ impl DrawnScreen {
             events,
             ..RawInput::default()
         };
+        let viewport = input.viewports.entry(ViewportId::ROOT).or_default();
+        viewport.native_pixels_per_point = Some(self.scale);
         let output = self.context.run_ui(input, |ui| draw(ui, &self.tokens));
         let drawn = Drawn::of(&output);
         output.drop_without_applying_deltas();
@@ -145,6 +152,19 @@ impl Drawn {
     }
 
     fn add(&mut self, shape: &Shape, visible: Rect) {
+        self.add_fills(shape);
+        self.add_shape(shape, visible);
+    }
+
+    fn add_fills(&mut self, shape: &Shape) {
+        match shape {
+            Shape::Vec(shapes) => shapes.iter().for_each(|shape| self.add_fills(shape)),
+            Shape::Rect(rect) => self.fills.push((rect.rect, rect.fill)),
+            _ => {}
+        }
+    }
+
+    fn add_shape(&mut self, shape: &Shape, visible: Rect) {
         match shape {
             // A frame or a button of ours, which is made of several.
             Shape::Vec(shapes) if shapes.iter().all(|shape| matches!(shape, Shape::Rect(_))) => {
@@ -160,7 +180,7 @@ impl Drawn {
             }
             Shape::Vec(shapes) => {
                 for shape in shapes {
-                    self.add(shape, visible);
+                    self.add_shape(shape, visible);
                 }
             }
             // Who paints its own words gives none to the button.
@@ -190,6 +210,15 @@ impl Drawn {
     pub(super) fn whole_place_of(&self, words: &str) -> Option<Rect> {
         let found = self.cut_texts.iter().find(|(text, _)| text.contains(words));
         found.map(|(_, area)| *area).or(self.place_of(words))
+    }
+
+    /// The color right behind the first text with these words.
+    pub(super) fn color_behind(&self, words: &str) -> Option<Color32> {
+        let place = self.place_of(words)?;
+        let mut from_the_front = self.fills.iter().rev();
+        from_the_front
+            .find(|(area, _)| area.contains_rect(place))
+            .map(|(_, color)| *color)
     }
 
     /// Where the first text with these words is.

@@ -1,5 +1,5 @@
-//! What was found about the programs and the folder, and what the user can do about each problem. The program only checks:
-//! a command is a text to copy, and nothing here installs, updates or signs in.
+//! What was found about the programs and the folder, and what the user can do about each problem. Nothing here installs,
+//! updates or signs in: a button leads to the introduction, which does it, and the address of a page is a text to copy.
 
 use bevy_egui::egui::{Align, Color32, Frame, Label, Layout, Margin, RichText, Stroke, Ui};
 use botbullpen::agents::{AgentKind, CODEX_MINIMUM_VERSION};
@@ -228,10 +228,22 @@ fn how_to_repair(
                 actions.push(UserAction::OpenSettings);
             }
         }
+        texts::HowToRepair::InTheIntroduction { what } => {
+            paragraph(ui, what);
+            let prepare = PixelButton::new(texts::introduction::PREPARE_PROGRAMS, tokens).small();
+            if add_button(ui, prepare).clicked() {
+                actions.push(UserAction::PreparePrograms);
+            }
+        }
     }
 }
 
-fn something_to_copy(ui: &mut Ui, to_copy: &str, tokens: &Tokens, actions: &mut Vec<UserAction>) {
+pub(super) fn something_to_copy(
+    ui: &mut Ui,
+    to_copy: &str,
+    tokens: &Tokens,
+    actions: &mut Vec<UserAction>,
+) {
     ui.horizontal(|ui| {
         let copy = PixelButton::new(texts::COPY, tokens).small();
         let name = format!("{}: {}", texts::COPY, to_copy);

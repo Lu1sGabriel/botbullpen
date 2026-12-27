@@ -1,6 +1,9 @@
 //! The pt-BR texts that belong only to the window. The ones about what the core tells are in
 //! `botbullpen::presentation`.
 
+pub mod introduction;
+
+use botbullpen::agent_installation::CAN_INSTALL;
 use botbullpen::agents::{AgentKind, AgentMode, QuotaWindow, ResetTime, WindowKind};
 use botbullpen::orchestration::{Role, Verdict};
 use botbullpen::presentation::{agent_name, role_name};
@@ -22,6 +25,7 @@ pub const NO_PROJECT: &str = "Nenhum projeto escolhido";
 pub const CLICK_TO_CHOOSE: &str = "Clique para escolher a pasta";
 pub const PROJECT_IS_LOCKED: &str = "O projeto não muda durante a execução.";
 pub const CHOOSE_FOLDER: &str = "Escolher pasta";
+pub const CHOOSE_THE_PROJECT: &str = "Escolher a pasta do projeto";
 /// Of the dialog of the system.
 pub const CHOOSE_FOLDER_TITLE: &str = "Escolha a pasta do projeto";
 pub const RECENT_PROJECTS: &str = "Recentes";
@@ -60,6 +64,10 @@ pub const ANIMATIONS_STOP_IN_ANOTHER_PROGRAM: &str =
     "Parar as animações quando você estiver em outro programa";
 pub const IN_ANOTHER_PROGRAM_EXPLAINED: &str = "Os agentes trabalham do mesmo jeito, e os pedidos deles continuam aparecendo. Se um jogo ou um filme em tela cheia \
 cobrir esta janela, ou se você minimizá-la, as animações já param sozinhas.";
+pub const BALLOONS: &str = "Balões";
+pub const BALLOONS_ARE_SHOWN: &str = "Mostrar";
+pub const BALLOONS_ARE_HIDDEN: &str = "Esconder";
+pub const BALLOONS_EXPLAINED: &str = "As palavras são do que cada agente contou, e os desenhos são enfeite. O !, o x e o sono são avisos: aparecem sempre.";
 pub const FULL_SCREEN: &str = "Tela cheia";
 pub const FULL_SCREEN_IS_OFF: &str = "Desligada";
 pub const FULL_SCREEN_IS_ON: &str = "Ligada";
@@ -135,6 +143,30 @@ pub const NO_MESSAGES: &str =
     "Ainda não há mensagens. O que este agente disser e fizer aparece aqui.";
 pub const USED_A_TOOL: &str = "Usou uma ferramenta:";
 
+// What comes before a file, a program or a site in a balloon, and what is said when it cannot be shown there.
+pub const READING: &str = "Lendo";
+pub const READING_A_FILE: &str = "Lendo um arquivo";
+pub const READING_A_PAGE: &str = "Lendo uma página da internet";
+pub const WRITING: &str = "Escrevendo";
+pub const WRITING_A_FILE: &str = "Escrevendo um arquivo";
+pub const EDITING: &str = "Editando";
+pub const EDITING_A_FILE: &str = "Editando um arquivo";
+pub const DELETING: &str = "Apagando";
+pub const DELETING_A_FILE: &str = "Apagando um arquivo";
+pub const MOVING: &str = "Movendo";
+pub const MOVING_A_FILE: &str = "Movendo um arquivo";
+pub const RUNNING: &str = "Rodando";
+pub const RUNNING_A_COMMAND: &str = "Rodando um comando";
+pub const SEARCHING: &str = "Procurando";
+pub const SEARCHING_FOR_FILES: &str = "Procurando arquivos";
+pub const SEARCHING_FOR_A_TEXT: &str = "Procurando um texto";
+pub const SEARCHING_THE_WEB: &str = "Pesquisando na internet";
+pub const FETCHING: &str = "Buscando";
+pub const FETCHING_A_PAGE: &str = "Buscando uma página";
+pub const ORGANIZING_THE_TASKS: &str = "Organizando as tarefas";
+/// A tool that the program does not know.
+pub const USING_A_TOOL: &str = "Usando uma ferramenta";
+
 pub const ADJUSTMENTS_ARE_LOCKED: &str = "Os ajustes ficam travados durante a execução.";
 pub const AGENT: &str = "Agente";
 pub const MODEL: &str = "Modelo";
@@ -145,8 +177,8 @@ pub const GEMINI_ALWAYS_HAS_CONNECTORS: &str = "O Gemini sempre carrega os conec
      desligar isso aqui.";
 
 pub const CHECK: &str = "Conferência";
-pub const CHECK_EXPLAINED: &str =
-    "O BotBullpen só confere o que ele usa. Ele não instala programas nem entra nas suas contas.";
+pub const CHECK_EXPLAINED: &str = "Aqui o BotBullpen só confere o que ele usa. Para instalar ou entrar nas contas, use “Preparar os programas”, nas \
+     configurações.";
 pub const CHECK_AGAIN: &str = "Conferir de novo";
 pub const SEE_THE_REASON: &str = "Ver o motivo";
 pub const GIT: &str = "Git";
@@ -166,53 +198,79 @@ pub enum HowToRepair {
     /// Outside of the program.
     ByCopying {
         what: &'static str,
-        /// A command or the address of a page. The program never opens nor runs it.
+        /// The address of a page. The program never opens it.
         to_copy: &'static str,
     },
     InTheSettings,
+    /// The introduction does it with a click.
+    InTheIntroduction {
+        what: &'static str,
+    },
 }
 
 pub const CORRECT_THE_PATH: &str = "O caminho que está nas configurações não serve. Corrija o caminho, ou deixe o campo vazio para o \
      BotBullpen procurar sozinho.";
 pub const OPEN_THE_SETTINGS: &str = "Abrir as configurações";
 
-const OPEN_A_TERMINAL: &str = "Abra um terminal e rode:";
+/// The button of the introduction when nobody unmarked a program, as it opens.
+const INSTALL_IN_THE_INTRODUCTION: &str = "Não está instalado. O botão “Instalar tudo” fica em:";
+const UPDATE_IN_THE_INTRODUCTION: &str = "A versão é antiga. O botão “Atualizar” fica em:";
+const SIGN_IN_IN_THE_INTRODUCTION: &str = "Falta entrar na conta. O botão “Entrar” fica em:";
 const INSTALL_BY_THE_PAGE: &str =
     "Instale pela página oficial. O endereço, para abrir no navegador:";
+const UPDATE_BY_THE_PAGE: &str = "Esta versão não serve, e o BotBullpen ainda não atualiza este programa. A página \
+     oficial explica como. O endereço, para abrir no navegador:";
+const PAGE_OF_GEMINI: &str = "https://antigravity.google/docs/cli/install";
+const PAGE_OF_CODEX: &str = "https://learn.chatgpt.com/docs/codex/cli";
 
-pub const HOW_TO_INSTALL_GIT: HowToRepair = HowToRepair::ByCopying {
-    what: INSTALL_BY_THE_PAGE,
-    to_copy: "https://git-scm.com/downloads",
-};
+pub const HOW_TO_INSTALL_GIT: HowToRepair =
+    how_to_install("https://git-scm.com/downloads", CAN_INSTALL);
 
-/// The commands and the pages are the ones of the official documentation of each program.
+/// The page is only for the systems where the introduction does not install.
+const fn how_to_install(page: &'static str, can_install: bool) -> HowToRepair {
+    if can_install {
+        HowToRepair::InTheIntroduction {
+            what: INSTALL_IN_THE_INTRODUCTION,
+        }
+    } else {
+        HowToRepair::ByCopying {
+            what: INSTALL_BY_THE_PAGE,
+            to_copy: page,
+        }
+    }
+}
+
+/// The pages are the ones of the official documentation of each program.
 #[must_use]
 pub fn how_to_repair_agent(kind: AgentKind, what: WhatToDo) -> HowToRepair {
-    let (what, to_copy) = match (kind, what) {
-        (_, WhatToDo::CorrectThePath) => return HowToRepair::InTheSettings,
+    match (kind, what) {
+        (_, WhatToDo::CorrectThePath) => HowToRepair::InTheSettings,
+        (_, WhatToDo::SignIn) => HowToRepair::InTheIntroduction {
+            what: SIGN_IN_IN_THE_INTRODUCTION,
+        },
         (AgentKind::Claude, WhatToDo::Install) => {
-            (INSTALL_BY_THE_PAGE, "https://code.claude.com/docs/en/setup")
+            how_to_install("https://code.claude.com/docs/en/setup", CAN_INSTALL)
         }
-        (AgentKind::Claude, WhatToDo::Update) => (OPEN_A_TERMINAL, "claude update"),
-        (AgentKind::Claude, WhatToDo::SignIn) => (OPEN_A_TERMINAL, "claude auth login"),
-        // It has no command to update. No version of it is refused today.
-        (AgentKind::Gemini, WhatToDo::Install | WhatToDo::Update) => (
-            INSTALL_BY_THE_PAGE,
-            "https://antigravity.google/docs/cli/install",
-        ),
-        (AgentKind::Gemini, WhatToDo::SignIn) => (OPEN_A_TERMINAL, "agy login"),
-        (AgentKind::Codex, WhatToDo::Install | WhatToDo::Update) => (
-            INSTALL_BY_THE_PAGE,
-            "https://learn.chatgpt.com/docs/codex/cli",
-        ),
-        (AgentKind::Codex, WhatToDo::SignIn) => (OPEN_A_TERMINAL, "codex login"),
+        (AgentKind::Claude, WhatToDo::Update) => HowToRepair::InTheIntroduction {
+            what: UPDATE_IN_THE_INTRODUCTION,
+        },
+        (AgentKind::Gemini, WhatToDo::Install) => how_to_install(PAGE_OF_GEMINI, CAN_INSTALL),
+        (AgentKind::Codex, WhatToDo::Install) => how_to_install(PAGE_OF_CODEX, CAN_INSTALL),
+        // The introduction only updates Claude. No version of Gemini is refused today.
+        (AgentKind::Gemini, WhatToDo::Update) => HowToRepair::ByCopying {
+            what: UPDATE_BY_THE_PAGE,
+            to_copy: PAGE_OF_GEMINI,
+        },
+        (AgentKind::Codex, WhatToDo::Update) => HowToRepair::ByCopying {
+            what: UPDATE_BY_THE_PAGE,
+            to_copy: PAGE_OF_CODEX,
+        },
         // Only Codex has this problem.
-        (_, WhatToDo::SetUpTheSandbox) => (
-            "Siga a página oficial da proteção do Codex no Windows. O endereço, para abrir no navegador:",
-            "https://learn.chatgpt.com/docs/windows/windows-sandbox",
-        ),
-    };
-    HowToRepair::ByCopying { what, to_copy }
+        (_, WhatToDo::SetUpTheSandbox) => HowToRepair::ByCopying {
+            what: "Siga a página oficial da proteção do Codex no Windows. O endereço, para abrir no navegador:",
+            to_copy: "https://learn.chatgpt.com/docs/windows/windows-sandbox",
+        },
+    }
 }
 
 #[must_use]
@@ -500,6 +558,9 @@ pub fn start_refusal(refusal: &StartRefusal) -> CleanMessage {
         StartRefusal::EmptyRequest => CleanMessage::program("Escreva o pedido."),
         StartRefusal::AlreadyRunning => {
             CleanMessage::program("Já há uma execução. Espere ela terminar.")
+        }
+        StartRefusal::Installing => {
+            CleanMessage::program("Há uma instalação em andamento. Espere ela terminar.")
         }
         StartRefusal::Closing => CleanMessage::program(SAVING_BEFORE_CLOSING),
         StartRefusal::InvalidTeam(error) => {
@@ -797,6 +858,16 @@ pub(crate) fn request_expired(role: Role) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn where_nothing_can_be_installed_the_address_of_the_page_stays() {
+        let page = "https://example.com";
+        let by_the_page = HowToRepair::ByCopying {
+            what: INSTALL_BY_THE_PAGE,
+            to_copy: page,
+        };
+        assert_eq!(how_to_install(page, false), by_the_page);
+    }
 
     #[test]
     fn a_role_starts_a_line_with_a_capital_letter() {

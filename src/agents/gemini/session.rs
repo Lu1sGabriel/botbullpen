@@ -15,7 +15,9 @@ use super::protocol::{
     initialize_params, is_another_model, is_described, model_option, parse_gemini_message,
     permission_result, request, response, tool_name, update_tool_call,
 };
-use crate::agents::adapter::{may_tell_quota, tell, tell_quota, tell_the_end, tool_failed};
+use crate::agents::adapter::{
+    USAGE_LIMIT, may_tell_quota, tell, tell_quota, tell_the_end, tool_failed,
+};
 use crate::agents::{
     Agent, AgentAccess, AgentError, AgentEvent, AgentTask, BlockReason, CancelToken, Decision,
     JsonLinesProcess, Notice, PermissionId, PermissionRequest,
@@ -127,7 +129,7 @@ impl Agent for GeminiAgent {
         });
         // Only after the conversation ended.
         if may_tell_quota(&result) {
-            let usage = read_gemini_usage(&self.program, &task.cwd, cancel);
+            let usage = read_gemini_usage(&self.program, &task.cwd, USAGE_LIMIT, cancel);
             tell_quota(events, cancel, usage);
         }
         tell_the_end(events, cancel, result)

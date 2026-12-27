@@ -3,8 +3,9 @@
 Makes the installer: target\installer\BotBullpen-Setup-<version>.exe.
 
 .DESCRIPTION
-Compiles the program, checks that a clean Windows has what it asks for, draws the pictures of the installer, collects the
-notices of the licenses and compiles botbullpen.iss. It needs Inno Setup 6.7 or newer, which it does not install.
+Compiles the program, checks that a clean Windows has what it asks for and that no folder of whoever compiles is in it,
+draws the pictures of the installer, collects the notices of the licenses and compiles botbullpen.iss. It needs Inno
+Setup 6.7 or newer, which it does not install.
 #>
 $ErrorActionPreference = 'Stop'
 
@@ -70,6 +71,7 @@ try {
 
     Invoke-Step 'O programa não compilou.' cargo @('build', '--release', '--locked', '-p', 'botbullpen-desktop')
     & "$PSScriptRoot\check-imports.ps1" $program
+    & "$PSScriptRoot\check-personal-paths.ps1" $program
     Invoke-Step 'As imagens e os avisos de licença não ficaram prontos.' cargo @(
         'run', '--locked', '-p', 'botbullpen-desktop', '--example', 'package_files', '--', $package
     )

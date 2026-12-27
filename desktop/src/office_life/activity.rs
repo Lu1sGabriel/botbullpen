@@ -8,7 +8,9 @@ use std::time::Duration;
 use botbullpen::orchestration::Role;
 
 use super::floor_plan::{Direction, GridPoint, Route, place_of};
-use super::rhythm::{HANDING_OVER_TIME, HURRY, LONGEST_WALK, PIECE_TIME, STEP_TIME};
+use super::rhythm::{
+    CONVERSATION_TIME, HANDING_OVER_TIME, HURRY, LONGEST_WALK, PIECE_TIME, STEP_TIME,
+};
 use super::scene::Piece;
 
 /// The times are the ones of the clock of the office. Somebody without an activity is at the own desk.
@@ -26,6 +28,7 @@ pub(super) enum Activity {
     HandingOver {
         to: Role,
         since: Duration,
+        until: Duration,
     },
     /// The person already left.
     TakingApart {
@@ -133,11 +136,11 @@ impl Activity {
     }
 
     /// The activity of `role` at that moment, after every one that already ended. `None` when nothing is left:
-    /// the person is at the own desk, or left the office.
-    pub(super) fn at(self, role: Role, clock: Duration) -> Option<Self> {
+    /// the person is at the own desk, or left the office. With balloons, who takes the sheet to somebody also talks.
+    pub(super) fn at(self, role: Role, clock: Duration, has_balloons: bool) -> Option<Self> {
         let mut current = self;
         while current.end() <= clock {
-            current = current.next(role)?;
+            current = current.next(role, has_balloons)?;
         }
         Some(current)
     }
@@ -148,11 +151,11 @@ impl Activity {
                 *since + PIECE_TIME * Piece::COUNT
             }
             Self::Walking { walk, .. } => walk.end(),
-            Self::HandingOver { since, .. } => *since + HANDING_OVER_TIME,
+            Self::HandingOver { until, .. } => *until,
         }
     }
 
-    fn next(&self, role: Role) -> Option<Self> {
+    fn next(&self, role: Role, has_balloons: bool) -> Option<Self> {
         let end = self.end();
         match self {
             Self::Building { .. } => Some(Self::enter(role, end)),
@@ -161,6 +164,12 @@ impl Activity {
                 Errand::Deliver { to } => Some(Self::HandingOver {
                     to: *to,
                     since: end,
+                    until: end
+                        + if has_balloons {
+                            CONVERSATION_TIME
+                        } else {
+                            HANDING_OVER_TIME
+                        },
                 }),
                 Errand::Leave => Some(Self::TakingApart { since: end }),
                 Errand::Enter | Errand::Return { .. } => None,
@@ -179,6 +188,30 @@ impl Activity {
             | Self::HandingOver { to: other, .. } => Some(*other),
             _ => None,
         }
+    }
+
+    /// Nobody talks to an empty chair. A messenger waits for a listener who already comes back, and only leaves the sheet
+    /// there when the listener went somewhere else.
+    pub(super) fn talk_later_or_never(&mut self, is_coming_back: bool, clock: Duration) {
+        let Self::HandingOver { since, until, .. } = self else {
+            return;
+        };
+        if is_coming_back {
+            *until = clock + until.saturating_sub(*since);
+            *since = clock;
+        } else {
+            *until = (*until).min(clock.max(*since + HANDING_OVER_TIME));
+        }
+    }
+
+    pub(super) fn is_coming_back(&self) -> bool {
+        matches!(
+            self,
+            Self::Walking {
+                errand: Errand::Return { .. },
+                ..
+            }
+        )
     }
 
     /// Makes a messenger who still has the sheet faster. It does nothing to anybody else.

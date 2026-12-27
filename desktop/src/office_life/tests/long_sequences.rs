@@ -53,6 +53,7 @@ fn change_something(facts: &mut OfficeFacts, dice: &mut Dice) {
             *facts = OfficeFacts {
                 is_running: true,
                 has_less_movement: facts.has_less_movement,
+                has_balloons: facts.has_balloons,
                 ..waiting_team(facts.implementers.len(), facts.reviewers.len())
             };
         }
@@ -63,6 +64,7 @@ fn change_something(facts: &mut OfficeFacts, dice: &mut Dice) {
             facts.rejected_by = (facts.outcome == Some(OutcomeKind::Rejected)).then_some(1);
         }
         6 if dice.roll(6) == 0 => facts.has_less_movement ^= true,
+        6 => facts.has_balloons ^= true,
         7..=9 => set(facts, dice.one_of(&roles), Situation::Finished),
         _ => set(facts, dice.one_of(&roles), dice.one_of(&SITUATIONS)),
     }

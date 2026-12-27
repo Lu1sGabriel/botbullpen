@@ -1,7 +1,7 @@
 # Módulo `pixel_art`
 
 ## O que é
-A arte do escritório: bonecos, móveis, salas, balões, luzes da noite e céu, desenhados no código e entregues como
+A arte do escritório: bonecos, móveis, salas, balões, luzes da noite, rua e céu, desenhados no código e entregues como
 imagens em memória (`PixelImage`, RGBA). Sem Bevy, sem arquivo e sem biblioteca de imagem.
 
 ## O que faz
@@ -23,8 +23,10 @@ imagens em memória (`PixelImage`, RGBA). Sem Bevy, sem arquivo e sem biblioteca
 - `drawing_order.rs`: o que fica atrás do quê.
 - `program_icon.rs`: o ícone do programa, com uma grade para cada tamanho pequeno. Reduzir um grande borraria os olhos. Em um
   tamanho entre dois, o menor fica no meio.
-- `sky_view.rs`: o céu em camadas e a cidade.
-- `composition.rs`: de uma `Scene` à lista ordenada de imagens (`sky_pictures` e `office_pictures`): qual, onde, com que
+- `sky_view.rs`: o céu em camadas, a cidade, e a névoa e as árvores distantes onde o chão acaba.
+- `street/`: a rua em volta do prédio (tem o próprio `CLAUDE.md`).
+- `composition.rs`: de uma `Scene` à lista ordenada de imagens (`sky_pictures` e `office_pictures`; a da rua é do
+  `StreetComposer`): qual, onde, com que
   luz. Não pinta nada: quem desenha pinta cada `Picture` na primeira vez e guarda. `OfficeDrawing` guarda a última lista e só
   a refaz quando algo muda. `building` diz o contorno do prédio, a entrada e a altura da base, para quem desenha a rua.
 
@@ -54,10 +56,12 @@ Para o escritório ter arte própria, que se revisa no diff, e para trocar pele,
 - Nenhuma roupa da cor da cadeira (um teste mede a calça contra o assento), e nenhum óculos escuro como os
   olhos: os dois já sumiram na tela.
 - Parede da frente e entre salas tem no máximo 24 px, ou esconde a mesa de trás.
-- O sol e a lua nascem e se põem abaixo da borda, atrás da cidade: assim um só aparece depois que o outro sumiu.
+- O sol e a lua ficam sempre acima do que é mais alto na rua. Eles surgem e somem na névoa (`opacity_of_light`): assim um só
+  aparece depois que o outro sumiu.
 - Só o céu e a cidade têm cor fora da paleta, porque elas se misturam com a hora.
 - Cores opostas misturadas dão cinza: o azul do dia só chega ao laranja passando por um lilás (`SKIES`). Um teste confere
   cada minuto em que há sol.
+- Balão novo: um caso em `Balloon` (e em `Balloon::ALL`) e um sinal de até 11 x 10 em `balloons.rs`. Nenhum tem palavra.
 - Pose nova: um caso em `Stance::of`. Objeto novo: um caso em `object`, com os três estilos, e outro em
   `every_object`, nos testes. Estilo novo: um caso em `OfficeStyle::ALL`, e o compilador mostra o que falta.
 - Grade com linha de outra largura ou letra sem cor para o programa na compilação de desenvolvimento, e portanto o teste.

@@ -415,7 +415,7 @@ impl Drop for JsonLinesProcess {
 }
 
 /// A command that does not make an agent believe that it runs inside another one.
-pub(super) fn agent_command(
+pub(crate) fn agent_command(
     program: &Path,
     arguments: &[impl AsRef<OsStr>],
     folder: &Path,

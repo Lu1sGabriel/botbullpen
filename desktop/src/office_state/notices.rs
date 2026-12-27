@@ -129,6 +129,12 @@ impl OfficeState {
         self.notices.add_once(notice, None);
     }
 
+    /// The button of a program that does not work did nothing. Its path is beside the button.
+    pub fn program_folder_did_not_open(&mut self) {
+        let notice = CleanMessage::program(texts::introduction::FOLDER_DID_NOT_OPEN);
+        self.notices.add_once(notice, None);
+    }
+
     /// The button of the settings did nothing. The folder comes with the installer, so a developer has none.
     pub fn licenses_folder_did_not_open(&mut self, folder: Option<&Path>) {
         let folder = CleanText::of_path(folder.unwrap_or(Path::new("?")));

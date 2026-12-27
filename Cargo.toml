@@ -55,6 +55,9 @@ lto = "fat"
 codegen-units = 1
 strip = "symbols"
 overflow-checks = true
+# The paths in the messages of a failure lose the folder of whoever compiled, which has the name of that person
+# (docs/adr/0004-instalador.md).
+trim-paths = "object"
 
 [[example]]
 name = "run_in_console"

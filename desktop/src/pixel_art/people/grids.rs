@@ -13,7 +13,7 @@ pub(super) enum View {
     Back,
 }
 
-type Rows = &'static [&'static str];
+pub(super) type Rows = &'static [&'static str];
 /// Rows, and where they start from the middle of the person.
 pub(super) type Placed = (Rows, i32, i32);
 
