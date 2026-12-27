@@ -53,9 +53,10 @@ cargo run --release -p botbullpen-desktop --example demo
   não liga nada. "Ligar os conectores" liga, e a barra de cima mostra "Conectores ligados".
 - [ ] **3.4** Clique em "Desligados". → O aviso some da barra, sem pergunta.
 - [ ] **3.5** Na barra de cima, troque para "Manual" e volte para "Automático". → O nome do modo muda.
-- [ ] **3.6** Clique em "+ Mais um implementador". → Aparece mais uma sala, com o Implementador 2.
+- [ ] **3.6** Clique em "+ Mais um implementador", sobre a sala livre. → A sala passa a ser do Implementador 2, com a placa
+  dele, e outra sala livre é montada ao lado. Ninguém está na sala ainda: ele chega quando tiver trabalho.
 - [ ] **3.7** Clique no Implementador 2, em "Ajustes" e em "Gemini". → A placa dele passa a dizer Gemini.
-- [ ] **3.8** Clique em "Remover o implementador 2". → A sala some.
+- [ ] **3.8** Clique em "Remover o implementador 2". → A sala fica livre de novo, com o botão, e a última é desmontada.
 - [ ] **3.9** Em "Escritório", escolha cada um dos três. → O escritório muda na hora, sem ninguém sair do lugar, e a
   miniatura parece com ele. Feche e abra o programa: o escolhido continua. Repita durante uma execução.
 
@@ -63,8 +64,11 @@ cargo run --release -p botbullpen-desktop --example demo
 
 - [ ] **4.1** Escreva qualquer pedido e clique em "Começar". → Na primeira vez no projeto, uma pergunta diz para onde vão
   o pedido e as mudanças. Clique em "Enviar e começar".
-- [ ] **4.2** Olhe. → O Orquestrador trabalha primeiro, depois o Implementador 1. O pedido, o modo e o projeto ficam
-  travados, e "Parar tudo" acende.
+- [ ] **4.2** Olhe. → O Orquestrador trabalha primeiro, na mesa grande, de frente para você. Depois o Implementador 1 entra
+  pela porta, vai até a sala dele e a luz acende. O pedido, o modo e o projeto ficam travados, e "Parar tudo" acende.
+- [ ] **4.3** Espere o fim e olhe por meio minuto. → Quem terminou acena e sai pela porta, um de cada vez. O Orquestrador
+  fica. Durante a execução, quem espera às vezes senta, joga ou toma um café, e volta.
+  Depois de um "reprovado", ficam também os implementadores e quem reprovou. A sala vazia ainda abre com um clique.
 
 ### 5. Permissão
 
@@ -226,8 +230,9 @@ enviadas só para a janela da demonstração. "Passou" quer dizer que o resultad
 |---|---|---|
 | 1.1 a 1.4 | Passou | |
 | 2.1 a 2.6 | Passou | A pasta foi escolhida na janela de verdade do Windows |
-| 3.1 a 3.8 | Passou | |
-| 4.1 e 4.2 | Passou | |
+| 3.1 a 3.8 | Passou | O 3.6 mudou em 2026-12-27, com a sala livre, e foi visto de novo. O 3.8 novo só tem o teste automático |
+| 4.1 e 4.2 | Passou | A chegada pela porta foi vista em 2026-12-27, na demonstração |
+| 4.3 | Falta ver na janela | Visto só nas imagens do exemplo `art_sheet`, e nos testes automáticos de `office_life` |
 | 5.1 a 5.7 | Passou | Em 5.3 e 5.4, os arquivos da pasta também foram conferidos |
 | 6.1 a 6.3 | Passou | |
 | 6.4 | Não feito à mão | Trocaria o que você tinha copiado. O teste automático `copy_gives_the_whole_tab_as_it_is_kept` confere o texto |
