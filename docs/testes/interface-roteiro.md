@@ -24,7 +24,8 @@ cargo run --release -p botbullpen-desktop --example demo
 - [ ] **1.2** Olhe a barra de cima e a de baixo. → Em cima: projeto, "Modo automático", limites "não informado", "Parar
   tudo" apagado e a engrenagem. Embaixo: o campo do pedido, "Começar" apagado e o motivo: "Escreva o pedido."
 - [ ] **1.3** Olhe o céu. → Combina com a hora do seu computador.
-- [ ] **1.4** Minimize a janela e abra de novo. → Volta igual.
+- [ ] **1.4** Minimize a janela, espere 5 segundos e abra de novo, três vezes. → Volta igual todas as vezes. A cada atualização do
+  Bevy ou do wgpu, repita na demonstração com o DirectX 12 (comandos no 8.8).
 - [ ] **1.5** Clique em restaurar, ao lado do X, e depois em maximizar. → A janela diminui (1280x800 por dentro) e volta a
   ocupar a tela.
 
