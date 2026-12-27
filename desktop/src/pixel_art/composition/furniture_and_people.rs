@@ -24,10 +24,12 @@ impl Composer<'_> {
             .filter_map(|who| legs_below_a_table(scene, self.style, who));
         things.extend(at_a_table);
         things.extend(padlocks_and_boxes(scene));
+        things.retain(|thing| self.seen.may_have(thing.at));
         // The others are on their chairs.
         let on_foot = scene
             .characters
             .iter()
+            .filter(|character| self.seen.may_have(place_on_the_screen(character.at)))
             .filter(|character| !has_a_chair(scene, character));
         things.extend(on_foot.map(who_is_on_foot));
         things
@@ -36,7 +38,12 @@ impl Composer<'_> {
     fn furniture(&self) -> impl Iterator<Item = Standing> {
         let scene = self.scene;
         let is_dark = scene.sky.is_dark;
-        scene.objects.iter().filter_map(move |object| {
+        // Before anything else: a large office has thousands of them, and only some are seen.
+        let seen = scene
+            .objects
+            .iter()
+            .filter(|object| self.seen.may_have(place_on_the_screen(object.tile.into())));
+        seen.filter_map(move |object| {
             let pictures = match object.kind {
                 // It is with the desk.
                 ObjectKind::Computer(_) | ObjectKind::Laptop(_) => return None,

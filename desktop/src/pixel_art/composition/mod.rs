@@ -40,6 +40,61 @@ const FULL_LIGHT: [f32; 3] = [1.0; 3];
 /// What is left of the light of the hour in a room where nobody is.
 const IN_AN_EMPTY_ROOM: f32 = 0.72;
 
+/// The part of the office that is on the screen, in pixels of the art from the center of the tile `(0, 0)`. A picture that
+/// ends before it is not in the list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SeenPart {
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+}
+
+impl SeenPart {
+    const EVERYTHING: Self = Self {
+        left: i32::MIN,
+        top: i32::MIN,
+        right: i32::MAX,
+        bottom: i32::MAX,
+    };
+
+    /// With what is close to it, in large steps: to scroll a little does not change the list.
+    #[must_use]
+    pub fn around((left, top): (i32, i32), (right, bottom): (i32, i32)) -> Self {
+        const STEP: i32 = 64;
+        Self {
+            left: left.div_euclid(STEP) * STEP,
+            top: top.div_euclid(STEP) * STEP,
+            right: (right.div_euclid(STEP) + 1) * STEP,
+            bottom: (bottom.div_euclid(STEP) + 1) * STEP,
+        }
+    }
+
+    /// Whether something may be seen when its anchor is there.
+    fn may_have(self, (x, y): (i32, i32)) -> bool {
+        // How far the largest picture goes from its anchor to each side.
+        x >= self.left.saturating_sub(REACH.right)
+            && x <= self.right.saturating_add(REACH.left)
+            && y >= self.top.saturating_sub(REACH.down)
+            && y <= self.bottom.saturating_add(REACH.up)
+    }
+}
+
+struct Reach {
+    left: i32,
+    up: i32,
+    right: i32,
+    down: i32,
+}
+
+/// Of the longest floor to the sides and down, and of the walls at the back up. A test looks at every picture.
+const REACH: Reach = Reach {
+    left: 144,
+    up: 160,
+    right: 144,
+    down: 144,
+};
+
 /// What who draws the street has to know of the building, in tiles of the floor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Building {
@@ -68,19 +123,23 @@ pub fn building(scene: &Scene) -> Building {
 /// without that.
 #[derive(Debug, Default)]
 pub struct OfficeDrawing {
-    of: Option<(Scene, OfficeStyle)>,
+    of: Option<(Scene, OfficeStyle, SeenPart)>,
     pictures: Vec<PlacedPicture>,
 }
 
 impl OfficeDrawing {
-    pub fn follow(&mut self, scene: &Scene, style: OfficeStyle) -> &[PlacedPicture] {
-        let is_the_same = self
-            .of
-            .as_ref()
-            .is_some_and(|(last, its_style)| *its_style == style && looks_the_same(last, scene));
+    pub fn follow(
+        &mut self,
+        scene: &Scene,
+        style: OfficeStyle,
+        seen: SeenPart,
+    ) -> &[PlacedPicture] {
+        let is_the_same = self.of.as_ref().is_some_and(|(last, its_style, its_part)| {
+            *its_style == style && *its_part == seen && looks_the_same(last, scene)
+        });
         if !is_the_same {
-            self.pictures = office_pictures(scene, style);
-            self.of = Some((scene.clone(), style));
+            self.pictures = pictures_in(seen, scene, style);
+            self.of = Some((scene.clone(), style, seen));
         }
         &self.pictures
     }
@@ -121,10 +180,16 @@ fn looks_the_same(one: &Scene, other: &Scene) -> bool {
 /// It is the same while the scene and the style are the same, so who draws keeps it.
 #[must_use]
 pub fn office_pictures(scene: &Scene, style: OfficeStyle) -> Vec<PlacedPicture> {
+    pictures_in(SeenPart::EVERYTHING, scene, style)
+}
+
+/// Only what may be seen in that part. A very large office costs the same as what is on the screen.
+fn pictures_in(seen: SeenPart, scene: &Scene, style: OfficeStyle) -> Vec<PlacedPicture> {
     let colors = SkyColors::of(&scene.sky);
     let mut composer = Composer {
         scene,
         style,
+        seen,
         colors,
         light: light_of(style, colors),
         pictures: Vec::new(),
@@ -163,6 +228,7 @@ fn light_of(style: OfficeStyle, colors: SkyColors) -> [f32; 3] {
 struct Composer<'a> {
     scene: &'a Scene,
     style: OfficeStyle,
+    seen: SeenPart,
     colors: SkyColors,
     /// The one of the hour.
     light: [f32; 3],
@@ -187,7 +253,9 @@ impl Composer<'_> {
 
     fn place_on(&mut self, tile: Tile, picture: Picture) {
         let at = place_on_the_screen(tile.into());
-        self.place(picture, at, self.lighting_of(tile));
+        if self.seen.may_have(at) {
+            self.place(picture, at, self.lighting_of(tile));
+        }
     }
 
     fn lighting_of(&self, tile: Tile) -> Lighting {
@@ -203,7 +271,10 @@ impl Composer<'_> {
     }
 
     fn place_light(&mut self, tile: Tile, picture: Picture) {
-        self.place(picture, place_on_the_screen(tile.into()), Lighting::Full);
+        let at = place_on_the_screen(tile.into());
+        if self.seen.may_have(at) {
+            self.place(picture, at, Lighting::Full);
+        }
     }
 
     fn place_thing(&mut self, tile: Tile, thing: Thing) {

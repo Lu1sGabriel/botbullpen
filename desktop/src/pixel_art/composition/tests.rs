@@ -518,16 +518,18 @@ fn assert_the_head_is_seen(painted: &mut Painted, scene: &Scene, who: &Character
     const HEIGHT_OF_A_HEAD: i32 = 20;
     let style = painted.style;
     let pictures = office_pictures(scene, style);
-    let index = position(&pictures, |placed| {
+    // At a table there is a second part of the body, after it.
+    let is_the_body = |placed: &PlacedPicture| {
         matches!(
             placed.picture,
-            Picture::Person {
-                role,
-                part: PartOfThePerson::Body,
-                ..
-            } if role == who.role
+            Picture::Person { role, part, .. }
+                if role == who.role && part != PartOfThePerson::BelowTheSeat
         )
-    });
+    };
+    let index = pictures
+        .iter()
+        .rposition(is_the_body)
+        .expect("the body is in the list");
     let (x, y) = pictures[index].at;
     let top = y - height_of_head(who.pose);
     let head: Vec<_> = (top..top + HEIGHT_OF_A_HEAD)
@@ -827,21 +829,21 @@ fn the_drawing_is_made_again_only_when_something_of_it_changes() {
     let mut drawing = OfficeDrawing::default();
     let mut facts = team(2, 2);
     let first = scene(&facts, NOON);
-    drawing.follow(&first, STYLE);
+    drawing.follow(&first, STYLE, SeenPart::EVERYTHING);
     let place_of = |drawing: &OfficeDrawing| drawing.pictures.as_ptr();
     let before = place_of(&drawing);
     // The sun moved a little.
     let later = scene(&facts, time(12, 20, 0, 0));
     assert_ne!(later.sky, first.sky);
     assert_eq!(
-        drawing.follow(&later, STYLE),
+        drawing.follow(&later, STYLE, SeenPart::EVERYTHING),
         office_pictures(&later, STYLE)
     );
     assert_eq!(place_of(&drawing), before, "it was made again for nothing");
 
     for style in OfficeStyle::ALL {
         assert_eq!(
-            drawing.follow(&later, style),
+            drawing.follow(&later, style, SeenPart::EVERYTHING),
             office_pictures(&later, style)
         );
     }
@@ -849,7 +851,7 @@ fn the_drawing_is_made_again_only_when_something_of_it_changes() {
     for hour in [NOON, time(18, 0, 0, 0), NIGHT] {
         let scene = scene(&facts, hour);
         assert_eq!(
-            drawing.follow(&scene, STYLE),
+            drawing.follow(&scene, STYLE, SeenPart::EVERYTHING),
             office_pictures(&scene, STYLE)
         );
     }
@@ -894,4 +896,76 @@ fn there_are_stars_only_at_night() {
     assert_eq!(stars(NOON), 0);
     // Three to the side and two below each other cover it.
     assert_eq!(stars(NIGHT), 6);
+}
+
+/// Where the picture is, with what the screen shows of it.
+fn frame_of(painted: &mut Painted, placed: &PlacedPicture) -> Option<SeenPart> {
+    let image = painted.get(placed.picture)?;
+    let (left, top) = (placed.at.0 - image.anchor.0, placed.at.1 - image.anchor.1);
+    Some(SeenPart {
+        left,
+        top,
+        right: left + image.width.cast_signed(),
+        bottom: top + image.height.cast_signed(),
+    })
+}
+
+/// A part of a large office has the same pictures as there would be with the whole one, in the same order.
+#[test]
+fn only_what_nobody_sees_is_left_out() {
+    for style in OfficeStyle::ALL {
+        let mut painted = Painted::new(style);
+        for (facts, time) in [(team(10, 10), NIGHT), (team(2, 9), NOON)] {
+            let mut facts = facts;
+            facts.implementers.fill(Situation::Working);
+            facts.reviewers[1] = Situation::NeedsYou;
+            let scene = scene(&facts, time);
+            let whole = office_pictures(&scene, style);
+            for corner in [(-500, 100), (-160, -100), (200, 60), (0, 400), (700, 300)] {
+                let part = SeenPart {
+                    left: corner.0,
+                    top: corner.1,
+                    right: corner.0 + 320,
+                    bottom: corner.1 + 200,
+                };
+                let mut seen_in = |pictures: Vec<PlacedPicture>| -> Vec<PlacedPicture> {
+                    pictures
+                        .into_iter()
+                        .filter(|placed| {
+                            frame_of(&mut painted, placed).is_some_and(|frame| {
+                                frame.left < part.right
+                                    && frame.right > part.left
+                                    && frame.top < part.bottom
+                                    && frame.bottom > part.top
+                            })
+                        })
+                        .collect()
+                };
+                let expected = seen_in(whole.clone());
+                let listed = pictures_in(part, &scene, style);
+                assert!(listed.len() < whole.len());
+                assert_eq!(seen_in(listed), expected, "{style:?} {corner:?}");
+            }
+        }
+    }
+}
+
+/// With a hundred people the window has the work of what is on the screen, not of the whole office.
+#[test]
+fn a_very_large_team_costs_what_is_seen() {
+    let part = SeenPart::around((-256, -80), (256, 240));
+    let count =
+        |team_size| pictures_in(part, &scene(&team(team_size, team_size), NOON), STYLE).len();
+    let (large, very_large) = (count(10), count(50));
+    assert!(very_large < large * 5 / 4, "{very_large} and {large}");
+}
+
+/// The list is made again when the user scrolls to another part, and not at each pixel.
+#[test]
+fn a_little_scroll_keeps_the_list() {
+    let part = |x: i32| SeenPart::around((x, 0), (x + 400, 300));
+    assert_eq!(part(10), part(30));
+    assert_ne!(part(10), part(110));
+    let SeenPart { left, right, .. } = part(-10);
+    assert!(left <= -10 && right >= 390);
 }

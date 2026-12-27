@@ -14,12 +14,13 @@ use bevy::sprite::Anchor;
 use bevy::window::PrimaryWindow;
 use bevy_egui::EguiPostUpdateSet;
 use bevy_egui::egui::{Pos2, Rect, pos2, vec2};
+use botbullpen::orchestration::Role;
 
 use super::living_office::LivingOffice;
 use super::office_map::PixelSize;
 use crate::office_life::Scene;
 use crate::office_style::OfficeStyle;
-use crate::pixel_art::{OfficeDrawing, Picture, PlacedPicture, SkyColors, sky_pictures};
+use crate::pixel_art::{OfficeDrawing, Picture, PlacedPicture, SeenPart, SkyColors, sky_pictures};
 
 /// Where the office is in this frame, in points of egui. The screen tells it after it knows the space that the bars
 /// leave.
@@ -129,19 +130,25 @@ impl PaintedPictures {
             .clone()
     }
 
-    /// The ones of an hour, or of a height of the window, that is over. Without this a day would leave hundreds of
-    /// skies in the memory.
-    fn forget_other_skies<'a>(&mut self, now: impl Iterator<Item = &'a PlacedPicture> + Clone) {
+    /// The ones of an hour, or of a height of the window, that is over, and the ones of who is not seen anymore. Without
+    /// this a day would leave hundreds of skies in the memory, and every pose of everybody who was ever in the office.
+    fn forget_what_is_over<'a>(&mut self, now: impl Iterator<Item = &'a PlacedPicture> + Clone) {
         let colors: HashSet<SkyColors> = now
             .clone()
             .filter_map(|placed| placed.picture.sky_colors())
+            .collect();
+        let people: HashSet<Role> = now
+            .clone()
+            .filter_map(|placed| role_of(placed.picture))
             .collect();
         let height = now.map(|placed| placed.picture).find_map(height_of_sky);
         self.images.retain(|picture, _| {
             let is_of_now = picture
                 .sky_colors()
                 .is_none_or(|its_own| colors.contains(&its_own));
-            is_of_now && height_of_sky(*picture).is_none_or(|its_own| Some(its_own) == height)
+            is_of_now
+                && height_of_sky(*picture).is_none_or(|its_own| Some(its_own) == height)
+                && role_of(*picture).is_none_or(|role| people.contains(&role))
         });
     }
 }
@@ -149,6 +156,14 @@ impl PaintedPictures {
 fn height_of_sky(picture: Picture) -> Option<u32> {
     match picture {
         Picture::Sky { height, .. } => Some(height),
+        _ => None,
+    }
+}
+
+/// Of whom the picture is.
+fn role_of(picture: Picture) -> Option<Role> {
+    match picture {
+        Picture::Person { role, .. } | Picture::ScreenLightOnPerson { role, .. } => Some(role),
         _ => None,
     }
 }
@@ -183,8 +198,8 @@ fn show_pictures(
     };
     painted.follow_style(living.style);
     let sky = sky_of(scene, &view);
-    let office = drawing.0.follow(scene, living.style);
-    painted.forget_other_skies(sky.iter().chain(office));
+    let office = drawing.0.follow(scene, living.style, seen_part(&view));
+    painted.forget_what_is_over(sky.iter().chain(office));
     // The sky stays still, and each of the two has the place from which its positions count.
     let pictures = sky
         .iter()
@@ -240,6 +255,19 @@ fn show_pictures(
             }
         }
     }
+}
+
+fn seen_part(view: &OfficeView) -> SeenPart {
+    let in_pixels = |point: Pos2| {
+        let from_the_origin = (point - view.origin) / view.pixel.points;
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "a place in a window is a small number"
+        )]
+        let place = |length: f32| length.floor() as i32;
+        (place(from_the_origin.x), place(from_the_origin.y))
+    };
+    SeenPart::around(in_pixels(view.space.min), in_pixels(view.space.max))
 }
 
 fn sky_of(scene: &Scene, view: &OfficeView) -> Vec<PlacedPicture> {
@@ -317,7 +345,7 @@ mod tests {
     use jiff::civil::{Time, time};
 
     use super::*;
-    use crate::office_life::{Moment, OfficeFacts, OfficeLife};
+    use crate::office_life::{Moment, OfficeFacts, OfficeLife, Situation};
     use crate::office_state::OfficeState;
     use crate::user_settings::UserSettings;
 
@@ -357,8 +385,15 @@ mod tests {
             settings.team.implementers = vec![one; implementers];
             settings.reduce_motion = true;
             let now = "2026-12-26T12:00:00Z".parse().unwrap();
-            let scene = OfficeLife::default().update(
+            self.show_facts(
                 OfficeFacts::of(&OfficeState::new(settings), now),
+                time_of_day,
+            );
+        }
+
+        fn show_facts(&mut self, facts: OfficeFacts, time_of_day: Time) {
+            let scene = OfficeLife::default().update(
+                facts,
                 &Moment {
                     now: Instant::now(),
                     time_of_day,
@@ -459,6 +494,32 @@ mod tests {
         scene.show(1, NOON);
         assert_eq!(scene.skies(), at_noon);
         assert_eq!(scene.lost_images(), lost);
+    }
+
+    /// People come and go all day, and each one has some hundreds of pictures.
+    #[test]
+    fn who_is_not_seen_anymore_leaves_no_picture_in_the_memory() {
+        let mut scene = TestScene::new();
+        let who_is_painted = |scene: &TestScene| -> HashSet<Role> {
+            scene.others().into_iter().filter_map(role_of).collect()
+        };
+        let everybody_works = |count| OfficeFacts {
+            orchestrator: Situation::Working,
+            implementers: vec![Situation::Working; count],
+            reviewers: vec![Situation::Working],
+            is_running: true,
+            outcome: None,
+            rejected_by: Vec::new(),
+            has_less_movement: false,
+        };
+        scene.show_facts(everybody_works(3), NOON);
+        assert!(who_is_painted(&scene).contains(&Role::Implementer(3)));
+
+        scene.show_facts(everybody_works(1), NOON);
+        let left = who_is_painted(&scene);
+        assert!(left.contains(&Role::Implementer(1)));
+        assert!(!left.contains(&Role::Implementer(3)), "{left:?}");
+        assert_eq!(scene.lost_images(), 0);
     }
 
     #[test]

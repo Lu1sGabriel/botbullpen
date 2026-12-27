@@ -34,8 +34,8 @@ mod wall_decorations;
 pub use balloons::balloon;
 pub use canvas::PixelImage;
 pub use composition::{
-    Building, OfficeDrawing, PlacedPicture, building, office_pictures, place_on_the_screen,
-    sky_pictures,
+    Building, OfficeDrawing, PlacedPicture, SeenPart, building, office_pictures,
+    place_on_the_screen, sky_pictures,
 };
 pub use floor_lights::FloorLight;
 pub use people::{PersonPicture, height_of_head, over_a_table, person, screen_light_on_person};
