@@ -20,7 +20,7 @@ fn panel() -> DrawnWindow {
 /// In a window where all of it can be seen without scrolling.
 fn whole_panel() -> DrawnWindow {
     let mut window = panel();
-    window.screen.window = vec2(1280.0, 1200.0);
+    window.screen.window = vec2(1280.0, 1400.0);
     window.frame(Vec::new());
     window.frame(Vec::new());
     window
@@ -105,7 +105,7 @@ fn the_animations_in_another_program_change_with_one_click() {
 /// Also during a run: it changes only the drawing.
 #[test]
 fn the_style_of_the_office_changes_with_one_click() {
-    let mut window = panel();
+    let mut window = whole_panel();
     let style = |window: &mut DrawnWindow| window.window.office().settings().office_style;
     assert_eq!(style(&mut window), OfficeStyle::Startup);
     click_button(&mut window, texts::GAMER_STYLE);
