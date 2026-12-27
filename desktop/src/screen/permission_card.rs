@@ -36,6 +36,8 @@ const MARGIN: f32 = 10.0;
 /// Between a box with words from outside and the words.
 const MARGIN_OF_A_BOX: f32 = 7.0;
 const SPACE: f32 = 6.0;
+/// Above and below its letters.
+const SPACE_AROUND_THE_TITLE: f32 = 4.0;
 const LEAST_ROWS: usize = 3;
 /// With less than this, only the end of the last message would be seen, which may be about another request.
 const LEAST_HEIGHT_OF_THE_MESSAGES: f32 = 150.0;
@@ -556,7 +558,7 @@ fn draw_frame(ui: &Ui, card: Rect, tokens: &Tokens) {
 }
 
 fn height_of_the_title(title: &Arc<Galley>) -> f32 {
-    title.size().y + 2.0 * SPACE
+    title.size().y + 2.0 * SPACE_AROUND_THE_TITLE
 }
 
 /// The band at the top of the card, with who asks and the place in the queue.
@@ -569,7 +571,7 @@ fn draw_title(
 ) {
     let band = inside.with_max_y(inside.top() + height_of_the_title(title));
     ui.painter().rect_filled(band, 0, tokens.attention);
-    words(ui, band.min + vec2(MARGIN, SPACE), title);
+    words(ui, band.min + vec2(MARGIN, SPACE_AROUND_THE_TITLE), title);
     if let Some(queue) = queue {
         let area = Align2::RIGHT_CENTER.align_size_within_rect(queue.size(), band);
         words(ui, area.translate(vec2(-MARGIN, 0.0)).min, queue);

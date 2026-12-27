@@ -22,7 +22,7 @@ pub(super) const ADD_BUTTON: Vec2 = vec2(120.0, 48.0);
 /// Half of the width of a column, in pixels of the art. The desks of two reviewers are 64 pixels from each other, and
 /// the ones of two implementers 80.
 const HALF_COLUMN_OF_A_REVIEWER: i32 = 31;
-const HALF_COLUMN_OF_A_ROOM: i32 = 37;
+const HALF_COLUMN_OF_A_ROOM: i32 = 38;
 /// How far the middle of a column is from the farthest tile of its station, for the desk and who waits to be inside.
 const MIDDLE_OF_A_REVIEWER: i32 = 8;
 const MIDDLE_OF_A_ROOM: i32 = 16;

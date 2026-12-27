@@ -294,7 +294,8 @@ fn see(contexts: Query<&EguiFullOutput>, mut seen: ResMut<OnTheMonitor>) {
 /// The places where the mouse is wrong after the change if its place is not corrected, and the ones where it is right.
 fn places_around_the_buttons(window: &WindowWithAMouse) -> Vec<Vec2> {
     let [deny, allow] = BUTTONS.map(|name| window.place_of(name));
-    let between = (deny.max + allow.min) / 2.0;
+    // The two buttons have the same size, and their words do not.
+    let between = (deny.center() + allow.center()) / 2.0;
     vec![
         deny.center(),
         allow.center(),

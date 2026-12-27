@@ -26,6 +26,7 @@ pub(super) const HEIGHT_OF_CHANGE: f32 = 24.0;
 const PADDING_OF_CHANGE: Vec2 = vec2(5.0, 2.0);
 /// Between the button and the text beside it.
 pub(super) const SPACE_BESIDE_CHANGE: f32 = 5.0;
+
 /// What is written about one person, on a sign over the wall of their part of the office.
 pub(super) struct Plate {
     pub(super) person: Person,
@@ -57,15 +58,20 @@ pub(super) fn small_line(ui: &Ui, text: &str, color: Color32) -> Line {
     }
 }
 
+/// The icon of the state is here and not beside its words: the longest ones take the whole width of a plate.
+pub(super) fn name_line(ui: &Ui, name: &str, status: &DeskStatus, color: Color32) -> Line {
+    Line {
+        text: format!("{} {name}", status_icon(status)),
+        font: name_font(ui.ctx(), TEXT_SIZE),
+        color,
+    }
+}
+
 impl Plate {
     pub(super) fn of(ui: &Ui, person: Person, tokens: &Tokens) -> Self {
         let colors = &tokens.plate;
         let small = |text: &str| small_line(ui, text, colors.ink_muted);
-        let name = Line {
-            text: person.name.clone(),
-            font: name_font(ui.ctx(), TEXT_SIZE),
-            color: colors.ink,
-        };
+        let name = name_line(ui, &person.name, &person.status, colors.ink);
         let agent = if let Some(model) = person.chosen_model() {
             vec![small(person.agent), small(model)]
         } else {
@@ -156,9 +162,11 @@ pub(super) fn plate_and_desk(
 fn write_line(ui: &Ui, line: &Line, area: Rect) -> f32 {
     let galley = one_line(ui, line, area.width());
     let size = galley.size();
-    let position = Align2::CENTER_TOP.anchor_size(area.center_top(), size);
-    ui.painter().galley(position.min, galley, line.color);
-    area.top() + size.y
+    let top = area.top();
+    // In the middle by what is seen: an icon has more empty space at its left than the text at its right.
+    let left = area.center().x - galley.mesh_bounds.center().x;
+    ui.painter().galley(pos2(left, top), galley, line.color);
+    top + size.y
 }
 
 /// Both together in the middle of the row.
@@ -222,18 +230,11 @@ fn write_status(ui: &Ui, area: Rect, status: &DeskStatus, tokens: &Tokens) {
     };
     let galley = one_line(
         ui,
-        &small_line(ui, &status_text(status), color),
+        &small_line(ui, texts::desk_status(status), color),
         area.width(),
     );
     let position = Align2::CENTER_CENTER.anchor_size(area.center(), galley.size());
-    // In the middle by what is seen: an icon has more empty space at its left than the text at its right.
-    let left = area.center().x - galley.mesh_bounds.center().x;
-    ui.painter()
-        .galley(pos2(left, position.top()), galley, color);
-}
-
-pub(super) fn status_text(status: &DeskStatus) -> String {
-    format!("{} {}", status_icon(status), texts::desk_status(status))
+    ui.painter().galley(position.min, galley, color);
 }
 
 fn status_color(status: &DeskStatus, tokens: &Tokens) -> Color32 {

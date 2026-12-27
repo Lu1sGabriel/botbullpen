@@ -221,7 +221,7 @@ da execução, para um revisor não ler a de outro.
 
 Só uma execução por vez trabalha em cada pasta de projeto.
 
-Um diff com mais de 400 KB não vai para nenhum revisor, e o resultado é "a revisão não aconteceu". Ele
+Um diff com mais de 400 KB não vai para nenhum revisor, e o resultado é "Não foi revisado". Ele
 fica em `changes.diff`: confira esse arquivo ou divida o pedido em partes. Pedido, plano e listas também
 contam: nenhum agente recebe mais de 500 KB.
 
@@ -254,7 +254,7 @@ commit, branch, tag, o que foi preparado com `git add` ou deixou de estar, e as 
 configuração pode rodar um comando ou trocar o destino do envio. O conteúdo de um commit que já não está no
 disco não foi revisado.
 
-**A revisão não vale** (o resultado é "a revisão não aconteceu") se, durante a execução:
+**A revisão não vale** (o resultado é "Não foi revisado") se, durante a execução:
 
 - um arquivo de texto virar binário;
 - o que está preparado para o próximo commit (`git add`) for diferente do que foi revisado. Conta como

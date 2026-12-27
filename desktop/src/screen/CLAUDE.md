@@ -14,7 +14,7 @@ placas e todos os textos.
 - `window_icon.rs`: o ícone da janela, no tamanho exato da barra de título e da barra de tarefas em cada escala.
 - `theme.rs`: cores, espaços, durações e fontes dos dois temas.
 - `lettering.rs`: qual fonte e qual tamanho cada texto tem: o que se lê (`reading_font`), um nome (`name_font`) e o título de um
-  painel (`title_font`). O programa ainda usa as fontes do egui: as do estudo só entram pela demonstração (`Lettering`).
+  painel (`title_font`). Também monta a lista de fontes do egui, com os dois arquivos de `desktop/fonts/`.
 - `top_bar.rs`, `request_bar.rs`, `notice_strip.rs`: as barras e a faixa de avisos. A barra do pedido também é onde se
   prepara uma correção e onde fica "Ver resultado", a volta ao resultado que foi fechado.
 - `living_office.rs`: guarda o `OfficeLife`, dá a ele os fatos, a hora e se a janela está minimizada, e marca o despertador
@@ -107,6 +107,12 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 
 ### Letras
 - Todo texto pede a fonte a `lettering.rs`, nunca um `FontId::proportional` direto. Diff, comando e código ficam na monoespaçada.
+- Quem escolheu foi o usuário: Jersey 10 em placa, botão e título, Atkinson Hyperlegible Next no que se lê. O que falta nas duas,
+  como os ícones, vem das fontes do egui. Na Jersey 10 falta também algum sinal, e por isso a Atkinson vem logo depois dela.
+- Os testes desenham com as letras de verdade (`dress`, no começo de cada quadro): uma largura que passa neles passa na tela.
+- O tamanho nítido depende da escala, então a largura de um texto também: a placa é conferida em 100, 125, 150, 175 e 200%.
+- O ícone do estado fica ao lado do nome, e não das palavras do estado: "Precisa de você" usa toda a largura da placa de um
+  revisor. Ela não pode crescer: as mesas deles ficam a 64 pixels da arte, e na menor janela o escritório já usa a largura toda.
 - Uma fonte de quadradinhos só é nítida quando cada um tem um número inteiro de pixels do monitor. `Letters::size` escolhe esse
   tamanho se ele muda até 16% do pedido. Mais que isso, um nome não caberia na placa: fica o tamanho pedido, de borda suave.
 - O `strong()` do egui só muda a cor. O peso de uma fonte variável é escolhido em `FontTweak::coords`; sem isso vale o padrão do

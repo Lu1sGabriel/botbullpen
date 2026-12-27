@@ -30,9 +30,9 @@ const LEAST_HEIGHT: f32 = 350.0;
 const LEAST_HEIGHT_OF_A_TAB: f32 = 60.0;
 /// Of the height that the titles and the buttons leave: what the messages and the two lists can have together. What they do
 /// not use goes to the tab.
-const PART_ABOVE_THE_TABS: f32 = 0.65;
-const SPACE_BETWEEN: f32 = 6.0;
-const HEIGHT_OF_A_BUTTON: f32 = 32.0;
+const PART_ABOVE_THE_TABS: f32 = 0.68;
+const SPACE_BETWEEN: f32 = 5.0;
+const HEIGHT_OF_A_BUTTON: f32 = 30.0;
 /// "Mandar corrigir" with "Abrir a pasta do registro", and the tabs.
 const ROWS_OF_BUTTONS: f32 = 2.0;
 /// Of the two lists together: in a narrow panel, the title of each one takes two.

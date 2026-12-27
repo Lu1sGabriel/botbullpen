@@ -22,7 +22,9 @@ use crate::office_state::{OfficeState, Panel as OpenPanel, StartRefusal};
 use crate::texts;
 
 const LINES: usize = 2;
-const MARGIN_OF_THE_FIELD: i8 = 8;
+const MARGIN_OF_THE_FIELD: i8 = 7;
+/// During a run, when the height is for a permission request.
+const MARGIN_OF_THE_LOCKED_FIELD: i8 = 4;
 /// For its sentence to have two lines.
 const WIDTH_OF_THE_LOCK: f32 = 150.0;
 /// A longer request scrolls, so that the office always has its space.
@@ -43,7 +45,7 @@ pub(super) fn request_bar(
     let frame = Frame::new().fill(tokens.panel).inner_margin(Margin {
         left: 16,
         right: 16,
-        top: 12,
+        top: 8,
         bottom: 6,
     });
     let bar = Panel::bottom("request bar")
@@ -145,7 +147,7 @@ fn request_field(ui: &mut Ui, office: &mut OfficeState, tokens: &Tokens) {
         // Otherwise it would only have what the bar had in the frame before.
         .min_scrolled_height(most_height);
     if office.is_running() {
-        let height = height_of_lines(ui, MARGIN_OF_THE_FIELD);
+        let height = height_of_lines(ui, MARGIN_OF_THE_LOCKED_FIELD);
         area = area.max_height(height).min_scrolled_height(height);
     }
     let field = area.show(ui, |ui| {
@@ -167,10 +169,10 @@ enum Purpose {
 }
 
 fn show_request(ui: &mut Ui, request: &mut dyn TextBuffer, purpose: Purpose, is_locked: bool) {
-    let background = if is_locked {
-        ui.visuals().panel_fill
+    let (background, margin) = if is_locked {
+        (ui.visuals().panel_fill, MARGIN_OF_THE_LOCKED_FIELD)
     } else {
-        ui.visuals().text_edit_bg_color()
+        (ui.visuals().text_edit_bg_color(), MARGIN_OF_THE_FIELD)
     };
     let field = TextEdit::multiline(request)
         // The same one with or without something above it, for the focus and the cursor.
@@ -179,7 +181,7 @@ fn show_request(ui: &mut Ui, request: &mut dyn TextBuffer, purpose: Purpose, is_
         .hint_text(texts::REQUEST_HINT)
         .desired_rows(LINES)
         .desired_width(f32::INFINITY)
-        .margin(Margin::symmetric(10, MARGIN_OF_THE_FIELD));
+        .margin(Margin::symmetric(10, margin));
     let response = ui.add(field);
     if is_ready_to_write(ui, purpose) {
         response.request_focus();

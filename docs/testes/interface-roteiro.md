@@ -119,7 +119,7 @@ A execução para no Implementador 1, que levanta a mão. Há dois pedidos segui
 
 - [ ] **6.1** Espere o fim. → O painel diz "Reprovado", com duas listas do que ninguém revisou. O Revisor 2 dorme na mesa,
   com "Limite esgotado".
-- [ ] **6.2** Passe pelas abas Diff, Plano, Revisões e Resumo do implementador. → Cada uma tem texto. No Diff, o que
+- [ ] **6.2** Passe pelas abas Diff, Plano, Revisões e Resumo. → Cada uma tem texto. No Diff, o que
   entrou tem `+` e fundo verde, e o que saiu, `-` e fundo vermelho.
 - [ ] **6.3** Clique em "Ampliar", "Reduzir", "Fechar" e "Ver resultado". → O painel cresce, volta, some e reaparece.
 - [ ] **6.4** Clique em "Copiar" e cole em outro programa. → O texto da aba inteiro.

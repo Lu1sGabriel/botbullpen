@@ -116,7 +116,7 @@ está sempre à vista. Entregar o ícone que está dentro do `.exe`, que tem tod
 
 ## Avisos de licença
 O ADR 0003 dizia que faltava este arquivo. O exemplo `package_files` lê `cargo metadata` e junta os textos que cada pacote
-traz, mais os das fontes do `epaint_default_fonts`. O da biblioteca padrão do Rust é o que vem com o compilador.
+traz, mais os das fontes do `epaint_default_fonts` e os das duas de `desktop/fonts/`. O da biblioteca padrão do Rust é o que vem com o compilador.
 
 - São 330 pacotes. **20 não trazem o texto da licença**, e o arquivo diz quais são, com a licença
   declarada e o endereço. O texto da Apache-2.0, que dezesseis deles aceitam, está em outros pacotes. Os outros são dois MIT-0 e um BSL-1.0, que não

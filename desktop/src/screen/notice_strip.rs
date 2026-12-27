@@ -14,8 +14,8 @@ use crate::texts;
 /// A longer notice scrolls, so that the office and the request always have their space.
 const MOST_HEIGHT: f32 = 110.0;
 /// While a permission request waits. The decision comes first, and an agent can make a notice as long as it wants: the
-/// whole request has to fit in the smallest window.
-const MOST_HEIGHT_WITH_A_REQUEST: f32 = 70.0;
+/// whole request has to fit in the smallest window. It has three lines.
+const MOST_HEIGHT_WITH_A_REQUEST: f32 = 60.0;
 
 /// Below the bar at the top, and only when there is a notice.
 pub(super) fn notice_strip(

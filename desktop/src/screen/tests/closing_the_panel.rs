@@ -54,7 +54,7 @@ impl DrawnWindow {
     fn plate_of(&self, role: Role) -> Pos2 {
         let name = texts::role_title(role);
         let mut texts = self.drawn.texts.iter();
-        let found = texts.rfind(|(text, area)| *text == name && area.is_positive());
+        let found = texts.rfind(|(text, area)| text.ends_with(&name) && area.is_positive());
         found
             .unwrap_or_else(|| panic!("no plate of {name}"))
             .1

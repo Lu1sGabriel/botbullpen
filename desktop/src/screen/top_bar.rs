@@ -24,7 +24,8 @@ use crate::texts;
 /// The project has two lines, and everything else is in the middle of them.
 const HEIGHT: f32 = 42.0;
 /// A little more than the longest name of a mode needs, or the list would be wider than this.
-const WIDTH_OF_THE_MODE: f32 = 164.0;
+const WIDTH_OF_THE_MODE: f32 = 154.0;
+const SPACE_BETWEEN: f32 = 12.0;
 /// It is a button, so with a large zoom it still has a place for a click.
 const LEAST_WIDTH_OF_THE_PROJECT: f32 = 72.0;
 const PADDING_OF_THE_SIGN: f32 = 8.0;
@@ -48,7 +49,7 @@ pub(super) fn top_bar(
             // From left to right, which is also the way of the Tab key. The project is the first one, and it can be cut:
             // it gets what is left after everything else has its place. With a large zoom the limits are cut too. So
             // nothing covers "Parar tudo", whatever the agents tell about their limits.
-            ui.spacing_mut().item_spacing.x = 2.0 * tokens.space;
+            ui.spacing_mut().item_spacing.x = SPACE_BETWEEN;
             let size = vec2(ui.available_width(), HEIGHT);
             let agents = agents_of_the_team(office);
             let left = size.x - width_of_the_rest(ui, office, tokens);

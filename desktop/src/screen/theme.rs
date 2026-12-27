@@ -5,21 +5,29 @@
 use std::time::Duration;
 
 use bevy::prelude::Resource;
+use bevy_egui::egui;
 use bevy_egui::egui::style::{
     ScrollAnimation, ScrollStyle, Selection, TextCursorStyle, WidgetVisuals, Widgets,
 };
 use bevy_egui::egui::{
-    Color32, CornerRadius, FontDefinitions, FontFamily, FontId, Margin, Shadow, Stroke, Style,
-    TextStyle, Visuals, vec2,
+    Color32, CornerRadius, FontFamily, FontId, Margin, Shadow, Stroke, Style, TextStyle, Visuals,
+    vec2,
 };
-
-use super::lettering::GAME_FAMILY;
 
 /// The theme on the screen, after what the user chose and what the system says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActualTheme {
     Light,
     Dark,
+}
+
+impl ActualTheme {
+    pub(super) fn of_egui(self) -> egui::Theme {
+        match self {
+            Self::Light => egui::Theme::Light,
+            Self::Dark => egui::Theme::Dark,
+        }
+    }
 }
 
 /// The values of one theme.
@@ -237,21 +245,6 @@ const PLATE: PlateColors = PlateColors {
 const fn color(code: u32) -> Color32 {
     let [_, red, green, blue] = code.to_be_bytes();
     Color32::from_rgb(red, green, blue)
-}
-
-/// The fonts of egui. The common one also gets the characters of the other, such as arrows, tables and Cyrillic,
-/// which the agents write and it does not have.
-#[must_use]
-pub fn fonts() -> FontDefinitions {
-    const WIDE_COVERAGE: &str = "Hack";
-    let mut fonts = FontDefinitions::default();
-    if let Some(family) = fonts.families.get_mut(&FontFamily::Proportional) {
-        family.push(WIDE_COVERAGE.to_owned());
-        let the_same = family.clone();
-        let game = FontFamily::Name(GAME_FAMILY.into());
-        fonts.families.insert(game, the_same);
-    }
-    fonts
 }
 
 impl Tokens {

@@ -10,11 +10,12 @@
 use std::sync::Arc;
 
 use bevy_egui::egui::text::{LayoutJob, TextWrapping};
-use bevy_egui::egui::{Color32, FontId, Galley, Pos2, Rect, Stroke, StrokeKind, Ui, Vec2};
+use bevy_egui::egui::{Color32, Galley, Pos2, Rect, Stroke, StrokeKind, Ui, Vec2};
 use bevy_egui::egui::{pos2, vec2};
 use botbullpen::orchestration::Role;
 
 use super::agent_text::drawable;
+use super::lettering::reading_font;
 use super::office_map::{OfficeMap, PixelSize};
 use super::pixel_frame::{
     FrameColors, LEAST_WIDTH_WITH_A_TAIL, SHORTEST_TAIL, line_of, pixel_frame, tail_of_a_frame,
@@ -315,7 +316,7 @@ impl Layout {
 fn few_rows(ui: &Ui, text: &str, width: f32, rows: usize, color: Color32) -> Arc<Galley> {
     let text = drawable(ui.ctx(), text);
     let lay_out = |text: String| {
-        let font = FontId::proportional(TEXT_SIZE);
+        let font = reading_font(ui.ctx(), TEXT_SIZE);
         let mut job = LayoutJob::simple(text, font, color, width);
         job.wrap = TextWrapping {
             max_width: width,

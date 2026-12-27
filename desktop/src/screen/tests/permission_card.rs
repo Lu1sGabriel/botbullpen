@@ -651,7 +651,7 @@ fn the_buttons_and_the_text_are_always_in_the_window() {
     let request_bar = request_bar.unwrap().top();
     for button in [texts::ALLOW, texts::DENY] {
         let place = window.drawn.place_of(button).unwrap();
-        assert!(whole.contains_rect(place) && place.height() > 10.0);
+        assert!(whole.contains_rect(place) && place.height() >= 10.0);
         assert!(
             place.bottom() + 10.0 < request_bar,
             "{button} is behind the bar"

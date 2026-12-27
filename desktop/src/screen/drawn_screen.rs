@@ -6,7 +6,7 @@ use bevy_egui::egui::{
     PointerButton, Pos2, RawInput, Rect, Shape, Ui, Vec2, ViewportId,
 };
 
-use super::lettering::Lettering;
+use super::lettering;
 use super::prepare;
 use super::theme::{ActualTheme, Tokens, tokens};
 
@@ -42,13 +42,12 @@ pub(super) struct Drawn {
 impl DrawnScreen {
     pub(super) fn new() -> Self {
         let context = Context::default();
-        prepare(&context, &Lettering::default());
+        prepare(&context);
         context.enable_accesskit();
-        let tokens = tokens(ActualTheme::Light, true);
-        context.all_styles_mut(|style| *style = tokens.style());
+        context.set_theme(ActualTheme::Light.of_egui());
         Self {
             context,
-            tokens,
+            tokens: tokens(ActualTheme::Light, true),
             window: LEAST_WINDOW,
             scale: 1.0,
         }
@@ -78,7 +77,12 @@ impl DrawnScreen {
         };
         let viewport = input.viewports.entry(ViewportId::ROOT).or_default();
         viewport.native_pixels_per_point = Some(self.scale);
-        let output = self.context.run_ui(input, |ui| draw(ui, &self.tokens));
+        let output = self.context.run_ui(input, |ui| {
+            // As the window does, before anything is drawn.
+            lettering::dress(ui.ctx(), &self.tokens);
+            ui.set_style(ui.ctx().global_style());
+            draw(ui, &self.tokens);
+        });
         let drawn = Drawn::of(&output);
         output.drop_without_applying_deltas();
         drawn

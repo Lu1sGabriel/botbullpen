@@ -84,10 +84,9 @@ use bevy_egui::{EguiContexts, EguiPlugin, EguiPrimaryContextPass};
 
 pub use agent_text::agent_text;
 pub use introduction_jobs::SetupSource;
-pub use lettering::{GAME_FAMILY, Lettering, Letters, Sizes};
 pub use living_office::TimeOfDay;
 pub use program_checks::{CheckSource, CheckedPlaces};
-pub use theme::{ActualTheme, Tokens, fonts, tokens};
+pub use theme::{ActualTheme, Tokens, tokens};
 pub use window_rules::UserAction;
 
 use self::folder_opening::FolderOpening;
@@ -169,7 +168,6 @@ impl Plugin for ScreenPlugin {
 
 /// What egui draws in each frame.
 fn add_drawing(app: &mut App) {
-    app.init_resource::<Lettering>();
     app.add_systems(
         EguiPrimaryContextPass,
         (
@@ -244,7 +242,6 @@ fn choose_theme(
     office: Res<Office>,
     window: Single<(Entity, &mut Window), With<PrimaryWindow>>,
     mut current: ResMut<Tokens>,
-    lettering: Res<Lettering>,
     // `None` only in the first frame.
     mut last_choice: Local<Option<ThemeChoice>>,
     _main_thread: NonSendMarker,
@@ -265,25 +262,19 @@ fn choose_theme(
     let wanted = tokens(theme, settings.reduce_motion);
     let has_new_scale = lettering::has_a_new_scale(context);
     if is_first_frame {
-        prepare(context, &lettering);
+        prepare(context);
     } else if *current == wanted && !has_new_scale {
         return Ok(());
     }
-    let egui_theme = match theme {
-        ActualTheme::Light => egui::Theme::Light,
-        ActualTheme::Dark => egui::Theme::Dark,
-    };
-    context.set_theme(egui_theme);
-    let mut style = wanted.style();
-    lettering::fit_the_styles(context, &mut style);
-    context.set_style_of(egui_theme, style);
+    context.set_theme(theme.of_egui());
+    lettering::dress(context, &wanted);
     *current = wanted;
     Ok(())
 }
 
 /// Once, before the first text is drawn.
-fn prepare(context: &egui::Context, lettering: &Lettering) {
-    lettering.install(context);
+fn prepare(context: &egui::Context) {
+    context.set_fonts(lettering::fonts());
     // The 0.3 s of egui is less than what Windows waits, and a slower double click would open a person and close it.
     context.options_mut(|options| {
         options.input_options.max_double_click_delay = LEAST_TIME_ON_SCREEN.as_secs_f64();

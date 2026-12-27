@@ -15,6 +15,10 @@ use crate::clean_text::{CleanMessage, CleanText};
 use crate::office_state::{CheckState, OfficeState, ShownProgram, ShownStatus, WhatToDo};
 use crate::texts;
 
+/// Small, so that the last one is seen in the smallest window with what to do about it.
+const SPACE_BETWEEN_PROGRAMS: f32 = 6.0;
+const SPACE_BETWEEN_LINES: f32 = 2.0;
+
 pub(super) fn check_panel(
     ui: &mut Ui,
     office: &OfficeState,
@@ -23,7 +27,7 @@ pub(super) fn check_panel(
 ) {
     first_row(ui, texts::CHECK, office, tokens, actions);
     scrolling(ui, texts::CHECK, tokens, |ui| {
-        ui.spacing_mut().item_spacing.y = tokens.space;
+        ui.spacing_mut().item_spacing.y = SPACE_BETWEEN_PROGRAMS;
         explanation(ui, texts::CHECK_EXPLAINED, tokens);
         for kind in AgentKind::ALL {
             let help = |what| Some(texts::how_to_repair_agent(kind, what));
@@ -179,10 +183,10 @@ impl<'a> Item<'a> {
     ) {
         Frame::new()
             .stroke(Stroke::new(2.0, tokens.edge))
-            .inner_margin(Margin::symmetric(12, 8))
+            .inner_margin(Margin::symmetric(12, 6))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.spacing_mut().item_spacing.y = tokens.space_small;
+                ui.spacing_mut().item_spacing.y = SPACE_BETWEEN_LINES;
                 self.first_line(ui, tokens);
                 if let Status::Known(status) = self.status {
                     reason(ui, status, tokens);
