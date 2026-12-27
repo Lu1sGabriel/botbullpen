@@ -22,7 +22,8 @@ Para uma pose nova ser só alguns pontos e valer para todos, com qualquer cabelo
   em volta do corpo inteiro: não há linha entre a camisa e a calça.
 - A perna é julgada na imagem composta, com a mesa, o assento e o braço da cadeira por cima: inteira no desenho da pessoa, ela
   já pareceu cortada na tela. `legs_on_the_chair.rs` confere cada pessoa, pose, quadro e estilo: pelo menos 3 linhas de calça
-  entre o assento e o sapato, ligadas à coxa, e nenhum ponto escuro na calça.
+  entre o assento e o sapato, ligadas à coxa, e nenhum ponto escuro na calça. Todo sapato à vista tem perna e se separa do que é
+  escuro atrás dele.
 - De costas, o assento fica na frente da canela. Por isso o joelho vai mais longe (`KNEE_FROM_BEHIND`) e os braços ficam
   acima da coxa.
 - Toda imagem tem o mesmo tamanho e `anchor`. Um teste falha se um desenho encosta na borda.
