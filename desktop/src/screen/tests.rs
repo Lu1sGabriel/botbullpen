@@ -34,6 +34,7 @@ use botbullpen::program_check::{AgentCheck, CheckStatus, ProgramCheck};
 use jiff::civil::time;
 
 use super::drawn_screen::{Drawn, DrawnScreen};
+use super::frame_alarm::FrameAlarm;
 use super::living_office::{IsMinimized, LivingOffice};
 use super::program_checks::ProgramChecks;
 use super::toasts::Toasts;
@@ -300,6 +301,21 @@ impl TestWindow {
     fn next_frame(&self) -> Option<Duration> {
         let living = self.app.world().resource::<LivingOffice>();
         living.scene.as_ref().unwrap().next_frame
+    }
+
+    /// Counts from now on only what the alarm does. A job wakes the window after it delivers its result, which a frame of
+    /// the scene may have taken already, so a wake of the window can come late and says nothing about the scene. It is a new
+    /// alarm because the one of before may also be about to wake.
+    fn count_wakes_of_the_alarm(&mut self) -> Arc<AtomicUsize> {
+        let of_the_alarm = Arc::new(AtomicUsize::new(0));
+        let counters = [Arc::clone(&of_the_alarm), Arc::clone(&self.wakes)];
+        let wake: Wake = Arc::new(move || {
+            for counter in &counters {
+                counter.fetch_add(1, Ordering::SeqCst);
+            }
+        });
+        self.app.insert_resource(FrameAlarm::start(wake).unwrap());
+        of_the_alarm
     }
 
     /// How many times the window was woken in that time, with a frame for each one.
@@ -699,16 +715,20 @@ fn a_minimized_window_is_never_woken_by_the_scene() {
     window.start();
     window.run_until(|window| window.office().status_of(Role::Orchestrator) == DeskStatus::Working);
     window.settle();
+    // "Salvo" also sets the alarm, to leave the screen.
+    window.app.insert_resource(Toasts::default());
     window.minimize(true);
+    let wakes_of_the_alarm = window.count_wakes_of_the_alarm();
     window.frame();
     assert_eq!(window.next_frame(), None);
-    window.wakes.store(0, Ordering::SeqCst);
-    assert_eq!(window.wakes_in(Duration::from_millis(600)), 0);
+    window.wakes_in(Duration::from_millis(600));
+    assert_eq!(wakes_of_the_alarm.load(Ordering::SeqCst), 0);
 
     // The first frame after it comes back starts the rhythm again.
     window.minimize(false);
     window.frame();
-    assert!(window.wakes_in(Duration::from_millis(600)) > 0);
+    window.wakes_in(Duration::from_millis(600));
+    assert!(wakes_of_the_alarm.load(Ordering::SeqCst) > 0);
 }
 
 /// The scene is drawn many times while a request waits, and only the window, a dialog and the focus may hide it.
