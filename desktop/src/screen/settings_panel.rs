@@ -26,6 +26,10 @@ const THEMES: [(ThemeChoice, &str); 3] = [
     (ThemeChoice::Dark, texts::DARK_THEME),
 ];
 const MOVEMENTS: [(bool, &str); 2] = [(false, texts::WHOLE_MOVEMENT), (true, texts::LESS_MOVEMENT)];
+const BALLOONS: [(bool, &str); 2] = [
+    (true, texts::BALLOONS_ARE_SHOWN),
+    (false, texts::BALLOONS_ARE_HIDDEN),
+];
 const FULL_SCREEN: [(bool, &str); 2] = [
     (false, texts::FULL_SCREEN_IS_OFF),
     (true, texts::FULL_SCREEN_IS_ON),
@@ -100,6 +104,11 @@ fn appearance(ui: &mut Ui, office: &OfficeState, tokens: &Tokens, actions: &mut 
     if let Some(is_reduced) = one_of(ui, &MOVEMENTS, settings.reduce_motion, tokens) {
         actions.push(UserAction::ReduceMotion(is_reduced));
     }
+    title(ui, texts::BALLOONS);
+    if let Some(are_shown) = one_of(ui, &BALLOONS, settings.show_balloons, tokens) {
+        actions.push(UserAction::ShowBalloons(are_shown));
+    }
+    explanation(ui, texts::BALLOONS_EXPLAINED, tokens);
     title(ui, texts::FULL_SCREEN);
     if let Some(is_full) = one_of(ui, &FULL_SCREEN, settings.full_screen, tokens) {
         actions.push(UserAction::FullScreen(is_full));

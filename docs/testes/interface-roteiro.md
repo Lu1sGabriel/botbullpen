@@ -24,9 +24,11 @@ cargo run --release -p botbullpen-desktop --example demo
 - [ ] **1.2** Olhe a barra de cima e a de baixo. → Em cima: projeto, "Modo automático", limites "não informado", "Parar
   tudo" apagado e a engrenagem. Embaixo: o campo do pedido, "Começar" apagado e o motivo: "Escreva o pedido."
 - [ ] **1.3** Olhe o céu. → Combina com a hora do seu computador.
-- [ ] **1.4** Minimize a janela, espere 5 segundos e abra de novo, três vezes. → Volta igual todas as vezes. A cada atualização do
-  Bevy ou do wgpu, repita na demonstração com o DirectX 12 (comandos no 8.8).
-- [ ] **1.5** Clique em restaurar, ao lado do X, e depois em maximizar. → A janela diminui (1280x800 por dentro) e volta a
+- [ ] **1.4** Olhe em volta do escritório por um minuto. → Ele fica em uma esquina, com calçada e rua. Passam um carro e, em
+  outra hora, alguém a pé, sempre olhando para onde vão.
+- [ ] **1.5** Minimize a janela, espere 5 segundos e abra de novo, três vezes. → Volta igual todas as vezes. A cada atualização do
+  Bevy ou do wgpu, repita com o DirectX 12 (passo 8.10).
+- [ ] **1.6** Clique em restaurar, ao lado do X, e depois em maximizar. → A janela diminui (1280x800 por dentro) e volta a
   ocupar a tela.
 
 ### 2. Projeto e conferência
@@ -52,6 +54,7 @@ cargo run --release -p botbullpen-desktop --example demo
 - [ ] **3.1** Na engrenagem, clique em "Claro" e em "Escuro". → As cores dos painéis mudam na hora. Perto de um segundo
   depois, aparece "Salvo".
 - [ ] **3.2** Clique em "Menos movimento". → As pessoas e as nuvens param de se mexer sozinhas. Volte para "Normal".
+  Em "Balões", clique em "Esconder" e depois em "Mostrar". → Some e volta o que aparece de vez em quando sobre quem espera.
 - [ ] **3.3** Em "Conectores dos implementadores", clique em "Ligados". → Uma pergunta explica o custo. "Cancelar" ou Esc
   não liga nada. "Ligar os conectores" liga, e a barra de cima mostra "Conectores ligados".
 - [ ] **3.4** Clique em "Desligados". → O aviso some da barra, sem pergunta.
@@ -77,6 +80,9 @@ cargo run --release -p botbullpen-desktop --example demo
   o pedido e as mudanças. Clique em "Enviar e começar".
 - [ ] **4.2** Olhe. → O Orquestrador trabalha primeiro, depois o Implementador 1. O pedido, o modo e o projeto ficam
   travados, e "Parar tudo" acende.
+- [ ] **4.3** Olhe os balões. → O Orquestrador diz o que faz ("Lendo LEIAME.txt") e o que escreveu. Quando ele leva a folha
+  ao Implementador 1, o começo do plano aparece no balão, e o outro responde com um desenho. De um comando aparece só o
+  programa ("Rodando git diff"); o comando inteiro está no painel da pessoa.
 
 ### 5. Permissão
 

@@ -6,7 +6,7 @@
 //! comes back.
 //!
 //! It is <https://github.com/bevyengine/bevy/issues/23399>. This file can go when the Bevy in use has the correction
-//! (<https://github.com/bevyengine/bevy/pull/27230>) and step 1.4 of the script passes on DirectX 12 without it.
+//! (<https://github.com/bevyengine/bevy/pull/27230>) and step 1.5 of the script passes on DirectX 12 without it.
 
 use bevy::prelude::*;
 use bevy::render::camera::ExtractedCamera;

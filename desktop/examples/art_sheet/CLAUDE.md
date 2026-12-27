@@ -8,6 +8,8 @@ Grava a arte de `pixel_art` em PNG, para conferir sem abrir a janela, e mede qua
   texto a mais no fim grava só as que têm ele no nome (`gamer-folha`).
 - `cargo run -p botbullpen-desktop --example art_sheet --release -- --measure` mostra o tempo e a memória de cada estilo.
 - `scenes.rs`: momentos do dia, pedidos ao `office_life` com fatos montados à mão.
+- `street_scenes.rs`: o escritório com a rua em volta, de dia e de noite, e todos que passam nela de uma vez, para conferir a
+  direção de cada um.
 - `scene_painter.rs`: desenha uma `Scene` inteira, com a mesma lista de imagens que a janela segue
   (`pixel_art/composition.rs`).
 - `contact_sheets.rs`: quem senta, poses, pessoas, barbas e objetos lado a lado.
