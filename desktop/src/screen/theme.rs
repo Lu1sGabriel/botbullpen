@@ -13,6 +13,8 @@ use bevy_egui::egui::{
     TextStyle, Visuals, vec2,
 };
 
+use super::lettering::GAME_FAMILY;
+
 /// The theme on the screen, after what the user chose and what the system says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActualTheme {
@@ -238,6 +240,9 @@ pub fn fonts() -> FontDefinitions {
     let mut fonts = FontDefinitions::default();
     if let Some(family) = fonts.families.get_mut(&FontFamily::Proportional) {
         family.push(WIDE_COVERAGE.to_owned());
+        let the_same = family.clone();
+        let game = FontFamily::Name(GAME_FAMILY.into());
+        fonts.families.insert(game, the_same);
     }
     fonts
 }

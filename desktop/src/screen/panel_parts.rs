@@ -5,10 +5,11 @@ use bevy_egui::egui::{
 };
 
 use super::UserAction;
+use super::lettering::{name_font, title_font};
 use super::pixel_frame::{PixelButton, cut_corners};
 use super::scroll_keys::keyboard_scroll;
 use super::side_panel::size_and_close;
-use super::theme::{TITLE_SIZE, Tokens};
+use super::theme::{TEXT_SIZE, TITLE_SIZE, Tokens};
 use crate::office_state::OfficeState;
 
 /// Before each part, and what is about it stays close.
@@ -24,7 +25,7 @@ pub(super) fn first_row(
 ) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = tokens.space_small;
-        ui.label(RichText::new(name).size(TITLE_SIZE));
+        ui.label(RichText::new(name).font(title_font(ui.ctx(), TITLE_SIZE)));
         size_and_close(ui, office, tokens, actions);
     });
 }
@@ -54,7 +55,8 @@ pub(super) fn scrolling(ui: &mut Ui, name: &str, tokens: &Tokens, content: impl 
 
 pub(super) fn title(ui: &mut Ui, text: &str) {
     ui.add_space(SPACE_BETWEEN_PARTS);
-    ui.label(RichText::new(text).strong());
+    let font = name_font(ui.ctx(), TEXT_SIZE);
+    ui.label(RichText::new(text).font(font).strong());
 }
 
 pub(super) fn paragraph(ui: &mut Ui, text: &str) {

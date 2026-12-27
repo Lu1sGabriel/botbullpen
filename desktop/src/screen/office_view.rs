@@ -17,6 +17,7 @@ use botbullpen::orchestration::Role;
 
 use super::UserAction;
 use super::agent_text::drawable;
+use super::lettering::name_font;
 use super::office_map::{OfficeMap, PixelSize};
 use super::office_people::{Person, click_on_nobody, click_on_person, people, person_area};
 use super::pixel_frame::{FRAME_WIDTH, FrameColors, PixelButton, pixel_frame};
@@ -231,10 +232,10 @@ struct Line {
     color: Color32,
 }
 
-fn small_line(text: &str, color: Color32) -> Line {
+fn small_line(ui: &Ui, text: &str, color: Color32) -> Line {
     Line {
         text: text.to_owned(),
-        font: FontId::proportional(TEXT_SIZE_OF_A_PLATE),
+        font: name_font(ui.ctx(), TEXT_SIZE_OF_A_PLATE),
         color,
     }
 }
@@ -242,10 +243,10 @@ fn small_line(text: &str, color: Color32) -> Line {
 impl Plate {
     fn of(ui: &Ui, person: Person, tokens: &Tokens) -> Self {
         let colors = &tokens.plate;
-        let small = |text: &str| small_line(text, colors.ink_muted);
+        let small = |text: &str| small_line(ui, text, colors.ink_muted);
         let name = Line {
             text: person.name.clone(),
-            font: FontId::proportional(TEXT_SIZE),
+            font: name_font(ui.ctx(), TEXT_SIZE),
             color: colors.ink,
         };
         let agent = if let Some(model) = person.chosen_model() {
@@ -279,7 +280,7 @@ impl Plate {
 }
 
 fn change_button_width(ui: &Ui) -> f32 {
-    let text = small_line(texts::CHANGE, Color32::PLACEHOLDER);
+    let text = small_line(ui, texts::CHANGE, Color32::PLACEHOLDER);
     (one_line(ui, &text, f32::INFINITY).size().x + 2.0 * PADDING_OF_CHANGE.x).ceil() + 1.0
 }
 
@@ -401,7 +402,11 @@ fn write_status(ui: &Ui, area: Rect, status: &DeskStatus, tokens: &Tokens) {
     } else {
         status_color(status, tokens)
     };
-    let galley = one_line(ui, &small_line(&status_text(status), color), area.width());
+    let galley = one_line(
+        ui,
+        &small_line(ui, &status_text(status), color),
+        area.width(),
+    );
     let position = Align2::CENTER_CENTER.anchor_size(area.center(), galley.size());
     // In the middle by what is seen: an icon has more empty space at its left than the text at its right.
     let left = area.center().x - galley.mesh_bounds.center().x;
@@ -546,6 +551,7 @@ mod tests {
     use crate::office_life::{Moment, OfficeFacts, OfficeLife, Pose};
     use crate::office_state::{BridgeEvent, Panel, PersonTab};
     use crate::screen::drawn_screen::{Drawn, DrawnScreen};
+    use crate::screen::lettering::Lettering;
     use crate::screen::prepare;
     use crate::screen::request_bar::request_bar;
     use crate::screen::seen_panel::remember_what_is_seen;
@@ -595,7 +601,7 @@ mod tests {
 
         fn with(implementers: usize, reviewers: usize, size: Vec2, reduce_motion: bool) -> Self {
             let context = Context::default();
-            prepare(&context);
+            prepare(&context, &Lettering::default());
             context.all_styles_mut(|style| *style = tokens(ActualTheme::Light, true).style());
             let project = PathBuf::from("C:/projects/site");
             let mut state = OfficeState::new(UserSettings {
@@ -1226,17 +1232,17 @@ mod tests {
                     ] {
                         let time = time.map(|time| ResetTime::Iso8601(time.to_owned()));
                         for text in texts::renewal_lines(time.as_ref(), &zone, now) {
-                            let line = small_line(&text, tokens.plate.ink);
+                            let line = small_line(ui, &text, tokens.plate.ink);
                             let galley = one_line(ui, &line, width);
                             assert!(!galley.elided, "{text} at {scale} for {:?}", person.role);
                         }
                     }
                     let status = DeskStatus::LimitReached { resets_at: None };
-                    let status = small_line(&status_text(&status), tokens.plate.ink);
+                    let status = small_line(ui, &status_text(&status), tokens.plate.ink);
                     assert!(!one_line(ui, &status, width).elided, "at {scale}");
                     let beside_the_button = width - SPACE_BESIDE_CHANGE - change_button_width(ui);
                     for agent in ["Claude", "Gemini"] {
-                        let agent = small_line(agent, tokens.plate.ink);
+                        let agent = small_line(ui, agent, tokens.plate.ink);
                         let galley = one_line(ui, &agent, beside_the_button);
                         assert!(!galley.elided, "{} at {scale}", agent.text);
                     }

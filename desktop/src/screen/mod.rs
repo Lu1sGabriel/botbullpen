@@ -17,6 +17,7 @@ mod drawn_screen;
 mod escape_key;
 mod folder_opening;
 mod frame_alarm;
+mod lettering;
 mod living_office;
 mod long_text;
 mod mouse_after_zoom;
@@ -71,9 +72,10 @@ use bevy_egui::egui::{self, LayerId, Ui, UiBuilder};
 use bevy_egui::{EguiContexts, EguiPlugin, EguiPrimaryContextPass};
 
 pub use agent_text::agent_text;
+pub use lettering::{GAME_FAMILY, Lettering, Letters, Sizes};
 pub use living_office::TimeOfDay;
 pub use program_checks::{CheckSource, CheckedPlaces};
-pub use theme::{ActualTheme, Tokens, tokens};
+pub use theme::{ActualTheme, Tokens, fonts, tokens};
 pub use window_rules::UserAction;
 
 use self::folder_opening::FolderOpening;
@@ -139,6 +141,7 @@ impl Plugin for ScreenPlugin {
 
 /// What egui draws in each frame.
 fn add_drawing(app: &mut App) {
+    app.init_resource::<Lettering>();
     app.add_systems(
         EguiPrimaryContextPass,
         (
@@ -214,6 +217,7 @@ fn choose_theme(
     office: Res<Office>,
     window: Single<(Entity, &mut Window), With<PrimaryWindow>>,
     mut current: ResMut<Tokens>,
+    lettering: Res<Lettering>,
     // `None` only in the first frame.
     mut last_choice: Local<Option<ThemeChoice>>,
     _main_thread: NonSendMarker,
@@ -232,9 +236,10 @@ fn choose_theme(
         None => system_theme(entity),
     };
     let wanted = tokens(theme, settings.reduce_motion);
+    let has_new_scale = lettering::has_a_new_scale(context);
     if is_first_frame {
-        prepare(context);
-    } else if *current == wanted {
+        prepare(context, &lettering);
+    } else if *current == wanted && !has_new_scale {
         return Ok(());
     }
     let egui_theme = match theme {
@@ -242,14 +247,16 @@ fn choose_theme(
         ActualTheme::Dark => egui::Theme::Dark,
     };
     context.set_theme(egui_theme);
-    context.set_style_of(egui_theme, wanted.style());
+    let mut style = wanted.style();
+    lettering::fit_the_styles(context, &mut style);
+    context.set_style_of(egui_theme, style);
     *current = wanted;
     Ok(())
 }
 
 /// Once, before the first text is drawn.
-fn prepare(context: &egui::Context) {
-    context.set_fonts(theme::fonts());
+fn prepare(context: &egui::Context, lettering: &Lettering) {
+    lettering.install(context);
     // The 0.3 s of egui is less than what Windows waits, and a slower double click would open a person and close it.
     context.options_mut(|options| {
         options.input_options.max_double_click_delay = LEAST_TIME_ON_SCREEN.as_secs_f64();

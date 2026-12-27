@@ -19,6 +19,7 @@ use botbullpen::agents::{AgentKind, PermissionId};
 use botbullpen::orchestration::Role;
 
 use super::UserAction;
+use super::lettering::reading_font;
 use super::mouse_clicks_on_allow::LastCard;
 use super::person_messages::messages;
 use super::pixel_frame::{FRAME_WIDTH, FrameColors, PixelButton, pixel_frame};
@@ -134,7 +135,7 @@ struct ShortCard {
 impl ShortCard {
     fn of(ui: &Ui, parts: &CardParts, hint: String, space: Rect, tokens: &Tokens) -> Self {
         let width = space.width() - 2.0 * (FRAME_WIDTH + MARGIN + SPACE);
-        let font = FontId::proportional(SMALL_TEXT_SIZE);
+        let font = reading_font(ui.ctx(), SMALL_TEXT_SIZE);
         let mut card = Self {
             title: Some(Arc::clone(&parts.title)),
             hint: ui
@@ -228,7 +229,7 @@ impl CardParts {
         let width = space.width() - 2.0 * (FRAME_WIDTH + MARGIN);
         let text = |text: String, size: f32, color: Color32| {
             ui.painter()
-                .layout(text, FontId::proportional(size), color, width)
+                .layout(text, reading_font(ui.ctx(), size), color, width)
         };
         let font = TextStyle::Monospace.resolve(ui.style());
         let (letter, row_height) =
@@ -271,7 +272,7 @@ impl CardParts {
             who: text(who, TEXT_SIZE, tokens.ink),
             broken_rows: rows.has_broken_rows().then(|| {
                 ui.painter()
-                    .layout_job(legend_of_a_broken_row(&font, tokens))
+                    .layout_job(legend_of_a_broken_row(ui, &font, tokens))
             }),
             name,
             visible_rows: 0,
@@ -467,7 +468,7 @@ impl CardParts {
         } else {
             tokens.ink_muted
         };
-        let font = FontId::proportional(SMALL_TEXT_SIZE);
+        let font = reading_font(ui.ctx(), SMALL_TEXT_SIZE);
         let text = ui.painter().layout_no_wrap(status.text, font, color);
         let left = if status.needs_the_user { SPACE } else { 0.0 };
         words(ui, area.min + vec2(left, 2.0), &text);
@@ -578,10 +579,10 @@ fn words(ui: &mut Ui, position: Pos2, text: &Arc<Galley>) {
 }
 
 /// The mark has the font of the rows: in another one it has another shape, and it would not explain what is seen.
-fn legend_of_a_broken_row(font_of_the_rows: &FontId, tokens: &Tokens) -> LayoutJob {
+fn legend_of_a_broken_row(ui: &Ui, font_of_the_rows: &FontId, tokens: &Tokens) -> LayoutJob {
     let color = tokens.ink_muted;
     let mark = TextFormat::simple(font_of_the_rows.clone(), color);
-    let words = TextFormat::simple(FontId::proportional(SMALL_TEXT_SIZE), color);
+    let words = TextFormat::simple(reading_font(ui.ctx(), SMALL_TEXT_SIZE), color);
     let mut legend = LayoutJob::default();
     legend.append(texts::BROKEN_ROW, 0.0, mark);
     legend.append(texts::WHAT_A_BROKEN_ROW_IS, 0.0, words);

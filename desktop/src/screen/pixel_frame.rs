@@ -3,10 +3,11 @@
 
 use bevy_egui::egui::text::{LayoutJob, TextFormat};
 use bevy_egui::egui::{
-    Align, Align2, Color32, CursorIcon, FontId, Painter, Rect, Response, Sense, Shape, Ui, Vec2,
-    Widget, WidgetInfo, WidgetType, vec2,
+    Align, Align2, Color32, CursorIcon, Painter, Rect, Response, Sense, Shape, Ui, Vec2, Widget,
+    WidgetInfo, WidgetType, vec2,
 };
 
+use super::lettering::name_font;
 use super::theme::{ButtonColors, SMALL_TEXT_SIZE, TEXT_SIZE, Tokens};
 
 /// How thick each line is, in points.
@@ -181,11 +182,11 @@ impl<'a> PixelButton<'a> {
 
     /// Without drawing it, for a bar to keep its place.
     pub(super) fn width(&self, ui: &Ui) -> f32 {
-        ui.painter().layout_job(self.job()).size().x + 2.0 * self.padding.x
+        ui.painter().layout_job(self.job(ui)).size().x + 2.0 * self.padding.x
     }
 
-    fn job(&self) -> LayoutJob {
-        let format = TextFormat::simple(FontId::proportional(self.text_size), self.colors.ink);
+    fn job(&self, ui: &Ui) -> LayoutJob {
+        let format = TextFormat::simple(name_font(ui.ctx(), self.text_size), self.colors.ink);
         let mut job = LayoutJob::single_section(self.text.to_owned(), format);
         job.halign = Align::Center;
         if let Some(place) = self.place {
@@ -197,7 +198,7 @@ impl<'a> PixelButton<'a> {
 
 impl Widget for PixelButton<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
-        let text = ui.painter().layout_job(self.job());
+        let text = ui.painter().layout_job(self.job(ui));
         let size = self.place.unwrap_or_else(|| {
             let least = ui.spacing().interact_size.y;
             let size = text.size() + 2.0 * self.padding;

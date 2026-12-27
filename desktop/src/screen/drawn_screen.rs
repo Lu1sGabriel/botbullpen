@@ -6,6 +6,7 @@ use bevy_egui::egui::{
     RawInput, Rect, Shape, Ui, Vec2,
 };
 
+use super::lettering::Lettering;
 use super::prepare;
 use super::theme::{ActualTheme, Tokens, tokens};
 
@@ -37,7 +38,7 @@ pub(super) struct Drawn {
 impl DrawnScreen {
     pub(super) fn new() -> Self {
         let context = Context::default();
-        prepare(&context);
+        prepare(&context, &Lettering::default());
         context.enable_accesskit();
         let tokens = tokens(ActualTheme::Light, true);
         context.all_styles_mut(|style| *style = tokens.style());

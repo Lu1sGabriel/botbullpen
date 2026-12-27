@@ -12,6 +12,8 @@ textos.
 - `escape_key.rs`: o que Esc faz com o painel, e para onde o foco do teclado vai depois.
 - `window_icon.rs`: o ícone da janela, no tamanho exato da barra de título e da barra de tarefas em cada escala.
 - `theme.rs`: cores, espaços, durações e fontes dos dois temas.
+- `lettering.rs`: qual fonte e qual tamanho cada texto tem: o que se lê (`reading_font`), um nome (`name_font`) e o título de um
+  painel (`title_font`). O programa ainda usa as fontes do egui: as do estudo só entram pela demonstração (`Lettering`).
 - `top_bar.rs`, `request_bar.rs`, `notice_strip.rs`: as barras e a faixa de avisos. A barra do pedido também é onde se
   prepara uma correção e onde fica "Ver resultado", a volta ao resultado que foi fechado.
 - `living_office.rs`: guarda o `OfficeLife`, dá a ele os fatos, a hora e se a janela está minimizada, e marca o despertador
@@ -88,6 +90,13 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   quadro: o Bevy aplica nessa ordem. Sem o segundo pedido, o Windows voltaria ao tamanho de antes, que pode ser o pequeno.
 - 1280x800 é o tamanho de quando o usuário restaura a janela. Quem precisa de um tamanho exato (fotos e medida da
   demonstração) pede `set_maximized(false)` no `Startup`, antes de o pedido chegar ao sistema.
+
+### Letras
+- Todo texto pede a fonte a `lettering.rs`, nunca um `FontId::proportional` direto. Diff, comando e código ficam na monoespaçada.
+- Uma fonte de quadradinhos só é nítida quando cada um tem um número inteiro de pixels do monitor. `Letters::size` escolhe esse
+  tamanho se ele muda até 16% do pedido. Mais que isso, um nome não caberia na placa: fica o tamanho pedido, de borda suave.
+- O `strong()` do egui só muda a cor. O peso de uma fonte variável é escolhido em `FontTweak::coords`; sem isso vale o padrão do
+  arquivo, que na Nunito é o mais fino de todos.
 
 ### Fechar o painel
 - Um clique em quem está aberto, na placa, na mesa ou andando, fecha. No escritório vazio, fecha só o painel de uma pessoa: o

@@ -8,13 +8,14 @@
 
 use bevy_egui::egui::text::{LayoutJob, TextFormat};
 use bevy_egui::egui::{
-    Align, FontId, Frame, Id, Label, Layout, Margin, Panel, RichText, ScrollArea, TextBuffer,
-    TextEdit, TextStyle, Ui, WidgetInfo, WidgetType, vec2,
+    Align, Frame, Id, Label, Layout, Margin, Panel, RichText, ScrollArea, TextBuffer, TextEdit,
+    TextStyle, Ui, WidgetInfo, WidgetType, vec2,
 };
 
 use super::UserAction;
 use super::agent_text::clean_message;
 use super::escape_key::take_the_focus_after;
+use super::lettering::reading_font;
 use super::pixel_frame::{PixelButton, border_of_a_bar, cut_corners};
 use super::theme::{SMALL_TEXT_SIZE, Tokens};
 use crate::office_state::{OfficeState, Panel as OpenPanel, StartRefusal};
@@ -94,7 +95,8 @@ fn first_request(ui: &mut Ui, office: &OfficeState, tokens: &Tokens) {
     let Some(mut request) = office.request_under_correction() else {
         return;
     };
-    let small = |color| TextFormat::simple(FontId::proportional(SMALL_TEXT_SIZE), color);
+    let font = reading_font(ui.ctx(), SMALL_TEXT_SIZE);
+    let small = |color| TextFormat::simple(font.clone(), color);
     let title = RichText::new(texts::FIRST_REQUEST).small();
     ui.label(title.color(tokens.ink_muted));
     ScrollArea::vertical()

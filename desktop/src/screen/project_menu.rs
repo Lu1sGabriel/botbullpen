@@ -9,6 +9,7 @@ use bevy_egui::egui::{
 
 use super::UserAction;
 use super::agent_text::drawable;
+use super::lettering::{name_font, reading_font};
 use super::pixel_frame::PixelButton;
 use super::theme::{SMALL_TEXT_SIZE, Tokens};
 use crate::clean_text::CleanText;
@@ -153,15 +154,14 @@ impl TwoLines<'_> {
         let mut painter = ui.painter().clone();
         // The same as the button: what is behind never mixes with the words.
         painter.set_opacity(1.0);
-        let line = |text: &str, size: f32, color: Color32| {
-            let mut job =
-                LayoutJob::simple_singleline(text.to_owned(), FontId::proportional(size), color);
+        let line = |text: &str, font: FontId, color: Color32| {
+            let mut job = LayoutJob::simple_singleline(text.to_owned(), font, color);
             job.wrap = TextWrapping::truncate_at_width(width);
             painter.layout_job(job)
         };
         let [first, second] = [
-            line(self.lines[0], self.sizes[0], ink),
-            line(self.lines[1], self.sizes[1], muted),
+            line(self.lines[0], name_font(ui.ctx(), self.sizes[0]), ink),
+            line(self.lines[1], reading_font(ui.ctx(), self.sizes[1]), muted),
         ];
         let height = first.size().y + second.size().y;
         let left = response.rect.left() + SIDE_PADDING;
@@ -172,7 +172,7 @@ impl TwoLines<'_> {
         painter.galley(below, second, muted);
         if self.has_arrow {
             let place = response.rect.right_center() - vec2(SIDE_PADDING, 0.0);
-            let font = FontId::proportional(SMALL_TEXT_SIZE);
+            let font = reading_font(ui.ctx(), SMALL_TEXT_SIZE);
             painter.text(place, Align2::RIGHT_CENTER, "⏷", font, ink);
         }
         response

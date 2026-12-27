@@ -8,11 +8,12 @@ use std::sync::Arc;
 
 use bevy_egui::egui::text::{LayoutJob, TextFormat};
 use bevy_egui::egui::{
-    Context, FontId, Galley, Id, Label, Rect, RichText, ScrollArea, Sense, TextStyle, Ui, vec2,
+    Context, Galley, Id, Label, Rect, RichText, ScrollArea, Sense, TextStyle, Ui, vec2,
 };
 use botbullpen::orchestration::{Role, Verdict};
 
 use super::UserAction;
+use super::lettering::{reading_font, title_font};
 use super::long_text::{Block, LongText, Marks, Tone};
 use super::panel_parts::add_button;
 use super::pixel_frame::PixelButton;
@@ -329,7 +330,7 @@ impl ResultPanel<'_> {
             ui.spacing_mut().item_spacing.x = self.tokens.space_small;
             let (icon, tone) = icon_and_tone(self.view.kind);
             let title = format!("{icon} {}", texts::outcome_title(self.view.kind));
-            let title = RichText::new(title).size(TITLE_SIZE);
+            let title = RichText::new(title).font(title_font(ui.ctx(), TITLE_SIZE));
             ui.add(Label::new(title.color(tone.color(self.tokens))).extend());
             size_and_close(ui, self.office, self.tokens, actions);
         });
@@ -404,8 +405,9 @@ impl ResultPanel<'_> {
 
     fn lists(&mut self, ui: &mut Ui, [of_not_shown, of_git]: [f32; 2]) {
         let view = self.view;
-        let not_shown = self.title_of_the_list(texts::NOT_SHOWN_TITLE, &view.not_shown, false);
+        let not_shown = self.title_of_the_list(ui, texts::NOT_SHOWN_TITLE, &view.not_shown, false);
         let git_changes = self.title_of_the_list(
+            ui,
             texts::GIT_CHANGES_TITLE,
             &view.git_changes,
             view.is_git_unsafe,
@@ -435,8 +437,14 @@ impl ResultPanel<'_> {
     }
 
     /// With how many there are, because the list may scroll. An empty one only says that there is nothing when it is known.
-    fn title_of_the_list(&self, title: &str, items: &[CleanMessage], is_unsafe: bool) -> LayoutJob {
-        let font = FontId::proportional(SMALL_TEXT_SIZE);
+    fn title_of_the_list(
+        &self,
+        ui: &Ui,
+        title: &str,
+        items: &[CleanMessage],
+        is_unsafe: bool,
+    ) -> LayoutJob {
+        let font = reading_font(ui.ctx(), SMALL_TEXT_SIZE);
         let format = |tone: Tone| TextFormat::simple(font.clone(), tone.color(self.tokens));
         let count = match (items.len(), self.view.lists) {
             (0, ListsState::Complete) => texts::NOTHING.to_owned(),
@@ -547,7 +555,7 @@ fn place_with(ui: &mut Ui, height: f32) -> Rect {
 /// What the marks of the program in the text below are.
 fn notes_about(ui: &Ui, has_broken_rows: bool, has_codes: bool, tokens: &Tokens) -> LayoutJob {
     let color = tokens.ink_muted;
-    let words = TextFormat::simple(FontId::proportional(SMALL_TEXT_SIZE), color);
+    let words = TextFormat::simple(reading_font(ui.ctx(), SMALL_TEXT_SIZE), color);
     let mut notes = LayoutJob::default();
     if has_broken_rows {
         // In the font of the rows: in another one it has another shape, and it would not explain what is seen.

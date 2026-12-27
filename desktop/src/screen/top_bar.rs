@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use bevy_egui::egui::text::{LayoutJob, TextFormat, TextWrapping};
 use bevy_egui::egui::{
-    Align, Align2, ComboBox, FontId, Frame, Galley, Label, Layout, Margin, Panel, Sense, Ui,
+    Align, Align2, ComboBox, Frame, Galley, Label, Layout, Margin, Panel, RichText, Sense, Ui,
     WidgetInfo, WidgetType, vec2,
 };
 use botbullpen::agents::{AgentKind, AgentMode};
@@ -14,9 +14,10 @@ use jiff::tz::TimeZone;
 
 use super::UserAction;
 use super::escape_key::take_the_focus_after;
+use super::lettering::{name_font, reading_font};
 use super::pixel_frame::{FrameColors, PixelButton, border_of_a_bar, cut_corners, pixel_frame};
 use super::project_menu::project_button;
-use super::theme::{SMALL_TEXT_SIZE, Tokens};
+use super::theme::{SMALL_TEXT_SIZE, TEXT_SIZE, Tokens};
 use crate::office_state::{OfficeState, Panel as OpenPanel, Phase};
 use crate::texts;
 
@@ -87,7 +88,7 @@ fn width_of_the_rest(ui: &Ui, office: &OfficeState, tokens: &Tokens) -> f32 {
         settings(tokens, false).width(ui),
     ];
     if office.settings().team.implementers_use_mcp_servers {
-        widths.push(width_of(text_of_the_sign(tokens)) + 2.0 * PADDING_OF_THE_SIGN);
+        widths.push(width_of(text_of_the_sign(ui, tokens)) + 2.0 * PADDING_OF_THE_SIGN);
     }
     let space = ui.spacing().item_spacing.x;
     widths
@@ -112,7 +113,7 @@ fn limits_that_fit(
     let space = ui.spacing().item_spacing.x;
     let laid_out = |most_width: f32| -> Vec<_> {
         let texts = agents.iter().map(|kind| {
-            let mut text = text_of_limits(office, *kind, tokens);
+            let mut text = text_of_limits(ui, office, *kind, tokens);
             text.wrap = TextWrapping {
                 max_width: most_width,
                 max_rows: 2,
@@ -149,7 +150,7 @@ fn mode(ui: &mut Ui, office: &OfficeState, tokens: &Tokens, actions: &mut Vec<Us
     }
     let response = ComboBox::from_id_salt("mode")
         .width(WIDTH_OF_THE_MODE)
-        .selected_text(text)
+        .selected_text(RichText::new(text).font(name_font(ui.ctx(), TEXT_SIZE)))
         .show_ui(ui, |ui| {
             for mode in modes {
                 ui.selectable_value(&mut chosen, mode, texts::mode_name(mode));
@@ -188,8 +189,9 @@ fn limits(ui: &mut Ui, office: &OfficeState, kind: AgentKind, text: Arc<Galley>)
         });
 }
 
-fn text_of_limits(office: &OfficeState, kind: AgentKind, tokens: &Tokens) -> LayoutJob {
-    let line = |color| TextFormat::simple(FontId::proportional(SMALL_TEXT_SIZE), color);
+fn text_of_limits(ui: &Ui, office: &OfficeState, kind: AgentKind, tokens: &Tokens) -> LayoutJob {
+    let font = reading_font(ui.ctx(), SMALL_TEXT_SIZE);
+    let line = |color| TextFormat::simple(font.clone(), color);
     let mut both_lines = LayoutJob::default();
     both_lines.append(agent_name(kind), 0.0, line(tokens.ink_muted));
     both_lines.append("\n", 0.0, line(tokens.ink_muted));
@@ -200,7 +202,7 @@ fn text_of_limits(office: &OfficeState, kind: AgentKind, tokens: &Tokens) -> Lay
 
 /// Without the color of what waits for the user: it is only something to keep in mind.
 fn connectors_sign(ui: &mut Ui, tokens: &Tokens) {
-    let text = ui.painter().layout_job(text_of_the_sign(tokens));
+    let text = ui.painter().layout_job(text_of_the_sign(ui, tokens));
     let size = text.size() + 2.0 * vec2(PADDING_OF_THE_SIGN, 5.0);
     let (area, response) = ui.allocate_exact_size(size, Sense::hover());
     let colors = FrameColors {
@@ -216,9 +218,9 @@ fn connectors_sign(ui: &mut Ui, tokens: &Tokens) {
     response.on_hover_text(texts::CONNECTORS_EXPLAINED);
 }
 
-fn text_of_the_sign(tokens: &Tokens) -> LayoutJob {
+fn text_of_the_sign(ui: &Ui, tokens: &Tokens) -> LayoutJob {
     let text = format!("⚠ {}", texts::CONNECTORS_ON);
-    LayoutJob::simple_singleline(text, FontId::proportional(SMALL_TEXT_SIZE), tokens.ink)
+    LayoutJob::simple_singleline(text, name_font(ui.ctx(), SMALL_TEXT_SIZE), tokens.ink)
 }
 
 fn settings(tokens: &Tokens, is_open: bool) -> PixelButton<'_> {
