@@ -85,6 +85,16 @@ impl CleanText {
         }
     }
 
+    /// The same text with only a part of it, for a place where all of it does not fit. `shorten` may only leave things out,
+    /// or put a sign of the program such as `…`: nothing is cleaned again.
+    pub(crate) fn shortened(&self, shorten: impl FnOnce(&str) -> String) -> Self {
+        Self {
+            text: shorten(&self.text),
+            was_cut: self.was_cut,
+            has_codes: self.has_codes,
+        }
+    }
+
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.text

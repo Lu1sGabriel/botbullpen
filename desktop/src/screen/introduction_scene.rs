@@ -28,6 +28,7 @@ use crate::pixel_art::{
     OfficeDrawing, Picture, PixelImage, PlacedPicture, StreetComposer, place_on_the_screen,
     sky_pictures,
 };
+use crate::user_settings::UserSettings;
 
 /// What is seen of the art around the orchestrator, from the middle of the desk: left, top, right and bottom.
 const AROUND_THE_ORCHESTRATOR: [i32; 4] = [-46, -58, 46, 26];
@@ -35,8 +36,9 @@ const AROUND_THE_ORCHESTRATOR: [i32; 4] = [-46, -58, 46, 26];
 /// In pixels of the art.
 const LEAST_HEIGHT_OF_THE_SKY: i32 = 100;
 
-/// What the invented office shows in this step.
-pub(super) fn facts_of(introduction: &Introduction, has_less_movement: bool) -> OfficeFacts {
+/// What the invented office shows in this step. Its people may have the drawn balloons, and never words: no agent told
+/// anything there.
+pub(super) fn facts_of(introduction: &Introduction, settings: &UserSettings) -> OfficeFacts {
     let orchestrator = situation_in(introduction);
     let is_all_done = introduction.step() == IntroductionStep::End
         && introduction.rows().iter().all(SetupRow::is_ready);
@@ -48,7 +50,8 @@ pub(super) fn facts_of(introduction: &Introduction, has_less_movement: bool) -> 
         is_running: false,
         outcome: is_all_done.then_some(OutcomeKind::Approved),
         rejected_by: None,
-        has_less_movement,
+        has_less_movement: settings.reduce_motion,
+        has_balloons: settings.show_balloons,
     }
 }
 
@@ -368,6 +371,22 @@ mod tests {
 
     use super::*;
     use crate::office_life::{Moment, OfficeLife, StreetLife, StreetMoment, building_outline};
+    use crate::office_state::OfficeState;
+
+    #[test]
+    fn the_invented_office_follows_the_choices_of_the_user() {
+        for (reduce_motion, show_balloons) in [(false, true), (true, false)] {
+            let mut office = OfficeState::new(UserSettings {
+                reduce_motion,
+                show_balloons,
+                ..UserSettings::default()
+            });
+            office.begin_introduction(Instant::now());
+            let facts = facts_of(office.introduction().unwrap(), office.settings());
+            assert_eq!(facts.has_less_movement, reduce_motion);
+            assert_eq!(facts.has_balloons, show_balloons);
+        }
+    }
 
     /// The ground and the sky meet, and between them they leave nothing empty, by day and by night.
     #[test]
@@ -382,6 +401,7 @@ mod tests {
                 outcome: None,
                 rejected_by: None,
                 has_less_movement: false,
+                has_balloons: true,
             };
             let moment = Moment {
                 now,

@@ -5,7 +5,9 @@ use std::hint::black_box;
 use std::time::Instant;
 
 use botbullpen::orchestration::Role;
-use botbullpen_desktop::office_life::{OfficeFacts, Pose, Scene, Situation, Sky, ViewOfTheStreet};
+use botbullpen_desktop::office_life::{
+    Balloon, OfficeFacts, Pose, Scene, Situation, Sky, ViewOfTheStreet,
+};
 use botbullpen_desktop::office_style::OfficeStyle;
 use botbullpen_desktop::pixel_art::{
     PartOfThePerson, Picture, PixelImage, SkyColors, StreetComposer, office_pictures,
@@ -149,7 +151,7 @@ fn of_people(implementers: usize, reviewers: usize) -> HashSet<Picture> {
 /// Everything that is not a person, in all the states.
 fn of_the_office(style: OfficeStyle, implementers: usize, reviewers: usize) -> HashSet<Picture> {
     use Situation::{Failed, NeedsYou, OutOfUsage, OutOfWeeklyUsage, Waiting, Working};
-    let mut pictures = HashSet::new();
+    let mut pictures = HashSet::from(Balloon::ALL.map(Picture::Balloon));
     for situation in [
         Waiting,
         Working,
@@ -182,6 +184,7 @@ fn scene_with(implementers: usize, reviewers: usize, situation: Situation, hour:
         outcome: None,
         rejected_by: None,
         has_less_movement: false,
+        has_balloons: true,
     };
     scene_of(facts, hour)
 }

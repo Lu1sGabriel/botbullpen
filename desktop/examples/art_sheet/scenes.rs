@@ -32,6 +32,7 @@ impl Office {
                 outcome: None,
                 rejected_by: None,
                 has_less_movement: false,
+                has_balloons: true,
             },
         };
         office.scene();

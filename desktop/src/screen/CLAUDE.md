@@ -26,6 +26,7 @@ placas e todos os textos.
 - `office_map.rs`: só contas, testadas para todo tamanho de equipe: a ampliação (`PixelSize`), o lugar de cada placa, de
   cada pessoa e dos botões `+`.
 - `office_view.rs`: a parte do egui: a rolagem, as placas, os cliques, e trazer para a vista quem precisa do usuário.
+- `speech_balloons.rs`: os balões com palavras. Só pinta: quem fala e até quando é do `office_life`.
 - `pixel_scene.rs`: a parte do Bevy: põe a lista de `pixel_art` em quadrados (`Mesh2d`), no lugar que `office_view` disse
   (`OfficeView`). Pinta cada imagem na primeira vez e guarda. Outro estilo solta todas as do anterior.
 - `pixel_frame.rs`: a cara de jogo do que é do egui: a moldura (`pixel_frame`), a borda das barras, o canto cortado de um
@@ -130,6 +131,13 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - As placas ficam acima das paredes do fundo, onde só há céu e, longe, a rua, cada uma na própria coluna da tela. As colunas não se tocam:
   por isso nenhuma placa cobre outra, um rosto ou um balão, seja qual for a altura dela. Um texto novo na placa aumenta a
   altura, e é cortado na largura.
+- Um balão com palavras fica na coluna de quem fala (na entrega, na de quem recebe), acima da cabeça e do balão de
+  resposta. Se cobriria uma placa, um botão `+`, outro balão ou sairia da vista, tenta uma linha só, e senão não aparece.
+- A largura de um balão é contada em pixels inteiros do monitor, com a linha de verdade (`line_of`): 2 pontos são 3 pixels em
+  125%. O que não cabe na coluna não aparece. Nada de `f32::clamp` com limites calculados: ele fecha o programa quando o
+  mínimo passa do máximo. Um teste percorre as escalas do Windows e os zooms.
+- Balão não recebe clique, foco nem leitor de tela: a mensagem inteira está no painel. A parte do agente tem as cores de
+  `agent_text`. Nas palavras do programa ("Lendo"), as do painel.
 - Em 1024x640, todas as pessoas da equipe de quem começa (1 + 2) e os botões `+` aparecem sem rolar. Só a parte comum passa da
   borda de baixo. Um teste confere, com as barras de verdade.
 - O modelo padrão fica na linha do agente. O que o usuário escolheu tem a própria linha.
@@ -261,6 +269,7 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - "Conferir de novo" não se desliga durante a conferência, senão perderia o foco do teclado. O clique repetido não faz nada.
 - Nenhum texto daqui manda abrir um terminal. O comando do login só aparece depois que a janela não abriu duas vezes.
 - O escritório das figuras é outro `OfficeLife`, com fatos inventados (`facts_of`). O do usuário continua contando só a verdade.
+  Ninguém nele tem balão com palavras, porque nenhum agente contou nada ali; os desenhados seguem a opção "Balões".
   Ele fica na rua, no estilo escolhido. Ali ninguém passa: cada carro faria a figura toda ser refeita em cada quadro.
 - O Bevy desenha atrás do egui, e a figura fica dentro de um painel. Por isso ela é montada na memória e vira uma textura do
   egui, refeita só quando algo nela muda.

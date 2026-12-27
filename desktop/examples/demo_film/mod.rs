@@ -16,6 +16,10 @@ use crate::demo_screenshots::{REQUEST, take_picture};
 const BETWEEN_IMAGES: Duration = Duration::from_millis(125);
 /// Before the run, between its two parts and after it: long enough to see everybody rest or celebrate.
 const PAUSE: Duration = Duration::from_secs(5);
+/// Before the first run, for somebody who waits to have a balloon.
+const REST: Duration = Duration::from_secs(22);
+/// For the reviewer to take the criticism to the implementer.
+const CRITICISM: Duration = Duration::from_secs(14);
 /// How long somebody waves before this example says no.
 const BEFORE_THE_ANSWER: Duration = Duration::from_secs(3);
 
@@ -89,7 +93,12 @@ fn say_no(office: &mut OfficeState, film: &mut Film, now: Instant) {
 
 fn play_part(world: &mut World, film: &mut Film, now: Instant) {
     let office = &mut world.resource_mut::<Office>().0;
-    let has_paused = now.duration_since(film.part_since) >= PAUSE;
+    let pause = match film.part {
+        Part::BeforeTheRun => REST,
+        Part::BeforeTheCorrection => CRITICISM,
+        _ => PAUSE,
+    };
+    let has_paused = now.duration_since(film.part_since) >= pause;
     let has_ended = *office.phase() == Phase::Ended;
     let next = match film.part {
         Part::BeforeTheRun if has_paused => {

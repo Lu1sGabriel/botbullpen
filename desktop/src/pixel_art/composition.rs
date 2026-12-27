@@ -142,6 +142,8 @@ fn looks_the_same(one: &Scene, other: &Scene) -> bool {
         objects,
         characters,
         sky,
+        // The words are drawn by the screen, over the pictures.
+        spoken: _,
         next_frame: _,
     } = one;
     *bounds == other.bounds
@@ -975,6 +977,7 @@ mod tests {
             outcome: None,
             rejected_by: None,
             has_less_movement: false,
+            has_balloons: true,
         }
     }
 

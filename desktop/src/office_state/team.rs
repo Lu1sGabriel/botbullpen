@@ -163,6 +163,10 @@ impl OfficeState {
         self.settings.reduce_motion = is_reduced;
     }
 
+    pub fn change_show_balloons(&mut self, are_shown: bool) {
+        self.settings.show_balloons = are_shown;
+    }
+
     pub fn change_full_screen(&mut self, is_full: bool) {
         self.settings.full_screen = is_full;
     }

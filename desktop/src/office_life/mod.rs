@@ -11,11 +11,14 @@
 //! ```
 
 mod activity;
+mod balloons;
+mod code_in_a_text;
 mod common_area;
 mod facts;
 mod floor_plan;
 mod furniture;
 mod look;
+mod ordinary_words;
 mod rhythm;
 mod scene;
 mod sky;
@@ -23,6 +26,7 @@ mod street_life;
 mod street_plan;
 #[cfg(test)]
 mod tests;
+mod words;
 
 use std::collections::HashMap;
 use std::mem;
@@ -37,7 +41,7 @@ pub use floor_plan::{Direction, GridPoint, GridRect, RoomKind, Tile, Window};
 pub use furniture::{Object, ObjectKind, Screen};
 pub use look::Pose;
 pub use rhythm::{FRAME, REST_BEAT};
-pub use scene::{Balloon, Character, Door, Entrance, Room, Scene, Station};
+pub use scene::{Balloon, Character, Door, Entrance, Room, Scene, Spoken, Station};
 pub use sky::{Sky, SkyLight, SkyPhase, SkyPoint};
 pub use street_life::{
     Passer, PasserKind, Street, StreetLife, StreetMoment, StreetScene, ViewOfTheStreet,
@@ -46,12 +50,14 @@ pub use street_plan::{
     Block, BuildingOutline, CENTRE_LINE, CROSSING, GUTTER, HORIZON, LANE, Plot, ROAD, SIDEWALK,
     StreetArea, StreetPlan, Tenant, WALKWAY, Way, building_outline,
 };
+pub use words::Words;
 
 use self::activity::Activity;
+use self::balloons::Balloons;
 use self::look::Habit;
 use self::rhythm::CELEBRATION_TIME;
 use self::scene::{Occupant, draw};
-use crate::office_state::OutcomeKind;
+use crate::office_state::{OfficeState, OutcomeKind};
 
 /// When a frame is drawn.
 #[derive(Debug, Clone, Copy)]
@@ -74,9 +80,16 @@ pub struct OfficeLife {
     /// Who is not here is at the own desk, or is not in the office.
     activities: HashMap<Role, Activity>,
     celebrating_since: Option<Duration>,
+    balloons: Balloons,
 }
 
 impl OfficeLife {
+    /// Reads what the agents told since the last time, for the balloons of the next [`update`](Self::update). Without it
+    /// nobody has words.
+    pub fn listen(&mut self, office: &OfficeState) {
+        self.balloons.listen(office);
+    }
+
     /// What to draw now. The facts count at once: a person whose situation changed is at the own desk in this
     /// same frame, wherever they were walking.
     pub fn update(&mut self, facts: OfficeFacts, moment: &Moment) -> Scene {
@@ -89,9 +102,15 @@ impl OfficeLife {
             self.follow_situations(&before, &facts);
             self.follow_outcome(&before, &facts);
             self.correct_walks(&facts);
+            if facts.has_balloons {
+                self.correct_talks();
+            }
         }
         let mut scene = self.draw(&facts, moment.time_of_day);
-        scene.next_frame = self.next_frame(&scene, &facts, moment);
+        let next_balloon = self
+            .balloons
+            .put_in(&mut scene, &facts, &self.activities, self.clock);
+        scene.next_frame = self.next_frame(&scene, &facts, moment, next_balloon);
         self.facts = Some(facts);
         scene
     }
@@ -101,9 +120,12 @@ impl OfficeLife {
         self.clock = self
             .clock
             .saturating_add(now.saturating_duration_since(last));
+        let has_balloons = self.facts.as_ref().is_some_and(|facts| facts.has_balloons);
         self.activities = mem::take(&mut self.activities)
             .into_iter()
-            .filter_map(|(role, activity)| Some((role, activity.at(role, self.clock)?)))
+            .filter_map(|(role, activity)| {
+                Some((role, activity.at(role, self.clock, has_balloons)?))
+            })
             .collect();
     }
 
@@ -191,6 +213,21 @@ impl OfficeLife {
         });
     }
 
+    /// For the messengers whose listener is not at the own desk.
+    fn correct_talks(&mut self) {
+        let away: HashMap<Role, bool> = self
+            .activities
+            .iter()
+            .map(|(role, activity)| (*role, activity.is_coming_back()))
+            .collect();
+        for activity in self.activities.values_mut() {
+            let listener = activity.visited().and_then(|to| away.get(&to));
+            if let Some(is_coming_back) = listener {
+                activity.talk_later_or_never(*is_coming_back, self.clock);
+            }
+        }
+    }
+
     fn draw(&self, facts: &OfficeFacts, time_of_day: Time) -> Scene {
         // With less movement, no animation leaves its first frame, and the sky moves once in a minute.
         let (clock, sky_time) = if facts.has_less_movement {
@@ -233,13 +270,21 @@ impl OfficeLife {
 
     /// When something of the scene changes by itself. It is never sooner than a [`FRAME`], also when the last
     /// frame came a little before its time.
-    fn next_frame(&self, scene: &Scene, facts: &OfficeFacts, moment: &Moment) -> Option<Duration> {
+    fn next_frame(
+        &self,
+        scene: &Scene,
+        facts: &OfficeFacts,
+        moment: &Moment,
+        next_balloon: Option<Duration>,
+    ) -> Option<Duration> {
         if moment.is_minimized {
             return None;
         }
         if facts.has_less_movement {
             let second = moment.time_of_day.second().unsigned_abs();
-            return Some(Duration::from_secs(60 - u64::from(second)));
+            let next_minute = Duration::from_secs(60 - u64::from(second));
+            let next = next_balloon.map_or(next_minute, |next| next.min(next_minute));
+            return Some(next.max(FRAME));
         }
         if !self.activities.is_empty() {
             return Some(FRAME);
@@ -250,6 +295,7 @@ impl OfficeLife {
             .map(|character| character.pose.beat())
             .chain([REST_BEAT])
             .map(|beat| self.until_next(beat))
+            .chain(next_balloon)
             .min()
             .unwrap_or(REST_BEAT);
         Some(next.max(FRAME))

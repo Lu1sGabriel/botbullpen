@@ -10,11 +10,13 @@
 //! - `--team 5x4`: that many implementers and reviewers;
 //! - `--style corporate`: how the office looks: `startup`, `corporate` or `gamer`;
 //! - `--size 1024x640`: the size of the window;
+//! - `--scale 1.25`: the scale of Windows, instead of the one of the monitor;
 //! - `--full-screen`: as the user can choose in the settings;
 //! - `--hour 21:30`: the hour in the office, instead of the one of the computer;
 //! - `--day-in 60`: a whole day passes in that many seconds, from that hour;
 //! - `--less-movement`: as the user can choose in the settings;
 //! - `--run`: starts a run by itself, with agents that work for minutes;
+//! - `--busy`: with `--run`, they tell something every second and a half instead;
 //! - `--with-panel`: with `--run`, opens the panel of the first agent;
 //! - `--with-result`: opens the panel of an invented result with the largest diff, and stays at rest;
 //! - `--minimized`: minimizes the window after it opens;
@@ -70,6 +72,13 @@ const MEASURE: Duration = Duration::from_secs(60);
 const AT_WORK_FOR_MINUTES: Pace = Pace {
     before_each_message: Duration::from_secs(40),
     expiry: Duration::from_secs(5),
+    rounds_of_reading: 1,
+};
+/// Longer than the measure, before the first permission request.
+const BUSY_FOR_A_MINUTE: Pace = Pace {
+    before_each_message: Duration::from_millis(1_500),
+    expiry: Duration::from_secs(5),
+    rounds_of_reading: 8,
 };
 
 /// How long the agents have to leave the project after the window closed.
@@ -87,12 +96,14 @@ struct Options {
     team: Option<(usize, usize)>,
     style: OfficeStyle,
     size: Option<Vec2>,
+    scale: Option<f32>,
     hour: Option<Hour>,
     /// In how many seconds a day passes.
     day_in: Option<f64>,
     has_less_movement: bool,
     is_full_screen: bool,
     is_run: bool,
+    is_busy: bool,
     has_panel: bool,
     has_result: bool,
     is_minimized: bool,
@@ -126,6 +137,7 @@ impl Options {
                 "--less-movement" => options.has_less_movement = true,
                 "--full-screen" => options.is_full_screen = true,
                 "--run" => options.is_run = true,
+                "--busy" => options.is_busy = true,
                 "--with-panel" => options.has_panel = true,
                 "--with-result" => options.has_result = true,
                 "--minimized" => options.is_minimized = true,
@@ -167,6 +179,11 @@ impl Options {
                     let size = arguments.next().and_then(|size| parse_size(&size));
                     options.size = Some(size.ok_or("--size precisa de algo como 1024x640")?);
                 }
+                "--scale" => {
+                    let scale = arguments.next().and_then(|scale| scale.parse().ok());
+                    let scale = scale.filter(|scale| (0.5..=4.0).contains(scale));
+                    options.scale = Some(scale.ok_or("--scale precisa de algo como 1.25")?);
+                }
                 "--screenshots" => {
                     let folder = arguments
                         .next()
@@ -189,7 +206,10 @@ impl Options {
             &self.film,
             &self.introduction,
         ];
-        self.size.is_some() || self.is_measure || pictures.into_iter().any(Option::is_some)
+        self.size.is_some()
+            || self.scale.is_some()
+            || self.is_measure
+            || pictures.into_iter().any(Option::is_some)
     }
 }
 
@@ -217,7 +237,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     hide_text_of_panics();
     let options = Options::read(env::args().skip(1))?;
     let project = DemoProject::create()?;
-    let pace = if options.is_run {
+    let pace = if options.is_busy {
+        BUSY_FOR_A_MINUTE
+    } else if options.is_run {
         AT_WORK_FOR_MINUTES
     } else {
         Pace::default()
@@ -279,13 +301,16 @@ fn open_window(options: &Options, project: &DemoProject, agents: AgentFactory) -
         },
         setup: demo_setup::invented_setup(),
     });
+    let (size, scale) = (options.size, options.scale);
     if options.has_fixed_size() {
-        let size = options.size;
         app.add_systems(
             Startup,
             move |mut window: Single<&mut Window, With<PrimaryWindow>>| {
                 // In the place of what the program asked for, which nobody did yet.
                 window.set_maximized(false);
+                if scale.is_some() {
+                    window.resolution.set_scale_factor_override(scale);
+                }
                 if let Some(size) = size {
                     window.resolution.set(size.x, size.y);
                 }

@@ -156,6 +156,7 @@ fn live(
         time_of_day: (time_of_day.0)(),
         is_minimized: is_minimized.0,
     };
+    living.life.listen(&office.0);
     let facts = OfficeFacts::of(&office.0, Timestamp::now());
     let is_street_still = facts.has_less_movement || is_minimized.0;
     let scene = living.life.update(facts, &moment);
@@ -172,7 +173,7 @@ fn live(
         .introduction()
         .filter(|_| office.0.panel() == Panel::Introduction);
     living.introduction = introduction.map(|introduction| {
-        let facts = facts_of(introduction, office.0.settings().reduce_motion);
+        let facts = facts_of(introduction, office.0.settings());
         let before = living.introduction.take();
         OfficeOfTheIntroduction::follow(before, facts, &moment)
     });

@@ -63,14 +63,26 @@ pub(super) fn follow(kind: AgentKind, chat: &Conversation) -> Result<String, Age
 }
 
 fn plan(chat: &Conversation, is_correction: bool) -> Result<String, AgentError> {
-    chat.say("Sou o orquestrador da demonstração. Vou ler o projeto antes de planejar.")?;
-    chat.use_tool("Read", "LEIAME.txt")?;
-    chat.use_tool("Read", GREETING)?;
-    chat.say("Já sei o que fazer. Vou escrever o plano.")?;
-    let plan = if is_correction {
-        "Plano da demonstração:\n1. Corrigir o acento da saudação em saudacao.txt."
+    if is_correction {
+        chat.say("Vou ver o que os revisores acharam.")?;
+        chat.use_tool("Read", GREETING)?;
+        chat.use_tool("Grep", "Ola")?;
+        chat.say("Eles têm razão: falta um acento.")?;
     } else {
-        "Plano da demonstração:\n1. Escrever uma saudação em saudacao.txt.\n2. Guardar anotações e \
+        chat.say("Vou ler o projeto antes de planejar.")?;
+        for _ in 0..chat.pace.rounds_of_reading {
+            chat.use_tool("Read", "LEIAME.txt")?;
+            chat.use_tool("Glob", "**/*.txt")?;
+            chat.use_tool("Read", GREETING)?;
+        }
+        chat.say("O pedido é pequeno: um arquivo só resolve.")?;
+        chat.use_tool("Grep", "rascunho")?;
+        chat.say("Sobrou um rascunho sem uso.")?;
+    }
+    let plan = if is_correction {
+        "Só falta um acento em saudacao.txt.\n\n1. Trocar \"Ola\" por \"Olá\"."
+    } else {
+        "A saudação nova vai no fim do arquivo.\n\n1. Escrever a saudação.\n2. Guardar anotações e \
          apagar o rascunho, se o usuário permitir."
     };
     chat.say(plan)?;
@@ -80,21 +92,30 @@ fn plan(chat: &Conversation, is_correction: bool) -> Result<String, AgentError> 
 fn implement(chat: &Conversation, is_correction: bool) -> Result<String, AgentError> {
     let greeting = chat.read(GREETING)?;
     if is_correction {
-        chat.say("Vou corrigir o que os revisores apontaram.")?;
+        chat.say("Essa é rápida. Vou direto na linha.")?;
+        chat.use_tool("Read", GREETING)?;
         chat.use_tool("Edit", GREETING)?;
         chat.write(GREETING, &greeting.replace(MISTAKE, FIXED))?;
-        chat.say("Pronto: a saudação está com o acento.")?;
+        chat.use_tool("Bash", "git diff --stat")?;
+        chat.say("Pronto: agora é \"Olá\", com acento.")?;
         return Ok("Corrigi o acento da saudação.".to_owned());
     }
-    chat.say("Sou o implementador da demonstração. Começo pela saudação.")?;
+    chat.say("Entendi o plano. Começo pela saudação.")?;
+    for _ in 0..chat.pace.rounds_of_reading {
+        chat.use_tool("Read", GREETING)?;
+        chat.use_tool("Grep", "visitante")?;
+        chat.use_tool("Bash", "git log --oneline -5")?;
+    }
+    chat.say("Cada saudação fica em uma linha. Vou seguir o mesmo jeito.")?;
     chat.use_tool("Edit", GREETING)?;
     // A new line each time, so that every new request has something to review.
     chat.write(GREETING, &format!("{greeting}{MISTAKE}\n"))?;
     ask_twice_in_a_row(chat)?;
     ask_with_a_long_text(chat)?;
     ask_and_give_up(chat)?;
-    chat.say("Terminei. A saudação está em saudacao.txt.")?;
-    Ok("Escrevi a saudação da demonstração em saudacao.txt.".to_owned())
+    chat.use_tool("Bash", "git status --short")?;
+    chat.say("A saudação está escrita. Pode revisar!")?;
+    Ok("Escrevi a saudação em saudacao.txt.".to_owned())
 }
 
 /// The second request is already waiting when the user answers the first.
@@ -172,13 +193,14 @@ fn ask_and_give_up(chat: &Conversation) -> Result<(), AgentError> {
 }
 
 fn review(chat: &Conversation) -> Result<String, AgentError> {
-    chat.say("Sou um revisor da demonstração. Vou conferir a saudação.")?;
+    chat.say("Deixa comigo. Vou ler palavra por palavra.")?;
     chat.use_tool("Read", GREETING)?;
+    chat.use_tool("Grep", "Ola|Olá")?;
     let review = if chat.read(GREETING)?.contains(MISTAKE) {
-        "A saudação foi escrita, mas \"Ola\" está sem acento em saudacao.txt. O certo é \"Olá\".\n\n\
+        "Faltou o acento em \"Olá\". A saudação foi escrita, mas está errada em saudacao.txt.\n\n\
          REPROVADO"
     } else {
-        "A saudação está em saudacao.txt, com o acento certo. Nada mais a corrigir.\n\nAPROVADO"
+        "Agora sim, ficou ótimo! O acento está certo e não há mais nada a corrigir.\n\nAPROVADO"
     };
     chat.say(review)?;
     Ok(review.to_owned())

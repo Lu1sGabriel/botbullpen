@@ -79,9 +79,9 @@ Separado do núcleo para os testes dele não compilarem o Bevy (ADR 0003).
   Unicode: ele impediria toda gravação. Quem pergunta pelo aviso guarda a resposta também em memória, ou esse
   projeto perguntaria sem parar.
 - Ao mudar o formato de um jeito que a versão anterior perderia dados, aumente `CURRENT_VERSION`. Um campo novo já
-  é um desses casos: a versão anterior o ignora ao ler e o apaga ao gravar. A versão 2 tem `full_screen`, e a 3 tem o
-  estilo do escritório, o Codex e `is_introduction_unfinished`. Um programa da versão 1 trata um arquivo da 2 como de versão
-  mais nova: abre com o padrão e não grava nada.
+  é um desses casos: a versão anterior o ignora ao ler e o apaga ao gravar. A versão 2 tem `full_screen`, a 3
+  tem o estilo do escritório e o Codex, e a 4 tem `show_balloons` e `is_introduction_unfinished`. Um programa da versão 1
+  trata um arquivo da 2 como de versão mais nova: abre com o padrão e não grava nada.
 - Em toda versão futura, `version` continua um número inteiro no primeiro nível, e o arquivo continua com até
   1 MiB. Sem isso, uma versão antiga trata um arquivo bom como estragado.
 - Nada de pedido, texto de agente, senha ou token no arquivo.

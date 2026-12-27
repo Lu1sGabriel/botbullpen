@@ -127,12 +127,15 @@ pub fn locate_program(
     if let Some(configured) = configured {
         return is_program(configured).then(|| configured.to_path_buf());
     }
-    let program = match kind {
+    ProgramPlaces::of_this_computer().find(program_of(kind), project_folder)
+}
+
+fn program_of(kind: AgentKind) -> SetupProgram {
+    match kind {
         AgentKind::Claude => SetupProgram::Claude,
         AgentKind::Gemini => SetupProgram::Antigravity,
         AgentKind::Codex => SetupProgram::Codex,
-    };
-    ProgramPlaces::of_this_computer().find(program, project_folder)
+    }
 }
 
 /// The full path of Git, with the same rules.
@@ -290,6 +293,12 @@ mod tests {
                 eprintln!("could not remove {}: {error}", self.root.display());
             }
         }
+    }
+
+    #[test]
+    fn each_agent_has_its_own_program() {
+        let names = AgentKind::ALL.map(|kind| program_of(kind).file_name());
+        assert_eq!(names, ["claude", "agy", "codex"]);
     }
 
     #[test]

@@ -96,6 +96,10 @@ O que ela mostra e faz:
   acrescenta alguém.
 - **Rua:** é só cenário. Quem passa nela não é um agente. Com "menos movimento", ninguém passa.
 - **Pedido:** escreva embaixo e clique em "Começar". No primeiro uso de cada projeto, a janela pergunta antes de enviar.
+- **Balões:** mostram o que cada agente está fazendo e o começo do que ele disse. O texto inteiro fica no painel da pessoa:
+  de um comando, o balão mostra só o programa, porque o resto pode ter uma senha. Da fala, o que não é palavra comum (código,
+  pastas, chaves, o seu nome de usuário) vira "…". Os desenhos são enfeite, menos o `!`, o `x` e o sono, que são avisos. As
+  configurações escondem os balões, menos os avisos.
 - **Pedido de permissão:** a pessoa levanta a mão. Leia o texto até o fim: só então "Permitir" funciona, e só com o mouse.
   "Negar" funciona sem ler tudo, e também com o teclado. Só não vale no meio segundo depois de outra resposta: assim, um
   clique duplo não nega o pedido seguinte. Fechar o painel não responde: o pedido continua esperando, e um clique na pessoa
@@ -103,8 +107,8 @@ O que ela mostra e faz:
 - **Parar tudo:** para os agentes e mostra o resultado.
 - **Resultado:** aprovado, reprovado ou sem revisão, com o que nenhum revisor viu, o que mudou no Git, o diff, o plano, as
   revisões e o resumo do implementador.
-- **Configurações** (a engrenagem): tema, estilo do escritório (Startup, Corporativo ou Gamer), menos movimento, tela
-  cheia, o caminho do `claude`, do `agy` e do `codex`, e os conectores.
+- **Configurações** (a engrenagem): tema, estilo do escritório (Startup, Corporativo ou Gamer), menos movimento, balões,
+  tela cheia, o caminho do `claude`, do `agy` e do `codex`, e os conectores.
 
 O teclado faz tudo, menos permitir: Tab, Shift+Tab, Enter e Espaço. Esc fecha o painel ao lado. Ctrl e `+`,
 `-` ou `0` mudam o zoom.

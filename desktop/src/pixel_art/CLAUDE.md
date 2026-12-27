@@ -61,6 +61,7 @@ Para o escritório ter arte própria, que se revisa no diff, e para trocar pele,
 - Só o céu e a cidade têm cor fora da paleta, porque elas se misturam com a hora.
 - Cores opostas misturadas dão cinza: o azul do dia só chega ao laranja passando por um lilás (`SKIES`). Um teste confere
   cada minuto em que há sol.
+- Balão novo: um caso em `Balloon` (e em `Balloon::ALL`) e um sinal de até 11 x 10 em `balloons.rs`. Nenhum tem palavra.
 - Pose nova: um caso em `Stance::of`. Objeto novo: um caso em `object`, com os três estilos, e outro em
   `every_object`, nos testes. Estilo novo: um caso em `OfficeStyle::ALL`, e o compilador mostra o que falta.
 - Grade com linha de outra largura ou letra sem cor para o programa na compilação de desenvolvimento, e portanto o teste.

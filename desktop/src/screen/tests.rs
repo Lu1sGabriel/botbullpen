@@ -733,6 +733,29 @@ fn an_office_at_rest_sleeps_for_seconds() {
     assert!(window.next_frame().unwrap() > Duration::from_millis(500));
 }
 
+/// The invented office of the introduction has no agent, so nobody there says what the ones of the user told.
+#[test]
+fn the_words_of_an_agent_are_only_in_the_office_of_the_user() {
+    let mut window = TestWindow::new(0);
+    window.start();
+    window.run_until(|window| window.office().status_of(Role::Orchestrator) == DeskStatus::Working);
+    window.office().receive(BridgeEvent::Run(RunEvent::Agent {
+        role: Role::Orchestrator,
+        event: AgentEvent::Text("The plan is ready.".to_owned()),
+    }));
+    window.frame();
+    let has_words = |window: &TestWindow| {
+        let living = window.app.world().resource::<LivingOffice>();
+        !living.shown_office().unwrap().scene.spoken.is_empty()
+    };
+    assert!(has_words(&window));
+
+    window.act(UserAction::PreparePrograms);
+    window.frame();
+    assert_eq!(window.office().panel(), Panel::Introduction);
+    assert!(!has_words(&window));
+}
+
 #[test]
 fn a_minimized_window_is_never_woken_by_the_scene() {
     let mut window = TestWindow::new(0);
