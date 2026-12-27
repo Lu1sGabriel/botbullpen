@@ -28,6 +28,8 @@ VersionInfoVersion={#Version}
 UninstallDisplayName={#Name}
 UninstallDisplayIcon={app}\{#Program}
 PrivilegesRequired=lowest
+; The oldest one where a program made by this version of Rust works.
+MinVersion=10.0
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 DefaultDirName={autopf}\{#Name}

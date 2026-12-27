@@ -16,7 +16,7 @@ acompanha e confere tudo com o mouse. Há também um exemplo de console, usado p
 - Antigravity CLI (`agy`), instalado e com login feito (testado na 1.6.4).
 - Git. A pasta do projeto precisa estar em um repositório Git.
 - Rust. A versão certa vem do `rust-toolchain.toml`.
-- Windows. Nos outros sistemas nada foi testado.
+- Windows 10 ou 11, de 64 bits. Só foi testado no 11. Nos outros sistemas nada foi testado.
 - Para a janela, uma tela com pelo menos 1024x640 (já descontada a escala do Windows) e placa de vídeo que o Bevy
   aceite. Só foi testada em um computador.
 - Para compilar a janela, tempo e espaço em disco. Do zero, em um computador com 28 threads, a compilação final levou 7

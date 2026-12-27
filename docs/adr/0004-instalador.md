@@ -38,6 +38,7 @@ O que ele custa:
 | Sabe que está aberto porque o Windows não deixa escrever no arquivo de um programa em uso | O jeito comum (`AppMutex`) pede que o programa crie um mutex: `unsafe` nosso ou biblioteca nova |
 | Desinstalar pergunta pelas configurações, com "Não" já escolhido. A silenciosa nunca apaga | Elas não têm cópia |
 | As imagens são desenhadas na hora pelo exemplo `package_files`, e não ficam no repositório | Mostram sempre a arte de hoje. Só o ícone fica, porque o programa não compila sem ele |
+| Só instala no Windows 10 ou mais novo (`MinVersion=10.0`) | É o mais antigo que o Rust 1.101 aceita. Sem essa linha, o Inno Setup aceitaria o Windows 7, e o programa não abriria |
 | Sem assinatura digital | Um certificado custa dinheiro (na Microsoft, a partir de US$ 9,99 por mês). Sem ela o SmartScreen avisa: o README diz o que a pessoa vê |
 
 ## Ícone do programa
