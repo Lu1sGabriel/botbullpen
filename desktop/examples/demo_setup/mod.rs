@@ -5,6 +5,7 @@
 //! Some things do not work in the first time, so that the user sees what the window says then.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
@@ -34,6 +35,32 @@ const PATH_OF_THE_HALF: &str = "C:\\Users\\Pessoa\\AppData\\Local\\agy\\bin\\agy
 
 const WORDS_OF_THE_INSTALLER: &str = "Setting up (demonstration)...\nDownloading the latest version\n\
      Checking the file\nInstalling to the folder of the user";
+
+/// From then on, the checks find what is rare: see [`rare_check`].
+static IS_RARE: AtomicBool = AtomicBool::new(false);
+
+pub fn find_what_is_rare() {
+    IS_RARE.store(true, Ordering::SeqCst);
+}
+
+/// A version that nobody can read, a configured path that does not open, and a broken file that was there before.
+fn rare_check(program: SetupProgram) -> Option<SetupCheck> {
+    let broken = |path: &str, found_in| SetupCheck::DoesNotAnswer {
+        file: broken_file(path),
+        found_in,
+    };
+    match program {
+        SetupProgram::Claude => Some(SetupCheck::UnknownVersion {
+            account: Account::SignedOut,
+        }),
+        SetupProgram::Antigravity => Some(broken("D:\\programas\\agy.exe", FoundIn::TheSettings)),
+        SetupProgram::Codex => Some(broken(
+            "C:\\Users\\Pessoa\\AppData\\Local\\Programs\\OpenAI\\Codex\\bin\\codex.exe",
+            FoundIn::TheFolderOfItsScript,
+        )),
+        SetupProgram::Git => None,
+    }
+}
 
 fn broken_file(path: &str) -> ProgramFile {
     ProgramFile {
@@ -68,6 +95,11 @@ impl InventedComputer {
     }
 
     fn check(&self, program: SetupProgram) -> SetupCheck {
+        if IS_RARE.load(Ordering::SeqCst)
+            && let Some(check) = rare_check(program)
+        {
+            return check;
+        }
         let found = self.found.lock().unwrap_or_else(PoisonError::into_inner);
         let check = found.get(&program).cloned();
         check.unwrap_or(SetupCheck::NotInstalled)

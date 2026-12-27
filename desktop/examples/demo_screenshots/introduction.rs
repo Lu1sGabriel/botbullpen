@@ -10,11 +10,13 @@ use botbullpen_desktop::office_state::{
 use botbullpen_desktop::screen::UserAction;
 
 use super::{Step, act};
+use crate::demo_setup::find_what_is_rare;
 
 pub(super) fn steps() -> Vec<Step> {
     let mut steps = steps_of_the_programs();
     steps.extend(steps_of_the_installation());
     steps.extend(steps_of_the_sign_in());
+    steps.extend(steps_of_what_is_rare());
     steps
 }
 
@@ -227,6 +229,28 @@ fn steps_of_the_sign_in() -> Vec<Step> {
             name: "introducao-25-tudo-pronto",
             begin: |world| act(world, UserAction::SignIn(SetupProgram::Codex)),
             is_ready: |office| is_at(office, IntroductionStep::End),
+        },
+    ]
+}
+
+fn steps_of_what_is_rare() -> Vec<Step> {
+    vec![
+        Step {
+            name: "introducao-26-casos-raros",
+            begin: |world| {
+                find_what_is_rare();
+                act(world, UserAction::PreparePrograms);
+            },
+            is_ready: |office| {
+                is_true(office, |introduction| {
+                    introduction.step() == IntroductionStep::Programs && !introduction.is_checking()
+                })
+            },
+        },
+        Step {
+            name: "introducao-27-entrar-sem-saber-a-versao",
+            begin: |world| act(world, UserAction::ContinueIntroduction),
+            is_ready: |office| is_at(office, IntroductionStep::SignIn),
         },
     ]
 }
