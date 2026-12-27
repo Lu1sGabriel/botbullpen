@@ -25,9 +25,12 @@ placas e todos os textos.
   (`click_on_person`, `click_on_nobody`). Não sabe como o escritório é desenhado.
 - `office_map.rs`: só contas, testadas para todo tamanho de equipe: a ampliação (`PixelSize`), o lugar de cada placa, de
   cada pessoa e dos botões `+`.
-- `office_view.rs`: a parte do egui: a rolagem, as placas, os cliques, e trazer para a vista quem precisa do usuário.
+- `office_view/`: a parte do egui: `mod.rs` junta tudo e recebe os cliques, `name_plates.rs` são as placas, e `scrolling.rs` é
+  qual parte se vê: a rolagem, e trazer para a vista quem precisa do usuário.
 - `pixel_scene.rs`: a parte do Bevy: põe a lista de `pixel_art` em quadrados (`Mesh2d`), no lugar que `office_view` disse
-  (`OfficeView`). Pinta cada imagem na primeira vez e guarda. Outro estilo solta todas as do anterior.
+  (`OfficeView`). Pinta cada imagem na primeira vez e guarda. Solta as do estilo anterior, as do
+  céu de outra hora e as de quem saiu da vista. A luz fica na cor do quadrado, e não no material: assim uma sala escura usa
+  o mesmo material das outras.
 - `pixel_frame.rs`: a cara de jogo do que é do egui: a moldura (`pixel_frame`), a borda das barras, o canto cortado de um
   campo e o botão que afunda (`PixelButton`).
 - `side_panel.rs`: o lugar do painel, ao lado do escritório ou no lugar dele (ampliado), com "Ampliar" e "Fechar". Cada

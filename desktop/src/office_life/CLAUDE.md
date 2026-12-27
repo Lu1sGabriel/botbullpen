@@ -10,8 +10,8 @@ resposta (`Scene`) diz tudo o que desenhar, em casas da grade, e quando o próxi
 - `mod.rs`: `OfficeLife`. Compara os fatos de antes com os de agora e decide quem começa a andar.
 - `facts.rs`: `OfficeFacts`, a cópia pequena do `OfficeState` que a cena mostra.
 - `floor_plan.rs`: a grade, o lugar de cada papel e os caminhos.
-- `common_area.rs`: a parte de todos, no canto vazio do L. Uma célula de 5x4 casas por implementador e por revisor, cada
-  uma de um tipo (`AreaKind`).
+- `common_area.rs`: a parte de todos, no canto vazio do L, em células de 5x4 casas, cada uma de um tipo (`AreaKind`). Só há
+  móveis até seis células de cada corredor (`CELLS_FROM_THE_CORRIDOR`); o resto do chão de uma equipe enorme fica livre.
 - `furniture.rs`: os móveis (`ObjectKind`): quantas casas ocupam, para que lado olham e se ficam na parede.
 - `activity.rs`: o que cada um faz além do trabalho: chegar, entregar a folha, voltar, fazer uma pausa, ir embora. Cada
   atividade sabe quando acaba e o que vem depois.
@@ -28,7 +28,7 @@ Para testar sem janela o que o usuário vê se mexer, e para a cena nunca contar
 
 ## Regras
 - A cena nunca mente. Quem mudou de situação está na própria mesa no mesmo quadro, menos quem começa a trabalhar, que ainda
-  pode ter de chegar: a placa e o painel não esperam por ele. Só anda com folha quem terminou, e só
+  pode ter de chegar, e quem termina ou reprova longe dela, que vai andando: a placa e o painel não esperam por ele. Só anda com folha quem terminou, e só
   se comemora com `Approved`.
 - Nada aqui muda o `OfficeState`, nem decide, atrasa ou esconde um pedido de permissão. A execução nunca espera um andar.
 - O lugar de um papel depende só do papel. Quem entra ou sai não move ninguém. A equipe não tem limite de tamanho.
@@ -42,7 +42,8 @@ Para testar sem janela o que o usuário vê se mexer, e para a cena nunca contar
 - Pedido de permissão, falha, parada e limite nunca esperam alguém chegar: a pessoa está na própria sala no mesmo quadro,
   esteja onde estiver. O balão só aparece no próprio lugar.
 - Quem só espera faz uma pausa de vez em quando na parte de todos, nunca dois no mesmo lugar, e volta na hora se for
-  chamado. O orquestrador só durante uma execução: fora dela, o usuário pode querer falar com ele.
+  chamado. Fica a no máximo 40 passos da própria porta (`FARTHEST_BREAK`), para ninguém atravessar um escritório enorme nem o
+  caminho ser procurado nele inteiro. O orquestrador só durante uma execução: fora dela, o usuário pode querer falar com ele.
 - A cena não sabe qual é o estilo do escritório: planta, pessoas e estados são os mesmos em todos.
 - O menor escritório, com um papel e uma sala livre de cada lado, tem 16x12 casas. Não dá para ser menor com mais gente: cada
   mesa precisa do seu pedaço de parede no fundo, para a janela e a placa.
@@ -67,4 +68,5 @@ Para testar sem janela o que o usuário vê se mexer, e para a cena nunca contar
   mesa, como no `OfficeState`.
 - Pose, direção ou objeto novo pede imagem nova. `Pose::ALL`, `frames` e `directions` são a lista, e um teste confere que
   toda ela é usada. Quem pergunta se alguém está a caminho usa `Pose::is_walking`, que obriga a pose nova a responder.
-- `next_frame` nunca é menor que `FRAME` (12 por segundo). Animação de quem pode ficar horas igual usa `REST_BEAT`.
+- `next_frame` nunca é menor que `FRAME` (12 por segundo). Animação de quem pode ficar horas igual usa `REST_BEAT`. O
+  fim de uma pausa também conta: sem ele, a volta começaria atrasada e aos saltos.

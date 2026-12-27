@@ -26,7 +26,8 @@ imagens em memória (`PixelImage`, RGBA). Sem Bevy, sem arquivo e sem biblioteca
 - `sky_view.rs`: o céu em camadas e a cidade.
 - `composition/`: de uma `Scene` à lista ordenada de imagens (`sky_pictures` e `office_pictures`): qual, onde, com que
   luz. Não pinta nada: quem desenha pinta cada `Picture` na primeira vez e guarda. `OfficeDrawing` guarda a última lista e só
-  a refaz quando algo muda. `building` diz o contorno do prédio, a entrada e a altura da base, para quem desenha a rua. `floor_and_walls.rs` é
+  a refaz quando algo muda. Ela só tem o que pode aparecer em `SeenPart`: ordenar o escritório inteiro de 50+50 pessoas levava
+  843 ms. `building` diz o contorno do prédio, a entrada e a altura da base, para quem desenha a rua. `floor_and_walls.rs` é
   o que fica plano, `low_walls.rs` as paredes baixas e as portas, `furniture_and_people.rs` os móveis e as pessoas, `sky.rs` o céu.
 
 ## Por que existe
