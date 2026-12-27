@@ -45,6 +45,8 @@ Para o escritório ter arte própria, que se revisa no diff, e para trocar pele,
   quente (revisor). Pessoas variadas, desenhadas com o mesmo cuidado, sem estereótipo.
 - Quem senta tem o quadril no assento, os dois pés no chão e as duas pernas ligadas ao corpo, abaixo da camisa. A cadeira vira
   com a pessoa. Os testes de `people` conferem cada pose, quadro e direção.
+- Quem senta de costas numa mesa tem as pernas debaixo dela: elas e o assento vêm antes da mesa, e o corpo sem as pernas depois
+  (`PartOfThePerson::OverATable`).
 - Móvel pode cobrir as pernas de quem está de pé, nunca a cabeça: um teste confere cada casa onde alguém fica.
 - Móvel comprido declara o chão que ocupa (`Footprint`): um número só de profundidade não basta.
 - As janelas são vazias: o que está atrás é desenhado antes, por outro módulo. Nada do prédio passa da borda do piso.
