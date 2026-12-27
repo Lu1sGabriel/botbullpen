@@ -31,7 +31,7 @@ const NO_CLICK_FOR_A_CONNECTOR: &str =
     "o próprio agente pode aprovar o uso de um conector, sem o seu clique";
 /// `computer-use` and `chrome` are plugins of Codex, and the plugins are on when the connectors are.
 const A_PLUGIN_USES_THE_COMPUTER: &str =
-    "um plugin que vem com eles pode usar o computador e o navegador";
+    "Um plugin instalado no seu Codex pode usar o computador e o navegador";
 
 fn texts_with(window: &DrawnWindow, words: &str) -> usize {
     let texts = window.drawn.texts.iter();
