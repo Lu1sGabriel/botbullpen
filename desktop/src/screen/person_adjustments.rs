@@ -71,6 +71,9 @@ fn agent(
     }
     if assignment.agent == AgentKind::Codex {
         warning(ui, texts::CODEX_IS_NOT_TESTED);
+        if matches!(role, Role::Implementer(_)) {
+            warning(ui, texts::HOOKS_OF_CODEX);
+        }
     }
 }
 
@@ -252,6 +255,17 @@ mod tests {
         };
         assert!(!warns(AgentKind::Gemini));
         assert!(warns(AgentKind::Codex));
+    }
+
+    #[test]
+    fn who_implements_with_codex_knows_that_a_hook_may_allow_alone() {
+        let mut office = office();
+        for (role, is_told) in [(IMPLEMENTER, true), (Role::Reviewer(1), false)] {
+            office.change_agent(role, AgentKind::Codex);
+            let screen = drawn(&mut office, role);
+            let place = screen.place_of(texts::HOOKS_OF_CODEX);
+            assert_eq!(place.is_some(), is_told, "{role:?}");
+        }
     }
 
     #[test]

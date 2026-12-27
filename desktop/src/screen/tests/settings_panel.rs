@@ -25,6 +25,14 @@ fn whole_panel() -> DrawnWindow {
     window
 }
 
+/// Codex asks for a connector in a message that this program does not know how to show.
+const CODEX_CONNECTORS_ARE_LIMITED: &str = "pedido de permissão de um conector é negado";
+
+fn texts_with(window: &DrawnWindow, words: &str) -> usize {
+    let texts = window.drawn.texts.iter();
+    texts.filter(|(text, _)| text.contains(words)).count()
+}
+
 fn sees(window: &DrawnWindow, words: &str) -> bool {
     window.drawn.place_of(words).is_some()
 }
@@ -71,9 +79,11 @@ fn the_connectors_count_only_after_the_user_accepts_what_they_cost() {
     let mut window = whole_panel();
     window.window.act(UserAction::TurnConnectorsOn);
     assert!(!are_connectors_on(&mut window), "without the notice");
+    assert_eq!(texts_with(&window, CODEX_CONNECTORS_ARE_LIMITED), 1);
 
     click_button(&mut window, texts::CONNECTORS_ARE_ON);
     assert!(sees(&window, texts::CONNECTORS_COST));
+    assert_eq!(texts_with(&window, CODEX_CONNECTORS_ARE_LIMITED), 2);
     assert!(!are_connectors_on(&mut window));
     click_button(&mut window, texts::CANCEL);
     assert!(!are_connectors_on(&mut window));

@@ -150,7 +150,7 @@ novo quando inicia.
 
 O orquestrador e o revisor são sempre só leitura. O modo vale só para o implementador. Servidores MCP
 (conectores) ficam desligados no Claude e no Codex. Na janela, você pode ligá-los para os implementadores: eles gastam mais cota e
-chegam a serviços externos.
+chegam a serviços externos. No Codex, todo pedido de permissão de um conector é negado: só funciona o que ele faz sem pedir.
 
 ## Onde fica o registro
 
@@ -257,6 +257,11 @@ o Claude no papel do Gemini.
   para a OpenAI.
 - Ele não orquestra nem revisa se você tem regras próprias em `.codex\rules`: uma regra que libera um comando valeria também
   na tarefa só de leitura.
+- **Os hooks do seu próprio Codex continuam valendo para quem implementa.** Um deles, como o `PermissionRequest`, pode responder
+  antes do BotBullpen e permitir um pedido **sem o seu clique**. Quem orquestra e revisa roda sem eles e sem o programa do
+  `notify`, porque os dois rodam fora da proteção.
+- Antes de cada tarefa, ele precisa confirmar que as opções que o BotBullpen desliga estão mesmo desligadas. Se uma versão nova
+  mudar o nome de uma delas, nada roda, e a mensagem diz qual foi.
 - Um projeto com uma pasta `.codex` ou `.agents\plugins`, a não ser com arquivos comuns como `README.md`, é recusado.
 - No modo manual, ele pergunta antes de cada mudança e de cada comando que escreve ou usa a rede. Pedido de rede é sempre
   negado, porque a resposta valeria para mais de um.
