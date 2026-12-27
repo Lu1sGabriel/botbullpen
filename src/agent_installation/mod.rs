@@ -12,8 +12,8 @@ mod recipes;
 mod sign_in;
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
-use std::{io, thread};
+use std::time::{Duration, Instant, SystemTime};
+use std::{fs, io, thread};
 
 pub use self::installer::{
     InstallFailure, InstallationEnd, install_program, replace_what_was_left, update_claude,
@@ -65,7 +65,7 @@ pub enum SetupCheck {
     /// There is a file, and it does not start or does not tell its version: only a part of it was written, or something
     /// blocks it.
     DoesNotAnswer {
-        path: PathBuf,
+        file: ProgramFile,
         /// It is where the script of its maker puts it. Without this file, the program is only missing.
         is_of_its_script: bool,
     },
@@ -76,6 +76,29 @@ pub enum SetupCheck {
         version: String,
         account: Account,
     },
+}
+
+/// The file of a program, with what changes when somebody writes another one in its place.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProgramFile {
+    pub path: PathBuf,
+    /// Its size and when it was written. `None` when the system does not tell.
+    pub written: Option<(u64, SystemTime)>,
+}
+
+impl ProgramFile {
+    fn at(path: PathBuf) -> Self {
+        let written = fs::metadata(&path)
+            .and_then(|about| Ok((about.len(), about.modified()?)))
+            .ok();
+        Self { path, written }
+    }
+
+    /// Whether nobody changed it since `before`. What the system does not tell is not sure.
+    #[must_use]
+    pub fn is_the_same_as(&self, before: &Self) -> bool {
+        self.written.is_some() && self == before
+    }
 }
 
 /// Whether the program has a session of the user.
@@ -106,10 +129,9 @@ pub fn check_setup(
         Ok(version) => version,
         Err(error) if says_nothing_about_the_program(&error) => return SetupCheck::NoAnswerYet,
         Err(_) => {
-            let is_of_its_script = is_of_its_script(program, &path, places);
             return SetupCheck::DoesNotAnswer {
-                path,
-                is_of_its_script,
+                is_of_its_script: is_of_its_script(program, &path, places),
+                file: ProgramFile::at(path),
             };
         }
     };

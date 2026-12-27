@@ -5,13 +5,12 @@
 //! Some things do not work in the first time, so that the user sees what the window says then.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use botbullpen::agent_installation::{
-    Account, InstallFailure, InstallationEnd, SetupCheck, SetupProgram, SignInFailure,
+    Account, InstallFailure, InstallationEnd, ProgramFile, SetupCheck, SetupProgram, SignInFailure,
 };
 use botbullpen::agents::CancelToken;
 use botbullpen_desktop::office_state::{InstallOrder, InstallTask};
@@ -34,6 +33,13 @@ const PATH_OF_THE_HALF: &str = "C:\\Users\\Pessoa\\AppData\\Local\\agy\\bin\\agy
 
 const WORDS_OF_THE_INSTALLER: &str = "Setting up (demonstration)...\nDownloading the latest version\n\
      Checking the file\nInstalling to the folder of the user";
+
+fn broken_file(path: &str) -> ProgramFile {
+    ProgramFile {
+        path: path.into(),
+        written: Some((1_000, SystemTime::UNIX_EPOCH)),
+    }
+}
 
 #[derive(Default)]
 struct InventedComputer {
@@ -74,13 +80,13 @@ impl InventedComputer {
         let result = if cancel.is_cancelled() {
             Err(InstallFailure::Cancelled)
         } else if program == LEAVES_HALF && is_first && order.task == InstallTask::Install {
-            let path = PathBuf::from(PATH_OF_THE_HALF);
-            left = Some(path.clone());
+            let file = broken_file(PATH_OF_THE_HALF);
+            left = Some(file.clone());
             let is_of_its_script = true;
             self.note(
                 program,
                 SetupCheck::DoesNotAnswer {
-                    path,
+                    file,
                     is_of_its_script,
                 },
             );

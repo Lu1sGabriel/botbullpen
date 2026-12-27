@@ -60,7 +60,8 @@ Para testar, sem abrir uma janela, cada sequência que o usuário ou o núcleo p
 - Uma instalação só começa por `install_marked_programs`, `install_again`, `update_program` ou `replace_program`, que são
   cliques, com a introdução aberta, e uma de cada vez. Um clique até meio segundo depois de os botões mudarem não conta: o
   tempo começa na troca de passo e também no fim de uma conferência (`buttons_since`).
-- Só `replace_program` leva a apagar um arquivo, e só o que uma instalação desta mesma janela deixou (`file_to_replace`).
+- Só `replace_program` leva a apagar um arquivo, e só o que uma instalação desta mesma janela deixou (`file_to_replace`), sem
+  ninguém ter mexido nele. Quando o programa funciona, o arquivo é esquecido.
   "Tentar de novo" nunca apaga.
 - Uma execução e uma instalação nunca acontecem juntas: cada uma recusa a outra. Fechar no meio de qualquer das duas pergunta.
 - O instalador dizer que terminou não basta: o programa só conta como instalado depois de achado e de responder. Uma falha

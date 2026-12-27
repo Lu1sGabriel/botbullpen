@@ -2,7 +2,7 @@
 
 use std::fs;
 use std::io::{self, Read};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{Receiver, sync_channel};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -12,12 +12,11 @@ use std::time::Duration;
 use super::powershell::powershell;
 use super::recipes::{Method, OfficialAddress, recipe_of};
 use super::{
-    CAN_INSTALL, SetupCheck, SetupPlaces, find, folder_of, is_of_its_script,
-    says_nothing_about_the_program, wait_for_exit,
+    CAN_INSTALL, ProgramFile, SetupCheck, SetupPlaces, check_setup, find, folder_of,
+    is_of_its_script, wait_for_exit,
 };
 use crate::agents::{AgentError, CancelToken, ProgramPlaces, SetupProgram, agent_command};
 use crate::process_tree::ProcessTree;
-use crate::program_check::read_version;
 
 /// How much of the end of what the installer wrote is kept.
 const KEPT_OUTPUT_BYTES: usize = 16 * 1024;
@@ -67,7 +66,7 @@ pub struct InstallationEnd {
     pub details: String,
     /// The program that this installation put there, also when it failed or was cancelled in the middle of the file. Only
     /// this file may be given to [`replace_what_was_left`].
-    pub left: Option<PathBuf>,
+    pub left: Option<ProgramFile>,
 }
 
 impl InstallationEnd {
@@ -112,36 +111,38 @@ pub fn install_program(
     // There was none before.
     let left = find(program, places).ok();
     InstallationEnd {
-        left: left.filter(|path| is_of_its_script(program, path, places)),
+        left: left
+            .filter(|path| is_of_its_script(program, path, places))
+            .map(ProgramFile::at),
         ..end
     }
 }
 
-/// Removes the file that an installation of before left, when it still does not answer, and installs the program again. The
-/// scripts of the makers do not download over a file that exists.
+/// Removes the file that an installation of before left, when it still does not answer and nobody wrote in it since then,
+/// and installs the program again. The scripts of the makers do not download over a file that exists.
 ///
 /// The caller only calls after the user saw the name of the file and asked for it to be removed. `left` is
 /// [`InstallationEnd::left`]. Anything else that is there now stays as it is, as in [`install_program`].
 #[must_use]
 pub fn replace_what_was_left(
     program: SetupProgram,
-    left: &Path,
+    left: &ProgramFile,
     places: &SetupPlaces,
     cancel: &CancelToken,
 ) -> InstallationEnd {
-    let is_the_same = find(program, places).is_ok_and(|path| path == left);
-    if is_the_same && is_of_its_script(program, left, places) {
-        let is_broken = match read_version(left, cancel) {
-            Ok(_) => false,
-            Err(error) => !says_nothing_about_the_program(&error),
-        };
-        if cancel.is_cancelled() {
-            return InstallationEnd::without_details(Err(InstallFailure::Cancelled));
-        }
-        if is_broken && let Err(error) = fs::remove_file(left) {
-            let reason = InstallFailure::CouldNotRemove(error.kind());
-            return InstallationEnd::without_details(Err(reason));
-        }
+    let check = check_setup(program, places, cancel);
+    if cancel.is_cancelled() {
+        return InstallationEnd::without_details(Err(InstallFailure::Cancelled));
+    }
+    if let SetupCheck::DoesNotAnswer {
+        file,
+        is_of_its_script: true,
+    } = check
+        && file.is_the_same_as(left)
+        && let Err(error) = fs::remove_file(&file.path)
+    {
+        let reason = InstallFailure::CouldNotRemove(error.kind());
+        return InstallationEnd::without_details(Err(reason));
     }
     install_program(program, places, cancel)
 }

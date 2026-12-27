@@ -8,9 +8,9 @@ use std::time::{Duration, Instant};
 use std::{fs, thread};
 
 use botbullpen::agent_installation::{
-    Account, InstallFailure, InstallationEnd, SetupCheck, SetupPlaces, SetupProgram, SignInFailure,
-    check_setup, install_program, open_official_page, recipe_of, replace_what_was_left,
-    update_claude, wait_for_the_sign_in,
+    Account, InstallFailure, InstallationEnd, ProgramFile, SetupCheck, SetupPlaces, SetupProgram,
+    SignInFailure, check_setup, install_program, open_official_page, recipe_of,
+    replace_what_was_left, update_claude, wait_for_the_sign_in,
 };
 use botbullpen::agents::{CancelToken, ProgramPlaces};
 use serde_json::{Value, json};
@@ -443,10 +443,18 @@ fn half_of_a_program_is_not_an_installed_one() {
         let path = computer.put(path, &answers(says, 0));
         break_it(&path);
         let expected = SetupCheck::DoesNotAnswer {
-            path,
+            file: file_at(&path),
             is_of_its_script: program != SetupProgram::Git,
         };
         assert_eq!(computer.check(program), expected);
+    }
+}
+
+fn file_at(path: &Path) -> ProgramFile {
+    let about = fs::metadata(path).expect("the program");
+    ProgramFile {
+        path: path.to_owned(),
+        written: Some((about.len(), about.modified().expect("a date"))),
     }
 }
 
@@ -496,7 +504,8 @@ fn the_file_that_a_failed_installation_left_is_replaced_only_when_asked() {
     let end = computer.install(program);
     let failed = InstallFailure::EndedWithError(Some(1));
     assert_eq!(end.result, Err(failed));
-    assert_eq!(end.left.as_ref(), Some(&path));
+    let left = end.left.expect("a half of it");
+    assert_eq!(left, file_at(&path));
 
     let whole = json!({ "path": path, "answers": answers("1.6.4", 1) });
     computer.put(POWERSHELL, &json!({ "install": [{ "install": whole }] }));
@@ -508,10 +517,25 @@ fn the_file_that_a_failed_installation_left_is_replaced_only_when_asked() {
     );
 
     let cancel = CancelToken::new();
-    let end = replace_what_was_left(program, &path, &computer.places(), &cancel);
+    let end = replace_what_was_left(program, &left, &computer.places(), &cancel);
     assert_eq!(end.result, Ok(()));
     let check = computer.check(program);
     assert!(matches!(check, SetupCheck::Installed { .. }), "{check:?}");
+}
+
+/// Somebody put it there after the installation, so it is not what the user agreed to remove.
+#[test]
+fn another_broken_file_in_the_same_place_is_not_removed() {
+    let (computer, path) = computer_with_half_of_antigravity(&json!({ "exit_with": 1 }));
+    let program = SetupProgram::Antigravity;
+    let left = computer.install(program).left.expect("a half of it");
+    let another = b"another file, which is no program either";
+    fs::write(&path, another).expect("another file");
+
+    let _ = replace_what_was_left(program, &left, &computer.places(), &CancelToken::new());
+
+    assert_eq!(fs::read(&path).ok().as_deref(), Some(another.as_slice()));
+    assert_eq!(computer.starts_of(POWERSHELL).len(), 1);
 }
 
 #[test]
@@ -535,7 +559,7 @@ fn a_cancel_in_the_middle_of_the_file_tells_what_was_left() {
 
     let end = end.recv_timeout(SOON).expect("the installation should end");
     assert_eq!(end.result, Err(InstallFailure::Cancelled));
-    assert_eq!(end.left, Some(path));
+    assert_eq!(end.left, Some(file_at(&path)));
 }
 
 /// One that works, one that is somewhere else, and one that the user configured.
@@ -544,7 +568,7 @@ fn nothing_else_is_ever_removed() {
     let program = SetupProgram::Antigravity;
     let cancel = CancelToken::new();
     let is_kept = |computer: &FakeComputer, places: &SetupPlaces, path: &Path| {
-        let _ = replace_what_was_left(program, path, places, &cancel);
+        let _ = replace_what_was_left(program, &file_at(path), places, &cancel);
         assert!(path.is_file(), "{}", path.display());
         assert_eq!(computer.starts_of(POWERSHELL), [""; 0]);
     };
@@ -570,12 +594,23 @@ fn nothing_else_is_ever_removed() {
     is_kept(&computer, &places, &configured);
 }
 
+/// Without a size and a date, nobody knows whether it is still the same.
+#[test]
+fn a_file_that_the_system_says_nothing_about_is_never_the_same() {
+    let unknown = ProgramFile {
+        path: "C:/agy.exe".into(),
+        written: None,
+    };
+    assert!(!unknown.is_the_same_as(&unknown));
+}
+
 #[test]
 fn a_file_that_cannot_be_removed_is_told() {
     use std::os::windows::fs::OpenOptionsExt;
 
     let (computer, path) = computer_with_half_of_antigravity(&json!({ "exit_with": 1 }));
-    let _ = computer.install(SetupProgram::Antigravity);
+    let end = computer.install(SetupProgram::Antigravity);
+    let left = end.left.expect("a half of it");
     // Others may read it, and nobody may remove it.
     let share_read = 1;
     let held = fs::File::options()
@@ -585,7 +620,7 @@ fn a_file_that_cannot_be_removed_is_told() {
         .expect("the file");
     let cancel = CancelToken::new();
     let places = computer.places();
-    let end = replace_what_was_left(SetupProgram::Antigravity, &path, &places, &cancel);
+    let end = replace_what_was_left(SetupProgram::Antigravity, &left, &places, &cancel);
     drop(held);
     assert!(
         matches!(end.result, Err(InstallFailure::CouldNotRemove(_))),

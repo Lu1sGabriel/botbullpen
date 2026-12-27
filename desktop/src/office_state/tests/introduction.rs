@@ -1,7 +1,7 @@
 //! The programs that a run needs: nothing is installed without the click, one at a time, and never together with a run.
 
 use botbullpen::agent_installation::{
-    Account, InstallFailure, InstallationEnd, SetupCheck, SetupProgram, SignInFailure,
+    Account, InstallFailure, InstallationEnd, ProgramFile, SetupCheck, SetupProgram, SignInFailure,
 };
 
 use super::*;
@@ -414,9 +414,16 @@ fn the_other_checks_begin_again_after_an_installation() {
     ));
 }
 
-fn broken(path: &str) -> SetupCheck {
-    SetupCheck::DoesNotAnswer {
+fn file(path: &str) -> ProgramFile {
+    ProgramFile {
         path: path.into(),
+        written: Some((1_000, std::time::SystemTime::UNIX_EPOCH)),
+    }
+}
+
+fn broken(file: ProgramFile) -> SetupCheck {
+    SetupCheck::DoesNotAnswer {
+        file,
         is_of_its_script: true,
     }
 }
@@ -428,11 +435,11 @@ fn leave_half_of_antigravity(office: &mut OfficeState, result: InstallFailure) -
     office.install_marked_programs(now);
     next(office).unwrap();
     let end = InstallationEnd {
-        left: Some("C:/agy.exe".into()),
+        left: Some(file("C:/agy.exe")),
         ..ended(Err(result))
     };
     office.installation_ended(SetupProgram::Antigravity, &end);
-    let check = [(SetupProgram::Antigravity, broken("C:/agy.exe"))];
+    let check = [(SetupProgram::Antigravity, broken(file("C:/agy.exe")))];
     answer(office, &check, now);
     now + Duration::from_secs(1)
 }
@@ -460,26 +467,57 @@ fn only_the_file_of_this_installation_is_removed_and_only_by_its_button() {
     let now = leave_half_of_antigravity(&mut office, InstallFailure::Cancelled);
     // Also after the user left and came back.
     office.prepare_programs(now);
-    let check = [(SetupProgram::Antigravity, broken("C:/agy.exe"))];
+    let check = [(SetupProgram::Antigravity, broken(file("C:/agy.exe")))];
     answer(&mut office, &check, now);
     let now = now + Duration::from_secs(1);
     office.replace_program(SetupProgram::Antigravity, now);
     assert_eq!(step(&office), IntroductionStep::Installation);
     let order = office.next_installation(now).unwrap();
-    assert_eq!(order.task, InstallTask::Replace("C:/agy.exe".into()));
+    assert_eq!(order.task, InstallTask::Replace(file("C:/agy.exe")));
 
+    let of_this_window = file("C:/agy.exe");
+    let (size, date) = of_this_window.written.unwrap();
+    let written_as = |written| ProgramFile {
+        written,
+        ..of_this_window.clone()
+    };
+    for another in [
+        file("D:/agy.exe"),
+        written_as(Some((size + 1, date))),
+        written_as(Some((size, date + Duration::from_secs(1)))),
+        written_as(None),
+    ] {
+        let mut office = ready_office();
+        let now = leave_half_of_antigravity(&mut office, InstallFailure::Cancelled);
+        office.check_setup_again();
+        let another = [(SetupProgram::Antigravity, broken(another))];
+        answer(&mut office, &another, now);
+        let now = now + Duration::from_secs(1);
+        assert_eq!(
+            row(&office, SetupProgram::Antigravity).file_to_replace(),
+            None
+        );
+        office.replace_program(SetupProgram::Antigravity, now);
+        assert!(next(&mut office).is_none());
+    }
+}
+
+/// What is broken there later is of somebody else.
+#[test]
+fn the_file_is_forgotten_after_an_installation_that_worked() {
     let mut office = ready_office();
     let now = leave_half_of_antigravity(&mut office, InstallFailure::Cancelled);
-    office.check_setup_again();
-    let another = [(SetupProgram::Antigravity, broken("D:/agy.exe"))];
-    answer(&mut office, &another, now);
-    let now = now + Duration::from_secs(1);
-    assert_eq!(
-        row(&office, SetupProgram::Antigravity).file_to_replace(),
-        None
-    );
     office.replace_program(SetupProgram::Antigravity, now);
-    assert!(next(&mut office).is_none());
+    next(&mut office).unwrap();
+    office.installation_ended(SetupProgram::Antigravity, &ended(Ok(())));
+    answer(&mut office, &[], now);
+    assert!(row(&office, SetupProgram::Antigravity).is_ready());
+
+    office.check_setup_again();
+    let check = [(SetupProgram::Antigravity, broken(file("C:/agy.exe")))];
+    answer(&mut office, &check, now);
+    let antigravity = row(&office, SetupProgram::Antigravity);
+    assert!(antigravity.file_to_replace().is_none());
 }
 
 /// The installer said yes each time.
@@ -487,7 +525,10 @@ fn only_the_file_of_this_installation_is_removed_and_only_by_its_button() {
 fn what_is_there_after_an_installation_decides_how_it_ended() {
     let version = "2.0.0".to_owned();
     for (check, why) in [
-        (broken("C:/claude.exe"), WhyNotInstalled::DoesNotAnswer),
+        (
+            broken(file("C:/claude.exe")),
+            WhyNotInstalled::DoesNotAnswer,
+        ),
         (SetupCheck::NoAnswerYet, WhyNotInstalled::NotSure),
         (SetupCheck::TooOld { version }, WhyNotInstalled::StillOld),
     ] {

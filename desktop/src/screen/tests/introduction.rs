@@ -5,7 +5,8 @@ use std::collections::{HashMap, VecDeque};
 use std::io;
 
 use botbullpen::agent_installation::{
-    Account, InstallFailure, InstallationEnd, SetupCheck, SetupProgram, SignInFailure, recipe_of,
+    Account, InstallFailure, InstallationEnd, ProgramFile, SetupCheck, SetupProgram, SignInFailure,
+    recipe_of,
 };
 
 use super::*;
@@ -18,6 +19,13 @@ const TIME_TO_SEE: Duration = Duration::from_millis(520);
 
 /// What an installation leaves when it stops in the middle.
 const HALF: &str = "C:\\Users\\Pessoa\\AppData\\Local\\agy\\bin\\agy.exe";
+
+fn half() -> ProgramFile {
+    ProgramFile {
+        path: HALF.into(),
+        written: Some((1_000, std::time::SystemTime::UNIX_EPOCH)),
+    }
+}
 
 #[derive(Default, PartialEq, Eq)]
 enum Login {
@@ -73,22 +81,21 @@ impl Computer {
         self.note(match &order.task {
             InstallTask::Install => format!("install {program:?}"),
             InstallTask::Update => format!("update {program:?}"),
-            InstallTask::Replace(file) => format!("replace {}", file.display()),
+            InstallTask::Replace(file) => format!("replace {}", file.path.display()),
         });
         while self.is_slow && !cancel.is_cancelled() {
             thread::sleep(Duration::from_millis(1));
         }
         if self.leaves_half && order.task == InstallTask::Install {
-            let path = PathBuf::from(HALF);
             let check = SetupCheck::DoesNotAnswer {
-                path: path.clone(),
+                file: half(),
                 is_of_its_script: true,
             };
             self.found.lock().unwrap().insert(program, check);
             return InstallationEnd {
                 result: Err(InstallFailure::DiskIsFull),
                 details: String::new(),
-                left: Some(path),
+                left: Some(half()),
             };
         }
         let failure = self.failures.lock().unwrap().pop_front();
@@ -374,7 +381,7 @@ fn half_of_a_program_is_told_and_its_button_names_the_file() {
 #[test]
 fn a_broken_program_of_before_is_only_shown() {
     let check = SetupCheck::DoesNotAnswer {
-        path: HALF.into(),
+        file: half(),
         is_of_its_script: true,
     };
     let computer = Arc::new(everything_ready_but(SetupProgram::Antigravity, check));

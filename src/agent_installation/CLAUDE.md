@@ -25,7 +25,8 @@ Para o usuário não precisar de terminal. O desenho, com os endereços e os cam
 - Um programa que existe nunca é reinstalado, atualizado nem removido por conta própria. Caminho errado nas configurações se
   corrige lá.
 - `replace_what_was_left` é a única função que apaga algo: um arquivo só, na pasta do script do fabricante, que ainda não
-  responde, e que veio de `InstallationEnd::left`. Quem chama já mostrou o nome do arquivo à pessoa.
+  responde, e que veio de `InstallationEnd::left` com o mesmo tamanho e a mesma data (`ProgramFile`). Quem chama já mostrou o
+  nome do arquivo à pessoa.
 - Achar o arquivo não basta: sem responder a versão, é `DoesNotAnswer`. Cancelar, demorar ou faltar memória é
   `NoAnswerYet`, porque não diz nada sobre o programa. Nenhum dos dois conta como instalado.
 - Um script que chegou pela metade nunca roda. Por isso o tamanho recebido é comparado com o anunciado, e uma resposta sem

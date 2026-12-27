@@ -50,8 +50,9 @@ Codex, sem ele fazer nada além de entrar nas contas.
   configurações é para corrigir, não para instalar por cima.
 - **Achado não é instalado.** Um arquivo que não abre ou não diz a versão é "Não abre". Se a conferência foi cancelada, demorou
   ou faltou memória, é "Demorou a responder". Uma instalação que falhou continua como falha até o programa responder.
-- **O arquivo pela metade** só é apagado por um botão com o nome dele, e só se uma instalação desta mesma janela o deixou. Antes
-  de apagar, ele é conferido de novo. Nos outros casos, a tela mostra o arquivo e "Abrir a pasta", e a pessoa decide.
+- **O arquivo pela metade** só é apagado por um botão com o nome dele, e só se uma instalação desta mesma janela o deixou e o
+  tamanho e a data continuam iguais. Antes de apagar, ele é conferido de novo. Nos outros casos, a tela mostra o arquivo e
+  "Abrir a pasta", e a pessoa decide.
   Recusado: apagar sozinho ao falhar, porque o programa mexeria em arquivos sem pedir.
 - **Um script cortado nunca roda.** O tamanho recebido é comparado com o anunciado.
 - **Claude antigo:** "Atualizar" roda o `claude update` oficial com os cuidados de uma instalação.

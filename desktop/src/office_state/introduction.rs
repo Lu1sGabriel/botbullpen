@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use botbullpen::agent_installation::{
-    Account, CAN_INSTALL, InstallFailure, InstallationEnd, OfficialAddress, SetupCheck,
-    SetupProgram, SignInFailure,
+    Account, CAN_INSTALL, InstallFailure, InstallationEnd, OfficialAddress, ProgramFile,
+    SetupCheck, SetupProgram, SignInFailure,
 };
 use botbullpen::agents::AgentKind;
 
@@ -43,7 +43,7 @@ pub enum SetupState {
     TooOld(CleanText),
     /// There is a file, and it does not work.
     DoesNotAnswer {
-        path: PathBuf,
+        file: ProgramFile,
         /// Without this file, it can be installed again.
         is_of_its_script: bool,
     },
@@ -62,7 +62,7 @@ pub enum InstallTask {
     /// Only Claude has one, because only it can be too old.
     Update,
     /// Removes this file, which an installation of before left, and installs again.
-    Replace(PathBuf),
+    Replace(ProgramFile),
 }
 
 /// How far the installation of one program is.
@@ -116,8 +116,8 @@ pub struct SetupRow {
     pub install: InstallProgress,
     /// What `install` is about.
     pub task: InstallTask,
-    /// The file that an installation of this same window put there.
-    left: Option<PathBuf>,
+    /// The file that an installation of this same window put there, until the program works.
+    left: Option<ProgramFile>,
     pub sign_in: SignInProgress,
     has_login_failed: bool,
     /// The end of what the installer wrote: words from outside.
@@ -150,16 +150,19 @@ impl SetupRow {
         CAN_INSTALL && self.is_marked && self.state == SetupState::NotInstalled
     }
 
+    /// What is known about the session of a program that is there and opens.
+    #[must_use]
+    pub fn account(&self) -> Option<Account> {
+        match self.state {
+            SetupState::Installed { account, .. } => Some(account),
+            _ => None,
+        }
+    }
+
     /// It is there, and it is not sure that it has a session.
     #[must_use]
     pub fn needs_sign_in(&self) -> bool {
-        matches!(
-            self.state,
-            SetupState::Installed {
-                account: Account::SignedOut | Account::Unknown,
-                ..
-            }
-        )
+        matches!(self.account(), Some(Account::SignedOut | Account::Unknown))
     }
 
     /// The user gave up on it, which is not a problem.
@@ -186,12 +189,13 @@ impl SetupRow {
         )
     }
 
-    /// The file that an installation of this same window left and that does not work: the only one that a button removes.
+    /// The file that an installation of this same window left, that does not work and that nobody changed since then: the
+    /// only one that a button removes.
     #[must_use]
-    pub fn file_to_replace(&self) -> Option<&Path> {
+    pub fn file_to_replace(&self) -> Option<&ProgramFile> {
         match &self.state {
-            SetupState::DoesNotAnswer { path, .. } => {
-                self.left.as_deref().filter(|left| *left == path)
+            SetupState::DoesNotAnswer { file, .. } => {
+                self.left.as_ref().filter(|left| file.is_the_same_as(left))
             }
             _ => None,
         }
@@ -653,10 +657,10 @@ impl OfficeState {
             Some(SetupCheck::WrongPath) => SetupState::WrongPath,
             Some(SetupCheck::TooOld { version }) => SetupState::TooOld(CleanText::name(&version)),
             Some(SetupCheck::DoesNotAnswer {
-                path,
+                file,
                 is_of_its_script,
             }) => SetupState::DoesNotAnswer {
-                path,
+                file,
                 is_of_its_script,
             },
             Some(SetupCheck::NoAnswerYet) => SetupState::NoAnswerYet,
@@ -666,6 +670,10 @@ impl OfficeState {
             },
         };
         row.install = row.result_of_the_installation();
+        if row.account().is_some() {
+            // What is broken there later is not of that installation.
+            row.left = None;
+        }
         if row.sign_in == SignInProgress::Checking {
             row.sign_in = if row.needs_sign_in() {
                 SignInProgress::ClosedWithoutSession
@@ -804,7 +812,7 @@ impl OfficeState {
     pub fn folder_of_a_broken_program(&self, program: SetupProgram) -> Option<&Path> {
         let mut rows = self.introduction.as_ref()?.rows.iter();
         match &rows.find(|row| row.program == program)?.state {
-            SetupState::DoesNotAnswer { path, .. } => path.parent(),
+            SetupState::DoesNotAnswer { file, .. } => file.path.parent(),
             _ => None,
         }
     }

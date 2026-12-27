@@ -349,12 +349,13 @@ impl Screen<'_> {
     /// and only when an installation of this window left it.
     fn about_the_broken_file(&mut self, ui: &mut Ui, row: &SetupRow) {
         let SetupState::DoesNotAnswer {
-            path,
+            file,
             is_of_its_script,
         } = &row.state
         else {
             return;
         };
+        let path = &file.path;
         paragraph(ui, words::FOUND_BUT_BROKEN);
         let whole_path = CleanText::of_path(path);
         let whole_path = drawable(ui.ctx(), whole_path.as_str()).into_owned();
