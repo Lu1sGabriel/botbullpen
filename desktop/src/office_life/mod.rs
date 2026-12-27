@@ -17,6 +17,8 @@ mod look;
 mod rhythm;
 mod scene;
 mod sky;
+mod street_life;
+mod street_plan;
 #[cfg(test)]
 mod tests;
 
@@ -33,6 +35,13 @@ pub use look::Pose;
 pub use rhythm::{FRAME, REST_BEAT};
 pub use scene::{Balloon, Character, Door, Object, ObjectKind, Room, Scene, Screen, Station};
 pub use sky::{Sky, SkyLight, SkyPhase, SkyPoint};
+pub use street_life::{
+    Passer, PasserKind, Street, StreetLife, StreetMoment, StreetScene, ViewOfTheStreet,
+};
+pub use street_plan::{
+    Block, BuildingOutline, CENTRE_LINE, CROSSING, HORIZON, LANE, Plot, ROAD, SIDEWALK, StreetArea,
+    StreetPlan, Tenant, WALKWAY, Way, building_outline,
+};
 
 use self::activity::Activity;
 use self::look::Habit;
