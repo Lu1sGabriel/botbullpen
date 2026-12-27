@@ -520,19 +520,27 @@ mod tests {
         }
     }
 
-    /// Even if a change of the map puts a plate or another balloon where the words would be.
+    /// The columns already keep them apart, and this stays true if a map ever does not.
     #[test]
-    fn a_balloon_without_a_free_place_is_not_drawn() {
+    fn a_balloon_is_not_drawn_over_another_one() {
         let mut office = SpeakingOffice::new(1, 1, SPACES[1], 1.0);
         office.everybody_says(LONG);
         let mut scene = office.scene();
-        let mut map = office.map_of(&scene);
+        let map = office.map_of(&scene);
         let everybody = office.who_has_a_place(&scene, &map);
         assert_eq!(everybody.len(), 3);
 
         scene.spoken.push(scene.spoken[0].clone());
         assert_eq!(office.who_has_a_place(&scene, &map), everybody);
-        scene.spoken.pop();
+    }
+
+    #[test]
+    fn a_balloon_is_not_drawn_over_a_plate() {
+        let mut office = SpeakingOffice::new(1, 1, SPACES[1], 1.0);
+        office.everybody_says(LONG);
+        let scene = office.scene();
+        let mut map = office.map_of(&scene);
+        let everybody = office.who_has_a_place(&scene, &map);
 
         let (covered, area) = everybody[0];
         let mut people = map.people.iter_mut();

@@ -492,6 +492,8 @@ fn nobody_speaks_because_somebody_left_the_team() {
     for role in [REVIEWER, last] {
         office.start(role);
     }
+    // More than the messages that the other one has, so that some of them look new.
+    office.say(last, "Vou conferir.");
     office.say(last, "Está certo.");
     for role in [REVIEWER, last] {
         office.send(role, AgentEvent::Finished);
