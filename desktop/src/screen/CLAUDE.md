@@ -1,8 +1,8 @@
 # Módulo `screen`
 
 ## O que é
-A janela: o Bevy desenha o escritório vivo, em sprites, e o egui desenha as barras, os diálogos, as placas e todos os
-textos.
+A janela: o Bevy desenha o escritório vivo, uma imagem em cada quadrado, e o egui desenha as barras, os diálogos, as
+placas e todos os textos.
 
 ## O que faz
 - `mod.rs`: `ScreenPlugin`, com os plugins do Bevy, o tema e a ordem de cada quadro.
@@ -21,7 +21,7 @@ textos.
 - `office_map.rs`: só contas, testadas para todo tamanho de equipe: a ampliação (`PixelSize`), o lugar de cada placa, de
   cada pessoa e dos botões `+`.
 - `office_view.rs`: a parte do egui: a rolagem, as placas, os cliques, e trazer para a vista quem precisa do usuário.
-- `pixel_scene.rs`: a parte do Bevy: põe a lista de `pixel_art` nos sprites, no lugar que `office_view` disse
+- `pixel_scene.rs`: a parte do Bevy: põe a lista de `pixel_art` em quadrados (`Mesh2d`), no lugar que `office_view` disse
   (`OfficeView`). Pinta cada imagem na primeira vez e guarda.
 - `pixel_frame.rs`: a cara de jogo do que é do egui: a moldura (`pixel_frame`), a borda das barras, o canto cortado de um
   campo e o botão que afunda (`PixelButton`).
@@ -96,6 +96,14 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   largura mudar. A altura não conta: um aviso que aparece não pode puxar a vista. Quem acabou de entrar na
   equipe também, para o usuário ver a sala ser montada. Depois disso a vista é do usuário.
 - O céu enche o espaço e não rola. As barras são opacas: o que sobra do escritório passa por trás delas.
+- Não use `Sprite` na cena: no Bevy 0.20 ele põe cada imagem no lugar de outra com o DirectX 12, que é o que um computador
+  sem Vulkan usa ([bevy#26509](https://github.com/bevyengine/bevy/issues/26509)). O `Mesh2d` com `ColorMaterial` sai certo
+  nos dois. Um teste impede a volta. Um material nosso, com shader próprio, só pode ler `vertex.instance_index` direto, sem
+  copiar para um `let`, até o Bevy usar o wgpu 31.
+- Imagens iguais usam o mesmo material. Com um material para cada quadrado, a janela gasta cerca de 100 MB a mais no
+  DirectX 12.
+- O Bevy escolhe o Vulkan sozinho quando os dois existem, então quem desenvolve não vê um defeito do DirectX 12. Mudou o
+  Bevy ou o desenho da cena, confira também com `WGPU_BACKEND=dx12`.
 - Uma imagem nova tem de entrar antes de `AssetEventSystems`, ou só aparece no quadro seguinte, que pode demorar segundos.
 - A cena só mostra. O cartão de um pedido de permissão nunca depende dela, e nada se mexe em volta dele.
 
@@ -125,7 +133,7 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   a conta de novo quando um ponto muda de tamanho, para todos os botões. Vale também com o mouse coberto por um aviso do
   sistema: ele pode voltar ao mesmo lugar sem movimento nenhum. Um teste disso tem de passar pelas mensagens da janela,
   como em `tests/mouse_after_zoom.rs`: um `egui::Event` pronto não mostra o defeito.
-- O egui conta em pontos, e os sprites do Bevy em pixels lógicos: com zoom os dois são diferentes. `pixel_scene.rs` faz a
+- O egui conta em pontos, e o Bevy em pixels lógicos: com zoom os dois são diferentes. `pixel_scene.rs` faz a
   conta (`units_of_a_pixel`).
 
 ### Quadros
@@ -142,8 +150,6 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   | Padrão do Bevy | 506 MB | 250 MB | 61 |
   | `MemoryHints::MemoryUsage` e uma thread por tipo de trabalho | 316 MB | 86 MB | 36 |
 
-- Não troque o Vulkan pelo DirectX 12 por causa da memória: nesta versão do Bevy, a cena sai errada nele, com os sprites
-  fora do lugar. O Bevy escolhe o Vulkan sozinho quando os dois existem. Mudou o Bevy, confira com `WGPU_BACKEND=dx12`.
 - O `WinitSettings` fica fixo em `reactive_low_power(60 s)`. Mudar a espera a cada quadro faria o winit desenhar um quadro a
   mais por mudança, e o padrão de aplicativo desenha a cada 5 s e a cada movimento do mouse fora da janela.
 - Um quadro lê até 128 eventos da execução. Se chegou ao limite, pede outro.

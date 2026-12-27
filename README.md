@@ -18,8 +18,8 @@ acompanha e confere tudo com o mouse. Há também um exemplo de console, usado p
 - Rust. A versão certa vem do `rust-toolchain.toml`.
 - Windows. Nos outros sistemas nada foi testado.
 - Para a janela, uma tela com pelo menos 1024x640 (já descontada a escala do Windows) e placa de vídeo com
-  Vulkan. Sem ele, o Bevy usa o DirectX 12, e nesta versão o desenho do escritório sai errado. Só foi testada em um
-  computador.
+  Vulkan ou DirectX 12. Com os dois, o Bevy usa o Vulkan. Só foi testada em um computador, com uma placa NVIDIA e uma
+  Intel.
 - Para compilar a janela, tempo e espaço em disco. Do zero, em um computador com 28 threads, a compilação final levou 7
   minutos e ocupou 1,5 GB; a de desenvolvimento, menos de 2 minutos e 6 GB.
 
