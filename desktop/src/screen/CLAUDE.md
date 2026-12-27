@@ -133,6 +133,8 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - Um painel que ocupa tudo (a introdução) aparece direto, porque atrás dele não há nada desenhado. Um painel que some sem ser
   fechado, como o de uma pessoa retirada, também some direto.
 - Com um pedido de permissão esperando, ou com "Menos movimento", nada se move, e um movimento que começou antes acaba na hora.
+- Também para quando o escritório para (janela coberta, ou "Parar as animações") e com a janela minimizada. Quem decide é
+  `when_to_animate.rs`: a interface só lê `LivingOffice::has_less_movement`, que chega a ela em `Tokens::transition`.
 - O painel que sai é só o desenho do último quadro dele: não tem botão, foco nem leitor de tela.
 - Quem anima pede o próximo quadro só enquanto o movimento dura. Depois a janela volta a dormir. Um teste confere.
 - As palavras do botão escolhido ficam na linha dos vizinhos. Quem diz que ele está escolhido é a cor (`ButtonColors::down`),

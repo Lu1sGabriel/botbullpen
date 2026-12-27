@@ -57,7 +57,7 @@ pub(super) struct LivingOffice {
     introduction: Option<OfficeOfTheIntroduction>,
     /// The one of the settings in this frame.
     pub(super) style: OfficeStyle,
-    /// The setting, or that the user is where nothing should move.
+    /// Of the interface: the setting, or that the user is where nothing should move, or that nobody sees the window.
     pub(super) has_less_movement: bool,
     next_frame: Option<Instant>,
     /// When the office of this frame was updated, before anything of it was drawn.
@@ -236,8 +236,8 @@ fn live(
     living.life.listen(&office.0);
     // From here on nothing reads the setting: everything that moves follows these facts.
     let facts = for_the_eyes_of_the_user(OfficeFacts::of(&office.0, Timestamp::now()), animation);
-    living.has_less_movement = facts.has_less_movement;
     let is_street_still = facts.has_less_movement || animation.is_out_of_sight();
+    living.has_less_movement = is_street_still;
     let facts_of_the_introduction = office
         .0
         .introduction()
