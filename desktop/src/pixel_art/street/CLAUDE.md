@@ -7,6 +7,8 @@ Quem passa e onde cada lote fica vêm do `office_life` (`street_life.rs` e `stre
 ## O que faz
 - `mod.rs`: `StreetComposer` transforma uma `StreetScene` em duas listas de imagens, a de trás e a da frente do escritório.
   `StreetPicture` é o nome de cada imagem.
+- `painter.rs`: o que uma rua põe nas duas listas: cada imagem com o lugar, a luz da hora e o quanto aparece.
+- `shadows.rs`: a sombra do escritório e das casas, e o que fica dentro dela.
 - `arrangement.rs`: o que fica em pé e onde, contado dos lotes, das ruas e das calçadas. Também diz quem é desenhado antes.
 - `ground.rs`: o chão como uma função do lugar. Cada pedaço é pintado sozinho, e dois pedaços vizinhos sempre combinam.
 - `vehicles.rs`, `animals.rs`, `plants.rs`, `furniture.rs`, `houses.rs`: um arquivo por assunto.
@@ -28,7 +30,9 @@ Para o escritório ficar em um lugar, e não solto no céu, sem ninguém de fora
 - O que dá luz tem uma segunda imagem, sem as cores da hora. Ela só entra com pouca luz do dia (`LIGHTS_ON`).
 - **Memória:** só fica guardado o que aparece na janela, e os quatro quadros de quem passa. O resto é pintado de novo quando
   volta. Uma imagem que muda com o tempo entra em `in_any_frame`, ou a janela a pinta em todo quadro.
-- Descobrir o que está em volta de um prédio demora mais que um quadro. `StreetComposer` guarda a resposta, e só a do prédio
-  e da vista de agora.
+- Descobrir o que está em volta de um prédio, e pôr em ordem, demora mais que um quadro. `StreetComposer` guarda a rua inteira
+  em ordem até o prédio mudar. Rolar só escolhe o que aparece.
+- Quando a esquina muda, o que havia onde agora é escritório some na hora. O resto da rua antiga some aos poucos.
+- Um desenho novo de carro, pelo ou vizinho entra na lista dele e passa sozinho: um teste confere que todos passam.
 - Nenhum texto, marca ou placa que se leia. Cores mais suaves que as do escritório.
 - Depois de mudar um desenho, olhe as imagens `arte-rua-*` do exemplo `art_sheet`.

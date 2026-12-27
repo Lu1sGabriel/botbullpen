@@ -84,6 +84,19 @@ pub(super) fn is_near((x, y): (i32, i32), view: ViewOfTheStreet) -> bool {
         && (view.top - REACH..view.bottom + REACH).contains(&y)
 }
 
+/// Everything of the street, from what is behind to what is in front.
+pub(super) fn all_in_order(plan: &StreetPlan, building: BuildingOutline) -> Vec<Thing> {
+    /// Farther than anything of the street is.
+    const FAR: i32 = 10_000;
+    let everywhere = ViewOfTheStreet {
+        left: -FAR,
+        top: -FAR,
+        right: FAR,
+        bottom: FAR,
+    };
+    in_order(&things_in(plan, building, everywhere))
+}
+
 /// Everything that may be seen in that part of the screen, or have its shadow there.
 pub(super) fn things_in(
     plan: &StreetPlan,
@@ -450,7 +463,7 @@ pub(super) fn coat_of(number: usize) -> Material {
 }
 
 /// From what is behind to what is in front. The ones of which nothing says who is first go by their distance.
-pub(super) fn in_order(things: &[Thing]) -> Vec<Thing> {
+fn in_order(things: &[Thing]) -> Vec<Thing> {
     let count = things.len();
     let mut waits: Vec<usize> = things
         .iter()

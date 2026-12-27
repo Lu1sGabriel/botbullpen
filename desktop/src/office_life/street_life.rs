@@ -7,7 +7,7 @@
 //! A frame is asked for only while somebody is inside of the part of the street that the window shows. Before that the
 //! program sleeps until they arrive.
 
-use std::mem::discriminant;
+use std::mem::{discriminant, replace};
 use std::time::{Duration, Instant};
 
 use super::floor_plan::Direction;
@@ -124,14 +124,30 @@ pub struct StreetScene {
     pub next_frame: Option<Duration>,
 }
 
+/// A building, and the street around it. It is made only once for each building, and not in each frame.
+#[derive(Debug)]
+struct KnownStreet {
+    building: BuildingOutline,
+    plan: StreetPlan,
+}
+
+impl KnownStreet {
+    fn around(building: BuildingOutline) -> Self {
+        Self {
+            building,
+            plan: StreetPlan::around(building),
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct StreetLife {
     last_frame: Option<Instant>,
     /// The time since the first frame. It never goes back.
     clock: Duration,
-    building: Option<BuildingOutline>,
+    street: Option<KnownStreet>,
     /// The one before, and when it changed.
-    before: Option<(BuildingOutline, Duration)>,
+    before: Option<(KnownStreet, Duration)>,
 }
 
 impl StreetLife {
@@ -139,15 +155,16 @@ impl StreetLife {
         let last = self.last_frame.replace(moment.now).unwrap_or(moment.now);
         let passed = moment.now.saturating_duration_since(last);
         self.clock = self.clock.saturating_add(passed);
-        let old = self
-            .building
-            .replace(building)
-            .filter(|old| *old != building);
-        if let Some(old) = old {
+        let mut street = self
+            .street
+            .take()
+            .unwrap_or_else(|| KnownStreet::around(building));
+        if street.building != building {
+            let old = replace(&mut street, KnownStreet::around(building));
             self.before = Some((old, self.clock));
         }
-        let step_of_the_change = self.before.map(|(_, since)| {
-            let frames = self.clock.saturating_sub(since).as_nanos() / FRAME.as_nanos();
+        let step_of_the_change = self.before.as_ref().map(|(_, since)| {
+            let frames = self.clock.saturating_sub(*since).as_nanos() / FRAME.as_nanos();
             u32::try_from(frames).unwrap_or(u32::MAX)
         });
         let is_over = step_of_the_change.is_none_or(|step| step >= STEPS_OF_A_CHANGE - 1);
@@ -155,14 +172,13 @@ impl StreetLife {
             self.before = None;
         }
 
-        let passers_of = |building: BuildingOutline| {
+        let passers_of = |plan: &StreetPlan| {
             if moment.is_still {
                 return Vec::new();
             }
-            let plan = StreetPlan::around(building);
             [ON_THE_ROAD, ON_THE_SIDEWALK]
                 .into_iter()
-                .filter_map(|traffic| traffic.passer_at(&plan, self.clock))
+                .filter_map(|traffic| traffic.passer_at(plan, self.clock))
                 .filter(|passer| passer.place().1 > HORIZON)
                 .collect()
         };
@@ -174,19 +190,19 @@ impl StreetLife {
         });
         let now = Street {
             building,
-            passers: passers_of(building),
+            passers: passers_of(&street.plan),
             presence,
         };
-        let before = self.before.map(|(building, _)| Street {
-            building,
-            passers: passers_of(building),
+        let before = self.before.as_ref().map(|(old, _)| Street {
+            building: old.building,
+            passers: passers_of(&old.plan),
             presence: 1.0 - presence,
         });
         let next_frame = (!moment.is_still).then(|| {
             if before.is_some() {
                 FRAME
             } else {
-                next_frame(&StreetPlan::around(building), self.clock, moment.view)
+                next_frame(&street.plan, self.clock, moment.view)
             }
         });
         let slow_frame = if moment.is_still {
@@ -194,6 +210,7 @@ impl StreetLife {
         } else {
             u8::from(self.clock.as_nanos() / REST_BEAT.as_nanos() % 2 == 1)
         };
+        self.street = Some(street);
         StreetScene {
             before,
             now,

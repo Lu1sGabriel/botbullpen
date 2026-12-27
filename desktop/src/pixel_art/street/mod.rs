@@ -22,7 +22,7 @@ mod vehicles;
 mod voxels;
 
 use self::animals::{LENGTH_OF_THE_LEAD, SIZE_OF_THE_DOG};
-use self::arrangement::{Shadow, Thing, coat_of, in_order, is_near, things_in};
+use self::arrangement::{Shadow, Thing, all_in_order, coat_of, is_near, things_in};
 use self::ground::Ground;
 use self::houses::House;
 use self::lights::LightOfTheOffice;
@@ -33,7 +33,7 @@ use self::vehicles::{CARS, Car, SIZE_OF_A_BICYCLE, SIZE_OF_A_CAR, SIZE_OF_THE_BU
 pub(super) use self::vehicles::{HANDLEBAR, PEDALS, SEAT_OF_THE_BICYCLE, bicycle};
 pub(super) use self::voxels::only_what_gives_light;
 use super::canvas::PixelImage;
-use super::composition::{Picture, PlacedPicture};
+use super::composition::PlacedPicture;
 use super::palette::Material;
 use super::people::{LOOKS_OF_NEIGHBOURS, cyclist, light_of_a_cyclist, neighbour};
 use super::sky_view::{HIGHEST_OF_THE_STREET, SkyColors, mist, tree_line};
@@ -268,8 +268,8 @@ pub struct StreetPictures {
     pub before_the_office: Vec<PlacedPicture>,
 }
 
-/// It remembers what stands around each building that is shown, because finding it out takes longer than all the rest
-/// of a frame.
+/// It remembers what stands around each building that is shown, because finding it out and putting it in order takes longer
+/// than all the rest of a frame.
 #[derive(Debug, Default)]
 pub struct StreetComposer {
     known: Vec<Known>,
@@ -278,10 +278,17 @@ pub struct StreetComposer {
 #[derive(Debug)]
 struct Known {
     building: BuildingOutline,
-    view: ViewOfTheStreet,
     plan: StreetPlan,
-    /// In order.
+    /// All of the street, in order. Only another building changes it.
     things: Vec<Thing>,
+    view: ViewOfTheStreet,
+    /// The ones of the view, in the same order.
+    seen: Vec<Thing>,
+}
+
+fn seen_of(things: &[Thing], view: ViewOfTheStreet) -> Vec<Thing> {
+    let is_seen = |thing: &&Thing| is_near(thing.place(), view);
+    things.iter().filter(is_seen).copied().collect()
 }
 
 impl StreetComposer {
@@ -293,9 +300,8 @@ impl StreetComposer {
     ) -> StreetPictures {
         let light = LightOfTheHour::of(sky);
         let streets = || scene.before.iter().chain([&scene.now]);
-        self.known.retain(|known| {
-            known.view == view && streets().any(|street| street.building == known.building)
-        });
+        self.known
+            .retain(|known| streets().any(|street| street.building == known.building));
         // The office on the screen is always the one of now.
         let office = self.known(scene.now.building, view).plan.office();
         let mut pictures = StreetPictures::default();
@@ -337,16 +343,22 @@ impl StreetComposer {
             .position(|known| known.building == building)
             .unwrap_or_else(|| {
                 let plan = StreetPlan::around(building);
-                let things = in_order(&things_in(&plan, building, view));
+                let things = all_in_order(&plan, building);
                 self.known.push(Known {
                     building,
-                    view,
                     plan,
+                    view,
+                    seen: seen_of(&things, view),
                     things,
                 });
                 self.known.len() - 1
             });
-        &self.known[position]
+        let known = &mut self.known[position];
+        if known.view != view {
+            known.view = view;
+            known.seen = seen_of(&known.things, view);
+        }
+        known
     }
 }
 
@@ -359,7 +371,7 @@ struct Standing {
 /// Everything that stands and who passes, in order.
 fn with_who_passes(known: &Known, street: &Street, slow_frame: u8) -> Vec<Standing> {
     let mut things: Vec<Standing> = known
-        .things
+        .seen
         .iter()
         .map(|thing| {
             let mut thing = *thing;

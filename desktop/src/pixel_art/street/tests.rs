@@ -11,9 +11,11 @@ use super::painter::FULL_LIGHT;
 use super::plants::Tree;
 use super::*;
 use crate::office_life::{
-    LANE, Moment, OfficeFacts, OfficeLife, Situation, StreetArea, StreetLife, StreetMoment, Way, building_outline,
+    LANE, Moment, OfficeFacts, OfficeLife, Situation, StreetArea, StreetLife, StreetMoment, Way,
+    building_outline,
 };
 use crate::pixel_art::canvas::Canvas;
+use crate::pixel_art::composition::Picture;
 use crate::pixel_art::palette::{Ink, Tone};
 
 const NOON: Time = time(12, 0, 0, 0);
@@ -607,6 +609,26 @@ fn the_street_of_before_stays_below_the_new_one_while_it_changes() {
         }
     }
     assert!(last_of_the_old.unwrap() < first_of_the_new.unwrap());
+}
+
+/// What is remembered of a street never shows another part of it.
+#[test]
+fn a_street_that_scrolls_or_changes_is_like_one_that_is_seen_for_the_first_time() {
+    let sky = Sky::at(NOON);
+    let mut composer = StreetComposer::default();
+    for building in buildings() {
+        for corner in [(-300, -100), (100, 200), (-300, -100)] {
+            let view = ViewOfTheStreet {
+                left: corner.0,
+                top: corner.1,
+                right: corner.0 + 400,
+                bottom: corner.1 + 250,
+            };
+            let scene = quiet(building);
+            let known = composer.pictures(&scene, &sky, view);
+            assert_eq!(all(known), all(pictures(&scene, NOON, view)));
+        }
+    }
 }
 
 /// It starts at the collar, and the dog is never painted over it.
