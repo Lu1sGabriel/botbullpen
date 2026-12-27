@@ -86,6 +86,7 @@ impl Stance {
         let index = usize::from(is_second);
         match pose {
             Pose::Walking | Pose::WalkingWithSheet => walking(pose, view, frame),
+            Pose::Typing if view == View::Front => typing_behind_a_desk(is_second),
             Pose::Typing => typing(is_second),
             Pose::RaisingHand => Self {
                 near_arm: [
@@ -93,6 +94,12 @@ impl Stance {
                     (-11, -24),
                     (if is_second { -14 } else { -10 }, -34),
                 ],
+                ..STANDING
+            },
+            // The other hand than the one that asks for something, lower and with a smile: it has to be another picture.
+            Pose::SayingGoodbye => Self {
+                far_arm: [(5, -21), (11, -22), (if is_second { 14 } else { 10 }, -30)],
+                mood: Mood::Happy,
                 ..STANDING
             },
             Pose::Celebrating => celebrating(index),
@@ -144,7 +151,7 @@ impl Stance {
                 body: (2, 2),
                 head: (0, breath),
                 near_arm: [(-7, -20), (-9, -15), (-12, -12)],
-                far_arm: [(3, -21), (1, -17), (-4, -14)],
+                far_arm: [(3, -21), (1, -17), (0, -16)],
                 legs: Legs::Seated { feet: [14, 14] },
                 ..STANDING
             },
@@ -152,7 +159,15 @@ impl Stance {
                 head: (0, breath),
                 ..SEATED
             },
-            Pose::Standing | Pose::Sleeping => Self {
+            // In an armchair, with the head on its back and the hands on the lap. The other way to sleep has no stance.
+            Pose::Sleeping => Self {
+                head: (-1, 1 + breath),
+                near_arm: [(-7, -20), (-8, -14), (0, -12)],
+                far_arm: [(5, -21), (7, -16), (4, -12)],
+                mood: Mood::Asleep,
+                ..SEATED
+            },
+            Pose::Standing => Self {
                 head: (0, breath),
                 ..STANDING
             },
@@ -169,6 +184,18 @@ fn typing(is_second: bool) -> Stance {
         far_arm: [(-2, -20), (-7, -20), (-11, -24 + right)],
         legs: Legs::Seated { feet: [14, 14] },
         ..STANDING
+    }
+}
+
+/// The same, seen from the front. The desk is drawn over this person, so the hands are at its farther edge.
+fn typing_behind_a_desk(is_second: bool) -> Stance {
+    let (near, far) = if is_second { (-3, 0) } else { (0, -3) };
+    Stance {
+        body: (0, 1),
+        near_arm: [(-7, -20), (-7, -15), (2, -13 + near)],
+        far_arm: [(5, -21), (9, -18), (11, -16 + far)],
+        mood: Mood::Focused,
+        ..SEATED
     }
 }
 

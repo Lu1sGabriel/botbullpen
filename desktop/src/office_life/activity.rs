@@ -1,23 +1,21 @@
-//! What somebody does besides being at the own desk: to walk, or to wait for a room that is built.
+//! What somebody who is in the office does: to be at the own desk, to walk, to deliver a sheet, or to have a break.
 //!
-//! An activity knows when it ends and what comes after it, so that an hour with the window minimized goes
-//! through all of them at once. Every one of them ends by itself.
+//! An activity knows when it ends and what comes after it, so that an hour with the window minimized goes through all of
+//! them at once. Every one of them ends by itself, at the own desk or outside.
 
 use std::time::Duration;
 
 use botbullpen::orchestration::Role;
 
-use super::floor_plan::{Direction, GridPoint, Route, place_of};
-use super::rhythm::{HANDING_OVER_TIME, HURRY, LONGEST_WALK, PIECE_TIME, STEP_TIME};
-use super::scene::Piece;
+use super::break_spots::Spot;
+use super::floor_plan::{Direction, GridPoint, Route, Tile, place_of};
+use super::rhythm::{HANDING_OVER_TIME, HURRY, LONGEST_WALK, STEP_TIME};
 
-/// The times are the ones of the clock of the office. Somebody without an activity is at the own desk.
+/// The times are the ones of the clock of the office. Somebody without an activity is not in the office.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Activity {
-    /// The room is built, and nobody is in it yet.
-    Building {
-        since: Duration,
-    },
+    /// In the own part of the office. The situation tells what they do there.
+    AtTheDesk,
     Walking {
         errand: Errand,
         walk: Walk,
@@ -27,20 +25,31 @@ pub(super) enum Activity {
         to: Role,
         since: Duration,
     },
-    /// The person already left.
-    TakingApart {
+    OnABreak {
+        spot: Spot,
         since: Duration,
+        until: Duration,
+        /// From the own desk to there.
+        way: Route,
     },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Errand {
-    /// To the own room, for the first time.
+    /// From the street to the own desk.
     Enter,
     /// Takes the sheet.
-    Deliver { to: Role },
-    /// Back to the own desk, without the sheet.
-    Return { from: Role },
+    Deliver {
+        to: Role,
+    },
+    /// Back to the own desk, maybe out of the room of somebody.
+    Return {
+        from: Option<Role>,
+    },
+    TakeABreak {
+        spot: Spot,
+        until: Duration,
+    },
     /// Out of the office.
     Leave,
 }
@@ -48,6 +57,7 @@ pub(super) enum Errand {
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Walk {
     route: Route,
+    /// It may be a little later than now, for two people not to come through the door together.
     since: Duration,
     /// The tiles walked before `since`, at another speed.
     already_walked: f64,
@@ -56,7 +66,7 @@ pub(super) struct Walk {
 }
 
 impl Walk {
-    fn new(route: Route, since: Duration) -> Self {
+    pub(super) fn new(route: Route, since: Duration) -> Self {
         let step = STEP_TIME.min(LONGEST_WALK / route.length().max(1));
         Self {
             route,
@@ -76,6 +86,10 @@ impl Walk {
         self.since + self.step.mul_f64(left.max(0.0))
     }
 
+    pub(super) fn has_started(&self, clock: Duration) -> bool {
+        self.since <= clock
+    }
+
     pub(super) fn position(&self, clock: Duration) -> (GridPoint, Direction) {
         self.route.after(self.walked_until(clock))
     }
@@ -88,9 +102,30 @@ impl Walk {
             self.is_hurrying = true;
         }
     }
+
+    /// From the same point, on the way back.
+    fn turned_back(self, clock: Duration) -> Self {
+        let length = f64::from(self.route.length());
+        Self {
+            already_walked: (length - self.walked_until(clock)).max(0.0),
+            since: clock,
+            route: self.route.reversed(),
+            ..self
+        }
+    }
 }
 
 impl Activity {
+    /// Through the door at that moment, to the desk where the work already began.
+    pub(super) fn enter(role: Role, end_of_the_corridor: i32, since: Duration) -> Self {
+        let own = place_of(role);
+        let route = Route::to_the_street(&own, own.chair, end_of_the_corridor).reversed();
+        Self::Walking {
+            errand: Errand::Enter,
+            walk: Walk::new(route, since),
+        }
+    }
+
     pub(super) fn deliver(from: Role, to: Role, clock: Duration) -> Self {
         let (own, other) = (place_of(from), place_of(to));
         Self::Walking {
@@ -102,29 +137,24 @@ impl Activity {
         }
     }
 
-    pub(super) fn leave(role: Role, clock: Duration) -> Self {
-        let own = place_of(role);
+    pub(super) fn take_a_break(way: Route, spot: Spot, until: Duration, clock: Duration) -> Self {
         Self::Walking {
-            errand: Errand::Leave,
-            walk: Walk::new(Route::to_the_corridor(&own, own.by_the_window), clock),
+            errand: Errand::TakeABreak { spot, until },
+            walk: Walk::new(way, clock),
         }
     }
 
-    fn enter(role: Role, clock: Duration) -> Self {
-        let own = place_of(role);
+    pub(super) fn leave(way: Route, since: Duration) -> Self {
         Self::Walking {
-            errand: Errand::Enter,
-            walk: Walk::new(
-                Route::to_the_corridor(&own, own.by_the_window).reversed(),
-                clock,
-            ),
+            errand: Errand::Leave,
+            walk: Walk::new(way, since),
         }
     }
 
     fn go_back(role: Role, from: Role, clock: Duration) -> Self {
         let (own, other) = (place_of(role), place_of(from));
         Self::Walking {
-            errand: Errand::Return { from },
+            errand: Errand::Return { from: Some(from) },
             walk: Walk::new(
                 Route::between((&other, other.visitor), (&own, own.chair)),
                 clock,
@@ -132,40 +162,84 @@ impl Activity {
         }
     }
 
-    /// The activity of `role` at that moment, after every one that already ended. `None` when nothing is left:
-    /// the person is at the own desk, or left the office.
+    /// Somebody who is somewhere else, and whose work began: they turn around where they are, and hurry to the chair.
+    pub(super) fn called_to_work(self, role: Role, clock: Duration) -> Self {
+        let chair = place_of(role).chair;
+        let back = |walk: Walk, from| {
+            let mut walk = walk;
+            walk.hurry(clock);
+            walk.route.end_at(chair);
+            Self::Walking {
+                errand: Errand::Return { from },
+                walk,
+            }
+        };
+        match self {
+            Self::AtTheDesk
+            | Self::Walking {
+                errand: Errand::Enter,
+                ..
+            } => self,
+            Self::Walking {
+                errand: Errand::Return { from },
+                walk,
+            } => back(walk, from),
+            Self::Walking {
+                errand: Errand::Deliver { to },
+                walk,
+            } => back(walk.turned_back(clock), Some(to)),
+            Self::Walking {
+                errand: Errand::TakeABreak { .. } | Errand::Leave,
+                walk,
+            } => back(walk.turned_back(clock), None),
+            Self::HandingOver { to, .. } => match Self::go_back(role, to, clock) {
+                Self::Walking { walk, .. } => back(walk, Some(to)),
+                other => other,
+            },
+            Self::OnABreak { way, .. } => back(Walk::new(way.reversed(), clock), None),
+        }
+    }
+
+    /// The activity of `role` at that moment, after every one that already ended. `None` when they left the office.
     pub(super) fn at(self, role: Role, clock: Duration) -> Option<Self> {
         let mut current = self;
-        while current.end() <= clock {
+        while current.end().is_some_and(|end| end <= clock) {
             current = current.next(role)?;
         }
         Some(current)
     }
 
-    fn end(&self) -> Duration {
+    /// `None` for who is at the own desk, who stays there.
+    fn end(&self) -> Option<Duration> {
         match self {
-            Self::Building { since } | Self::TakingApart { since } => {
-                *since + PIECE_TIME * Piece::COUNT
-            }
-            Self::Walking { walk, .. } => walk.end(),
-            Self::HandingOver { since, .. } => *since + HANDING_OVER_TIME,
+            Self::AtTheDesk => None,
+            Self::Walking { walk, .. } => Some(walk.end()),
+            Self::HandingOver { since, .. } => Some(*since + HANDING_OVER_TIME),
+            Self::OnABreak { until, .. } => Some(*until),
         }
     }
 
-    fn next(&self, role: Role) -> Option<Self> {
+    fn next(self, role: Role) -> Option<Self> {
         let end = self.end();
-        match self {
-            Self::Building { .. } => Some(Self::enter(role, end)),
-            Self::HandingOver { to, .. } => Some(Self::go_back(role, *to, end)),
-            Self::Walking { errand, .. } => match errand {
-                Errand::Deliver { to } => Some(Self::HandingOver {
-                    to: *to,
+        match (self, end) {
+            (Self::HandingOver { to, .. }, Some(end)) => Some(Self::go_back(role, to, end)),
+            (Self::OnABreak { way, .. }, Some(end)) => Some(Self::Walking {
+                errand: Errand::Return { from: None },
+                walk: Walk::new(way.reversed(), end),
+            }),
+            (Self::Walking { errand, walk }, Some(end)) => match errand {
+                Errand::Deliver { to } => Some(Self::HandingOver { to, since: end }),
+                Errand::TakeABreak { spot, until } => Some(Self::OnABreak {
+                    spot,
                     since: end,
+                    // A long way there does not make the break shorter than a moment.
+                    until: until.max(end),
+                    way: walk.route,
                 }),
-                Errand::Leave => Some(Self::TakingApart { since: end }),
-                Errand::Enter | Errand::Return { .. } => None,
+                Errand::Enter | Errand::Return { .. } => Some(Self::AtTheDesk),
+                Errand::Leave => None,
             },
-            Self::TakingApart { .. } => None,
+            (other, _) => Some(other),
         }
     }
 
@@ -173,10 +247,90 @@ impl Activity {
     pub(super) fn visited(&self) -> Option<Role> {
         match self {
             Self::Walking {
-                errand: Errand::Deliver { to: other } | Errand::Return { from: other },
+                errand:
+                    Errand::Deliver { to: other }
+                    | Errand::Return {
+                        from: Some(other), ..
+                    },
                 ..
             }
             | Self::HandingOver { to: other, .. } => Some(*other),
+            _ => None,
+        }
+    }
+
+    /// Whether they take or give a sheet.
+    pub(super) fn is_a_delivery(&self) -> bool {
+        matches!(
+            self,
+            Self::HandingOver { .. }
+                | Self::Walking {
+                    errand: Errand::Deliver { .. },
+                    ..
+                }
+        )
+    }
+
+    pub(super) fn is_leaving(&self) -> bool {
+        matches!(
+            self,
+            Self::Walking {
+                errand: Errand::Leave,
+                ..
+            }
+        )
+    }
+
+    /// Whether every frame is another one.
+    pub(super) fn is_moving(&self) -> bool {
+        matches!(self, Self::Walking { .. } | Self::HandingOver { .. })
+    }
+
+    /// Whether they are on the way through the part of everybody, or have a break there. A change of the rooms moves the
+    /// furniture and the door to the street, and then their way may not exist anymore.
+    pub(super) fn is_in_the_part_of_everybody(&self) -> bool {
+        matches!(
+            self,
+            Self::OnABreak { .. }
+                | Self::Walking {
+                    errand: Errand::Enter
+                        | Errand::Return { from: None }
+                        | Errand::TakeABreak { .. },
+                    ..
+                }
+        )
+    }
+
+    /// Where they have their break, or will have it: nobody else can.
+    pub(super) fn spot(&self) -> Option<Tile> {
+        match self {
+            Self::Walking {
+                errand: Errand::TakeABreak { spot, .. },
+                ..
+            }
+            | Self::OnABreak { spot, .. } => Some(spot.at),
+            _ => None,
+        }
+    }
+
+    /// When this person comes or came through the door.
+    pub(super) fn time_at_the_door(&self) -> Option<Duration> {
+        match self {
+            Self::Walking {
+                errand: Errand::Enter,
+                walk,
+            } => Some(walk.since),
+            _ => None,
+        }
+    }
+
+    /// When this person gets up to leave.
+    pub(super) fn time_of_leaving(&self) -> Option<Duration> {
+        match self {
+            Self::Walking {
+                errand: Errand::Leave,
+                walk,
+            } => Some(walk.since),
             _ => None,
         }
     }
@@ -189,19 +343,6 @@ impl Activity {
         } = self
         {
             walk.hurry(clock);
-        }
-    }
-
-    /// How many pieces of the own room can be seen.
-    pub(super) fn pieces(&self, clock: Duration) -> u32 {
-        let changed = |since: Duration| {
-            let pieces = clock.saturating_sub(since).as_nanos() / PIECE_TIME.as_nanos();
-            u32::try_from(pieces).unwrap_or(u32::MAX).saturating_add(1)
-        };
-        match self {
-            Self::Building { since } => changed(*since).min(Piece::COUNT),
-            Self::TakingApart { since } => Piece::COUNT.saturating_sub(changed(*since)),
-            Self::Walking { .. } | Self::HandingOver { .. } => Piece::COUNT,
         }
     }
 }

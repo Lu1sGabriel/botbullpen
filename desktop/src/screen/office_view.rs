@@ -91,22 +91,16 @@ pub(super) fn office(
                     plate_and_desk(ui, plate, &map, pixel, tokens, actions);
                 }
                 for character in &scene.characters {
-                    walking_person(ui, character, &plates, &map, pixel, actions);
+                    who_is_away(ui, character, scene, &plates, &map, pixel, actions);
                 }
-                for (place, text, action) in [
-                    (
-                        map.add_implementer,
-                        texts::ADD_IMPLEMENTER,
-                        UserAction::AddImplementer,
-                    ),
-                    (
-                        map.add_reviewer,
-                        texts::ADD_REVIEWER,
-                        UserAction::AddReviewer,
-                    ),
-                ] {
+                for room in &map.free_rooms {
+                    let (text, action) = match room.role {
+                        Role::Reviewer(_) => (texts::ADD_REVIEWER, UserAction::AddReviewer),
+                        _ => (texts::ADD_IMPLEMENTER, UserAction::AddImplementer),
+                    };
+                    legs(ui, room.button, &map, pixel, tokens);
                     // The team cannot change during a run.
-                    if add_button(ui, place, text, tokens, !office.is_running()) {
+                    if add_button(ui, room.button, text, tokens, !office.is_running()) {
                         actions.push(action);
                     }
                 }
@@ -463,17 +457,22 @@ fn another_agent_button(
     }
 }
 
-/// Somebody who carries a sheet is far from the own desk, and is clicked where they are seen. Only the desk gets the
-/// focus of the keyboard, so nobody is there twice.
-fn walking_person(
+/// Somebody who carries a sheet or has a coffee is far from the own desk, and is clicked where they are seen. Only the desk
+/// gets the focus of the keyboard, so nobody is there twice.
+fn who_is_away(
     ui: &Ui,
     character: &Character,
+    scene: &Scene,
     plates: &[Plate],
     map: &OfficeMap,
     pixel: PixelSize,
     actions: &mut Vec<UserAction>,
 ) {
-    if !character.pose.is_walking() {
+    let is_at_home = scene
+        .stations
+        .iter()
+        .any(|station| station.role == character.role && station.has(character.at));
+    if is_at_home && !character.pose.is_walking() {
         return;
     }
     let Some(plate) = plates
@@ -484,8 +483,9 @@ fn walking_person(
     };
     let area = area_of(character.at, map.origin, pixel);
     let response = ui
-        .interact(area, plate.person.id().with("walking"), Sense::CLICK)
-        .on_hover_cursor(CursorIcon::PointingHand);
+        .interact(area, plate.person.id().with("away"), Sense::CLICK)
+        .on_hover_cursor(CursorIcon::PointingHand)
+        .on_hover_ui_at_pointer(|ui| plate.person.tooltip(ui));
     if response.clicked() {
         actions.push(UserAction::OpenPerson(character.role));
     }
@@ -749,9 +749,13 @@ mod tests {
         office.start();
         let role = Role::Orchestrator;
         office.receive(role, AgentEvent::Started { model: None });
-        office.frame(Vec::new());
-        office.receive(role, AgentEvent::Finished);
+        // The other one is already there, or the two would cross at the door, one over the other.
         office.receive(Role::Implementer(1), AgentEvent::Started { model: None });
+        for _ in 0..100 {
+            office.now += Duration::from_millis(100);
+            office.frame(Vec::new());
+        }
+        office.receive(role, AgentEvent::Finished);
 
         let desk = office.map().place_of(Role::Implementer(1)).unwrap().column;
         let (mut in_the_corridor, mut beside_the_desk, mut on_the_way_back) = (0, 0, 0);
@@ -795,20 +799,15 @@ mod tests {
     }
 
     #[test]
-    fn a_click_beside_the_last_room_adds_one_more() {
+    fn a_click_over_a_free_room_adds_one_more() {
         let mut office = TestOffice::new(1, 1, vec2(1300.0, 700.0));
         let map = office.map();
-        assert_eq!(
-            office.click(map.add_implementer.center()),
-            [UserAction::AddImplementer]
-        );
-        assert_eq!(
-            office.click(map.add_reviewer.center()),
-            [UserAction::AddReviewer]
-        );
+        let [implementer, reviewer] = [0, 1].map(|side| map.free_rooms[side].button.center());
+        assert_eq!(office.click(implementer), [UserAction::AddImplementer]);
+        assert_eq!(office.click(reviewer), [UserAction::AddReviewer]);
         office.start();
-        assert_eq!(office.click(map.add_implementer.center()), []);
-        assert_eq!(office.click(map.add_reviewer.center()), []);
+        assert_eq!(office.click(implementer), []);
+        assert_eq!(office.click(reviewer), []);
     }
 
     /// A person at work whose usage ends, with the time of the renewal.
@@ -861,16 +860,23 @@ mod tests {
         }
     }
 
+    /// At the start, without the wheel of the mouse. Only a part of the common area, where nobody works, may be cut.
     #[test]
-    fn the_team_of_a_new_user_fits_in_the_smallest_window() {
-        let mut office = TestOffice::new(1, 2, IN_THE_SMALLEST_WINDOW);
-        let (map, space) = (office.map(), office.size);
-        // Only the common area, where nobody works, may need the wheel of the mouse.
-        assert!(map.size.x <= space.x, "{} in {space}", map.size);
-        let of_people = map.people.iter().map(|person| person.column);
-        for place in of_people.chain([map.add_implementer, map.add_reviewer]) {
-            assert!(place.bottom() <= space.y, "{place} in {space}");
+    fn everybody_of_a_new_user_is_seen_in_the_smallest_window() {
+        for reviewers in [1, 2] {
+            let mut office = TestOffice::new(1, reviewers, IN_THE_SMALLEST_WINDOW);
+            office.frame(Vec::new());
+            let (map, space) = (office.map(), office.space());
+            let of_people = map.people.iter().map(|person| person.column);
+            for place in of_people.chain(map.free_rooms.iter().map(|room| room.button)) {
+                assert!(
+                    space.contains_rect(place),
+                    "{reviewers}: {place} in {space}"
+                );
+            }
         }
+        let space = IN_THE_SMALLEST_WINDOW;
+        let mut office = TestOffice::new(1, 2, space);
 
         let screen = DrawnScreen::new();
         screen.drawn(|ui: &mut Ui, tokens: &Tokens| {
@@ -1083,7 +1089,8 @@ mod tests {
 
     #[test]
     fn an_office_that_fits_does_not_scroll() {
-        let mut office = TestOffice::new(3, 3, vec2(1600.0, 900.0));
+        let mut office = TestOffice::new(2, 2, vec2(1600.0, 1000.0));
+        assert!(office.map().size.x <= 1600.0 && office.map().size.y <= 1000.0);
         let before = office.view.origin;
         for key in [Key::ArrowDown, Key::ArrowRight] {
             office.press(key);

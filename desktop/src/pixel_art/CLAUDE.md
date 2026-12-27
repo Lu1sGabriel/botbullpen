@@ -51,6 +51,7 @@ Para o escritório ter arte própria, que se revisa no diff, e para trocar pele,
 - O braço da cadeira é curto e fica ao lado do quadril: comprido, cobre a coxa de quem está de costas.
 - Nenhuma roupa da cor da cadeira (um teste mede a calça contra o assento), e nenhum óculos escuro como os
   olhos: os dois já sumiram na tela.
+- Sala sem ninguém recebe menos luz (`Lighting::OfAnEmptyRoom`), de dia também. O que dá luz própria não escurece.
 - Parede da frente e entre salas tem no máximo 24 px, ou esconde a mesa de trás.
 - O sol e a lua nascem e se põem abaixo da borda, atrás da cidade: assim um só aparece depois que o outro sumiu.
 - Só o céu e a cidade têm cor fora da paleta, porque elas se misturam com a hora.

@@ -91,6 +91,7 @@ pub enum Picture {
     },
     ScreenLightOnPerson {
         role: Role,
+        facing: Direction,
         frame: u8,
     },
     /// The open leaf. A locked door has none.
@@ -202,7 +203,11 @@ impl Picture {
                     PartOfThePerson::Body => picture.body,
                 }
             }
-            Self::ScreenLightOnPerson { role, frame } => screen_light_on_person(role, frame),
+            Self::ScreenLightOnPerson {
+                role,
+                facing,
+                frame,
+            } => screen_light_on_person(role, facing, frame),
             Self::DoorLeaf { side, is_fine } => door_leaf(style, side, is_fine).into_image(),
             Self::Balloon(kind) => balloon(kind),
         };

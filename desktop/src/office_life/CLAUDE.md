@@ -13,7 +13,10 @@ resposta (`Scene`) diz tudo o que desenhar, em casas da grade, e quando o próxi
 - `common_area.rs`: a parte de todos, no canto vazio do L. Uma célula de 5x4 casas por implementador e por revisor, cada
   uma de um tipo (`AreaKind`).
 - `furniture.rs`: os móveis (`ObjectKind`): quantas casas ocupam, para que lado olham e se ficam na parede.
-- `activity.rs`: andar, entregar a folha, montar e desmontar a sala. Cada atividade sabe quando acaba e o que vem depois.
+- `activity.rs`: o que cada um faz além do trabalho: chegar, entregar a folha, voltar, fazer uma pausa, ir embora. Cada
+  atividade sabe quando acaba e o que vem depois.
+- `room_work.rs`: montar e desmontar uma sala, peça por peça.
+- `break_spots.rs`: onde alguém faz uma pausa na parte de todos, e o caminho até lá. Os lugares saem dos próprios móveis.
 - `look.rs`: a pose, a tela do computador e o balão de cada situação, e o ritmo de cada animação.
 - `scene.rs`: o que é entregue a quem desenha.
 - `sky.rs`: o céu, só a partir da hora do dia.
@@ -24,18 +27,31 @@ resposta (`Scene`) diz tudo o que desenhar, em casas da grade, e quando o próxi
 Para testar sem janela o que o usuário vê se mexer, e para a cena nunca contar algo que não é verdade.
 
 ## Regras
-- A cena nunca mente. Quem mudou de situação está na própria mesa no mesmo quadro. Só anda com folha quem terminou, e só
+- A cena nunca mente. Quem mudou de situação está na própria mesa no mesmo quadro, menos quem começa a trabalhar, que ainda
+  pode ter de chegar: a placa e o painel não esperam por ele. Só anda com folha quem terminou, e só
   se comemora com `Approved`.
 - Nada aqui muda o `OfficeState`, nem decide, atrasa ou esconde um pedido de permissão. A execução nunca espera um andar.
 - O lugar de um papel depende só do papel. Quem entra ou sai não move ninguém. A equipe não tem limite de tamanho.
+- De cada lado há sempre uma sala livre, com móveis, tela desligada e pouca luz (`Occupancy::Free`). Quando alguém fica com
+  ela, a seguinte é montada; quando um papel sai da equipe, a última é desmontada.
+- O orquestrador está sempre no escritório. Os outros entram pela porta quando o trabalho começa, um depois do outro
+  (`GAP_AT_THE_DOOR`), e acendem a luz da sala. Quem ainda não trabalhou não está lá.
+- Quem espera algo fica (`OfficeFacts::has_to_stay`): até o fim da execução, por uma permissão, pela renovação do uso ou pela
+  correção depois de um "reprovado". Os outros se despedem e saem `FAREWELL_TIME` depois do fim. Esse tempo não passa com a
+  janela minimizada: o usuário acharia um escritório vazio sem ter visto quem trabalhou.
+- Pedido de permissão, falha, parada e limite nunca esperam alguém chegar: a pessoa está na própria sala no mesmo quadro,
+  esteja onde estiver. O balão só aparece no próprio lugar.
+- Quem só espera faz uma pausa de vez em quando na parte de todos, nunca dois no mesmo lugar, e volta na hora se for
+  chamado. O orquestrador só durante uma execução: fora dela, o usuário pode querer falar com ele.
 - A cena não sabe qual é o estilo do escritório: planta, pessoas e estados são os mesmos em todos.
-- O prédio tem no mínimo 11x12 casas, para caber uma célula da parte comum. Não dá para ser menor com mais gente: cada mesa
-  precisa do seu pedaço de parede no fundo, para a janela e a placa.
+- O menor escritório, com um papel e uma sala livre de cada lado, tem 16x12 casas. Não dá para ser menor com mais gente: cada
+  mesa precisa do seu pedaço de parede no fundo, para a janela e a placa.
 - `Scene.bounds` é o prédio inteiro, já com a sala que está sendo montada; `Scene.built`, só o que tem piso.
 - Todo móvel com frente (`ObjectKind::front`) olha para uma casa livre, de dentro do escritório, onde alguém chega. Um teste
   confere todas as equipes até 10 papéis.
-- A sala do orquestrador é a do chefe: mesa de reunião, duas cadeiras de visita, poltrona, porta e parede próprias. Só a
-  aparência diz isso: ele continua só lendo e planejando.
+- A sala do orquestrador é a do chefe: ele trabalha, lê, espera e descansa na poltrona atrás da mesa grande, de frente para
+  quem entra. O notebook é baixo, para nada cobrir o rosto. Só a aparência diz que é o chefe: ele continua só lendo e
+  planejando.
 - Os enfeites de cada sala são uma lista (`decorations_of`), que aceita mais peças.
 - Caminho são cantos fixos: a faixa livre da sala, a porta e o corredor. Um móvel novo não pode ficar na faixa, na porta,
   na cadeira, no lugar da visita nem no da janela, nem nas casas logo à frente de onde alguém fica. Só a mesa baixa do

@@ -4,6 +4,7 @@ use botbullpen::agents::{AgentKind, QuotaWindow, ResetTime, WindowKind};
 use botbullpen::orchestration::{Role, Verdict};
 use jiff::Timestamp;
 
+use super::floor_plan::place_of;
 use crate::messages::Entry;
 use crate::office_state::{DeskStatus, OfficeState, OutcomeKind, moment};
 
@@ -42,8 +43,8 @@ pub struct OfficeFacts {
     pub is_running: bool,
     /// How the last run ended. `None` during a run and before the first one.
     pub outcome: Option<OutcomeKind>,
-    /// The number of the first reviewer who rejected the work, when that is how the run ended.
-    pub rejected_by: Option<usize>,
+    /// The numbers of the reviewers who rejected the work, when that is how the run ended.
+    pub rejected_by: Vec<usize>,
     pub has_less_movement: bool,
 }
 
@@ -64,9 +65,11 @@ impl OfficeFacts {
             reviewers: situations(team.reviewers.len(), Role::Reviewer),
             is_running: office.is_running(),
             outcome,
-            rejected_by: (outcome == Some(OutcomeKind::Rejected))
-                .then(|| first_rejection(office))
-                .flatten(),
+            rejected_by: if outcome == Some(OutcomeKind::Rejected) {
+                rejections(office)
+            } else {
+                Vec::new()
+            },
             has_less_movement: office.settings().reduce_motion,
         }
     }
@@ -79,6 +82,31 @@ impl OfficeFacts {
             .into_iter()
             .chain(implementers)
             .chain(reviewers)
+    }
+
+    /// The ones of the team and the one that is free on each side, in the order in which they work.
+    pub(super) fn rooms(&self) -> Vec<Role> {
+        let implementers = (1..=self.implementers.len() + 1).map(Role::Implementer);
+        let reviewers = (1..=self.reviewers.len() + 1).map(Role::Reviewer);
+        [Role::Orchestrator]
+            .into_iter()
+            .chain(implementers)
+            .chain(reviewers)
+            .collect()
+    }
+
+    /// The first `x` after the last room at the back, which is where the street begins.
+    pub(super) fn end_of_the_corridor(&self) -> i32 {
+        place_of(Role::Implementer(self.implementers.len() + 1))
+            .area
+            .right()
+    }
+
+    /// The first `y` after the review room.
+    pub(super) fn end_of_the_reviews(&self) -> i32 {
+        place_of(Role::Reviewer(self.reviewers.len() + 1))
+            .area
+            .front()
     }
 
     /// `None` when the team does not have this role.
@@ -102,18 +130,43 @@ impl OfficeFacts {
         }
     }
 
+    /// Whether this role still waits for something, so that the person stays in the office: another agent during a run, the
+    /// user, the renewal of the usage, or the correction of what was rejected. The orchestrator always stays.
+    pub(super) fn has_to_stay(&self, role: Role) -> bool {
+        let Some(situation) = self.situation_of(role) else {
+            return false;
+        };
+        let may_correct = self.outcome == Some(OutcomeKind::Rejected)
+            && match role {
+                Role::Reviewer(number) => self.rejected_by.contains(&number),
+                Role::Orchestrator | Role::Implementer(_) => true,
+            };
+        let is_busy = match situation {
+            Situation::Working
+            | Situation::Reading
+            | Situation::NeedsYou
+            | Situation::OutOfUsage
+            | Situation::OutOfWeeklyUsage => true,
+            Situation::Waiting | Situation::Finished | Situation::Failed | Situation::Stopped => {
+                false
+            }
+        };
+        role == Role::Orchestrator || self.is_running || may_correct || is_busy
+    }
+
     pub(super) fn last_implementer(&self) -> Role {
         Role::Implementer(self.implementers.len())
     }
 }
 
-fn first_rejection(office: &OfficeState) -> Option<usize> {
+fn rejections(office: &OfficeState) -> Vec<usize> {
     office
-        .evidence()?
-        .reviews
-        .iter()
-        .find(|review| review.verdict == Verdict::Rejected)
+        .evidence()
+        .into_iter()
+        .flat_map(|evidence| &evidence.reviews)
+        .filter(|review| review.verdict == Verdict::Rejected)
         .map(|review| review.reviewer)
+        .collect()
 }
 
 fn situation_in(office: &OfficeState, role: Role, now: Timestamp) -> Situation {

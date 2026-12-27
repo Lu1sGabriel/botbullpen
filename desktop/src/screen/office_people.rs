@@ -93,6 +93,10 @@ impl Person {
         })
     }
 
+    pub(super) fn tooltip(&self, ui: &mut Ui) {
+        ui.label(drawable(ui.ctx(), &self.whole()));
+    }
+
     /// Everything in one text, for the tooltip and for a screen reader.
     fn whole(&self) -> String {
         let mut whole = format!(
@@ -120,9 +124,7 @@ pub(super) fn person_area(
     let response = ui
         .interact(area, person.id(), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand)
-        .on_hover_ui_at_pointer(|ui| {
-            ui.label(drawable(ui.ctx(), &person.whole()));
-        });
+        .on_hover_ui_at_pointer(|ui| person.tooltip(ui));
     response.widget_info(|| {
         WidgetInfo::selected(WidgetType::Button, true, person.is_open, person.whole())
     });

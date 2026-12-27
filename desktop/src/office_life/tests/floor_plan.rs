@@ -19,33 +19,13 @@ fn scene_of(implementers: usize, reviewers: usize) -> Scene {
     TestOffice::new(waiting_team(implementers, reviewers)).draw()
 }
 
+/// With the free room of each side.
 #[test]
 fn the_plan_of_the_smallest_team() {
     let plan = [
-        "OOOwOoIIwIo",
-        "dhdhOsdhvII",
-        "dOdhOodIIII",
-        "OOvODOIIIDI",
-        "oRwR.......",
-        "dhvD.......",
-        "dRRR...oooo",
-        "RRRR.......",
-        "s..........",
-        "s......hhh.",
-        ".......ttt.",
-        "o......h.h.",
-    ];
-
-    assert_eq!(plan_in_text(&scene_of(1, 1)), plan.join("\n"));
-}
-
-/// Two cells to the side and two to the front, each one different from the ones beside it, and no hall.
-#[test]
-fn the_plan_of_a_larger_team_has_no_empty_middle() {
-    let plan = [
         "OOOwOoIIwIoIIwIo",
-        "dhdhOsdhvIIdhvII",
-        "dOdhOodIIIIdIIII",
+        "ohdhOsdhvIIdhvII",
+        "oOdhOodIIIIdIIII",
         "OOvODOIIIDIIIIDI",
         "oRwR............",
         "dhvD............",
@@ -55,10 +35,35 @@ fn the_plan_of_a_larger_team_has_no_empty_middle() {
         "dhvR...hhh.sss.o",
         "dRRR...ttt.....o",
         "RRRR...h.h...oso",
-        "oRwR............",
-        "dhvR....ooohth.s",
-        "dRRR............",
-        "RRRR...sos...hth",
+    ];
+
+    assert_eq!(plan_in_text(&scene_of(1, 1)), plan.join("\n"));
+}
+
+/// Three cells to the side and three to the front, each one different from the ones beside it.
+#[test]
+fn the_plan_of_a_larger_team_has_no_empty_middle() {
+    let plan = [
+        "OOOwOoIIwIoIIwIoIIwIo",
+        "ohdhOsdhvIIdhvIIdhvII",
+        "oOdhOodIIIIdIIIIdIIII",
+        "OOvODOIIIDIIIIDIIIIDI",
+        "oRwR.................",
+        "dhvD.................",
+        "dRRR...oooo....o.....",
+        "RRRR........oo.o.ooo.",
+        "oRwR.................",
+        "dhvR...hhh.sss.o.ggg.",
+        "dRRR...ttt.....o.ggg.",
+        "RRRR...h.h...osoo...s",
+        "oRwR.............oo..",
+        "dhvR....ooohth.s.....",
+        "dRRR.............h.h.",
+        "RRRR...sos...hth.h.h.",
+        "oRwR.................",
+        "dhvR..o..a..o.bb.hhh.",
+        "dRRR..o..........ttt.",
+        "RRRR..o.s.shth...h.h.",
     ];
 
     assert_eq!(plan_in_text(&scene_of(2, 3)), plan.join("\n"));
@@ -69,8 +74,9 @@ fn every_role_has_a_place_of_its_own() {
     for (implementers, reviewers) in teams() {
         let scene = scene_of(implementers, reviewers);
 
-        assert_eq!(scene.stations.len(), 1 + implementers + reviewers);
-        assert_eq!(scene.rooms.len(), 2 + implementers);
+        // And a free one on each side.
+        assert_eq!(scene.stations.len(), 3 + implementers + reviewers);
+        assert_eq!(scene.rooms.len(), 3 + implementers);
         for y in 0..scene.bounds.front() {
             for x in 0..scene.bounds.right() {
                 let tile = Tile { x, y };
@@ -85,10 +91,7 @@ fn every_role_has_a_place_of_its_own() {
                     .filter(|room| room.floor.contains(tile))
                     .count();
                 let floors = scene.corridor.into_iter().chain([scene.common_area]);
-                let of_everybody = floors
-                    .chain(scene.hall)
-                    .filter(|floor| floor.contains(tile))
-                    .count();
+                let of_everybody = floors.filter(|floor| floor.contains(tile)).count();
                 assert_eq!(stations, rooms, "a station is a part of a room: {tile:?}");
                 assert_eq!(rooms + of_everybody, 1, "one floor at {tile:?}");
             }
@@ -102,7 +105,8 @@ fn furniture_is_inside_of_its_room_and_never_over_another_one() {
         let scene = scene_of(implementers, reviewers);
         let mut taken = HashSet::new();
         for object in &scene.objects {
-            let is_on_the_desk = matches!(object.kind, ObjectKind::Computer(_));
+            let is_on_the_desk =
+                matches!(object.kind, ObjectKind::Computer(_) | ObjectKind::Laptop(_));
             if is_on_the_desk || object.kind.is_on_a_wall() {
                 continue;
             }
@@ -132,7 +136,9 @@ fn a_new_role_moves_nobody() {
     let small = scene_of(2, 2);
     for large in [scene_of(3, 2), scene_of(2, 3)] {
         for station in &small.stations {
-            assert!(large.stations.contains(station));
+            let same = |other: &&Station| other.role == station.role;
+            let other = large.stations.iter().find(same).unwrap();
+            assert_eq!(other.area, station.area);
         }
     }
 }
@@ -257,11 +263,7 @@ fn a_team_without_anybody_has_no_negative_size() {
     for (implementers, reviewers) in [(0, 0), (0, 2), (2, 0)] {
         let scene = scene_of(implementers, reviewers);
         let floors = scene.rooms.iter().map(|room| room.floor);
-        for part in floors
-            .chain(scene.corridor)
-            .chain([scene.common_area])
-            .chain(scene.hall)
-        {
+        for part in floors.chain(scene.corridor).chain([scene.common_area]) {
             assert!(part.width >= 0 && part.depth >= 0, "{part:?}");
             assert!(part.right() <= scene.bounds.right(), "{part:?}");
             assert!(part.front() <= scene.bounds.front(), "{part:?}");
@@ -350,7 +352,7 @@ fn everything_with_a_front_looks_to_where_somebody_can_stand() {
                 ObjectKind::Desk | ObjectKind::Computer(_) => looks_to(|kind| {
                     matches!(kind, ObjectKind::Chair { .. } | ObjectKind::Armchair { .. })
                 }),
-                ObjectKind::ExecutiveDesk => {
+                ObjectKind::ExecutiveDesk | ObjectKind::Laptop(_) => {
                     looks_to(|kind| matches!(kind, ObjectKind::Armchair { .. }))
                 }
                 ObjectKind::MeetingChair { facing, .. } => {

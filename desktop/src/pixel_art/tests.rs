@@ -25,10 +25,7 @@ const ALL_DIRECTIONS: [Direction; 4] = [
 ];
 
 fn looks_of_the_rooms() -> impl Iterator<Item = RoomLook> {
-    ROOMS
-        .into_iter()
-        .map(RoomLook::from)
-        .chain([RoomLook::Hall])
+    ROOMS.into_iter().map(RoomLook::from)
 }
 
 /// One orchestrator, and that many of the others.
@@ -526,7 +523,7 @@ fn the_light_of_the_screen_stays_on_who_types() {
     for frame in 0..Pose::Typing.frames() {
         let role = Role::Reviewer(1);
         let person = body(role, Pose::Typing, Direction::NorthWest, frame);
-        let light = screen_light_on_person(role, frame);
+        let light = screen_light_on_person(role, Direction::NorthWest, frame);
         assert_eq!(light.anchor, person.anchor);
         assert!(count_of_seen(&light) > 0);
         let pixels = pixels(&light).zip(pixels(&person));

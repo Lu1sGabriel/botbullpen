@@ -5,7 +5,8 @@ projeto e um **revisor** julga o diff. Por padrão, o Claude Code orquestra e im
 revisa.
 
 O programa é uma janela com um escritório em pixel art: cada agente é uma pessoa na própria mesa, e você
-acompanha e confere tudo com o mouse. Há também um exemplo de console, usado para testar o núcleo.
+acompanha e confere tudo com o mouse. Quem tem trabalho chega pela porta e vai para a própria sala; quem só espera às vezes
+toma um café; quem terminou se despede e vai embora. Há também um exemplo de console, usado para testar o núcleo.
 
 ## Requisitos
 

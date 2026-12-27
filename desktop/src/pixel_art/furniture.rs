@@ -4,7 +4,7 @@
 use super::canvas::Canvas;
 use super::common_furniture::{kitchenette, low_table, meeting_table, planter, standing_board};
 use super::desks::{computer, desk};
-use super::executive_furniture::{executive_desk, keepsake, piece_of_honour};
+use super::executive_furniture::{credenza, executive_desk, keepsake, laptop, piece_of_honour};
 use super::leisure_furniture::{game_table, phone_booth, round_table, tree};
 use super::palette::{Ink, Material};
 use super::seats::{Seat, armchair, meeting_chair, office_chair, sofa, soft_seat};
@@ -39,6 +39,8 @@ pub(super) fn object(style: OfficeStyle, kind: ObjectKind, look: u8) -> Option<A
         ObjectKind::PhoneBooth { facing } => phone_booth(style, Turn(facing)),
         ObjectKind::Curio { facing } => curio(style, Turn(facing)),
         ObjectKind::ExecutiveDesk => executive_desk(style),
+        ObjectKind::Laptop(screen) => laptop(style, screen),
+        ObjectKind::Credenza => credenza(style),
         ObjectKind::Keepsake => keepsake(style),
         ObjectKind::PieceOfHonour => piece_of_honour(style),
         ObjectKind::Chair { .. }

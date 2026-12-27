@@ -1,5 +1,6 @@
 //! One group of tests for each question. The helpers of all of them are here.
 
+mod breaks;
 mod facts;
 mod floor_plan;
 mod life;
@@ -27,7 +28,7 @@ fn waiting_team(implementers: usize, reviewers: usize) -> OfficeFacts {
         reviewers: vec![Situation::Waiting; reviewers],
         is_running: false,
         outcome: None,
-        rejected_by: None,
+        rejected_by: Vec::new(),
         has_less_movement: false,
     }
 }
@@ -94,10 +95,14 @@ impl TestOffice {
         self.draw()
     }
 
+    fn is_still(&self) -> bool {
+        self.life.works.is_empty() && !self.life.people.values().any(Activity::is_moving)
+    }
+
     /// Draws when the scene asks for it, until nobody walks, and gives every scene.
     fn frames_until_rest(&mut self) -> Vec<Scene> {
         let mut scenes = vec![self.draw()];
-        while !self.life.activities.is_empty() {
+        while !self.is_still() {
             assert!(scenes.len() < 1_000, "somebody never stops");
             scenes.push(self.after(84));
         }
@@ -134,7 +139,11 @@ fn screen(scene: &Scene, role: Role) -> Screen {
         .objects
         .iter()
         .find_map(|object| match object.kind {
-            ObjectKind::Computer(screen) if area.contains(object.tile) => Some(screen),
+            ObjectKind::Computer(screen) | ObjectKind::Laptop(screen)
+                if area.contains(object.tile) =>
+            {
+                Some(screen)
+            }
             _ => None,
         })
         .unwrap_or_else(|| panic!("{role} has no computer"))
@@ -149,10 +158,8 @@ fn tiles_of(object: &Object) -> Vec<Tile> {
 
 /// Which floor a tile is on: the number of its room, or the one of everybody, which has no walls inside.
 fn floor_of(scene: &Scene, tile: Tile) -> Option<usize> {
-    let open_floors = scene.corridor.into_iter().chain([scene.common_area]);
-    let is_of_everybody = open_floors
-        .chain(scene.hall)
-        .any(|floor| floor.contains(tile));
+    let mut open_floors = scene.corridor.into_iter().chain([scene.common_area]);
+    let is_of_everybody = open_floors.any(|floor| floor.contains(tile));
     scene
         .rooms
         .iter()
@@ -170,6 +177,17 @@ fn is_open_between(scene: &Scene, one: Tile, other: Tile) -> bool {
         [(one, other), (other, one)].contains(&(room.door.inside, outside))
     };
     from == to || scene.rooms.iter().any(is_a_door)
+}
+
+/// Every role of the team stays in the office: a run goes on, and each one already did something.
+fn working_team(implementers: usize, reviewers: usize) -> OfficeFacts {
+    OfficeFacts {
+        orchestrator: Situation::Finished,
+        implementers: vec![Situation::Finished; implementers],
+        reviewers: vec![Situation::Finished; reviewers],
+        is_running: true,
+        ..waiting_team(implementers, reviewers)
+    }
 }
 
 /// Something that nobody can walk through. A chair of a desk is for who works there.
@@ -203,6 +221,18 @@ fn whole(number: f64) -> i32 {
     number.round() as i32
 }
 
+/// In the part of everybody, for a break. Another test looks at from where they sit down.
+fn is_a_seat(scene: &Scene, tile: Tile) -> bool {
+    let is_it = |object: &Object| {
+        let is_a_seat = matches!(
+            object.kind,
+            ObjectKind::MeetingChair { .. } | ObjectKind::Sofa { .. } | ObjectKind::SoftSeat(_)
+        );
+        is_a_seat && object.tile == tile
+    };
+    scene.common_area.contains(tile) && scene.objects.iter().any(is_it)
+}
+
 /// Nobody is out of the floor, inside of a wall or over furniture.
 fn assert_everybody_is_on_free_floor(scene: &Scene) {
     for character in &scene.characters {
@@ -213,7 +243,9 @@ fn assert_everybody_is_on_free_floor(scene: &Scene) {
             "in a wall: {character:?}"
         );
         assert!(
-            !has_furniture(scene, one) && !has_furniture(scene, other),
+            [one, other]
+                .iter()
+                .all(|tile| !has_furniture(scene, *tile) || is_a_seat(scene, *tile)),
             "over furniture: {character:?}"
         );
     }
@@ -235,7 +267,7 @@ fn plan_in_text(scene: &Scene) -> String {
             .find(|object| !object.kind.is_on_a_wall() && tiles_of(object).contains(&tile));
         let room = scene.rooms.iter().find(|room| room.floor.contains(tile));
         match (object.map(|object| object.kind), room) {
-            (Some(ObjectKind::Desk | ObjectKind::ExecutiveDesk), _) => 'd',
+            (Some(ObjectKind::Desk | ObjectKind::ExecutiveDesk | ObjectKind::Laptop(_)), _) => 'd',
             (
                 Some(
                     ObjectKind::Chair { .. }

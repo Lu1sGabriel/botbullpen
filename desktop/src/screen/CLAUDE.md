@@ -91,7 +91,9 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - Com o limite esgotado, só o modelo sai da placa: o agente fica ao lado do "Trocar", e a renovação entra acima deles.
   Nada disso é cortado nem fica a menos de 3 pontos da moldura: `texts::renewal_lines` só tem linhas que cabem na placa
   mais estreita (uma data longe tem o ano e fica sem a hora), e um teste mede as letras de verdade.
-- A coluna inteira (placa e mesa) é o clique e o foco de uma pessoa. Quem anda também recebe clique onde é visto, sem foco.
+- A coluna inteira (placa e mesa) é o clique e o foco de uma pessoa, também quando ela não está no escritório. Quem anda ou
+  faz uma pausa também recebe clique onde é visto, sem foco.
+- O botão "+ Mais um" fica sobre a sala livre de cada lado, no lugar da placa (`OfficeMap::free_rooms`).
 - Quem passa a precisar do usuário, ou então quem está aberto no painel, é trazido para a vista uma vez, e de novo se a
   largura mudar. A altura não conta: um aviso que aparece não pode puxar a vista. Quem acabou de entrar na
   equipe também, para o usuário ver a sala ser montada. Depois disso a vista é do usuário.

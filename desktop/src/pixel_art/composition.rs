@@ -13,8 +13,8 @@ use super::sky_view::{
 };
 use super::{TILE_HEIGHT, TILE_WIDTH};
 use crate::office_life::{
-    AreaKind, Character, Direction, Entrance, GridPoint, GridRect, Object, ObjectKind, Pose, Room,
-    RoomKind, Scene, Screen, Sky, SkyLight, Station, Tile,
+    AreaKind, Character, Direction, Entrance, GridPoint, GridRect, Object, ObjectKind, Occupancy,
+    Pose, Room, RoomKind, Scene, Screen, Sky, SkyLight, Station, Tile,
 };
 use crate::office_style::OfficeStyle;
 
@@ -31,6 +31,8 @@ pub struct PlacedPicture {
 }
 
 const FULL_LIGHT: [f32; 3] = [1.0; 3];
+/// What is left of the light of the hour in a room where nobody is.
+const IN_AN_EMPTY_ROOM: f32 = 0.72;
 
 /// Everything behind the office, for a sky of that size in pixels of the art. The positions are from its upper left
 /// corner. It never moves with the office.
@@ -131,7 +133,6 @@ fn looks_the_same(one: &Scene, other: &Scene) -> bool {
         corridor,
         common_area,
         areas,
-        hall,
         rooms,
         stations,
         windows,
@@ -145,7 +146,6 @@ fn looks_the_same(one: &Scene, other: &Scene) -> bool {
         && *corridor == other.corridor
         && *common_area == other.common_area
         && *areas == other.areas
-        && *hall == other.hall
         && *rooms == other.rooms
         && *stations == other.stations
         && *windows == other.windows
@@ -212,6 +212,7 @@ impl Composer<'_> {
     fn place(&mut self, picture: Picture, at: (i32, i32), lighting: Lighting) {
         let light = match lighting {
             Lighting::OfTheHour => self.light,
+            Lighting::OfAnEmptyRoom => self.light.map(|part| part * IN_AN_EMPTY_ROOM),
             Lighting::OnPeople => self.light.map(|part| part * 0.45 + 0.55),
             Lighting::Full => FULL_LIGHT,
         };
@@ -224,11 +225,20 @@ impl Composer<'_> {
     }
 
     fn place_on(&mut self, tile: Tile, picture: Picture) {
-        self.place(
-            picture,
-            place_on_the_screen(tile.into()),
-            Lighting::OfTheHour,
-        );
+        let at = place_on_the_screen(tile.into());
+        self.place(picture, at, self.lighting_of(tile));
+    }
+
+    fn lighting_of(&self, tile: Tile) -> Lighting {
+        let is_dim =
+            self.scene.stations.iter().any(|station| {
+                station.occupancy != Occupancy::InUse && station.area.contains(tile)
+            });
+        if is_dim {
+            Lighting::OfAnEmptyRoom
+        } else {
+            Lighting::OfTheHour
+        }
     }
 
     fn place_light(&mut self, tile: Tile, picture: Picture) {
@@ -242,7 +252,12 @@ impl Composer<'_> {
 
     fn place_all(&mut self, things: Vec<Standing>) {
         for thing in things {
+            let of_the_hour = self.lighting_of(thing.footprint.tile());
             for (picture, lighting) in thing.pictures {
+                let lighting = match lighting {
+                    Lighting::OfTheHour => of_the_hour,
+                    other => other,
+                };
                 self.place(picture, thing.at, lighting);
             }
         }
@@ -275,7 +290,6 @@ impl Composer<'_> {
         let scene = self.scene;
         let of_everybody = scene.corridor.map(|arm| (Ground::Corridor, arm));
         let common = [(Ground::Common, scene.common_area)];
-        let hall = scene.hall.map(|hall| (Ground::Corridor, hall));
         let stations = scene.stations.iter().filter_map(|station| {
             let area = station.area;
             if let Some(room) = room_of(scene, area) {
@@ -293,12 +307,7 @@ impl Composer<'_> {
             let is_inside = scene.built.contains(last);
             is_inside.then_some((Ground::Corridor, area))
         });
-        for (ground, rect) in of_everybody
-            .into_iter()
-            .chain(common)
-            .chain(hall)
-            .chain(stations)
-        {
+        for (ground, rect) in of_everybody.into_iter().chain(common).chain(stations) {
             self.floor(ground, rect);
         }
         for station in &scene.stations {
@@ -385,11 +394,12 @@ impl Composer<'_> {
                 wall: wall.side,
                 tiles: wall.tiles,
             };
+            let is_dim = self.lighting_of(wall.first) == Lighting::OfAnEmptyRoom;
             self.pictures.push(PlacedPicture {
                 picture,
                 at: place_on_the_screen(wall.first.into()),
                 light: FULL_LIGHT,
-                opacity,
+                opacity: if is_dim { opacity / 2.0 } else { opacity },
             });
         }
     }
@@ -401,10 +411,7 @@ impl Composer<'_> {
         for thing in things.iter().filter(|thing| thing.has_shadow) {
             let Footprint { a, b } = thing.footprint;
             // From the middle of its tile, for two equal things to have the same shadow.
-            let tile = Tile {
-                x: (a.0 + TILE / 2).div_euclid(TILE),
-                y: (b.0 + TILE / 2).div_euclid(TILE),
-            };
+            let tile = thing.footprint.tile();
             let (x, y) = (tile.x * TILE, tile.y * TILE);
             let picture = Picture::Shadow {
                 a: (a.0 - x, (a.1 + 4).min(edge(bounds.right())) - x),
@@ -414,7 +421,7 @@ impl Composer<'_> {
         }
     }
 
-    /// The tubes of a studio of games are always on. The lamps of the others are seen when it is dark.
+    /// The tubes of a studio of games are on while somebody is there. The lamps of the others are seen when it is dark.
     fn lights_on_the_floor(&mut self) {
         let scene = self.scene;
         let is_dark = scene.sky.is_dark;
@@ -433,10 +440,8 @@ impl Composer<'_> {
             self.place_light(first_of(area), picture);
         };
         for station in &scene.stations {
-            let has_a_lamp = scene.objects.iter().any(|object| {
-                matches!(object.kind, ObjectKind::Lamp { .. }) && station.area.contains(object.tile)
-            });
-            let Some(room) = room_of(scene, station.area).filter(|_| has_a_lamp) else {
+            let is_lit = station.occupancy == Occupancy::InUse;
+            let Some(room) = room_of(scene, station.area).filter(|_| is_lit) else {
                 continue;
             };
             let center = if room.kind == RoomKind::Review {
@@ -445,10 +450,6 @@ impl Composer<'_> {
                 (35, 17)
             };
             place(FloorLight::Room(room.kind.into()), station.area, center);
-        }
-        if let Some(hall) = scene.hall {
-            let light = FloorLight::Room(RoomLook::Hall);
-            place(light, hall, (TILE, hall.depth * TILE / 2));
         }
         for part in &scene.areas {
             // It goes on over the floor around its cell, up to the walls.
@@ -498,9 +499,11 @@ impl Composer<'_> {
         scene.objects.iter().filter_map(move |object| {
             let pictures = match object.kind {
                 // It is with the desk.
-                ObjectKind::Computer(_) => return None,
+                ObjectKind::Computer(_) | ObjectKind::Laptop(_) => return None,
                 kind if is_flat_on_a_wall(kind) => return None,
-                ObjectKind::Desk => desk_with_the_computer(scene, object),
+                ObjectKind::Desk | ObjectKind::ExecutiveDesk => {
+                    desk_with_the_computer(scene, object)
+                }
                 kind if is_a_chair(kind) => {
                     let who = scene
                         .characters
@@ -511,6 +514,7 @@ impl Composer<'_> {
                             let is_lit = is_dark && who.pose == Pose::Typing;
                             let light = Picture::ScreenLightOnPerson {
                                 role: who.role,
+                                facing: who.facing,
                                 frame: who.frame,
                             };
                             let person = |part| person(who, part);
@@ -518,6 +522,18 @@ impl Composer<'_> {
                         }
                         None => pictures_of(thing_of(object)),
                     }
+                }
+                // Nothing of them is before who sits there.
+                ObjectKind::Sofa { .. } | ObjectKind::SoftSeat(_) => {
+                    let mut pictures = pictures_of(thing_of(object));
+                    let who = scene
+                        .characters
+                        .iter()
+                        .find(|character| is_on_the_chair(character, object));
+                    pictures.extend(
+                        who.map(|who| (person(who, PartOfThePerson::Body), Lighting::OnPeople)),
+                    );
+                    pictures
                 }
                 _ => pictures_of(thing_of(object)),
             };
@@ -569,15 +585,7 @@ fn walls_at_the_back(scene: &Scene) -> impl Iterator<Item = WallAtTheBack> {
             Some((RoomLook::from(room.kind), side, first, length))
         })
     });
-    let hall = scene.hall.map(|hall| {
-        (
-            RoomLook::Hall,
-            Direction::NorthWest,
-            first_of(hall),
-            hall.depth,
-        )
-    });
-    rooms.chain(hall).map(|(room, side, first, length)| {
+    rooms.map(|(room, side, first, length)| {
         let along = match side {
             Direction::NorthWest => GridRect {
                 x: 0,
@@ -773,17 +781,13 @@ fn padlocks_and_boxes(scene: &Scene) -> Vec<Standing> {
             let desk = desk_of(station);
             stand(desk, (6, 7), (20, 24), Picture::PadlockOfTheDesk);
         }
-        let is_built = scene
-            .characters
-            .iter()
-            .any(|character| character.role == station.role);
         let middle = Tile {
             // A low wall is before the last tile of a reviewer.
             x: area.x + if is_shared { 2 } else { 3 },
             y: area.y + 2,
         };
         // The floor of the room comes last when it is taken apart, and goes first.
-        if !is_built && room_of(scene, area).is_some() {
+        if station.occupancy == Occupancy::BuildingSite && room_of(scene, area).is_some() {
             stand(middle, (-7, 7), (-7, 7), Picture::BuildingSite);
         }
     }
@@ -800,13 +804,17 @@ fn desk_of(station: &Station) -> Tile {
 /// What is on the desk is always over it, so the two are one thing.
 fn desk_with_the_computer(scene: &Scene, desk: &Object) -> Vec<(Picture, Lighting)> {
     let mut pictures = pictures_of(thing_of(desk));
-    let computer = scene
-        .objects
-        .iter()
-        .find(|object| matches!(object.kind, ObjectKind::Computer(_)) && object.tile == desk.tile);
+    let computer = scene.objects.iter().find(|object| {
+        let is_a_computer = matches!(object.kind, ObjectKind::Computer(_) | ObjectKind::Laptop(_));
+        is_a_computer && object.tile == desk.tile
+    });
     if let Some(computer) = computer {
-        let is_on = computer.kind != ObjectKind::Computer(Screen::Off);
-        if is_on && scene.sky.is_dark {
+        // The light of the laptop goes to the other side.
+        let lights_the_desk = matches!(
+            computer.kind,
+            ObjectKind::Computer(screen) if screen != Screen::Off
+        );
+        if lights_the_desk && scene.sky.is_dark {
             pictures.push((Picture::ScreenLightOnDesk, Lighting::Full));
         }
         pictures.extend(pictures_of(thing_of(computer)));
@@ -861,10 +869,14 @@ fn is_on_the_chair(character: &Character, chair: &Object) -> bool {
 }
 
 fn has_a_chair(scene: &Scene, character: &Character) -> bool {
-    scene
-        .objects
-        .iter()
-        .any(|object| is_a_chair(object.kind) && is_on_the_chair(character, object))
+    scene.objects.iter().any(|object| {
+        let is_a_seat = is_a_chair(object.kind)
+            || matches!(
+                object.kind,
+                ObjectKind::Sofa { .. } | ObjectKind::SoftSeat(_)
+            );
+        is_a_seat && is_on_the_chair(character, object)
+    })
 }
 
 fn person(who: &Character, part: PartOfThePerson) -> Picture {
@@ -969,7 +981,7 @@ mod tests {
             reviewers: vec![Situation::Waiting; reviewers],
             is_running: true,
             outcome: None,
-            rejected_by: None,
+            rejected_by: Vec::new(),
             has_less_movement: false,
         }
     }
@@ -1114,7 +1126,8 @@ mod tests {
         let desk = |y| {
             let is_here = is_at(Tile { x: 0, y });
             position(&pictures, |placed| {
-                object_of(placed.picture) == Some(ObjectKind::Desk) && is_here(placed)
+                let kind = object_of(placed.picture);
+                matches!(kind, Some(ObjectKind::Desk | ObjectKind::Credenza)) && is_here(placed)
             })
         };
         assert!(desk(1) < wall && wall < desk(5));
@@ -1226,9 +1239,40 @@ mod tests {
                             | Picture::ScreenLightOnPerson { .. }
                             | Picture::Balloon(_)
                     );
-                    assert_eq!(placed.light == FULL_LIGHT, keeps_its_colors || !is_dark);
+                    // The free rooms have no light on.
+                    let by_day = [FULL_LIGHT, FULL_LIGHT.map(|part| part * IN_AN_EMPTY_ROOM)];
+                    if keeps_its_colors {
+                        assert_eq!(placed.light, FULL_LIGHT);
+                    } else if is_dark {
+                        assert_ne!(placed.light, FULL_LIGHT);
+                    } else {
+                        assert!(by_day.contains(&placed.light), "{placed:?}");
+                    }
                 }
             }
+        }
+    }
+
+    /// By day too: that is how the user tells a room that is ready from one where somebody works.
+    #[test]
+    fn a_room_with_nobody_has_less_light() {
+        let light_of_the_chair = |facts: &OfficeFacts, time| {
+            let pictures = pictures(facts, time);
+            let is_the_chair = is_at(Tile { x: 7, y: 1 });
+            let chair = position(&pictures, |placed| {
+                let is_a_chair = matches!(placed.picture, Picture::Chair { .. })
+                    || matches!(object_of(placed.picture), Some(ObjectKind::Chair { .. }));
+                is_a_chair && is_the_chair(placed)
+            });
+            pictures[chair].light
+        };
+        let nobody = team(1, 1);
+        let mut somebody = team(1, 1);
+        somebody.implementers = vec![Situation::Reading];
+        for time in [NOON, NIGHT] {
+            let full = light_of_the_chair(&somebody, time);
+            let less = light_of_the_chair(&nobody, time);
+            assert_eq!(less, full.map(|part| part * IN_AN_EMPTY_ROOM));
         }
     }
 
@@ -1260,7 +1304,8 @@ mod tests {
         assert_eq!((count(&facts, doors), count(&facts, desks)), (2, 2));
         // Only an open door has a leaf inside of the room.
         let leaves = |picture| matches!(picture, Picture::DoorLeaf { .. });
-        assert_eq!(count(&facts, leaves), 2);
+        // The ones of the orchestrator, of the first implementer and of the free room.
+        assert_eq!(count(&facts, leaves), 3);
     }
 
     /// The scenes from when somebody is added to the least team until the room is ready, and until it is gone again.
@@ -1300,25 +1345,25 @@ mod tests {
         assert!(scenes[1..39].iter().any(has_boxes));
         // The whole building from the first frame, and never less than what has a floor.
         for scene in &scenes[1..80] {
-            assert_eq!(building(scene).outline.width, 21);
+            assert_eq!(building(scene).outline.width, 26);
         }
-        assert_eq!(building(&scenes[0]).built.width, 16);
+        assert_eq!(building(&scenes[0]).built.width, 21);
         // The floor is the first piece of a room.
-        assert_eq!(building(&scenes[1]).built.width, 21);
+        assert_eq!(building(&scenes[1]).built.width, 26);
         for scene in &scenes {
             let Building { outline, built, .. } = building(scene);
             assert!(outline.right() >= built.right() && outline.front() >= built.front());
         }
     }
 
-    /// The report of this front has the same numbers.
+    /// With the free room of each side. The report of this front has the same numbers.
     #[test]
     fn the_street_gets_the_outline_and_the_entrance_of_every_team() {
         for (facts, width, depth) in [
-            (team(1, 1), 11, 12),
-            (team(1, 3), 11, 16),
-            (team(2, 1), 16, 12),
-            (team(5, 4), 31, 20),
+            (team(1, 1), 16, 12),
+            (team(1, 3), 16, 20),
+            (team(2, 1), 21, 12),
+            (team(5, 4), 36, 24),
         ] {
             let building = building(&scene(&facts, NOON));
             let outline = GridRect {
@@ -1428,9 +1473,51 @@ mod tests {
 
     /// The user looks for who is there, so furniture may cover the legs, and of the head only a sixth: a leaf beside the
     /// hair.
+    fn assert_the_head_is_seen(painted: &mut Painted, scene: &Scene, who: &Character) {
+        const HEIGHT_OF_A_HEAD: i32 = 20;
+        let style = painted.style;
+        let pictures = office_pictures(scene, style);
+        let index = position(&pictures, |placed| {
+            matches!(
+                placed.picture,
+                Picture::Person {
+                    role,
+                    part: PartOfThePerson::Body,
+                    ..
+                } if role == who.role
+            )
+        });
+        let (x, y) = pictures[index].at;
+        let top = y - height_of_head(who.pose);
+        let head: Vec<_> = (top..top + HEIGHT_OF_A_HEAD)
+            .flat_map(|y| (x - 8..x + 8).map(move |x| (x, y)))
+            .filter(|at| painted.is_covered_by(&pictures[index], *at))
+            .collect();
+        let near: Vec<_> = pictures[index + 1..]
+            .iter()
+            .filter(|placed| (placed.at.0 - x).abs() < 160 && (placed.at.1 - y).abs() < 160)
+            .filter(|placed| !matches!(placed.picture, Picture::Balloon(_)))
+            .collect();
+        let covers: Vec<_> = head
+            .iter()
+            .filter_map(|at| {
+                let cover = near
+                    .iter()
+                    .find(|placed| painted.is_covered_by(placed, *at))?;
+                Some(cover.picture)
+            })
+            .collect();
+        assert!(
+            covers.len() * 6 <= head.len(),
+            "{style:?}: {} of {} pixels of {who:?} are behind {:?}",
+            covers.len(),
+            head.len(),
+            covers.first()
+        );
+    }
+
     #[test]
     fn no_furniture_hides_the_head_of_somebody() {
-        const HEIGHT_OF_A_HEAD: i32 = 20;
         for style in OfficeStyle::ALL {
             let mut painted = Painted::new(style);
             for facts in teams() {
@@ -1442,48 +1529,41 @@ mod tests {
                 for tile in places_of_people(&scene) {
                     who.at = tile.into();
                     scene.characters = vec![who];
-                    let pictures = office_pictures(&scene, style);
-                    let is_person = |picture| {
-                        matches!(
-                            picture,
-                            Picture::Person {
-                                part: PartOfThePerson::Body,
-                                ..
-                            }
-                        )
-                    };
-                    let index = position(&pictures, |placed| is_person(placed.picture));
-                    let (x, y) = pictures[index].at;
-                    let top = y - height_of_head(Pose::Standing);
-                    let head: Vec<_> = (top..top + HEIGHT_OF_A_HEAD)
-                        .flat_map(|y| (x - 8..x + 8).map(move |x| (x, y)))
-                        .filter(|at| painted.is_covered_by(&pictures[index], *at))
-                        .collect();
-                    let near: Vec<_> = pictures[index + 1..]
-                        .iter()
-                        .filter(|placed| {
-                            (placed.at.0 - x).abs() < 160 && (placed.at.1 - y).abs() < 160
-                        })
-                        .collect();
-                    let hidden_by = |at: (i32, i32), painted: &mut Painted| {
-                        near.iter()
-                            .find(|placed| painted.is_covered_by(placed, at))
-                            .map(|placed| placed.picture)
-                    };
-                    let covers: Vec<_> = head
-                        .iter()
-                        .filter_map(|at| hidden_by(*at, &mut painted))
-                        .collect();
-                    assert!(
-                        covers.len() * 6 <= head.len(),
-                        "{style:?}: {} of {} pixels of who is on {tile:?} are behind {:?}",
-                        covers.len(),
-                        head.len(),
-                        covers.first()
-                    );
+                    assert_the_head_is_seen(&mut painted, &scene, &who);
                 }
             }
         }
+    }
+
+    /// Everybody who has a break in some hours of a long run.
+    #[test]
+    fn who_has_a_break_is_seen_at_every_place_for_it() {
+        let mut facts = team(5, 5);
+        facts.orchestrator = Situation::Finished;
+        facts.implementers = vec![Situation::Finished; 5];
+        facts.reviewers = vec![Situation::Finished; 5];
+        let mut life = OfficeLife::default();
+        let start = Instant::now();
+        let mut places = std::collections::HashSet::new();
+        let mut painted = OfficeStyle::ALL.map(Painted::new);
+        for step in 0..3_000 {
+            let moment = Moment {
+                now: start + Duration::from_secs(step * 7),
+                time_of_day: NOON,
+                is_minimized: false,
+            };
+            let scene = life.update(facts.clone(), &moment);
+            for who in &scene.characters {
+                let is_on_a_break =
+                    !who.pose.is_walking() && scene.common_area.contains(who.at.tile());
+                if is_on_a_break && places.insert((who.at.tile(), who.pose, who.facing)) {
+                    for painted in &mut painted {
+                        assert_the_head_is_seen(painted, &scene, who);
+                    }
+                }
+            }
+        }
+        assert!(places.len() > 25, "{}", places.len());
     }
 
     /// The low desk before the orchestrator may cover only what is below the hips.

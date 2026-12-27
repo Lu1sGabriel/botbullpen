@@ -98,7 +98,7 @@ fn follows_a_run_from_the_start_to_the_approval() {
     let facts = facts_of(&office);
     assert!(!facts.is_running);
     assert_eq!(facts.outcome, Some(OutcomeKind::Approved));
-    assert_eq!(facts.rejected_by, None);
+    assert!(facts.rejected_by.is_empty());
 }
 
 #[test]
@@ -128,7 +128,7 @@ fn tells_who_failed_who_stopped_and_who_needs_the_user() {
 }
 
 #[test]
-fn the_first_reviewer_who_rejected_is_known() {
+fn the_reviewers_who_rejected_are_known() {
     let mut office = running_office();
     end(
         &mut office,
@@ -136,7 +136,7 @@ fn the_first_reviewer_who_rejected_is_known() {
         &[Verdict::Approved, Verdict::Rejected, Verdict::Rejected],
     );
 
-    assert_eq!(facts_of(&office).rejected_by, Some(2));
+    assert_eq!(facts_of(&office).rejected_by, [2, 3]);
 }
 
 #[test]
@@ -144,7 +144,7 @@ fn a_rejection_that_did_not_decide_the_outcome_does_not_count() {
     let mut office = running_office();
     end(&mut office, RunOutcome::Stopped, &[Verdict::Rejected]);
 
-    assert_eq!(facts_of(&office).rejected_by, None);
+    assert!(facts_of(&office).rejected_by.is_empty());
 }
 
 #[test]

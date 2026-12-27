@@ -11,18 +11,21 @@
 //! ```
 
 mod activity;
+mod break_spots;
 mod common_area;
 mod facts;
 mod floor_plan;
 mod furniture;
 mod look;
 mod rhythm;
+mod room_work;
 mod scene;
 mod sky;
 #[cfg(test)]
 mod tests;
 
 use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::mem;
 use std::time::{Duration, Instant};
 
@@ -35,13 +38,19 @@ pub use floor_plan::{Direction, GridPoint, GridRect, RoomKind, Tile, Window};
 pub use furniture::{Object, ObjectKind, Screen};
 pub use look::Pose;
 pub use rhythm::{FRAME, REST_BEAT};
-pub use scene::{Balloon, Character, Door, Entrance, Room, Scene, Station};
+pub use scene::{Balloon, Character, Door, Entrance, Occupancy, Room, Scene, Station};
 pub use sky::{Sky, SkyLight, SkyPhase, SkyPoint};
 
 use self::activity::Activity;
-use self::look::Habit;
-use self::rhythm::CELEBRATION_TIME;
-use self::scene::{Occupant, draw};
+use self::break_spots::OpenFloor;
+use self::common_area::{floor_of_the_common_area, furniture};
+use self::floor_plan::{Route, corridor, place_of};
+use self::look::{Habit, Look};
+use self::rhythm::{
+    BREAK_BEAT, CELEBRATION_TIME, FAREWELL_TIME, GAP_AT_THE_DOOR, GOODBYE_TIME, SHORTEST_BREAK,
+};
+use self::room_work::RoomWork;
+use self::scene::{RoomNow, draw};
 use crate::office_state::OutcomeKind;
 
 /// When a frame is drawn.
@@ -53,8 +62,9 @@ pub struct Moment {
     pub is_minimized: bool,
 }
 
-/// What the scene remembers between two frames: only who is not at the own desk, since when they celebrate, and
-/// the facts of the frame before, because a movement starts when a fact changes.
+/// What the scene remembers between two frames: who is in the office and what they do besides their work, which rooms are
+/// built, since when they celebrate or have nothing to do, and the facts of the frame before, because a movement starts when a
+/// fact changes.
 #[derive(Debug, Default)]
 pub struct OfficeLife {
     /// `None` before the first frame, so that nobody moves because the program opened.
@@ -62,24 +72,40 @@ pub struct OfficeLife {
     last_frame: Option<Instant>,
     /// The time that passed since the first frame. It never goes back, even if the given one does.
     clock: Duration,
-    /// Who is not here is at the own desk, or is not in the office.
-    activities: HashMap<Role, Activity>,
+    /// Who is in the office. The orchestrator always is.
+    people: HashMap<Role, Activity>,
+    works: HashMap<Role, RoomWork>,
     celebrating_since: Option<Duration>,
+    /// Since when no run goes on and the user can see the window.
+    quiet_since: Option<Duration>,
+    /// The last time when somebody could get up for a break, in beats.
+    last_break_beat: u128,
 }
 
 impl OfficeLife {
-    /// What to draw now. The facts count at once: a person whose situation changed is at the own desk in this
-    /// same frame, wherever they were walking.
+    /// What to draw now. The facts count at once: a person whose situation changed is at the own desk in this same frame,
+    /// wherever they were walking, except who begins to work, who may still have to get there.
     pub fn update(&mut self, facts: OfficeFacts, moment: &Moment) -> Scene {
         self.advance(moment.now);
-        if facts.has_less_movement {
-            self.activities.clear();
-            self.celebrating_since = None;
-        } else if let Some(before) = self.facts.take() {
-            self.follow_team(&before, &facts);
+        if let Some(before) = self.facts.take() {
+            self.follow_rooms(&before, &facts);
             self.follow_situations(&before, &facts);
             self.follow_outcome(&before, &facts);
             self.correct_walks(&facts);
+            self.follow_the_end(&facts, moment.is_minimized);
+            self.start_breaks(&facts);
+        } else {
+            self.people = facts
+                .roles()
+                .filter(|role| {
+                    *role == Role::Orchestrator
+                        || facts.situation_of(*role) != Some(Situation::Waiting)
+                })
+                .map(|role| (role, Activity::AtTheDesk))
+                .collect();
+        }
+        if facts.has_less_movement {
+            self.end_every_movement();
         }
         let mut scene = self.draw(&facts, moment.time_of_day);
         scene.next_frame = self.next_frame(&scene, &facts, moment);
@@ -92,62 +118,102 @@ impl OfficeLife {
         self.clock = self
             .clock
             .saturating_add(now.saturating_duration_since(last));
-        self.activities = mem::take(&mut self.activities)
+        let clock = self.clock;
+        self.people = mem::take(&mut self.people)
             .into_iter()
-            .filter_map(|(role, activity)| Some((role, activity.at(role, self.clock)?)))
+            .filter_map(|(role, activity)| Some((role, activity.at(role, clock)?)))
             .collect();
+        self.works.retain(|_, work| !work.has_ended(clock));
     }
 
-    /// Builds the room of who is new, and takes apart the one of who left. The facts only tell how many there
-    /// are, so the last room is the one that goes away, and the others keep their places.
-    fn follow_team(&mut self, before: &OfficeFacts, now: &OfficeFacts) {
+    fn end_every_movement(&mut self) {
+        self.works.clear();
+        self.celebrating_since = None;
+        self.people.retain(|_, activity| !activity.is_leaving());
+        for activity in self.people.values_mut() {
+            *activity = Activity::AtTheDesk;
+        }
+    }
+
+    /// There is always one free room on each side. When somebody gets it, the next one is built, and when a role leaves the
+    /// team the last one is taken apart. The facts only tell how many roles there are, so the others keep their places.
+    fn follow_rooms(&mut self, before: &OfficeFacts, now: &OfficeFacts) {
+        let (rooms_before, rooms_now) = (before.rooms(), now.rooms());
+        if rooms_before == rooms_now {
+            return;
+        }
         let clock = self.clock;
-        for role in now.roles() {
-            if before.situation_of(role).is_some() {
-                continue;
-            }
-            // Another one with the same number may still be on the way out.
-            self.activities.remove(&role);
-            // Somebody who already works is not kept out by a room that is being built.
-            if now.situation_of(role) == Some(Situation::Waiting) {
-                self.activities
-                    .insert(role, Activity::Building { since: clock });
+        for role in rooms_now.iter().filter(|role| !rooms_before.contains(role)) {
+            self.works
+                .insert(*role, RoomWork::Building { since: clock });
+        }
+        for role in rooms_before.iter().filter(|role| !rooms_now.contains(role)) {
+            let work = self.works.remove(role);
+            if !matches!(work, Some(RoomWork::Building { .. })) {
+                self.works
+                    .insert(*role, RoomWork::TakingApart { since: clock });
             }
         }
-        for role in before.roles() {
-            if now.situation_of(role).is_none() {
-                let was_building = matches!(
-                    self.activities.remove(&role),
-                    Some(Activity::Building { .. })
-                );
-                if !was_building {
-                    self.activities.insert(role, Activity::leave(role, clock));
+        // The door to the street and the furniture of everybody may be somewhere else now.
+        self.people
+            .retain(|role, activity| rooms_now.contains(role) && !activity.is_leaving());
+        for activity in self.people.values_mut() {
+            if activity.is_in_the_part_of_everybody() {
+                *activity = Activity::AtTheDesk;
+            }
+        }
+    }
+
+    /// Who begins to work comes to the own desk, and everybody else whose situation changed is there at once. One who just
+    /// finished takes the work to the next one. That is only while the run goes on: after it, nobody waits for a sheet.
+    fn follow_situations(&mut self, before: &OfficeFacts, now: &OfficeFacts) {
+        for role in now.roles() {
+            let Some(new) = now.situation_of(role) else {
+                continue;
+            };
+            let old = before.situation_of(role).unwrap_or(Situation::Waiting);
+            if old == new {
+                continue;
+            }
+            match new {
+                // Another run: who is here waits for it, maybe on a break.
+                Situation::Waiting => {
+                    if let Some(activity) = self.people.get_mut(&role)
+                        && activity.is_a_delivery()
+                    {
+                        *activity = Activity::AtTheDesk;
+                    }
+                }
+                Situation::Working | Situation::Reading => self.call_to_work(role, now),
+                Situation::Finished
+                    if now.is_running
+                        && let Some(to) = now.next_after(role)
+                        && now.situation_of(to).is_some_and(can_receive) =>
+                {
+                    self.people
+                        .insert(role, Activity::deliver(role, to, self.clock));
+                }
+                _ => {
+                    self.people.insert(role, Activity::AtTheDesk);
                 }
             }
         }
     }
 
-    /// A person whose situation changed is at the own desk at once, and one who just finished takes the work to
-    /// the next one. That is only while the run goes on: after it, nobody waits for a sheet.
-    fn follow_situations(&mut self, before: &OfficeFacts, now: &OfficeFacts) {
-        for role in now.roles() {
-            let situation = now.situation_of(role);
-            if before
-                .situation_of(role)
-                .is_none_or(|old| Some(old) == situation)
-            {
-                continue;
-            }
-            self.activities.remove(&role);
-            if now.is_running
-                && situation == Some(Situation::Finished)
-                && let Some(to) = now.next_after(role)
-                && now.situation_of(to).is_some_and(can_receive)
-            {
-                self.activities
-                    .insert(role, Activity::deliver(role, to, self.clock));
-            }
-        }
+    fn call_to_work(&mut self, role: Role, now: &OfficeFacts) {
+        let clock = self.clock;
+        let activity = if let Some(activity) = self.people.remove(&role) {
+            activity.called_to_work(role, clock)
+        } else {
+            let last_one = self
+                .people
+                .values()
+                .filter_map(Activity::time_at_the_door)
+                .max();
+            let since = last_one.map_or(clock, |last| clock.max(last + GAP_AT_THE_DOOR));
+            Activity::enter(role, now.end_of_the_corridor(), since)
+        };
+        self.people.insert(role, activity);
     }
 
     fn follow_outcome(&mut self, before: &OfficeFacts, now: &OfficeFacts) {
@@ -155,12 +221,28 @@ impl OfficeLife {
             return;
         }
         self.celebrating_since = (now.outcome == Some(OutcomeKind::Approved)).then_some(self.clock);
+        // The end is of everybody, so who has a break comes back for it.
+        if now.outcome.is_some() {
+            let clock = self.clock;
+            self.people = mem::take(&mut self.people)
+                .into_iter()
+                .map(|(role, activity)| {
+                    let comes_back = activity.spot().is_some();
+                    let next = if comes_back {
+                        activity.called_to_work(role, clock)
+                    } else {
+                        activity
+                    };
+                    (role, next)
+                })
+                .collect();
+        }
         if now.outcome == Some(OutcomeKind::Rejected)
-            && let Some(reviewer) = now.rejected_by.map(Role::Reviewer)
+            && let Some(reviewer) = now.rejected_by.first().copied().map(Role::Reviewer)
             && now.situation_of(reviewer) == Some(Situation::Finished)
         {
             let work = Activity::deliver(reviewer, now.last_implementer(), self.clock);
-            self.activities.insert(reviewer, work);
+            self.people.insert(reviewer, work);
         }
     }
 
@@ -168,9 +250,9 @@ impl OfficeLife {
     /// messenger whose sheet is late hurries.
     fn correct_walks(&mut self, now: &OfficeFacts) {
         let clock = self.clock;
-        self.activities.retain(|role, activity| {
+        for (role, activity) in &mut self.people {
             let Some(other) = activity.visited() else {
-                return true;
+                continue;
             };
             let situation = now.situation_of(other);
             // The rejected work goes back after the end of the run, and nobody waits for it.
@@ -178,8 +260,103 @@ impl OfficeLife {
             if !is_rejection && (!now.is_running || situation != Some(Situation::Waiting)) {
                 activity.hurry(clock);
             }
-            situation.is_some_and(|situation| situation != Situation::OutOfWeeklyUsage)
-        });
+            if situation.is_none_or(|situation| situation == Situation::OutOfWeeklyUsage) {
+                *activity = Activity::AtTheDesk;
+            }
+        }
+    }
+
+    /// Some time after the end of a run, everybody who waits for nothing says goodbye and leaves, one after the other. The
+    /// time does not pass while nobody can see the window: the user would only find an empty office.
+    fn follow_the_end(&mut self, now: &OfficeFacts, is_minimized: bool) {
+        let clock = self.clock;
+        if now.is_running {
+            self.quiet_since = None;
+            return;
+        }
+        let quiet_since = *self.quiet_since.get_or_insert(clock);
+        if is_minimized {
+            self.quiet_since = Some(clock);
+            return;
+        }
+        let is_over = clock >= quiet_since + FAREWELL_TIME;
+        let last_one = self
+            .people
+            .values()
+            .filter_map(Activity::time_of_leaving)
+            .max();
+        let mut next = (clock + GOODBYE_TIME)
+            .max(last_one.map_or(Duration::ZERO, |last| last + GAP_AT_THE_DOOR));
+        let end = now.end_of_the_corridor();
+        // Also somebody whose role left the team, who waits for nothing.
+        for role in now.rooms() {
+            let is_out_of_the_team = now.situation_of(role).is_none();
+            if now.has_to_stay(role) || !(is_over || is_out_of_the_team) {
+                continue;
+            }
+            let from = match self.people.get(&role) {
+                Some(Activity::AtTheDesk) => place_of(role).by_the_window,
+                _ => continue,
+            };
+            let way = Route::to_the_street(&place_of(role), from, end);
+            self.people.insert(role, Activity::leave(way, next));
+            next += GAP_AT_THE_DOOR;
+        }
+    }
+
+    /// Once in a while somebody who only waits goes for a coffee, to a chair or to look at something, and comes back. It
+    /// looks like chance, and it is always the same for the same person and moment.
+    fn start_breaks(&mut self, now: &OfficeFacts) {
+        let beat = self.clock.as_nanos() / BREAK_BEAT.as_nanos();
+        if mem::replace(&mut self.last_break_beat, beat) == beat || !self.works.is_empty() {
+            return;
+        }
+        let who: Vec<(Role, usize)> = now
+            .roles()
+            .filter(|role| self.may_have_a_break(*role, now))
+            .map(|role| (role, chance_of(role, beat)))
+            .filter(|(_, chance)| chance % 4 == 0)
+            .collect();
+        if who.is_empty() {
+            return;
+        }
+        let (width, depth) = (now.end_of_the_corridor(), now.end_of_the_reviews());
+        let common_area = floor_of_the_common_area(width, depth);
+        let furniture = furniture(common_area, false);
+        let floor = OpenFloor::of(corridor(width, depth), common_area, &furniture);
+        let mut spots = floor.spots(&furniture);
+        spots.retain(|spot| self.people.values().all(|one| one.spot() != Some(spot.at)));
+        for (role, chance) in who {
+            if spots.is_empty() {
+                return;
+            }
+            let spot = spots.swap_remove(chance / 4 % spots.len());
+            let own = place_of(role);
+            let situation = now.situation_of(role).unwrap_or(Situation::Waiting);
+            let from = Look::of(situation, &own, Habit::usual(role), false).at;
+            let to_the_corridor = Route::to_the_corridor(&own, from);
+            let way = to_the_corridor
+                .last()
+                .and_then(|corridor| floor.way_to(corridor, &spot));
+            let Some(way) = way else {
+                continue;
+            };
+            let time = SHORTEST_BREAK + REST_BEAT * u32::try_from(chance % 7).unwrap_or_default();
+            let until = self.clock + time;
+            let way = to_the_corridor.then(way);
+            let activity = Activity::take_a_break(way, spot, until, self.clock);
+            self.people.insert(role, activity);
+        }
+    }
+
+    /// The orchestrator only while the others work: at any other time the user may want to tell them something.
+    fn may_have_a_break(&self, role: Role, now: &OfficeFacts) -> bool {
+        let is_idle = matches!(
+            now.situation_of(role),
+            Some(Situation::Waiting | Situation::Finished)
+        );
+        let is_free = now.is_running || (role != Role::Orchestrator && now.has_to_stay(role));
+        is_idle && is_free && self.people.get(&role) == Some(&Activity::AtTheDesk)
     }
 
     fn draw(&self, facts: &OfficeFacts, time_of_day: Time) -> Scene {
@@ -193,33 +370,35 @@ impl OfficeLife {
         let is_celebrating = self
             .celebrating_since
             .is_some_and(|since| self.clock < since + CELEBRATION_TIME);
-        let mut leaving: Vec<Role> = self
-            .activities
+        let mut roles = facts.rooms();
+        let mut taken_apart: Vec<Role> = self
+            .works
             .keys()
             .copied()
-            .filter(|role| facts.situation_of(*role).is_none())
+            .filter(|role| !roles.contains(role))
             .collect();
-        leaving.sort_by_key(|role| match role {
+        taken_apart.sort_by_key(|role| match role {
             Role::Orchestrator => (0, 0),
             Role::Implementer(number) => (1, *number),
             Role::Reviewer(number) => (2, *number),
         });
-        let occupants: Vec<Occupant> = facts
-            .roles()
-            .chain(leaving)
-            .map(|role| Occupant {
+        roles.extend(taken_apart);
+        let rooms: Vec<RoomNow> = roles
+            .into_iter()
+            .map(|role| RoomNow {
                 role,
                 situation: facts.situation_of(role),
-                activity: self.activities.get(&role),
+                activity: self.people.get(&role),
+                work: self.works.get(&role).copied(),
                 habit: if facts.has_less_movement {
-                    Habit::Stand
+                    Habit::usual(role)
                 } else {
                     Habit::of(role, clock)
                 },
                 is_celebrating,
             })
             .collect();
-        draw(&occupants, clock, Sky::at(sky_time))
+        draw(&rooms, clock, Sky::at(sky_time))
     }
 
     /// When something of the scene changes by itself. It is never sooner than a [`FRAME`], also when the last
@@ -232,7 +411,7 @@ impl OfficeLife {
             let second = moment.time_of_day.second().unsigned_abs();
             return Some(Duration::from_secs(60 - u64::from(second)));
         }
-        if !self.activities.is_empty() {
+        if !self.works.is_empty() || self.people.values().any(Activity::is_moving) {
             return Some(FRAME);
         }
         let next = scene
@@ -252,6 +431,12 @@ impl OfficeLife {
             u64::try_from(passed).unwrap_or_default(),
         ))
     }
+}
+
+fn chance_of(role: Role, beat: u128) -> usize {
+    let mut hasher = DefaultHasher::new();
+    (role, beat).hash(&mut hasher);
+    usize::try_from(hasher.finish() % 1_000_003).unwrap_or_default()
 }
 
 /// Whether taking the work to somebody still means something. With many events in one frame, the next one may

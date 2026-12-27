@@ -62,9 +62,10 @@ fn a_rejection_goes_back_to_the_last_implementer() {
     office.change(|facts| {
         facts.is_running = false;
         facts.outcome = Some(OutcomeKind::Rejected);
-        facts.rejected_by = Some(2);
+        facts.rejected_by = vec![2];
     });
-    assert_eq!(office.life.activities.len(), 1, "only one walks");
+    let walking = office.life.people.values().filter(|one| one.is_moving());
+    assert_eq!(walking.count(), 1, "only one walks");
     let (delivered_at, _) = delivery(&mut office, Role::Reviewer(2));
 
     assert_eq!(delivered_at, place_of(Role::Implementer(2)).visitor.into());
@@ -77,7 +78,7 @@ fn a_rejection_walks_at_the_usual_pace() {
     office.change(|facts| {
         facts.is_running = false;
         facts.outcome = Some(OutcomeKind::Rejected);
-        facts.rejected_by = Some(1);
+        facts.rejected_by = vec![1];
     });
 
     let three_steps = u64::try_from(STEP_TIME.as_millis()).unwrap() * 3;
@@ -91,7 +92,7 @@ fn a_rejection_walks_at_the_usual_pace() {
     assert_eq!(character(&scene, Role::Reviewer(1)).at, route.after(3.0).0);
 }
 
-/// A run where everybody finished, and nobody walks anymore.
+/// A run where everybody finished, and all of them are at the own desk.
 fn finished_run(implementers: usize, reviewers: usize) -> TestOffice {
     let mut office = TestOffice::running(implementers, reviewers);
     office.change(|facts| {
@@ -99,8 +100,18 @@ fn finished_run(implementers: usize, reviewers: usize) -> TestOffice {
             set(facts, role, Situation::Finished);
         }
     });
-    office.after(LONG_ENOUGH);
-    office
+    for _ in 0..200 {
+        office.after(1_000);
+        if office
+            .life
+            .people
+            .values()
+            .all(|one| *one == Activity::AtTheDesk)
+        {
+            return office;
+        }
+    }
+    panic!("somebody is always away");
 }
 
 #[test]
@@ -165,42 +176,47 @@ fn nobody_moves_when_the_program_opens() {
     facts.orchestrator = Situation::Finished;
     facts.outcome = Some(OutcomeKind::Approved);
 
-    let office = TestOffice::new(facts);
+    let mut office = TestOffice::new(facts);
 
-    assert!(office.life.activities.is_empty());
+    assert!(office.is_still());
     assert_eq!(office.life.celebrating_since, None);
+    let scene = office.draw();
+    let there: Vec<Role> = scene.characters.iter().map(|who| who.role).collect();
+    assert_eq!(there, [ORCHESTRATOR], "the others have no work yet");
 }
 
 #[test]
-fn a_new_role_waits_for_its_room_and_enters_by_the_door() {
+fn a_free_room_is_always_ready_on_each_side_and_the_next_one_is_built() {
     for role in [Role::Implementer(2), Role::Reviewer(2)] {
+        let next = match role {
+            Role::Reviewer(number) => Role::Reviewer(number + 1),
+            _ => Role::Implementer(3),
+        };
         let mut office = TestOffice::new(waiting_team(1, 1));
+        let start = office.draw();
+        assert_eq!(station(&start, role).occupancy, Occupancy::Free);
+        assert_eq!(screen(&start, role), Screen::Off);
+
         let first = office.change(|facts| match role {
             Role::Reviewer(_) => facts.reviewers.push(Situation::Waiting),
             _ => facts.implementers.push(Situation::Waiting),
         });
-        let before = first.objects.len();
-        assert_eq!(find(&first, role), None);
+        assert_eq!(station(&first, role).occupancy, Occupancy::Empty);
+        assert_eq!(station(&first, next).occupancy, Occupancy::BuildingSite);
+        for object in &start.objects {
+            assert!(first.objects.contains(object), "{object:?} went away");
+        }
 
         let scenes = office.frames_until_rest();
-
-        let mut objects = before;
+        let mut objects = start.objects.len();
         for scene in &scenes {
             assert_everybody_is_on_free_floor(scene);
             assert!(scene.objects.len() >= objects, "a piece went away");
             objects = scene.objects.len();
         }
-        assert!(objects > before);
-        let arrival = scenes
-            .iter()
-            .find_map(|scene| find(scene, role))
-            .expect("somebody enters");
-        assert_eq!(arrival.pose, Pose::Walking);
-        let door = place_of(role).doorway;
-        let outside = GridPoint::from(door.inside.next_to(door.side));
-        assert!((arrival.at.x - outside.x).abs() + (arrival.at.y - outside.y).abs() < 0.5);
+        assert!(objects > start.objects.len());
         let end = scenes.last().unwrap();
-        assert_eq!(character(end, role).at, place_of(role).by_the_window.into());
+        assert_eq!(station(end, next).occupancy, Occupancy::Free);
         let never_moved = TestOffice::new(office.facts.clone()).draw();
         assert_eq!(end.rooms, never_moved.rooms);
         assert_eq!(end.windows, never_moved.windows);
@@ -209,28 +225,33 @@ fn a_new_role_waits_for_its_room_and_enters_by_the_door() {
 }
 
 #[test]
-fn who_leaves_goes_out_before_the_room_is_taken_apart() {
-    let mut office = TestOffice::new(waiting_team(2, 1));
+fn a_role_that_leaves_the_team_goes_out_and_the_last_room_is_taken_apart() {
+    let mut facts = waiting_team(2, 1);
+    facts.implementers[1] = Situation::Finished;
+    let mut office = TestOffice::new(facts);
     let role = Role::Implementer(2);
+    let whole = office.draw().objects.len();
     let first = office.change(|facts| facts.implementers.truncate(1));
-    assert!(station(&first, role).is_leaving);
-    assert_eq!(character(&first, role).pose, Pose::Walking);
-    let whole = first.objects.len();
+    assert_eq!(
+        character(&first, role).at,
+        place_of(role).by_the_window.into()
+    );
 
     let scenes = office.frames_until_rest();
 
     for scene in &scenes {
         assert_everybody_is_on_free_floor(scene);
-        if find(scene, role).is_some() {
-            assert_eq!(scene.objects.len(), whole);
-        }
     }
-    assert!(scenes.iter().any(|scene| find(scene, role).is_none()
-        && scene.objects.len() < whole
-        && scene.stations.len() == 4));
+    assert!(scenes.iter().any(|scene| is_walking(scene, role)));
+    assert!(
+        scenes
+            .iter()
+            .any(|scene| scene.objects.len() < whole && scene.stations.len() == 6)
+    );
     let end = scenes.last().unwrap();
-    assert_eq!(end.stations.len(), 3);
-    assert_eq!(end.rooms.len(), 3);
+    assert_eq!(find(end, role), None);
+    assert_eq!(end.stations.len(), 5);
+    assert_eq!(station(end, role).occupancy, Occupancy::Free);
 }
 
 #[test]
@@ -240,33 +261,260 @@ fn a_role_that_goes_and_comes_back_is_never_doubled() {
         office.change(|facts| facts.reviewers.truncate(1));
         office.after(wait);
         let scene = office.change(|facts| facts.reviewers.push(Situation::Waiting));
-        assert_eq!(scene.stations.len(), 4, "{wait}");
+        assert_eq!(scene.stations.len(), 6, "{wait}");
         office.after(wait);
     }
     let scene = office.after(LONG_ENOUGH);
-    assert_eq!(scene.characters.len(), 4);
+    assert_eq!(scene.characters.len(), 1);
+}
+
+/// From the street to the chair, through the door of the own room.
+#[test]
+fn who_begins_to_work_comes_in_from_the_street() {
+    for role in [
+        Role::Implementer(1),
+        Role::Implementer(3),
+        Role::Reviewer(2),
+    ] {
+        let mut office = TestOffice::running(3, 3);
+        office.set(ORCHESTRATOR, Situation::Working);
+        assert_eq!(find(&office.after(5_000), role), None);
+
+        let scene = office.set(role, Situation::Working);
+
+        let entrance = scene.entrance().tiles;
+        let who = character(&scene, role);
+        assert_eq!(who.pose, Pose::Walking);
+        assert!(entrance.contains(who.at.tile()), "{who:?}");
+        assert_eq!(station(&scene, role).occupancy, Occupancy::Empty);
+        let mut was_in_the_dark = false;
+        loop {
+            let scene = office.after(84);
+            assert_everybody_is_on_free_floor(&scene);
+            let who = character(&scene, role);
+            let is_in_the_room = station(&scene, role).has(who.at);
+            let is_lit = station(&scene, role).occupancy == Occupancy::InUse;
+            assert_eq!(is_lit, is_in_the_room, "who comes in turns the light on");
+            assert_eq!(screen(&scene, role) == Screen::Off, !is_lit);
+            was_in_the_dark |= !is_lit;
+            if !who.pose.is_walking() {
+                assert_eq!(who.pose, Pose::Typing);
+                assert_eq!(who.at, place_of(role).chair.into());
+                break;
+            }
+        }
+        assert!(was_in_the_dark);
+    }
+}
+
+/// One after the other, and the last one still gets there soon.
+#[test]
+fn many_who_begin_together_come_in_one_after_the_other() {
+    let mut office = TestOffice::running(1, 10);
+    office.change(|facts| facts.reviewers = vec![Situation::Working; 10]);
+    let mut last_count = 0;
+    let mut frames = 0;
+    while last_count < 10 {
+        let scene = office.after(84);
+        assert_everybody_is_on_free_floor(&scene);
+        let there: Vec<&Character> = scene
+            .characters
+            .iter()
+            .filter(|who| who.role != ORCHESTRATOR)
+            .collect();
+        assert!(
+            there.len() <= last_count + 1,
+            "two through the door together"
+        );
+        last_count = there.len().max(last_count);
+        frames += 1;
+        for (index, one) in there.iter().enumerate() {
+            for other in &there[..index] {
+                let apart = (one.at.x - other.at.x).abs() + (one.at.y - other.at.y).abs();
+                assert!(apart > 0.9, "{one:?} is over {other:?}");
+            }
+        }
+    }
+    assert!(frames * 84 < 8_000, "{frames}");
+    office.after(10_000);
+    let scene = office.draw();
+    let typing = scene
+        .characters
+        .iter()
+        .filter(|who| who.pose == Pose::Typing);
+    assert_eq!(typing.count(), 10);
+}
+
+/// A permission, a failure or a limit is never told by somebody who is still in the street.
+#[test]
+fn what_the_user_has_to_see_does_not_wait_for_somebody_to_arrive() {
+    for situation in [
+        Situation::NeedsYou,
+        Situation::Failed,
+        Situation::Stopped,
+        Situation::OutOfUsage,
+        Situation::OutOfWeeklyUsage,
+    ] {
+        for is_on_the_way in [false, true] {
+            let role = Role::Reviewer(2);
+            let mut office = TestOffice::running(1, 2);
+            if is_on_the_way {
+                office.set(role, Situation::Working);
+                assert!(is_walking(&office.after(1_000), role));
+            }
+
+            let scene = office.set(role, situation);
+
+            let who = character(&scene, role);
+            assert!(!who.pose.is_walking());
+            assert!(station(&scene, role).has(who.at), "{situation:?}");
+            assert_eq!(station(&scene, role).occupancy, Occupancy::InUse);
+        }
+    }
 }
 
 #[test]
-fn a_role_that_comes_back_already_working_does_not_leave() {
-    let mut office = TestOffice::new(waiting_team(1, 2));
-    office.change(|facts| facts.reviewers.truncate(1));
-    office.after(500);
+fn who_already_did_the_own_part_stays_until_the_end_of_the_run() {
+    let mut office = finished_run(2, 2);
+    for _ in 0..200 {
+        let scene = office.after(5_000);
+        assert_eq!(scene.characters.len(), 5);
+    }
+}
 
-    let scene = office.change(|facts| facts.reviewers.push(Situation::Working));
+fn who_is_there(scene: &Scene) -> Vec<Role> {
+    scene.characters.iter().map(|who| who.role).collect()
+}
 
-    assert_eq!(character(&scene, Role::Reviewer(2)).pose, Pose::Typing);
+/// They wave where they stand, go out one by one, and turn the light off.
+#[test]
+fn after_the_end_everybody_but_the_orchestrator_says_goodbye_and_leaves() {
+    let mut office = finished_run(2, 2);
+    office.change(|facts| {
+        facts.is_running = false;
+        facts.outcome = Some(OutcomeKind::Approved);
+    });
+    office.after(10_000);
+    let before = office.after(4_000);
+    assert_eq!(before.characters.len(), 5, "the user still sees who did it");
+
+    let mut goodbyes = std::collections::HashSet::new();
+    let mut count = 5;
+    for _ in 0..400 {
+        let scene = office.after(84);
+        assert_everybody_is_on_free_floor(&scene);
+        for who in &scene.characters {
+            if who.pose == Pose::SayingGoodbye {
+                assert_eq!(who.at, place_of(who.role).by_the_window.into());
+                goodbyes.insert(who.role);
+            }
+        }
+        assert!(scene.characters.len() + 1 >= count, "two at the same time");
+        count = scene.characters.len();
+    }
+    assert_eq!(goodbyes.len(), 4);
+    let end = office.draw();
+    assert_eq!(who_is_there(&end), [ORCHESTRATOR]);
+    assert_eq!(
+        station(&end, Role::Implementer(1)).occupancy,
+        Occupancy::Empty
+    );
+    assert_eq!(end.next_frame.map(|next| next <= REST_BEAT), Some(true));
+}
+
+/// The correction may come, so who has to do it and who asked for it wait.
+#[test]
+fn after_a_rejection_who_waits_for_the_correction_stays() {
+    let mut office = finished_run(2, 3);
+    office.change(|facts| {
+        facts.is_running = false;
+        facts.outcome = Some(OutcomeKind::Rejected);
+        facts.rejected_by = vec![2];
+    });
+
+    office.after(LONG_ENOUGH);
+    let scene = office.after(LONG_ENOUGH);
+
+    let stay = [
+        ORCHESTRATOR,
+        Role::Implementer(1),
+        Role::Implementer(2),
+        Role::Reviewer(2),
+    ];
+    assert_eq!(who_is_there(&scene), stay);
+
+    // Who left comes in again, and who stayed is already there.
+    office.change(|facts| {
+        *facts = OfficeFacts {
+            is_running: true,
+            ..waiting_team(2, 3)
+        };
+    });
+    assert_eq!(who_is_there(&office.after(5_000)), stay);
+    let scene = office.change(|facts| facts.reviewers = vec![Situation::Working; 3]);
+    let entrance = scene.entrance().tiles;
+    assert!(entrance.contains(character(&scene, Role::Reviewer(1)).at.tile()));
+    assert!(!entrance.contains(character(&scene, Role::Reviewer(2)).at.tile()));
 }
 
 #[test]
-fn a_role_that_works_does_not_wait_for_its_room() {
-    let mut office = TestOffice::new(waiting_team(1, 1));
-    office.change(|facts| facts.implementers.push(Situation::Waiting));
+fn who_has_no_usage_waits_for_the_renewal() {
+    let mut office = TestOffice::running(1, 1);
+    office.set(Role::Implementer(1), Situation::OutOfUsage);
+    office.change(|facts| {
+        facts.is_running = false;
+        facts.outcome = Some(OutcomeKind::Failed);
+    });
 
-    let scene = office.set(Role::Implementer(2), Situation::Working);
+    office.after(LONG_ENOUGH);
+    let scene = office.after(LONG_ENOUGH);
 
-    assert_eq!(character(&scene, Role::Implementer(2)).pose, Pose::Typing);
-    assert_eq!(scene, office.draw());
+    assert_eq!(character(&scene, Role::Implementer(1)).pose, Pose::Sleeping);
+}
+
+/// With the window minimized the time of the goodbye does not pass.
+#[test]
+fn the_user_who_comes_back_to_the_window_still_sees_who_did_the_work() {
+    let mut office = finished_run(1, 1);
+    office.is_minimized = true;
+    office.change(|facts| {
+        facts.is_running = false;
+        facts.outcome = Some(OutcomeKind::Approved);
+    });
+    office.after(3_600_000);
+    office.is_minimized = false;
+
+    assert_eq!(office.after(100).characters.len(), 3);
+    assert_eq!(office.after(10_000).characters.len(), 3);
+    office.after(LONG_ENOUGH);
+    assert_eq!(office.after(LONG_ENOUGH).characters.len(), 1);
+}
+
+#[test]
+fn who_is_called_on_the_way_out_turns_around_and_hurries() {
+    let mut office = finished_run(1, 1);
+    office.change(|facts| {
+        facts.is_running = false;
+        facts.outcome = Some(OutcomeKind::Approved);
+    });
+    let role = Role::Implementer(1);
+    let mut before = office.draw();
+    while !is_walking(&before, role) {
+        before = office.after(84);
+    }
+    let before = office.after(1_500);
+
+    let scene = office.change(|facts| {
+        *facts = OfficeFacts {
+            is_running: true,
+            ..waiting_team(1, 1)
+        };
+        facts.implementers[0] = Situation::Working;
+    });
+
+    assert_eq!(character(&scene, role).at, character(&before, role).at);
+    office.after(1_500);
+    assert_eq!(character(&office.draw(), role).pose, Pose::Typing);
 }
 
 #[test]
@@ -282,10 +530,6 @@ fn a_messenger_hurries_when_the_next_one_already_works() {
             character(&scene, ORCHESTRATOR),
             "nobody jumps"
         );
-        if next == Situation::Working {
-            let working = character(&scene, Role::Implementer(1));
-            assert_eq!(working.pose, Pose::Typing, "at once");
-        }
         delivery(&mut office, ORCHESTRATOR).1
     };
 
@@ -303,8 +547,8 @@ fn many_events_in_one_frame_leave_only_the_walk_that_means_something() {
 
     assert_eq!(character(&scene, ORCHESTRATOR).pose, Pose::Resting);
     assert!(is_walking(&scene, Role::Implementer(1)));
-    let typing = character(&scene, Role::Implementer(2));
-    assert_eq!(typing.pose, Pose::Typing);
+    let entering = character(&scene, Role::Implementer(2));
+    assert!(scene.entrance().tiles.contains(entering.at.tile()));
 }
 
 #[test]
@@ -319,7 +563,8 @@ fn a_whole_run_in_one_frame_only_celebrates() {
         facts.outcome = Some(OutcomeKind::Approved);
     });
 
-    assert!(office.life.activities.is_empty());
+    assert!(office.is_still());
+    assert_eq!(scene.characters.len(), 5);
     assert!(
         scene
             .characters
@@ -332,7 +577,6 @@ fn a_whole_run_in_one_frame_only_celebrates() {
 fn who_has_to_do_something_else_is_at_the_desk_at_once() {
     for situation in [
         Situation::Waiting,
-        Situation::Working,
         Situation::NeedsYou,
         Situation::Failed,
         Situation::Stopped,
@@ -386,9 +630,11 @@ fn an_hour_without_frames_ends_every_movement() {
 
     let scene = office.after(3_600_000);
 
-    assert!(office.life.activities.is_empty());
-    assert_eq!(character(&scene, ORCHESTRATOR).pose, Pose::Resting);
-    assert_eq!(scene.characters.len(), 4);
+    assert!(office.life.works.is_empty());
+    assert!(
+        !is_walking(&scene, ORCHESTRATOR) || office.life.people[&ORCHESTRATOR].spot().is_some()
+    );
+    assert_eq!(scene.stations.len(), 6);
 }
 
 #[test]
@@ -405,10 +651,8 @@ fn a_clock_that_goes_back_stops_nobody() {
         character(&before, ORCHESTRATOR)
     );
 
-    assert_eq!(
-        character(&office.after(LONG_ENOUGH), ORCHESTRATOR).pose,
-        Pose::Resting
-    );
+    office.after(LONG_ENOUGH);
+    assert!(!office.life.people[&ORCHESTRATOR].is_a_delivery());
 }
 
 #[test]
@@ -421,4 +665,19 @@ fn no_walk_is_too_long_in_a_large_team() {
 
     let person = character(&arrived, Role::Implementer(60));
     assert_eq!(person.at, place_of(Role::Reviewer(1)).visitor.into());
+}
+
+/// The office gets smaller while somebody comes in, and the old door to the street is not there anymore.
+#[test]
+fn nobody_walks_where_a_room_was_taken_away() {
+    let mut office = TestOffice::new(waiting_team(3, 1));
+    office.draw();
+    office.set(Role::Implementer(1), Situation::Working);
+    assert!(is_walking(&office.after(84), Role::Implementer(1)));
+
+    let scene = office.change(|facts| facts.implementers.truncate(1));
+
+    let who = character(&scene, Role::Implementer(1));
+    assert!(station(&scene, Role::Implementer(1)).has(who.at));
+    assert_everybody_is_on_free_floor(&scene);
 }

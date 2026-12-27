@@ -27,6 +27,8 @@ pub enum Pose {
     Walking,
     /// The same, with the sheet in the hands.
     WalkingWithSheet,
+    /// Standing, before leaving the office.
+    SayingGoodbye,
     Typing,
     Reading,
     /// The work is done.
@@ -35,18 +37,19 @@ pub enum Pose {
     Sitting,
     /// Both hands on the head.
     HoldingHead,
-    /// The head on the desk.
+    /// The head on the desk, or on the back of the armchair.
     Sleeping,
 }
 
 impl Pose {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Standing,
         Self::DrinkingCoffee,
         Self::RaisingHand,
         Self::Celebrating,
         Self::Walking,
         Self::WalkingWithSheet,
+        Self::SayingGoodbye,
         Self::Typing,
         Self::Reading,
         Self::Resting,
@@ -65,6 +68,7 @@ impl Pose {
             | Self::DrinkingCoffee
             | Self::RaisingHand
             | Self::Celebrating
+            | Self::SayingGoodbye
             | Self::Typing
             | Self::Reading
             | Self::Resting
@@ -89,7 +93,8 @@ impl Pose {
             | Self::RaisingHand
             | Self::Celebrating
             | Self::Walking
-            | Self::WalkingWithSheet => false,
+            | Self::WalkingWithSheet
+            | Self::SayingGoodbye => false,
         }
     }
 
@@ -110,13 +115,15 @@ impl Pose {
         match self {
             Self::Standing => &[SouthEast, NorthEast, NorthWest],
             Self::Walking | Self::WalkingWithSheet => &[NorthWest, NorthEast, SouthEast, SouthWest],
-            Self::Typing | Self::Sleeping => &[NorthWest],
+            // In the office on the own chair, and in the common area as the chairs are.
+            Self::Sitting => &[SouthEast, SouthWest, NorthWest, NorthEast],
+            Self::Typing | Self::Sleeping => &[NorthWest, SouthEast],
             Self::DrinkingCoffee
             | Self::RaisingHand
             | Self::Celebrating
+            | Self::SayingGoodbye
             | Self::Reading
             | Self::Resting
-            | Self::Sitting
             | Self::HoldingHead => &[SouthEast],
         }
     }
@@ -127,7 +134,7 @@ impl Pose {
             Self::Typing => TYPING_BEAT,
             Self::Walking | Self::WalkingWithSheet => WALKING_BEAT,
             Self::Celebrating => CELEBRATING_BEAT,
-            Self::RaisingHand => WAVING_BEAT,
+            Self::RaisingHand | Self::SayingGoodbye => WAVING_BEAT,
             _ => REST_BEAT,
         }
     }
@@ -174,8 +181,10 @@ impl Look {
                 Habit::Stand => on_foot(Pose::Standing, Direction::SouthEast),
                 Habit::DrinkCoffee => on_foot(Pose::DrinkingCoffee, Direction::SouthEast),
                 Habit::LookOutside => on_foot(Pose::Standing, place.window.side),
+                Habit::Sit => seated(Pose::Sitting, Direction::SouthEast),
+                Habit::LeanBack => seated(Pose::Resting, Direction::SouthEast),
             },
-            Situation::Working => seated(Pose::Typing, Direction::NorthWest),
+            Situation::Working => seated(Pose::Typing, place.desk_is_to_the),
             Situation::Reading => seated(Pose::Reading, Direction::SouthEast),
             Situation::NeedsYou => on_foot(Pose::RaisingHand, Direction::SouthEast),
             Situation::Finished if is_celebrating => {
@@ -185,7 +194,7 @@ impl Look {
             Situation::Failed => seated(Pose::HoldingHead, Direction::SouthEast),
             Situation::Stopped => seated(Pose::Sitting, Direction::SouthEast),
             Situation::OutOfUsage | Situation::OutOfWeeklyUsage => {
-                seated(Pose::Sleeping, Direction::NorthWest)
+                seated(Pose::Sleeping, place.desk_is_to_the)
             }
         }
     }
@@ -197,6 +206,9 @@ pub(super) enum Habit {
     Stand,
     DrinkCoffee,
     LookOutside,
+    /// Only the orchestrator, who waits for the user behind the large desk.
+    Sit,
+    LeanBack,
 }
 
 impl Habit {
@@ -205,10 +217,18 @@ impl Habit {
         let mut hasher = DefaultHasher::new();
         role.hash(&mut hasher);
         (clock.as_nanos() / HABIT_TIME.as_nanos()).hash(&mut hasher);
-        match hasher.finish() % 4 {
-            0 => Self::DrinkCoffee,
-            1 => Self::LookOutside,
-            _ => Self::Stand,
+        match (role, hasher.finish() % 4) {
+            (Role::Orchestrator, 0) => Self::LeanBack,
+            (_, 0) => Self::DrinkCoffee,
+            (Role::Implementer(_) | Role::Reviewer(_), 1) => Self::LookOutside,
+            _ => Self::usual(role),
+        }
+    }
+
+    pub(super) fn usual(role: Role) -> Self {
+        match role {
+            Role::Orchestrator => Self::Sit,
+            Role::Implementer(_) | Role::Reviewer(_) => Self::Stand,
         }
     }
 }

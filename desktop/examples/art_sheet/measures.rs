@@ -5,7 +5,7 @@ use std::hint::black_box;
 use std::time::Instant;
 
 use botbullpen::orchestration::Role;
-use botbullpen_desktop::office_life::{OfficeFacts, Pose, Scene, Situation, Sky};
+use botbullpen_desktop::office_life::{Direction, OfficeFacts, Pose, Scene, Situation, Sky};
 use botbullpen_desktop::office_style::OfficeStyle;
 use botbullpen_desktop::pixel_art::{
     PartOfThePerson, Picture, PixelImage, SkyColors, office_pictures,
@@ -97,7 +97,11 @@ fn of_people(implementers: usize, reviewers: usize) -> HashSet<Picture> {
             }
         }
         let lights = 0..Pose::Typing.frames();
-        pictures.extend(lights.map(|frame| Picture::ScreenLightOnPerson { role, frame }));
+        pictures.extend(lights.map(|frame| Picture::ScreenLightOnPerson {
+            role,
+            facing: Direction::NorthWest,
+            frame,
+        }));
     }
     pictures
 }
@@ -136,7 +140,7 @@ fn scene_with(implementers: usize, reviewers: usize, situation: Situation, hour:
         reviewers: vec![situation; reviewers],
         is_running: true,
         outcome: None,
-        rejected_by: None,
+        rejected_by: Vec::new(),
         has_less_movement: false,
     };
     scene_of(facts, hour)

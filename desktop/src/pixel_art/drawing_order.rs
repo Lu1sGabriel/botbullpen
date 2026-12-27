@@ -34,7 +34,9 @@ impl Footprint {
         let on = |a, b| Self::on(tile, a, b);
         match kind {
             // The computer goes with its desk.
-            ObjectKind::Desk | ObjectKind::Computer(_) => on(WHOLE, (-7, 23)),
+            ObjectKind::Desk | ObjectKind::Computer(_) | ObjectKind::Credenza => {
+                on(WHOLE, (-7, 23))
+            }
             ObjectKind::Kitchenette => on((-7, 40), (-6, 6)),
             ObjectKind::MeetingTable => on((-7, 38), (-8, 9)),
             ObjectKind::StandingBoard => on((-10, 26), (-4, 5)),
@@ -44,7 +46,7 @@ impl Footprint {
                 Direction::SouthWest | Direction::NorthEast => on((-7, 23), WHOLE),
                 Direction::SouthEast | Direction::NorthWest => on(WHOLE, (-7, 23)),
             },
-            ObjectKind::ExecutiveDesk => on((-6, 8), (-7, 22)),
+            ObjectKind::ExecutiveDesk | ObjectKind::Laptop(_) => on((-6, 8), (-7, 22)),
             ObjectKind::Chair { .. }
             | ObjectKind::Armchair { .. }
             | ObjectKind::MeetingChair { .. }
@@ -73,6 +75,14 @@ impl Footprint {
         (first && !other_second) || (second && !other_first)
     }
 
+    /// The farthest one of its tiles.
+    pub(super) fn tile(self) -> Tile {
+        Tile {
+            x: (self.a.0 + TILE / 2).div_euclid(TILE),
+            y: (self.b.0 + TILE / 2).div_euclid(TILE),
+        }
+    }
+
     fn distance(self) -> i32 {
         self.a.0 + self.a.1 + self.b.0 + self.b.1
     }
@@ -82,6 +92,8 @@ impl Footprint {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Lighting {
     OfTheHour,
+    /// The same, with the lamps off.
+    OfAnEmptyRoom,
     /// The one of the hour, but weaker: who the user looks for is seen at night too.
     OnPeople,
     /// It gives light.

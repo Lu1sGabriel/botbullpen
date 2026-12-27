@@ -17,7 +17,7 @@
 //! So the place of a role depends only on the role: who comes or goes never moves the others, and no room is
 //! drawn in front of another one. The empty corner of the L is of everybody: see
 //! [`common_area`](super::common_area). Inside of every room there is a free lane from the back to the front, and the door is
-//! on it. That is why a path is only a few fixed corners, without any search.
+//! on it. That is why a path between two rooms, or from the street, is only a few fixed corners, without any search.
 
 use botbullpen::orchestration::Role;
 
@@ -93,6 +93,8 @@ pub(super) struct Place {
     /// The desk is on this tile, with the computer, and on the next one along `y`.
     pub(super) desk: Tile,
     pub(super) chair: Tile,
+    /// Where who sits there looks to work.
+    pub(super) desk_is_to_the: Direction,
     /// Where who waits stands, with a window to look at. In the review room that is some steps before it: closer, the
     /// desk or the low wall would be in the way.
     pub(super) by_the_window: Tile,
@@ -156,6 +158,22 @@ impl From<Tile> for GridPoint {
     }
 }
 
+impl GridPoint {
+    /// The one below most of who is there.
+    #[must_use]
+    pub fn tile(self) -> Tile {
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "a place in the office is far from the limits"
+        )]
+        let nearest = |place: f64| place.round() as i32;
+        Tile {
+            x: nearest(self.x),
+            y: nearest(self.y),
+        }
+    }
+}
+
 impl GridRect {
     /// The first `x` after it.
     #[must_use]
@@ -193,13 +211,14 @@ fn index_of(number: usize) -> i32 {
     i32::try_from(number.saturating_sub(1)).map_or(i32::MAX / 16, |index| index.min(i32::MAX / 16))
 }
 
-/// Who plans the work receives people: a second desk is between the chair and the door, with two chairs before it. The
-/// computer stays on the one at the wall, where its screen is seen.
+/// Who plans the work receives people: the desk is between the chair and the door, with two chairs before it, and who sits
+/// behind it looks at who comes in. At the wall, in the place of the desk of the others, there is only a cabinet.
 fn room_of_the_orchestrator() -> Place {
     Place {
         by_the_window: Tile { x: 3, y: 0 },
         visitor: Tile { x: 2, y: 3 },
         visitor_faces: Direction::NorthEast,
+        desk_is_to_the: Direction::SouthEast,
         lamp: Tile { x: 2, y: 0 },
         way_from_the_chair: ROOM_DEPTH - 1,
         ..private_room(RoomKind::Orchestrator, 0, ORCHESTRATOR_WIDTH)
@@ -218,6 +237,7 @@ fn private_room(room: RoomKind, x: i32, width: i32) -> Place {
         },
         desk: Tile { x, y: 1 },
         chair: Tile { x: x + 1, y: 1 },
+        desk_is_to_the: Direction::NorthWest,
         by_the_window: Tile { x: x + 2, y: 0 },
         visitor: Tile { x: x + 2, y: 1 },
         visitor_faces: Direction::NorthWest,
@@ -258,6 +278,7 @@ fn review_desk(y: i32) -> Place {
         },
         desk: Tile { x: 0, y: y + 1 },
         chair: Tile { x: 1, y: y + 1 },
+        desk_is_to_the: Direction::NorthWest,
         // Farther than the desk, which would be behind who stands before it.
         by_the_window: Tile { x: 2, y },
         visitor: Tile { x: 2, y: y + 1 },
@@ -322,6 +343,18 @@ impl Route {
         Self(corners)
     }
 
+    /// To the last tile of the building before the street. The ones of the review room walk in the closer lane of the
+    /// corridor, and the others in the farther one.
+    pub(super) fn to_the_street(place: &Place, from: Tile, end_of_the_corridor: i32) -> Self {
+        let mut route = Self::to_the_corridor(place, from);
+        let y = place.doorway.inside.next_to(place.doorway.side).y;
+        route.0.push(Tile {
+            x: end_of_the_corridor - 1,
+            y,
+        });
+        route
+    }
+
     /// Always five corners, some of them maybe equal: the tile, the way to the lane, the lane, the door and the corridor.
     pub(super) fn to_the_corridor(place: &Place, from: Tile) -> Self {
         let Doorway { inside, side } = place.doorway;
@@ -338,6 +371,28 @@ impl Route {
             on_the_lane(inside.y),
             inside.next_to(side),
         ])
+    }
+
+    /// This one, and then the other one from there on.
+    pub(super) fn then(mut self, mut other: Self) -> Self {
+        self.0.append(&mut other.0);
+        self
+    }
+
+    pub(super) fn from_tiles(tiles: Vec<Tile>) -> Self {
+        Self(tiles)
+    }
+
+    pub(super) fn last(&self) -> Option<Tile> {
+        self.0.last().copied()
+    }
+
+    /// Who comes back from the window has one more step to the chair, along the wall and then to the front.
+    pub(super) fn end_at(&mut self, chair: Tile) {
+        if let Some(last) = self.last().filter(|last| *last != chair) {
+            self.0.push(Tile { x: chair.x, ..last });
+            self.0.push(chair);
+        }
     }
 
     pub(super) fn reversed(mut self) -> Self {

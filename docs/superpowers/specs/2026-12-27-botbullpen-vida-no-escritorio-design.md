@@ -10,7 +10,8 @@ escritório mesmo sem trabalho, a sala nova aparece do nada, e ninguém usa a á
 ## O quê
 1. **O chefe na mesa grande.** O orquestrador trabalha, lê, espera, ouve e descansa na poltrona dourada, atrás da mesa grande, de
    frente para quem olha. O computador é um portátil visto por trás, baixo, que nunca cobre o rosto. A mesa da parede dá lugar a
-   um armário baixo. Os dois desenhos (duas mesas e uma mesa) são comparados na tela antes da escolha.
+   um armário baixo. Os dois desenhos foram comparados na tela: com duas mesas, quem trabalha fica de costas e a mesa grande
+   continua vazia; com uma, o rosto e as mãos aparecem e a poltrona dourada é usada. Ficou uma.
 2. **Uma sala livre de cada lado.** Além de uma sala por papel, há sempre uma livre em cada lado, com móveis, tela apagada, luz baixa
    e o botão "+ Mais um" no lugar da placa. Quando alguém a ocupa, outra é montada ao lado; quando um papel sai, a sobra é
    desmontada. Não há máximo: um dia o próprio orquestrador pode decidir quantos trabalham.
@@ -24,9 +25,10 @@ escritório mesmo sem trabalho, a sala nova aparece do nada, e ninguém usa a á
 4. **A verdade vem antes do passo.** A placa, o painel e o resultado nunca esperam uma caminhada. Quem pede permissão, falha, para ou fica
    sem uso aparece na própria sala no mesmo quadro. Só quem começa a trabalhar vem andando, e apressado se já estava lá dentro.
 5. **Quem está fora ainda responde.** A placa e a sala de um ausente abrem o painel, com o mouse e com o teclado.
-6. **Passeios.** Quem espera vai às vezes tomar um café, sentar-se, olhar o quadro ou jogar, e volta. Cada lugar é de uma pessoa por vez, o
-   caminho é procurado no piso livre, e a pessoa recebe o clique onde é vista. O orquestrador só passeia durante uma execução,
-   depois de entregar o plano: parado, ele espera o pedido do usuário.
+6. **Passeios.** Quem espera vai às vezes tomar um café, sentar-se no sofá, em um pufe ou à mesa de reunião, olhar o quadro ou a
+   árvore, ou jogar, e volta. Cada pessoa decide por si, então duas podem se encontrar. Cada lugar é de uma pessoa por vez, o
+   caminho é procurado no piso livre, e a pessoa recebe o clique onde é vista. Quem é chamado volta na hora. O orquestrador só
+   passeia durante uma execução, depois de entregar o plano: parado, ele espera o pedido do usuário.
 7. **Tecnologias do projeto.** Só o reconhecimento, pelos nomes dos arquivos da raiz e do primeiro nível de pastas. Não abre arquivo, não
    segue atalho, não entra em pasta de dependências, oculta ou com nome de segredo, e para em um limite de nomes.
 
