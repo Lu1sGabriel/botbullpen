@@ -1,5 +1,4 @@
-//! What the study of the interface shows: a picture of each part of the window for each option of fonts, and the films of
-//! the movements. Only the window is in them, and the mouse of the user is never used: each event goes to egui alone.
+//! The films of the movements of the interface. Only the window is in them, and the mouse of the user is never used: each event goes to egui alone.
 
 use std::collections::VecDeque;
 use std::path::PathBuf;

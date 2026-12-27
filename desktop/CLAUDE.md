@@ -36,7 +36,7 @@ conferência dos programas e muda as configurações, e o que ele escolhe é gua
   verdade (`CheckSource::real`): testes e demonstração têm as deles.
 - `examples/demo.rs`: a janela com os agentes de demonstração, sem tocar nas configurações do usuário.
   `examples/demo_screenshots/` tira as fotos das telas (`--settings` tem o projeto, a conferência e as configurações, com respostas inventadas), e `examples/demo_film/` as de uma execução inteira em movimento.
-  `examples/demo_fonts/` (opções de fontes, com `--fonts` e `--fonts-from`) e `examples/demo_study/` (`--interface-film`) são do estudo da tela.
+  `examples/demo_movements/` (`--interface-film`) filma os movimentos do painel, das abas e dos botões.
   As opções estão no começo do `demo.rs`: a hora do céu (`--hour`, `--day-in`), a equipe, o tamanho, a medida.
 - `examples/art_sheet/`: grava a arte em PNG, com cenas de verdade do `office_life`, para conferir sem a janela. Nada
   disso entra no programa (tem o próprio `CLAUDE.md`).

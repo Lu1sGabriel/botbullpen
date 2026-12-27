@@ -22,9 +22,6 @@
 //! - `--settings <folder>`: the same for the project, the check of the programs and the settings;
 //! - `--film <folder>`: plays a whole run by itself, then a larger team and "Parar tudo", saves 8 images for
 //!   each second and closes;
-//! - `--fonts <option>`, with `--fonts-from <folder>`: the fonts of the study of the interface: `hoje`, `a`, `b` or `c`;
-//! - `--scale 1.25`: the scale of the monitor, instead of the real one;
-//! - `--study <folder>`: the same for one picture of each part of the window, to compare the fonts;
 //! - `--interface-film <folder>`, with `--film-of painel`, `configuracoes` or `botao`: the movements of the interface;
 //! - `--measure`: tells how many frames were drawn in 60 seconds, and closes.
 //!
@@ -37,9 +34,8 @@
 
 mod demo_agents;
 mod demo_film;
-mod demo_fonts;
+mod demo_movements;
 mod demo_screenshots;
-mod demo_study;
 
 use std::error::Error;
 use std::path::PathBuf;
@@ -61,7 +57,6 @@ use jiff::civil::Time as Hour;
 use jiff::{SignedDuration, ZonedDateTime};
 
 use crate::demo_agents::{DemoProject, Pace};
-use crate::demo_fonts::FontOption;
 
 /// After it, the window stopped loading and is at rest.
 const BEFORE_THE_MEASURE: Duration = Duration::from_secs(10);
@@ -99,10 +94,6 @@ struct Options {
     results: Option<PathBuf>,
     settings: Option<PathBuf>,
     film: Option<PathBuf>,
-    fonts: Option<FontOption>,
-    fonts_from: PathBuf,
-    scale: Option<f32>,
-    study: Option<PathBuf>,
     interface_film: Option<PathBuf>,
     film_of: String,
     is_measure: bool,
@@ -135,25 +126,6 @@ impl Options {
                 "--film" => {
                     let folder = arguments.next().ok_or("--film precisa de uma pasta")?;
                     options.film = Some(folder.into());
-                }
-                "--fonts" => {
-                    let fonts = arguments.next().and_then(|name| FontOption::named(&name));
-                    options.fonts = Some(fonts.ok_or("--fonts precisa de hoje, a, b ou c")?);
-                }
-                "--fonts-from" => {
-                    let folder = arguments
-                        .next()
-                        .ok_or("--fonts-from precisa de uma pasta")?;
-                    options.fonts_from = folder.into();
-                }
-                "--scale" => {
-                    let scale = arguments.next().and_then(|scale| scale.parse().ok());
-                    let scale = scale.filter(|scale| (0.5..=4.0).contains(scale));
-                    options.scale = Some(scale.ok_or("--scale precisa de algo como 1.25")?);
-                }
-                "--study" => {
-                    let folder = arguments.next().ok_or("--study precisa de uma pasta")?;
-                    options.study = Some(folder.into());
                 }
                 "--interface-film" => {
                     let folder = arguments
@@ -200,7 +172,6 @@ impl Options {
             &self.results,
             &self.settings,
             &self.film,
-            &self.study,
             &self.interface_film,
         ];
         self.size.is_some() || self.is_measure || pictures.into_iter().any(Option::is_some)
@@ -272,13 +243,11 @@ fn open_window(
     });
     if options.has_fixed_size() {
         let size = options.size;
-        let scale = options.scale;
         app.add_systems(
             Startup,
             move |mut window: Single<&mut Window, With<PrimaryWindow>>| {
                 // In the place of what the program asked for, which nobody did yet.
                 window.set_maximized(false);
-                window.resolution.set_scale_factor_override(scale);
                 if let Some(size) = size {
                     window.resolution.set(size.x, size.y);
                 }
@@ -286,9 +255,6 @@ fn open_window(
         );
     }
     app.insert_resource(time_of_day(options));
-    if let Some(fonts) = options.fonts {
-        app.insert_resource(fonts.read(&options.fonts_from)?);
-    }
     if options.is_run {
         app.add_systems(Update, start_a_run);
     }
@@ -316,15 +282,8 @@ fn open_window(
     if let Some(folder) = &options.settings {
         demo_screenshots::play_settings(&mut app, folder.clone());
     }
-    if let Some(folder) = &options.study {
-        if options.has_result {
-            demo_screenshots::play_diff(&mut app, folder.clone());
-        } else {
-            demo_screenshots::play_study(&mut app, folder.clone());
-        }
-    }
     if let Some(folder) = &options.interface_film {
-        demo_study::play(&mut app, folder.clone(), &options.film_of)?;
+        demo_movements::play(&mut app, folder.clone(), &options.film_of)?;
     }
     if options.is_measure {
         app.add_systems(Last, count_frames);

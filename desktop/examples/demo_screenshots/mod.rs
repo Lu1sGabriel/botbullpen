@@ -27,7 +27,7 @@ use botbullpen::agents::{
 use botbullpen::orchestration::{Role, RunEvent, RunFailure};
 use botbullpen::presentation::run_failure;
 use botbullpen_desktop::agent_factory::AgentFactory;
-use botbullpen_desktop::office_state::{BridgeEvent, DeskStatus, OfficeState, PersonTab};
+use botbullpen_desktop::office_state::{BridgeEvent, DeskStatus, OfficeState};
 use botbullpen_desktop::screen::{Office, UserAction};
 
 pub const REQUEST: &str = "Crie uma página de contato com nome, e-mail e mensagem.\nUse o mesmo visual das outras \
@@ -77,63 +77,6 @@ pub fn play_panels(app: &mut App, folder: PathBuf) {
 pub fn play_results(app: &mut App, folder: PathBuf) {
     play_steps(app, folder, results::steps());
     app.add_systems(Update, results::deny_every_request);
-}
-
-/// One picture of each part of the window, for the study of the fonts.
-pub fn play_study(app: &mut App, folder: PathBuf) {
-    play_steps(app, folder, study_steps());
-}
-
-fn study_steps() -> Vec<Step> {
-    vec![
-        Step {
-            name: "1-configuracoes",
-            begin: |world| act(world, UserAction::OpenSettings),
-            is_ready: |_| true,
-        },
-        Step {
-            name: "2-permissao",
-            begin: |world| {
-                if let Some(request) = world.resource_mut::<Office>().0.request_mut() {
-                    request.push_str(REQUEST);
-                }
-                act(world, UserAction::Start);
-                act(world, UserAction::AcceptNotice);
-            },
-            is_ready: |office| office.waiting_requests() > 0,
-        },
-        Step {
-            name: "3-mensagens",
-            begin: |world| {
-                let tab = UserAction::OpenTab(Role::Orchestrator, PersonTab::Messages);
-                act(world, tab);
-            },
-            is_ready: |_| true,
-        },
-        Step {
-            name: "4-escritorio",
-            begin: |world| {
-                show_every_status(world);
-                act(world, UserAction::ClosePanel);
-            },
-            is_ready: |_| true,
-        },
-        Step {
-            name: "5-aviso",
-            begin: |world| {
-                let mut windows = world.query_filtered::<Entity, With<PrimaryWindow>>();
-                if let Ok(window) = windows.single(world) {
-                    world.write_message(WindowCloseRequested { window });
-                }
-            },
-            is_ready: |_| true,
-        },
-    ]
-}
-
-/// The panel of a result with a short diff.
-pub fn play_diff(app: &mut App, folder: PathBuf) {
-    play_steps(app, folder, results::steps_of_the_study());
 }
 
 /// The project, the check of the programs and the settings.
