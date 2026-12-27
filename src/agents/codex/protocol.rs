@@ -68,6 +68,10 @@ pub(super) const MESSAGE_STARTS: &[&str] = &[r#"{"id""#, r#"{"method""#];
 
 /// Subagents are off because nobody follows their conversations here, and the rest because it asks for more than a
 /// command, or works outside of the sandbox.
+///
+/// In 0.180.0, `computer_use` and `browser_use` turn nothing off: Codex only lists them. The use of the computer and of
+/// the browser comes from plugins, so what stops it is `features.plugins=false`, in [`OFF_WITHOUT_CONNECTORS`]. With the
+/// connectors on, both may exist. The two lines stay in case another version obeys them.
 const ALWAYS_OFF: [&str; 8] = [
     "features.multi_agent=false",
     "features.multi_agent_v2=false",
