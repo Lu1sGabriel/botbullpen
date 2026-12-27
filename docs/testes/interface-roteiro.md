@@ -69,6 +69,12 @@ cargo run --release -p botbullpen-desktop --example demo
 - [ ] **3.13** Abra as configurações e clique no céu. Depois aperte Esc. → O clique não fecha. Esc fecha.
 - [ ] **3.14** Em "Escritório", escolha cada um dos três. → O escritório muda na hora, sem ninguém sair do lugar, e a
   miniatura parece com ele. Feche e abra o programa: o escolhido continua. Repita durante uma execução.
+- [ ] **3.15** Durante uma execução, deixe a janela em um monitor e trabalhe em outro programa, no outro monitor. → As pessoas
+  continuam se mexendo.
+- [ ] **3.16** Abra um jogo, um filme ou o navegador em tela cheia (F11) **no outro** monitor. → O escritório continua se mexendo.
+  Agora abra em tela cheia **no mesmo** monitor da janela e feche. → Em até 2 segundos o escritório está se mexendo de novo.
+- [ ] **3.17** Na engrenagem, em "Quando você estiver em outro programa", clique em "Parar as animações", e depois clique em outro
+  programa. → As pessoas e as nuvens param. Clique na janela: voltam a se mexer. Deixe em "Continuar as animações".
 
 ### 4. Execução
 

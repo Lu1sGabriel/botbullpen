@@ -26,6 +26,10 @@ const THEMES: [(ThemeChoice, &str); 3] = [
     (ThemeChoice::Dark, texts::DARK_THEME),
 ];
 const MOVEMENTS: [(bool, &str); 2] = [(false, texts::WHOLE_MOVEMENT), (true, texts::LESS_MOVEMENT)];
+const IN_ANOTHER_PROGRAM: [(bool, &str); 2] = [
+    (false, texts::ANIMATIONS_GO_ON),
+    (true, texts::ANIMATIONS_STOP),
+];
 const FULL_SCREEN: [(bool, &str); 2] = [
     (false, texts::FULL_SCREEN_IS_OFF),
     (true, texts::FULL_SCREEN_IS_ON),
@@ -100,6 +104,12 @@ fn appearance(ui: &mut Ui, office: &OfficeState, tokens: &Tokens, actions: &mut 
     if let Some(is_reduced) = one_of(ui, &MOVEMENTS, settings.reduce_motion, tokens) {
         actions.push(UserAction::ReduceMotion(is_reduced));
     }
+    title(ui, texts::IN_ANOTHER_PROGRAM);
+    let do_stop = settings.stop_animations_in_another_program;
+    if let Some(do_stop) = one_of(ui, &IN_ANOTHER_PROGRAM, do_stop, tokens) {
+        actions.push(UserAction::StopAnimationsInAnotherProgram(do_stop));
+    }
+    explanation(ui, texts::IN_ANOTHER_PROGRAM_EXPLAINED, tokens);
     title(ui, texts::FULL_SCREEN);
     if let Some(is_full) = one_of(ui, &FULL_SCREEN, settings.full_screen, tokens) {
         actions.push(UserAction::FullScreen(is_full));

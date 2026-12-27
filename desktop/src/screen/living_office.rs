@@ -3,7 +3,7 @@
 //! What happens in the scene is decided in [`office_life`](crate::office_life), without a window. Here it gets the
 //! facts, the hour and whether somebody can see it.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use bevy::ecs::system::NonSendMarker;
 use bevy::prelude::*;
@@ -11,17 +11,24 @@ use bevy::window::PrimaryWindow;
 use bevy::winit::WINIT_WINDOWS;
 use jiff::civil::Time;
 use jiff::{Timestamp, ZonedDateTime};
+use winit::monitor::MonitorHandle;
 
 use super::Office;
 use super::frame_alarm::FrameAlarm;
 use super::program_checks::ProgramChecks;
 use super::settings_saving::keep_the_settings;
 use super::toasts::Toasts;
-use super::window_rules::{Wake, follow_visibility};
+use super::when_to_animate::{Animation, WindowFacts, animation, is_covered_by};
+use super::window_in_front::window_in_front;
+use super::window_rules::{Wake, follow_visibility, has_focus};
 use crate::office_life::{Moment, OfficeFacts, OfficeLife, Scene};
+use crate::office_state::{OfficeState, ProjectChoice};
 use crate::office_style::OfficeStyle;
 use crate::permission_queue::WhenToAllow;
 use crate::settings_keeper::SettingsKeeper;
+
+/// How long a full screen that began or ended can stay unnoticed: nothing tells the window, so it has to look.
+const BETWEEN_LOOKS: Duration = Duration::from_secs(1);
 
 /// What the sky follows. The demonstration puts its own one, to show any hour in a minute.
 #[derive(Resource)]
@@ -52,15 +59,30 @@ pub(super) struct LivingOffice {
 #[derive(Resource, Default)]
 pub(super) struct IsMinimized(pub(super) bool);
 
+/// Whether a full screen of another program is over the window, as the last look at the system found.
+#[derive(Resource, Default)]
+pub(super) struct FullScreenOverTheWindow {
+    pub(super) is_there: bool,
+    looked_at: Option<Instant>,
+}
+
+impl FullScreenOverTheWindow {
+    fn next_look(&self, now: Instant) -> Instant {
+        self.looked_at
+            .map_or(now, |looked_at| looked_at + BETWEEN_LOOKS)
+    }
+}
+
 pub(super) fn add_living_office(app: &mut App, wake: Wake) {
     app.insert_resource(TimeOfDay::of_the_computer())
         .init_resource::<LivingOffice>()
         .init_resource::<IsMinimized>()
+        .init_resource::<FullScreenOverTheWindow>()
         .add_systems(
             Update,
             // The scene is the one of what this frame already received.
             (
-                follow_minimized.before(follow_visibility),
+                (follow_minimized, look_for_a_full_screen).before(follow_visibility),
                 live.after(follow_visibility),
             ),
         )
@@ -83,16 +105,68 @@ fn follow_minimized(
     }
 }
 
+/// In the frames that are drawn anyway, and at most once in each [`BETWEEN_LOOKS`]. While it is covered, [`live`] asks for a
+/// frame at the time of the next look.
+fn look_for_a_full_screen(
+    window: Single<Entity, With<PrimaryWindow>>,
+    mut full_screen: ResMut<FullScreenOverTheWindow>,
+    _main_thread: NonSendMarker,
+) {
+    let now = Instant::now();
+    if now < full_screen.next_look(now) {
+        return;
+    }
+    full_screen.looked_at = Some(now);
+    let monitor = WINIT_WINDOWS.with_borrow(|windows| {
+        let window = windows.get_window(*window)?;
+        window.current_monitor()
+    });
+    if let Some(monitor) = monitor {
+        full_screen.is_there =
+            window_in_front().is_some_and(|front| is_covered_by(front, place_of(&monitor)));
+    }
+}
+
+fn place_of(monitor: &MonitorHandle) -> IRect {
+    let corner = monitor.position();
+    let size = monitor.size();
+    let min = IVec2::new(corner.x, corner.y);
+    IRect {
+        min,
+        max: min + UVec2::new(size.width, size.height).as_ivec2(),
+    }
+}
+
+/// The dialog where a folder is picked takes the focus too, and it is of this program.
+fn is_in_another_program(entity: Entity, window: &Window, office: &OfficeState) -> bool {
+    !(window.focused && has_focus(entity)) && *office.project_choice() != ProjectChoice::InTheDialog
+}
+
 /// Also while it is minimized: when the window comes back, everybody is already where they belong.
 fn live(
     office: Res<Office>,
-    is_minimized: Res<IsMinimized>,
+    window: Single<(Entity, &Window), With<PrimaryWindow>>,
+    (is_minimized, full_screen): (Res<IsMinimized>, Res<FullScreenOverTheWindow>),
     time_of_day: Res<TimeOfDay>,
     mut living: ResMut<LivingOffice>,
+    _main_thread: NonSendMarker,
 ) {
     let now = Instant::now();
+    let (entity, window) = *window;
+    let settings = office.0.settings();
+    let animation = animation(WindowFacts {
+        is_minimized: is_minimized.0,
+        is_in_another_program: is_in_another_program(entity, window, &office.0),
+        is_covered: full_screen.is_there,
+        stops_in_another_program: settings.stop_animations_in_another_program,
+        has_less_movement: settings.reduce_motion,
+    });
+    let mut facts = OfficeFacts::of(&office.0, Timestamp::now());
+    // As with less movement, everybody stays at the own desk: a run that goes on draws frames too, and somebody who
+    // stopped in the middle of a walk would jump at each one.
+    facts.has_less_movement |= animation == Animation::StandsStill;
     let scene = living.life.update(
-        OfficeFacts::of(&office.0, Timestamp::now()),
+        facts,
         &Moment {
             now,
             time_of_day: (time_of_day.0)(),
@@ -100,9 +174,14 @@ fn live(
         },
     );
     living.next_frame = scene.next_frame.map(|wait| now + wait);
+    if animation == Animation::WaitsForTheFullScreen {
+        // Never sooner than the scene asks: at rest it changes only once in some seconds.
+        let next_look = full_screen.next_look(now);
+        living.next_frame = living.next_frame.map(|moment| moment.max(next_look));
+    }
     living.updated_at = Some(now);
     living.scene = Some(scene);
-    living.style = office.0.settings().office_style;
+    living.style = settings.office_style;
 }
 
 /// The first of the things that change only because of the time: the scene, a permission request that was on the screen

@@ -84,6 +84,24 @@ fn the_appearance_changes_with_one_click() {
     assert!(!settings.full_screen);
 }
 
+#[test]
+fn the_animations_in_another_program_change_with_one_click() {
+    let mut window = panel();
+    let do_stop = |window: &mut DrawnWindow| {
+        window
+            .window
+            .office()
+            .settings()
+            .stop_animations_in_another_program
+    };
+    assert!(!do_stop(&mut window), "off until the user asks for it");
+    click_button(&mut window, texts::ANIMATIONS_STOP);
+    assert!(do_stop(&mut window));
+    assert!(!window.window.office().settings().reduce_motion);
+    click_button(&mut window, texts::ANIMATIONS_GO_ON);
+    assert!(!do_stop(&mut window));
+}
+
 /// Also during a run: it changes only the drawing.
 #[test]
 fn the_style_of_the_office_changes_with_one_click() {

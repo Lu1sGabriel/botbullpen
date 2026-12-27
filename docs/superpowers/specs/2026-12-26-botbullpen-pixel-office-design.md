@@ -109,6 +109,8 @@ Um programa aberto o dia todo não pode gastar à toa:
 - Durante uma execução, um andar ou uma montagem: até 12 quadros por segundo, o ritmo próprio de pixel art.
 - Parado: um quadro a cada poucos segundos, para piscar, respirar e mover o céu.
 - Minimizado: nenhuma animação.
+- Sem o foco: igual, porque o escritório pode estar no segundo monitor. O usuário pode escolher parar (27/12/2026).
+- Coberto por um jogo ou filme em tela cheia no mesmo monitor: no máximo um quadro por segundo (27/12/2026).
 - "Menos movimento": poses paradas, sem andar nem piscar. O céu muda uma vez por minuto.
 
 ## O que não muda

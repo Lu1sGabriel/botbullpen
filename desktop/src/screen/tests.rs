@@ -12,6 +12,7 @@ mod result_panel;
 mod settings_panel;
 mod settings_saving;
 mod toasts;
+mod when_nobody_looks;
 mod window_size;
 mod zoom;
 
@@ -35,7 +36,7 @@ use jiff::civil::time;
 
 use super::drawn_screen::{Drawn, DrawnScreen};
 use super::frame_alarm::FrameAlarm;
-use super::living_office::{IsMinimized, LivingOffice};
+use super::living_office::{FullScreenOverTheWindow, IsMinimized, LivingOffice};
 use super::program_checks::ProgramChecks;
 use super::toasts::Toasts;
 use super::window_rules::{
@@ -296,6 +297,20 @@ impl TestWindow {
 
     fn minimize(&mut self, is_minimized: bool) {
         self.app.world_mut().resource_mut::<IsMinimized>().0 = is_minimized;
+    }
+
+    /// Only the sky moves, once in a minute, and the hour of the test is the first second of one.
+    fn stands_still(&self) -> bool {
+        self.next_frame() == Some(Duration::from_secs(60))
+    }
+
+    /// As the last look at the system would tell.
+    fn cover_with_a_full_screen(&mut self, is_there: bool) {
+        let mut cover = self
+            .app
+            .world_mut()
+            .resource_mut::<FullScreenOverTheWindow>();
+        cover.is_there = is_there;
     }
 
     fn next_frame(&self) -> Option<Duration> {

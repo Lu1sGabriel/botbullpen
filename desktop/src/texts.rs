@@ -51,6 +51,11 @@ pub const DARK_THEME: &str = "Escuro";
 pub const MOVEMENT: &str = "Movimento";
 pub const WHOLE_MOVEMENT: &str = "Normal";
 pub const LESS_MOVEMENT: &str = "Menos movimento";
+pub const IN_ANOTHER_PROGRAM: &str = "Quando você estiver em outro programa";
+pub const ANIMATIONS_GO_ON: &str = "Continuar as animações";
+pub const ANIMATIONS_STOP: &str = "Parar as animações";
+pub const IN_ANOTHER_PROGRAM_EXPLAINED: &str = "Os agentes trabalham do mesmo jeito, e os pedidos deles continuam aparecendo. Se um jogo ou um filme em tela cheia \
+cobrir esta janela, ou se você minimizá-la, as animações já param sozinhas.";
 pub const FULL_SCREEN: &str = "Tela cheia";
 pub const FULL_SCREEN_IS_OFF: &str = "Desligada";
 pub const FULL_SCREEN_IS_ON: &str = "Ligada";

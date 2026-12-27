@@ -58,7 +58,10 @@ Separado do núcleo para os testes dele não compilarem o Bevy (ADR 0003).
 - O núcleo nunca depende deste pacote, nem do Bevy, egui, `rfd` ou `jiff`.
 - `cargo test`, `cargo clippy` e `cargo deny check` na raiz deixam este pacote de fora, sem avisar. Para
   incluí-lo: `cargo test --workspace`, `cargo clippy --workspace` e `cargo deny --workspace check`.
-- As cinco bibliotecas e as features são as do ADR 0003. O `winit` tem sempre a versão que o Bevy usa. Outra, só com aprovação do usuário.
+- As cinco bibliotecas e as features são as do ADR 0003, mais o `windows` do ADR 0005. O `winit` tem sempre a versão que o Bevy
+  usa, e o `windows`, a do `wgpu`. Outra, só com aprovação do usuário.
+- `unsafe` só em `screen/window_in_front.rs`, e só para ler (ADR 0005). Por isso os lints deste pacote são uma cópia dos da raiz, com
+  `deny` no lugar de `forbid`: mudou um lá, mude aqui.
 
 ### Configurações
 - O arquivo é entrada de fora. O que não serve nunca dá a um agente mais do que o modo padrão, com os conectores
@@ -78,7 +81,8 @@ Separado do núcleo para os testes dele não compilarem o Bevy (ADR 0003).
   Unicode: ele impediria toda gravação. Quem pergunta pelo aviso guarda a resposta também em memória, ou esse
   projeto perguntaria sem parar.
 - Ao mudar o formato de um jeito que a versão anterior perderia dados, aumente `CURRENT_VERSION`. Um campo novo já
-  é um desses casos: a versão anterior o ignora ao ler e o apaga ao gravar. A versão 2 tem `full_screen`. Um programa da
+  é um desses casos: a versão anterior o ignora ao ler e o apaga ao gravar. A versão 2 tem `full_screen`, e a 4,
+  `stop_animations_in_another_program`. Um programa da
   versão 1 trata um arquivo da 2 como de versão mais nova: abre com o padrão e não grava nada.
 - Em toda versão futura, `version` continua um número inteiro no primeiro nível, e o arquivo continua com até
   1 MiB. Sem isso, uma versão antiga trata um arquivo bom como estragado.
