@@ -462,6 +462,28 @@ fn who_goes_away_gets_lost_in_the_mist() {
     }
 }
 
+/// Each light and each opacity is a material of the graphics card.
+#[test]
+fn who_moves_changes_the_light_only_a_few_times() {
+    const MOST: usize = 18;
+    let building = buildings().next().unwrap();
+    let plan = StreetPlan::around(building);
+    for kind in PASSERS_BY_SIZE {
+        for way in ways_of(kind, &plan) {
+            let mut looks: HashMap<Picture, HashSet<[u32; 4]>> = HashMap::new();
+            for steps in -900..900 {
+                for placed in all(pictures_at_night(&with(building, kind, &way, steps))) {
+                    let [red, green, blue] = placed.light;
+                    let look = [red, green, blue, placed.opacity].map(f32::to_bits);
+                    looks.entry(placed.picture).or_default().insert(look);
+                }
+            }
+            let most = looks.values().map(HashSet::len).max().unwrap();
+            assert!(most <= MOST, "{kind:?} on {way:?}: {most}");
+        }
+    }
+}
+
 #[test]
 fn the_office_is_between_what_is_behind_it_and_what_is_before_it() {
     for building in buildings() {
