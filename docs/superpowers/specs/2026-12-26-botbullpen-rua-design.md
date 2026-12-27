@@ -1,6 +1,6 @@
 # BotBullpen: desenho da rua em volta do escritório
 
-Data: 26/12/2026. Situação: **composição 1 (horizonte) aprovada pelo usuário no estudo**. O que está marcado com
+Data: 26/12/2026. Situação: **composição 1 (horizonte) aprovada depois do estudo**. O que está marcado com
 **(proposta)** foi definido aqui e pode ser trocado.
 
 Muda o [desenho do escritório em pixel art](2026-12-26-botbullpen-pixel-office-design.md): o escritório deixa de flutuar
@@ -26,14 +26,17 @@ no céu e passa a ficar em uma esquina. O resto daquele desenho continua valendo
 
 ## Quem passa
 
-Uma passagem por vez: carro, táxi, van, ônibus, bicicleta, pedestre ou alguém com o cachorro. Um gato fica sentado.
+Dois ritmos que se alternam: um veículo (carro, táxi, van, ônibus ou bicicleta) a cada 40 segundos, e alguém a pé, às vezes
+com o cachorro, a cada 80. Um gato fica sentado.
 
 - Mão direita, como no Brasil. Cada faixa tem um sentido só, e o veículo cabe nela com folga dos dois lados.
-- O pedestre anda na calçada e atravessa na faixa. Nenhum caminho passa por sebe, árvore, poste ou carro.
+- O pedestre anda na calçada e atravessa na faixa, sempre longe da hora de um veículo. Nenhum caminho passa por sebe, árvore, poste ou carro.
 - Uma passagem depende só da hora e da planta da rua: a mesma hora dá a mesma imagem.
 - Só pede quadros enquanto aparece na janela. Antes disso o programa dorme até a hora em que ela entra.
 - "Menos movimento", janela minimizada ou escondida: ninguém passa. O que é parado continua lá.
-- Parado, o programa gasta no máximo 1% de um núcleo. Se não couber, as passagens ficam mais raras.
+- **Processador:** até 5% de um núcleo parado e 15% em uma execução, medidos em ciclos.
+- **Memória:** até 11 MB privados a mais que sem a rua, em 1920x1080. Nenhuma imagem fica guardada duas vezes, e o que sai da
+  janela é solto e pintado de novo quando volta.
 
 ## O escritório que cresce
 
@@ -59,7 +62,7 @@ desktop/src/
     people/          mais as pessoas de fora, com o mesmo desenho dos agentes e cores mais suaves
 ```
 
-- O chão é uma função do lugar. É pintado em pedaços de 256 px, só os que aparecem, e guardado.
+- O chão é uma função do lugar. É pintado em pedaços de 256 px, só os que aparecem.
 - A ordem do que está em pé sai da área que cada coisa ocupa no chão.
 - `OfficeView` diz que parte da rua se vê. `living_office` junta o próximo quadro da rua ao da cena.
 

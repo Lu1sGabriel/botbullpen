@@ -49,6 +49,7 @@ O que ela mostra e faz:
   "Começar" não funciona e a tela diz o que fazer. O que não deu para conferir é só um aviso.
 - **Equipe:** o orquestrador, os implementadores e os revisores. Clique em uma pessoa para ver as mensagens dela e mudar
   o agente, o modelo e as instruções. "+ Mais um" acrescenta alguém.
+- **Rua:** é só cenário. Quem passa nela não é um agente. Com "menos movimento", ninguém passa.
 - **Pedido:** escreva embaixo e clique em "Começar". No primeiro uso de cada projeto, a janela pergunta antes de enviar.
 - **Pedido de permissão:** a pessoa levanta a mão. Leia o texto até o fim: só então "Permitir" funciona, e só com o mouse.
   "Negar" funciona sempre, também com o teclado.
