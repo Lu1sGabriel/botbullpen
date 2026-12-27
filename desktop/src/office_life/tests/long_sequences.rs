@@ -125,6 +125,7 @@ fn no_sequence_loses_doubles_or_traps_anybody() {
         let mut office = TestOffice::new(waiting_team(2, 2));
         let mut before = office.draw();
         for _ in 0..80 {
+            let rooms = office.facts.rooms();
             let changes = dice.one_of(&[0, 0, 1, 1, 1, 2, 5]);
             for _ in 0..changes {
                 change_something(&mut office.facts, &mut dice);
@@ -139,7 +140,7 @@ fn no_sequence_loses_doubles_or_traps_anybody() {
             assert_true_scene(&scene, &office.facts);
             assert_eq!(scene.next_frame.is_none(), office.is_minimized);
             let is_the_next_one = wait <= 84 && !office.facts.has_less_movement;
-            if is_the_next_one && before.stations.len() == scene.stations.len() {
+            if is_the_next_one && rooms == office.facts.rooms() {
                 assert_nobody_jumps(&before, &scene, &office.facts);
             }
             before = scene;

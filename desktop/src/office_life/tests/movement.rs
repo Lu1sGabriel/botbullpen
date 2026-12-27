@@ -35,6 +35,8 @@ fn each_one_who_finishes_takes_the_work_to_the_next() {
     ] {
         let mut office = TestOffice::running(2, 2);
         office.set(from, Situation::Working);
+        // Until they are at the desk.
+        office.after(20_000);
         let scene = office.set(from, Situation::Finished);
         assert_eq!(character(&scene, from).pose, Pose::WalkingWithSheet);
         assert_eq!(character(&scene, from).at, place_of(from).chair.into());
@@ -49,6 +51,7 @@ fn each_one_who_finishes_takes_the_work_to_the_next() {
 fn a_reviewer_who_finishes_stays() {
     let mut office = TestOffice::running(1, 2);
     office.set(Role::Reviewer(1), Situation::Working);
+    office.after(20_000);
 
     let scene = office.set(Role::Reviewer(1), Situation::Finished);
 
