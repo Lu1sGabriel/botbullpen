@@ -12,17 +12,17 @@ use bevy::window::RequestRedraw;
 use botbullpen::agent_installation::{
     InstallFailure, InstallationEnd, OfficialAddress, ProgramPlaces, SetupCheck, SetupPlaces,
     SetupProgram, SignInFailure, check_setup, install_program, open_official_page,
-    wait_for_the_sign_in,
+    replace_what_was_left, update_claude, wait_for_the_sign_in,
 };
 use botbullpen::agents::CancelToken;
 
 use super::Office;
 use super::window_rules::Wake;
-use crate::office_state::{Introduction, OfficeState, SetupOrder};
+use crate::office_state::{InstallOrder, InstallTask, Introduction, OfficeState, SetupOrder};
 use crate::run_bridge::Background;
 
 type Check = dyn Fn(&SetupOrder, &CancelToken) -> SetupCheck + Send + Sync;
-type Install = dyn Fn(&SetupOrder, &CancelToken) -> InstallationEnd + Send + Sync;
+type Install = dyn Fn(&InstallOrder, &CancelToken) -> InstallationEnd + Send + Sync;
 type SignIn = dyn Fn(&SetupOrder, &CancelToken) -> Result<(), SignInFailure> + Send + Sync;
 type OpenPage = dyn Fn(OfficialAddress) -> io::Result<()> + Send + Sync;
 
@@ -50,7 +50,14 @@ impl SetupSource {
                 check_setup(order.program, &places_of(order), cancel)
             }),
             install: Arc::new(move |order, cancel| {
-                install_program(order.program, &places_of(order), cancel)
+                let (program, places) = (order.setup.program, places_of(&order.setup));
+                match &order.task {
+                    InstallTask::Install => install_program(program, &places, cancel),
+                    InstallTask::Update => update_claude(&places, cancel),
+                    InstallTask::Replace(left) => {
+                        replace_what_was_left(program, left, &places, cancel)
+                    }
+                }
             }),
             sign_in: Arc::new(move |order, cancel| {
                 wait_for_the_sign_in(order.program, &places_of(order), cancel)
@@ -70,14 +77,13 @@ struct Job<T> {
 
 impl<T: Send + 'static> Job<T> {
     fn start(
-        order: SetupOrder,
+        program: SetupProgram,
         wake: &Wake,
-        work: impl FnOnce(&SetupOrder, &CancelToken) -> T + Send + 'static,
+        work: impl FnOnce(&CancelToken) -> T + Send + 'static,
     ) -> Self {
-        let program = order.program;
         Self {
             program,
-            result: background(wake, move |cancel| work(&order, cancel)),
+            result: background(wake, work),
         }
     }
 }
@@ -131,11 +137,9 @@ impl IntroductionJobs {
 
     /// The user clicked on "Entrar" of this program.
     pub(super) fn sign_in(&mut self, program: SetupProgram, office: &mut OfficeState) {
-        if let Some(order) = office.begin_sign_in(program) {
+        if let Some(order) = office.begin_sign_in(program, Instant::now()) {
             let sign_in = Arc::clone(&self.source.sign_in);
-            let job = Job::start(order, &self.wake, move |order, cancel| {
-                sign_in(order, cancel)
-            });
+            let job = Job::start(program, &self.wake, move |cancel| sign_in(&order, cancel));
             self.sign_in = Some(job);
         }
     }
@@ -155,6 +159,7 @@ impl IntroductionJobs {
             let end = end.unwrap_or_else(|| InstallationEnd {
                 result: Err(InstallFailure::CouldNotStart(io::ErrorKind::Other)),
                 details: String::new(),
+                left: None,
             });
             office.installation_ended(program, &end);
         }
@@ -195,21 +200,19 @@ impl IntroductionJobs {
         }
         let mut has_begun = false;
         if self.installation.is_none()
-            && let Some(order) = office.next_installation()
+            && let Some(order) = office.next_installation(Instant::now())
         {
             let install = Arc::clone(&self.source.install);
-            let job = Job::start(order, &self.wake, move |order, cancel| {
-                install(order, cancel)
-            });
+            let program = order.setup.program;
+            let job = Job::start(program, &self.wake, move |cancel| install(&order, cancel));
             self.installation = Some(job);
             has_begun = true;
         }
         while let Some(order) = office.next_setup_check() {
             let check = Arc::clone(&self.source.check);
-            let place = SetupProgram::ALL
-                .iter()
-                .position(|one| *one == order.program);
-            let job = Job::start(order, &self.wake, move |order, cancel| check(order, cancel));
+            let program = order.program;
+            let place = SetupProgram::ALL.iter().position(|one| *one == program);
+            let job = Job::start(program, &self.wake, move |cancel| check(&order, cancel));
             if let Some(place) = place.and_then(|place| self.checks.get_mut(place)) {
                 // The one of before, if there is one, is cancelled.
                 *place = Some(job);

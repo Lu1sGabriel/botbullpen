@@ -3,7 +3,7 @@
 //!
 //! Nothing is installed before the user asks for it in this same screen, and never two things at once.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use botbullpen::agent_installation::{
@@ -15,8 +15,11 @@ use botbullpen::agents::AgentKind;
 use super::{OfficeState, Panel};
 use crate::clean_text::CleanText;
 
-/// A click this soon after the step changed was for the step before, as the second one of a double click.
-const TIME_TO_SEE_A_STEP: Duration = Duration::from_millis(500);
+/// A click this soon after the buttons changed was for what was there before, as the second one of a double click.
+const TIME_TO_SEE_THE_BUTTONS: Duration = Duration::from_millis(500);
+
+/// After this, the screen tells that a slow installation is still going on. Nothing stops it but the user.
+const LONG_INSTALLATION: Duration = Duration::from_mins(5);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum IntroductionStep {
@@ -38,10 +41,28 @@ pub enum SetupState {
     WrongPath,
     CouldNotLook,
     TooOld(CleanText),
+    /// There is a file, and it does not work.
+    DoesNotAnswer {
+        path: PathBuf,
+        /// Without this file, it can be installed again.
+        is_of_its_script: bool,
+    },
+    /// It is there, and took too long to answer.
+    NoAnswerYet,
     Installed {
-        version: Option<CleanText>,
+        version: CleanText,
         account: Account,
     },
+}
+
+/// What the user asked for, about one program.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InstallTask {
+    Install,
+    /// Only Claude has one, because only it can be too old.
+    Update,
+    /// Removes this file, which an installation of before left, and installs again.
+    Replace(PathBuf),
 }
 
 /// How far the installation of one program is.
@@ -61,6 +82,12 @@ pub enum WhyNotInstalled {
     Installer(InstallFailure),
     /// The installer said that it worked, and the program is not in any known place.
     NotFound,
+    /// The same, and the program does not start.
+    DoesNotAnswer,
+    /// The same, and nobody could tell whether the program works.
+    NotSure,
+    /// The same, and the version is still too old.
+    StillOld,
 }
 
 /// How far the login of one program is.
@@ -74,6 +101,8 @@ pub enum SignInProgress {
     /// It closed, and there is still no session.
     ClosedWithoutSession,
     DidNotOpen,
+    /// More than once, so trying again may not be enough.
+    DidNotOpenAgain,
     /// The user wants to do it later.
     Skipped,
 }
@@ -85,7 +114,12 @@ pub struct SetupRow {
     /// To be installed, if it is missing.
     pub is_marked: bool,
     pub install: InstallProgress,
+    /// What `install` is about.
+    pub task: InstallTask,
+    /// The file that an installation of this same window put there.
+    left: Option<PathBuf>,
     pub sign_in: SignInProgress,
+    has_login_failed: bool,
     /// The end of what the installer wrote: words from outside.
     pub details: Option<CleanText>,
 }
@@ -97,7 +131,10 @@ impl SetupRow {
             state: SetupState::NotChecked,
             is_marked: true,
             install: InstallProgress::NotAsked,
+            task: InstallTask::Install,
+            left: None,
             sign_in: SignInProgress::NotAsked,
+            has_login_failed: false,
             details: None,
         }
     }
@@ -149,6 +186,17 @@ impl SetupRow {
         )
     }
 
+    /// The file that an installation of this same window left and that does not work: the only one that a button removes.
+    #[must_use]
+    pub fn file_to_replace(&self) -> Option<&Path> {
+        match &self.state {
+            SetupState::DoesNotAnswer { path, .. } => {
+                self.left.as_deref().filter(|left| *left == path)
+            }
+            _ => None,
+        }
+    }
+
     fn is_in_the_queue(&self) -> bool {
         matches!(
             self.install,
@@ -157,14 +205,50 @@ impl SetupRow {
     }
 
     fn waits_for_the_sign_in(&self) -> bool {
-        self.needs_sign_in() && self.sign_in != SignInProgress::Skipped
+        let may_need_it = self.needs_sign_in()
+            || (self.state == SetupState::NoAnswerYet && self.program != SetupProgram::Git);
+        may_need_it && self.sign_in != SignInProgress::Skipped
+    }
+
+    /// It would be installed, and nobody asked for it yet.
+    fn was_forgotten(&self) -> bool {
+        self.will_be_installed() && self.install == InstallProgress::NotAsked
+    }
+
+    fn ask_for(&mut self, task: InstallTask) {
+        self.install = InstallProgress::Waiting;
+        self.task = task;
+        self.details = None;
+    }
+
+    /// How an installation that ended without an error really was, when it is known what is there now.
+    fn result_of_the_installation(&self) -> InstallProgress {
+        let why = match (self.install, &self.state) {
+            (
+                InstallProgress::Checking | InstallProgress::Failed(_),
+                SetupState::Installed { .. },
+            ) => return InstallProgress::Installed,
+            (InstallProgress::Checking, SetupState::TooOld(_)) => WhyNotInstalled::StillOld,
+            (InstallProgress::Checking, SetupState::DoesNotAnswer { .. }) => {
+                WhyNotInstalled::DoesNotAnswer
+            }
+            (InstallProgress::Checking, SetupState::NoAnswerYet | SetupState::CouldNotLook) => {
+                WhyNotInstalled::NotSure
+            }
+            (InstallProgress::Checking, _) => WhyNotInstalled::NotFound,
+            (as_it_is, _) => return as_it_is,
+        };
+        InstallProgress::Failed(why)
     }
 }
 
 /// Everything about the introduction. It stays while something is being installed, also when its panel is closed.
 pub struct Introduction {
     step: IntroductionStep,
-    step_since: Instant,
+    /// When what the buttons do last changed: another step, or the end of the checks.
+    buttons_since: Instant,
+    /// The one that runs now.
+    installing_since: Option<Instant>,
     rows: [SetupRow; 4],
     is_cancelling: bool,
     /// Something was installed, or has a session now, and the checks of the rest of the window are old.
@@ -177,7 +261,8 @@ impl Introduction {
     fn new(step: IntroductionStep, now: Instant) -> Self {
         Self {
             step,
-            step_since: now,
+            buttons_since: now,
+            installing_since: None,
             rows: SetupProgram::ALL.map(SetupRow::new),
             is_cancelling: false,
             has_news: false,
@@ -225,9 +310,17 @@ impl Introduction {
         Some(row.program)
     }
 
-    /// Whether a click may be for this step.
-    fn was_seen(&self, now: Instant) -> bool {
-        now.saturating_duration_since(self.step_since) >= TIME_TO_SEE_A_STEP
+    /// Whether a click may be for the buttons that are there now.
+    #[must_use]
+    pub fn was_seen(&self, now: Instant) -> bool {
+        now.saturating_duration_since(self.buttons_since) >= TIME_TO_SEE_THE_BUTTONS
+    }
+
+    /// What is being installed needs more time than usual. It goes on.
+    #[must_use]
+    pub fn is_taking_long(&self, now: Instant) -> bool {
+        self.installing_since
+            .is_some_and(|since| now.saturating_duration_since(since) >= LONG_INSTALLATION)
     }
 
     fn row_mut(&mut self, program: SetupProgram) -> &mut SetupRow {
@@ -242,7 +335,7 @@ impl Introduction {
 
     fn go_to(&mut self, step: IntroductionStep, now: Instant) {
         self.step = step;
-        self.step_since = now;
+        self.buttons_since = now;
         self.page_not_opened = None;
     }
 
@@ -254,6 +347,12 @@ impl Introduction {
             IntroductionStep::End
         }
     }
+}
+
+/// An installation that has to begin now.
+pub struct InstallOrder {
+    pub setup: SetupOrder,
+    pub task: InstallTask,
 }
 
 /// What an installation, a login or a check has to look at.
@@ -291,7 +390,13 @@ impl OfficeState {
     /// From the settings. What is going on is shown as it is, and otherwise everything is looked at again.
     pub fn prepare_programs(&mut self, now: Instant) {
         if !self.is_installing() && !self.is_waiting_for_a_sign_in() {
-            self.introduction = Some(Introduction::new(IntroductionStep::Programs, now));
+            let mut introduction = Introduction::new(IntroductionStep::Programs, now);
+            if let Some(before) = self.introduction.take() {
+                for (row, before) in introduction.rows.iter_mut().zip(before.rows) {
+                    row.left = before.left;
+                }
+            }
+            self.introduction = Some(introduction);
         }
         self.show_panel(Panel::Introduction);
     }
@@ -321,10 +426,18 @@ impl OfficeState {
         }
         let next = match introduction.step {
             IntroductionStep::Welcome => IntroductionStep::Programs,
+            IntroductionStep::Programs | IntroductionStep::Installation
+                if introduction.is_installing() || introduction.is_checking() =>
+            {
+                return;
+            }
+            // After an update, what is missing still waits there.
+            IntroductionStep::Installation
+                if introduction.rows.iter().any(SetupRow::was_forgotten) =>
+            {
+                IntroductionStep::Programs
+            }
             IntroductionStep::Programs | IntroductionStep::Installation => {
-                if introduction.is_installing() || introduction.is_checking() {
-                    return;
-                }
                 introduction.step_after_the_programs()
             }
             IntroductionStep::SignIn | IntroductionStep::End => IntroductionStep::End,
@@ -367,7 +480,8 @@ impl OfficeState {
 
     /// The user clicked on the button that installs. Only what is missing and marked goes to the queue.
     ///
-    /// Together with [`install_again`](Self::install_again), the only way for something to be installed.
+    /// Together with [`install_again`](Self::install_again), [`update_program`](Self::update_program) and
+    /// [`replace_program`](Self::replace_program), the only way for something to be installed.
     pub fn install_marked_programs(&mut self, now: Instant) {
         if self.panel() != Panel::Introduction || self.install_refusal().is_some() {
             return;
@@ -380,26 +494,68 @@ impl OfficeState {
         }
         for row in &mut introduction.rows {
             if row.will_be_installed() {
-                row.install = InstallProgress::Waiting;
-                row.details = None;
+                row.ask_for(InstallTask::Install);
             }
         }
         introduction.go_to(IntroductionStep::Installation, now);
     }
 
-    /// "Tentar de novo", for one that failed.
-    pub fn install_again(&mut self, program: SetupProgram) {
-        let is_free = !self.is_running() && !self.is_closing() && !self.is_installing();
-        if self.panel() != Panel::Introduction || !is_free {
+    /// "Tentar de novo", for one that failed. It never removes a file.
+    pub fn install_again(&mut self, program: SetupProgram, now: Instant) {
+        self.ask_for_one(program, now, |row| {
+            let has_failed = matches!(row.install, InstallProgress::Failed(_));
+            has_failed.then_some(match row.state {
+                SetupState::TooOld(_) => InstallTask::Update,
+                _ => InstallTask::Install,
+            })
+        });
+    }
+
+    /// "Atualizar", for one that is too old.
+    pub fn update_program(&mut self, program: SetupProgram, now: Instant) {
+        self.ask_for_one(program, now, |row| {
+            matches!(row.state, SetupState::TooOld(_)).then_some(InstallTask::Update)
+        });
+    }
+
+    /// The button that names the file, for one that an installation left in the middle.
+    pub fn replace_program(&mut self, program: SetupProgram, now: Instant) {
+        self.ask_for_one(program, now, |row| {
+            let file = row.file_to_replace()?;
+            Some(InstallTask::Replace(file.to_owned()))
+        });
+    }
+
+    /// Whether the button of one program can begin something now.
+    #[must_use]
+    pub fn can_install_one(&self) -> bool {
+        !self.is_running()
+            && !self.is_closing()
+            && self.introduction.as_ref().is_some_and(|introduction| {
+                !introduction.is_installing() && !introduction.is_checking()
+            })
+    }
+
+    /// Puts one program in the queue, with the task that `task_of` gives it.
+    fn ask_for_one(
+        &mut self,
+        program: SetupProgram,
+        now: Instant,
+        task_of: impl FnOnce(&SetupRow) -> Option<InstallTask>,
+    ) {
+        if self.panel() != Panel::Introduction || !self.can_install_one() {
             return;
         }
         let Some(introduction) = &mut self.introduction else {
             return;
         };
+        if !introduction.was_seen(now) {
+            return;
+        }
         let row = introduction.row_mut(program);
-        if matches!(row.install, InstallProgress::Failed(_)) {
-            row.install = InstallProgress::Waiting;
-            row.details = None;
+        if let Some(task) = task_of(row) {
+            row.ask_for(task);
+            introduction.go_to(IntroductionStep::Installation, now);
         }
     }
 
@@ -421,7 +577,7 @@ impl OfficeState {
     }
 
     /// The next one of the queue, which is being installed from here on. `None` while another one is.
-    pub(crate) fn next_installation(&mut self) -> Option<SetupOrder> {
+    pub(crate) fn next_installation(&mut self, now: Instant) -> Option<InstallOrder> {
         let introduction = self.introduction.as_mut()?;
         let is_busy = introduction.rows.iter().any(|row| {
             matches!(
@@ -435,8 +591,12 @@ impl OfficeState {
         let mut rows = introduction.rows.iter_mut();
         let row = rows.find(|row| row.install == InstallProgress::Waiting)?;
         row.install = InstallProgress::Installing;
-        let program = row.program;
-        Some(self.setup_order(program))
+        let (program, task) = (row.program, row.task.clone());
+        introduction.installing_since = Some(now);
+        Some(InstallOrder {
+            setup: self.setup_order(program),
+            task,
+        })
     }
 
     pub(crate) fn installation_ended(&mut self, program: SetupProgram, end: &InstallationEnd) {
@@ -446,6 +606,9 @@ impl OfficeState {
         let row = introduction.row_mut(program);
         if row.install != InstallProgress::Installing {
             return;
+        }
+        if end.left.is_some() {
+            row.left.clone_from(&end.left);
         }
         row.details = (!end.details.is_empty()).then(|| {
             let most = crate::clean_text::LONGEST_ENTRY_BYTES;
@@ -457,6 +620,7 @@ impl OfficeState {
         };
         // Also after a failure: the installer may have done a part, or the program may have come in another way.
         row.state = SetupState::NotChecked;
+        introduction.installing_since = None;
         introduction.has_news = true;
         introduction.follow_the_queue();
     }
@@ -481,30 +645,27 @@ impl OfficeState {
         let Some(introduction) = &mut self.introduction else {
             return;
         };
+        let was_checking = introduction.is_checking();
         let row = introduction.row_mut(program);
         row.state = match check {
             None | Some(SetupCheck::CouldNotLook) => SetupState::CouldNotLook,
             Some(SetupCheck::NotInstalled) => SetupState::NotInstalled,
             Some(SetupCheck::WrongPath) => SetupState::WrongPath,
             Some(SetupCheck::TooOld { version }) => SetupState::TooOld(CleanText::name(&version)),
+            Some(SetupCheck::DoesNotAnswer {
+                path,
+                is_of_its_script,
+            }) => SetupState::DoesNotAnswer {
+                path,
+                is_of_its_script,
+            },
+            Some(SetupCheck::NoAnswerYet) => SetupState::NoAnswerYet,
             Some(SetupCheck::Installed { version, account }) => SetupState::Installed {
-                version: version.as_deref().map(CleanText::name),
+                version: CleanText::name(&version),
                 account,
             },
         };
-        let is_there = matches!(
-            row.state,
-            SetupState::Installed { .. } | SetupState::TooOld(_)
-        );
-        match row.install {
-            InstallProgress::Checking | InstallProgress::Failed(_) if is_there => {
-                row.install = InstallProgress::Installed;
-            }
-            InstallProgress::Checking => {
-                row.install = InstallProgress::Failed(WhyNotInstalled::NotFound);
-            }
-            _ => {}
-        }
+        row.install = row.result_of_the_installation();
         if row.sign_in == SignInProgress::Checking {
             row.sign_in = if row.needs_sign_in() {
                 SignInProgress::ClosedWithoutSession
@@ -513,6 +674,14 @@ impl OfficeState {
             };
         }
         introduction.follow_the_queue();
+        // The buttons of the first and of the last step do not depend on the checks.
+        let depends_on_the_checks = !matches!(
+            introduction.step,
+            IntroductionStep::Welcome | IntroductionStep::End
+        );
+        if depends_on_the_checks && was_checking && !introduction.is_checking() {
+            introduction.buttons_since = now;
+        }
         let is_waiting = introduction.is_checking()
             || introduction.signing_in().is_some()
             || introduction
@@ -528,11 +697,12 @@ impl OfficeState {
         }
     }
 
-    /// "Conferir de novo", for who did something outside of the program.
+    /// "Conferir de novo", for who did something outside of the program. A click during the checks does nothing.
     pub fn check_setup_again(&mut self) {
         let is_free = !self.is_installing() && !self.is_waiting_for_a_sign_in();
         if let Some(introduction) = &mut self.introduction
             && is_free
+            && !introduction.is_checking()
         {
             for row in &mut introduction.rows {
                 row.state = SetupState::NotChecked;
@@ -550,11 +720,20 @@ impl OfficeState {
     }
 
     /// The user asked for the login of this program. Gives what to open.
-    pub(crate) fn begin_sign_in(&mut self, program: SetupProgram) -> Option<SetupOrder> {
+    pub(crate) fn begin_sign_in(
+        &mut self,
+        program: SetupProgram,
+        now: Instant,
+    ) -> Option<SetupOrder> {
         if self.panel() != Panel::Introduction || !self.can_sign_in() {
             return None;
         }
-        let row = self.introduction.as_mut()?.row_mut(program);
+        let introduction = self.introduction.as_mut()?;
+        // The rows move when one of them is ready.
+        if !introduction.was_seen(now) {
+            return None;
+        }
+        let row = introduction.row_mut(program);
         if !row.needs_sign_in() {
             return None;
         }
@@ -579,11 +758,16 @@ impl OfficeState {
         row.sign_in = match result {
             Ok(()) => {
                 row.state = SetupState::NotChecked;
+                row.has_login_failed = false;
                 SignInProgress::Checking
             }
             Err(SignInFailure::Cancelled) => SignInProgress::NotAsked,
             Err(SignInFailure::NoProgram | SignInFailure::CouldNotOpen(_)) => {
-                SignInProgress::DidNotOpen
+                if std::mem::replace(&mut row.has_login_failed, true) {
+                    SignInProgress::DidNotOpenAgain
+                } else {
+                    SignInProgress::DidNotOpen
+                }
             }
         };
         introduction.has_news |= is_over;
@@ -593,6 +777,9 @@ impl OfficeState {
         let Some(introduction) = &mut self.introduction else {
             return;
         };
+        if !introduction.was_seen(now) {
+            return;
+        }
         let row = introduction.row_mut(program);
         if row.sign_in == SignInProgress::InTheWindow {
             return;
@@ -609,6 +796,16 @@ impl OfficeState {
     pub(crate) fn page_opened(&mut self, address: OfficialAddress, is_open: bool) {
         if let Some(introduction) = &mut self.introduction {
             introduction.page_not_opened = (!is_open).then_some(address);
+        }
+    }
+
+    /// Where the file of this program is, when it does not work.
+    #[must_use]
+    pub fn folder_of_a_broken_program(&self, program: SetupProgram) -> Option<&Path> {
+        let mut rows = self.introduction.as_ref()?.rows.iter();
+        match &rows.find(|row| row.program == program)?.state {
+            SetupState::DoesNotAnswer { path, .. } => path.parent(),
+            _ => None,
         }
     }
 

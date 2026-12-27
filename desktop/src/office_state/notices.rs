@@ -129,6 +129,12 @@ impl OfficeState {
         self.notices.add_once(notice, None);
     }
 
+    /// The button of a program that does not work did nothing. Its path is beside the button.
+    pub fn program_folder_did_not_open(&mut self) {
+        let notice = CleanMessage::program(texts::introduction::FOLDER_DID_NOT_OPEN);
+        self.notices.add_once(notice, None);
+    }
+
     /// Takes the notice on the screen away, and the next one appears.
     pub fn dismiss_notice(&mut self) {
         self.notices.waiting.pop_front();

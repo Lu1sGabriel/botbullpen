@@ -26,12 +26,26 @@ pub const BEGIN: &str = "Vamos preparar";
 
 pub const INSTALL_ALL: &str = "Instalar tudo";
 pub const INSTALL_MARKED: &str = "Instalar os marcados";
+pub const UPDATE: &str = "Atualizar";
 pub const WITHOUT_INSTALLING: &str = "Continuar sem instalar";
 pub const INSTALL_BY_HAND: &str = "Neste sistema o BotBullpen não instala sozinho, porque isso ainda não foi testado. Use a página oficial de \
      cada programa e depois confira de novo.";
 pub const MISSING: &str = "Falta instalar";
 pub const TOO_OLD: &str = "Versão antiga";
 pub const WRONG_PATH: &str = "Caminho errado";
+pub const DOES_NOT_ANSWER: &str = "Não abre";
+pub const NO_ANSWER_YET: &str = "Demorou a responder";
+pub const NO_ANSWER_YET_EXPLAINED: &str =
+    "O computador pode estar ocupado. Espere um pouco e confira de novo.";
+/// Before the path of the file.
+pub const FOUND_BUT_BROKEN: &str = "O arquivo do programa está no computador, mas não abre. Ele pode ter ficado incompleto, ou algo \
+     pode estar bloqueando:";
+pub const LEFT_BY_THE_INSTALLATION: &str = "Foi a instalação que você pediu aqui que deixou esse arquivo. Para instalar de novo, ele precisa ser \
+     apagado antes.";
+pub const REMOVE_BY_HAND: &str = "Se ele sobrou de uma instalação interrompida, abra a pasta, apague esse arquivo e depois clique em";
+pub const INSTALL_OVER_BY_THE_PAGE: &str = "Instale de novo pela página oficial e depois clique em";
+pub const OPEN_THE_FOLDER: &str = "Abrir a pasta";
+pub const FOLDER_DID_NOT_OPEN: &str = "Não deu para abrir a pasta do programa.";
 pub const NEW_IN_BOTBULLPEN: &str = "Novo no BotBullpen.";
 pub const ACCEPTS_TERMS: &str = "Instalar significa aceitar os termos:";
 pub const NEEDS_NO_ADMINISTRATOR: &str = "Não precisa de administrador.";
@@ -42,12 +56,17 @@ pub const WAITS_ITS_TURN: &str = "Na fila";
 pub const INSTALLING: &str = "Instalando...";
 pub const NOT_INSTALLED: &str = "Não instalou";
 pub const INSTALLED: &str = "Instalado";
+pub const UPDATING: &str = "Atualizando...";
+pub const NOT_UPDATED: &str = "Não atualizou";
+pub const UPDATED: &str = "Atualizado";
 pub const CANCELLED: &str = "Cancelado";
 pub const CANCELLING: &str = "Cancelando...";
 pub const DETAILS: &str = "Detalhes";
 pub const DETAILS_EXPLAINED: &str =
     "O fim do que o instalador escreveu. São palavras dele, não do BotBullpen.";
 pub const MEANWHILE: &str = "Pode levar alguns minutos. Você pode ir para o escritório: só não dá para começar uma execução antes de terminar.";
+
+pub const TAKES_LONG: &str = "Está demorando mais do que o normal, mas ainda está trabalhando. Você pode continuar esperando ou cancelar.";
 
 pub const SIGN_IN: &str = "Entrar";
 pub const SKIP: &str = "Pular";
@@ -63,8 +82,10 @@ pub const WINDOW_IS_OPEN: &str =
     "A janela do login está aberta. Termine por lá: quando ela fechar, eu confiro.";
 pub const CLOSED_WITHOUT_SESSION: &str =
     "A janela fechou e ainda não há sessão. Tente de novo, ou pule.";
-pub const WINDOW_DID_NOT_OPEN: &str =
-    "Não deu para abrir a janela do login. Abra um terminal e rode:";
+pub const WINDOW_DID_NOT_OPEN: &str = "A janela do login não abriu. Tente de novo.";
+/// Before a command, only after a second time.
+pub const WINDOW_DID_NOT_OPEN_AGAIN: &str = "A janela do login não abriu outra vez. Tente de novo mais tarde, ou pule. Se precisar de ajuda, copie este \
+     comando para quem cuida do computador:";
 
 pub const REOPEN_AFTER_GIT: &str = "O Git acabou de ser instalado. Feche e abra o BotBullpen antes do primeiro pedido, para os agentes também \
      acharem o Git.";
@@ -132,11 +153,24 @@ pub fn install_refusal(refusal: InstallRefusal) -> &'static str {
 
 pub const WAIT_TO_SIGN_IN: &str =
     "Os agentes estão trabalhando. Espere a execução terminar para entrar.";
-pub const UPDATE_CLAUDE: &str = "claude update";
 
 #[must_use]
 pub fn oldest_accepted(version: &str) -> String {
-    format!("O BotBullpen precisa da versão {version} ou mais nova. Abra um terminal e rode:")
+    format!(
+        "O BotBullpen precisa da versão {version} ou mais nova. “{UPDATE}” usa a atualização oficial do próprio programa."
+    )
+}
+
+/// The button that removes a file always names it.
+#[must_use]
+pub fn replace(file: &str) -> String {
+    format!("Apagar {file} e instalar de novo")
+}
+
+/// `start` is one of the ways out of a file that does not work, and `button` is what checks or tries again.
+#[must_use]
+pub fn and_then_click(start: &str, button: &str) -> String {
+    format!("{start} “{button}”.")
 }
 
 /// What happened, and then what the user can do about it.
@@ -148,11 +182,31 @@ pub fn why_not_installed(why: WhyNotInstalled) -> String {
                     instale pela página oficial."
                 .to_owned();
         }
+        WhyNotInstalled::DoesNotAnswer => {
+            return "O instalador disse que terminou, mas o programa não abre.".to_owned();
+        }
+        WhyNotInstalled::NotSure => {
+            return "O instalador disse que terminou, mas não deu para conferir o programa. O computador pode estar \
+                    ocupado. Espere um pouco e tente de novo."
+                .to_owned();
+        }
+        WhyNotInstalled::StillOld => {
+            return "Terminou, mas a versão ainda é antiga. O programa pode ter sido instalado de outro jeito, que se \
+                    atualiza por outro caminho. A página oficial explica cada um."
+                .to_owned();
+        }
         WhyNotInstalled::Installer(failure) => failure,
     };
     let text = match failure {
         InstallFailure::NoInternet => {
             "Não deu para chegar ao endereço oficial. Confira a internet e tente de novo."
+        }
+        InstallFailure::DownloadWasCut => {
+            "A conexão caiu no meio do download. Confira a internet e tente de novo."
+        }
+        InstallFailure::NoSecureConnection => {
+            "Não deu para fazer uma conexão segura com o endereço oficial. Confira a data e a hora do computador. Se \
+             estiverem certas, tente em outra rede."
         }
         InstallFailure::UnexpectedAnswer => {
             "O endereço oficial não respondeu com o instalador, e nada foi executado. Se a sua rede pede login no \
@@ -179,6 +233,10 @@ pub fn why_not_installed(why: WhyNotInstalled) -> String {
         InstallFailure::PlacesAreWrong => {
             "O caminho deste programa nas configurações, ou a pasta do projeto, não serve. Corrija e tente de novo."
         }
+        InstallFailure::CouldNotRemove(_) => {
+            "O Windows não deixou apagar o arquivo. Ele pode estar em uso. Feche o que estiver usando o programa e \
+             tente de novo."
+        }
         InstallFailure::EndedWithError(Some(code)) => {
             return format!(
                 "O instalador parou com um erro (código {code}). Veja os detalhes, tente de novo ou use a página \
@@ -203,10 +261,10 @@ pub mod speech {
     pub const SOMETHING_IS_MISSING: &str = "Falta pouco! Eu instalo, você só escolhe.";
     pub const NOTHING_IS_MISSING: &str = "Já está tudo no computador. Que beleza!";
     pub const NEEDS_YOUR_HAND: &str = "Quase tudo certo. Um deles precisa de você.";
-    pub const INSTALLING: &str = "Deixa comigo. Instalo um de cada vez.";
+    pub const INSTALLING: &str = "Deixa comigo. Faço um de cada vez.";
     pub const CANCELLING: &str = "Parando tudo com cuidado...";
     pub const CANCELLED: &str = "Tudo bem, paramos por aqui.";
-    pub const INSTALLED: &str = "Prontinho, tudo instalado!";
+    pub const INSTALLED: &str = "Prontinho, deu tudo certo!";
     pub const HAS_FAILED: &str = "Ih, algo não deu certo. Olha aí ao lado.";
     pub const SIGN_IN: &str = "Agora é com você: só falta entrar nas suas contas.";
     pub const WAITING_FOR_YOU: &str = "Pode entrar com calma. Eu espero aqui.";

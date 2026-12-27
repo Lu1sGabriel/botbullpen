@@ -3,6 +3,9 @@
 //! What it shows and what may happen is decided in [`office_state`](crate::office_state). Every address here comes from the
 //! core as an [`OfficialAddress`], and what an installer wrote is drawn only as text from outside.
 
+use std::path::Path;
+use std::time::Instant;
+
 use bevy_egui::egui::{
     Align, CollapsingHeader, Color32, Frame, Label, Layout, Margin, Pos2, Rect, RichText,
     ScrollArea, Stroke, Ui, UiBuilder, vec2,
@@ -23,8 +26,8 @@ use super::theme::Tokens;
 use crate::clean_text::CleanText;
 use crate::office_life::Scene;
 use crate::office_state::{
-    InstallProgress, InstallRefusal, Introduction, IntroductionStep, OfficeState, SetupRow,
-    SetupState, SignInProgress, WhyNotInstalled,
+    InstallProgress, InstallRefusal, InstallTask, Introduction, IntroductionStep, OfficeState,
+    SetupRow, SetupState, SignInProgress, WhyNotInstalled,
 };
 use crate::texts;
 use crate::texts::introduction as words;
@@ -319,9 +322,14 @@ impl Screen<'_> {
         match &row.state {
             SetupState::TooOld(_) => {
                 paragraph(ui, &words::oldest_accepted(oldest_version_of_claude()));
-                something_to_copy(ui, words::UPDATE_CLAUDE, self.tokens, self.actions);
-                explanation(ui, texts::THEN_CHECK_AGAIN, self.tokens);
+                ui.horizontal(|ui| {
+                    let action = UserAction::UpdateProgram(row.program);
+                    self.button_of_an_installation(ui, words::UPDATE, row, action);
+                    self.link(ui, words::OFFICIAL_PAGE, recipe_of(row.program).page);
+                });
             }
+            SetupState::DoesNotAnswer { .. } => self.about_the_broken_file(ui, row),
+            SetupState::NoAnswerYet => paragraph(ui, words::NO_ANSWER_YET_EXPLAINED),
             SetupState::WrongPath => {
                 paragraph(ui, texts::CORRECT_THE_PATH);
                 let open = PixelButton::new(texts::OPEN_THE_SETTINGS, self.tokens).small();
@@ -337,9 +345,67 @@ impl Screen<'_> {
         }
     }
 
+    /// The file that is there and does not work, and the way out of it. Only the button that names the file removes it,
+    /// and only when an installation of this window left it.
+    fn about_the_broken_file(&mut self, ui: &mut Ui, row: &SetupRow) {
+        let SetupState::DoesNotAnswer {
+            path,
+            is_of_its_script,
+        } = &row.state
+        else {
+            return;
+        };
+        paragraph(ui, words::FOUND_BUT_BROKEN);
+        let whole_path = CleanText::of_path(path);
+        let whole_path = drawable(ui.ctx(), whole_path.as_str()).into_owned();
+        ui.add(Label::new(RichText::new(whole_path).monospace()).wrap());
+        if row.file_to_replace().is_some() {
+            paragraph(ui, words::LEFT_BY_THE_INSTALLATION);
+            let file = path
+                .file_name()
+                .map(|name| CleanText::of_path(Path::new(name)));
+            let text = words::replace(file.as_ref().map_or("", CleanText::as_str));
+            let action = UserAction::ReplaceProgram(row.program);
+            self.button_of_an_installation(ui, &text, row, action);
+            return;
+        }
+        let is_installing = self.introduction.step() == IntroductionStep::Installation;
+        let next = if is_installing {
+            texts::TRY_AGAIN
+        } else {
+            texts::CHECK_AGAIN
+        };
+        let way_out = if *is_of_its_script {
+            words::REMOVE_BY_HAND
+        } else {
+            words::INSTALL_OVER_BY_THE_PAGE
+        };
+        paragraph(ui, &words::and_then_click(way_out, next));
+        ui.horizontal(|ui| {
+            let program = words::program_name(row.program);
+            let name = format!("{}: {program}", words::OPEN_THE_FOLDER);
+            let open = PixelButton::new(words::OPEN_THE_FOLDER, self.tokens)
+                .small()
+                .name(&name);
+            if add_button(ui, open).clicked() {
+                let action = UserAction::OpenProgramFolder(row.program);
+                self.actions.push(action);
+            }
+            if is_installing {
+                let action = UserAction::InstallAgain(row.program);
+                self.button_of_an_installation(ui, texts::TRY_AGAIN, row, action);
+            }
+            self.link(ui, words::OFFICIAL_PAGE, recipe_of(row.program).page);
+        });
+    }
+
     fn installation(&mut self, ui: &mut Ui) {
         if self.introduction.is_installing() {
             explanation(ui, words::MEANWHILE, self.tokens);
+        }
+        // Nothing has to wake the window for it: it draws a frame at least once in a minute.
+        if self.introduction.is_taking_long(Instant::now()) {
+            paragraph(ui, words::TAKES_LONG);
         }
         let was_asked = |row: &&SetupRow| row.install != InstallProgress::NotAsked;
         for row in self.introduction.rows().iter().filter(was_asked) {
@@ -349,7 +415,11 @@ impl Screen<'_> {
                 first_line(ui, row, mark, self.tokens);
                 if let InstallProgress::Failed(why) = row.install {
                     paragraph(ui, &words::why_not_installed(why));
-                    self.after_a_failure(ui, row);
+                    if matches!(row.state, SetupState::DoesNotAnswer { .. }) {
+                        self.about_the_broken_file(ui, row);
+                    } else {
+                        self.after_a_failure(ui, row);
+                    }
                 }
                 if let Some(details) = &row.details {
                     show_details(ui, row.program, details, self.tokens);
@@ -360,24 +430,31 @@ impl Screen<'_> {
 
     fn after_a_failure(&mut self, ui: &mut Ui, row: &SetupRow) {
         ui.horizontal(|ui| {
-            let is_free = !self.introduction.is_installing()
-                && !self.office.is_running()
-                && !self.office.is_closing();
-            let name = format!("{}: {}", texts::TRY_AGAIN, words::program_name(row.program));
-            let again = PixelButton::new(texts::TRY_AGAIN, self.tokens)
-                .small()
-                .name(&name);
-            let response = ui.add_enabled(is_free, again);
-            if response.gained_focus() {
-                response.scroll_to_me(None);
-            }
-            if response.clicked() {
-                self.actions.push(UserAction::InstallAgain(row.program));
-            }
+            let action = UserAction::InstallAgain(row.program);
+            self.button_of_an_installation(ui, texts::TRY_AGAIN, row, action);
             if !row.was_cancelled() {
                 self.link(ui, words::OFFICIAL_PAGE, recipe_of(row.program).page);
             }
         });
+    }
+
+    /// One that begins something about one program. It waits while another thing is being installed or checked.
+    fn button_of_an_installation(
+        &mut self,
+        ui: &mut Ui,
+        text: &str,
+        row: &SetupRow,
+        action: UserAction,
+    ) {
+        let name = format!("{text}: {}", words::program_name(row.program));
+        let button = PixelButton::new(text, self.tokens).small().name(&name);
+        let response = ui.add_enabled(self.office.can_install_one(), button);
+        if response.gained_focus() {
+            response.scroll_to_me(None);
+        }
+        if response.clicked() {
+            self.actions.push(action);
+        }
     }
 
     fn sign_in(&mut self, ui: &mut Ui) {
@@ -387,7 +464,10 @@ impl Screen<'_> {
         }
         for row in self.introduction.rows() {
             let has_account = sign_in_command_of(row.program).is_some();
-            let is_there = matches!(row.state, SetupState::Installed { .. });
+            let is_there = matches!(
+                row.state,
+                SetupState::Installed { .. } | SetupState::NoAnswerYet
+            );
             if !has_account || !(is_there || row.is_being_checked()) {
                 continue;
             }
@@ -406,30 +486,42 @@ impl Screen<'_> {
                 return;
             }
             SignInProgress::ClosedWithoutSession => paragraph(ui, words::CLOSED_WITHOUT_SESSION),
-            SignInProgress::DidNotOpen => {
-                paragraph(ui, words::WINDOW_DID_NOT_OPEN);
+            SignInProgress::DidNotOpen => paragraph(ui, words::WINDOW_DID_NOT_OPEN),
+            SignInProgress::DidNotOpenAgain => {
+                paragraph(ui, words::WINDOW_DID_NOT_OPEN_AGAIN);
                 if let Some(command) = sign_in_command_of(row.program) {
                     something_to_copy(ui, command, self.tokens, self.actions);
-                    explanation(ui, texts::THEN_CHECK_AGAIN, self.tokens);
                 }
             }
             SignInProgress::NotAsked | SignInProgress::Checking | SignInProgress::Skipped => {}
         }
-        if !row.needs_sign_in() {
+        let has_no_answer = row.state == SetupState::NoAnswerYet;
+        if has_no_answer {
+            paragraph(ui, words::NO_ANSWER_YET_EXPLAINED);
+        }
+        if !row.needs_sign_in() && !has_no_answer {
             return;
         }
         ui.horizontal(|ui| {
             let program = words::program_name(row.program);
-            let name = format!("{}: {program}", words::SIGN_IN);
-            let sign_in = PixelButton::new(words::SIGN_IN, self.tokens)
-                .colors(self.tokens.primary)
-                .name(&name);
-            let response = ui.add_enabled(self.office.can_sign_in(), sign_in);
-            if response.gained_focus() {
-                response.scroll_to_me(None);
-            }
-            if response.clicked() {
-                self.actions.push(UserAction::SignIn(row.program));
+            if !has_no_answer {
+                let text = match row.sign_in {
+                    SignInProgress::DidNotOpen | SignInProgress::DidNotOpenAgain => {
+                        texts::TRY_AGAIN
+                    }
+                    _ => words::SIGN_IN,
+                };
+                let name = format!("{text}: {program}");
+                let sign_in = PixelButton::new(text, self.tokens)
+                    .colors(self.tokens.primary)
+                    .name(&name);
+                let response = ui.add_enabled(self.office.can_sign_in(), sign_in);
+                if response.gained_focus() {
+                    response.scroll_to_me(None);
+                }
+                if response.clicked() {
+                    self.actions.push(UserAction::SignIn(row.program));
+                }
             }
             let name = format!("{}: {program}", words::SKIP);
             let skip = PixelButton::new(words::SKIP, self.tokens).name(&name);
@@ -459,7 +551,8 @@ impl Screen<'_> {
         }
     }
 
-    /// From the right to the left, with the main button always in the same place.
+    /// From the right to the left. The button that goes on is always the first one, and the one that installs or cancels
+    /// is the last one, so none takes the place of another when a check or an installation ends.
     fn footer(&mut self, ui: &mut Ui) {
         match self.introduction.step() {
             IntroductionStep::Welcome => {
@@ -467,14 +560,13 @@ impl Screen<'_> {
             }
             IntroductionStep::Programs => self.footer_of_the_programs(ui),
             IntroductionStep::Installation => {
+                self.continue_after_the_checks(ui, words::CONTINUE, true);
                 if self.introduction.is_installing() {
                     let cancel = PixelButton::new(texts::CANCEL, self.tokens);
                     let can_cancel = !self.introduction.is_cancelling();
                     if ui.add_enabled(can_cancel, cancel).clicked() {
                         self.actions.push(UserAction::CancelInstallation);
                     }
-                } else {
-                    self.continue_after_the_checks(ui);
                 }
             }
             IntroductionStep::SignIn => {
@@ -486,15 +578,21 @@ impl Screen<'_> {
                 self.check_again(ui);
             }
             IntroductionStep::End => {
-                if self.office.project().is_some() {
-                    self.main_button(ui, words::TO_THE_OFFICE, UserAction::LeaveIntroduction);
-                } else if self.main_button(
-                    ui,
-                    texts::CHOOSE_THE_PROJECT,
-                    UserAction::LeaveIntroduction,
-                ) {
-                    // The office is behind the dialog of the system.
-                    self.actions.push(UserAction::PickProject);
+                let has_project = self.office.project().is_some();
+                let text = if has_project {
+                    words::TO_THE_OFFICE
+                } else {
+                    texts::CHOOSE_THE_PROJECT
+                };
+                let button = PixelButton::new(text, self.tokens).colors(self.tokens.primary);
+                // The step may have come by itself, when the last login ended.
+                let was_seen = self.introduction.was_seen(Instant::now());
+                if ui.add(button).clicked() && was_seen {
+                    self.actions.push(UserAction::LeaveIntroduction);
+                    if !has_project {
+                        // The office is behind the dialog of the system.
+                        self.actions.push(UserAction::PickProject);
+                    }
                 }
             }
         }
@@ -503,10 +601,18 @@ impl Screen<'_> {
     fn footer_of_the_programs(&mut self, ui: &mut Ui) {
         let rows = self.introduction.rows();
         let is_missing = |row: &&SetupRow| row.state == SetupState::NotInstalled;
+        let has_missing = CAN_INSTALL && rows.iter().any(|row| is_missing(&row));
         let is_checking = self.introduction.is_checking();
-        if is_checking || !CAN_INSTALL || !rows.iter().any(|row| is_missing(&row)) {
-            self.continue_after_the_checks(ui);
-            self.check_again(ui);
+        let without = if has_missing {
+            words::WITHOUT_INSTALLING
+        } else {
+            words::CONTINUE
+        };
+        self.continue_after_the_checks(ui, without, !has_missing && !is_checking);
+        self.check_again(ui);
+        // Its place is taken during the checks, before anybody knows whether something is missing.
+        let has_the_button = has_missing || (is_checking && CAN_INSTALL);
+        if !has_the_button {
             return;
         }
         let refusal = self.office.install_refusal();
@@ -517,32 +623,54 @@ impl Screen<'_> {
             words::INSTALL_MARKED
         };
         let install = PixelButton::new(text, self.tokens).colors(self.tokens.primary);
+        let widest = self.widest(ui, &[words::INSTALL_ALL, words::INSTALL_MARKED]);
+        let install = install.least_width(widest);
         if ui.add_enabled(refusal.is_none(), install).clicked() {
             self.actions.push(UserAction::InstallPrograms);
         }
-        let without = words::WITHOUT_INSTALLING;
-        self.another_button(ui, without, UserAction::ContinueIntroduction);
-        self.check_again(ui);
-        if let Some(refusal) = refusal.filter(|refusal| *refusal != InstallRefusal::Closing) {
+        if let Some(refusal) =
+            refusal.filter(|refusal| !is_checking && *refusal != InstallRefusal::Closing)
+        {
             explanation(ui, words::install_refusal(refusal), self.tokens);
         }
     }
 
-    /// Where it leads depends on what they find.
-    fn continue_after_the_checks(&mut self, ui: &mut Ui) {
-        let go_on = PixelButton::new(words::CONTINUE, self.tokens).colors(self.tokens.primary);
-        let is_known = !self.introduction.is_checking();
+    /// Where it leads depends on what the checks find. It has the same width with each of its texts.
+    fn continue_after_the_checks(&mut self, ui: &mut Ui, text: &str, is_main: bool) {
+        let widest = self.widest(ui, &[words::CONTINUE, words::WITHOUT_INSTALLING]);
+        let go_on = PixelButton::new(text, self.tokens).least_width(widest);
+        let go_on = if is_main {
+            go_on.colors(self.tokens.primary)
+        } else {
+            go_on
+        };
+        let is_known = !self.introduction.is_checking() && !self.introduction.is_installing();
         if ui.add_enabled(is_known, go_on).clicked() {
             self.actions.push(UserAction::ContinueIntroduction);
         }
     }
 
+    /// It is never disabled by its own click, so it keeps the focus of the keyboard. A click during the checks does
+    /// nothing.
     fn check_again(&mut self, ui: &mut Ui) {
-        let is_free = !self.introduction.is_checking() && self.introduction.signing_in().is_none();
-        let again = PixelButton::new(texts::CHECK_AGAIN, self.tokens);
+        let text = if self.introduction.is_checking() {
+            texts::CHECKING
+        } else {
+            texts::CHECK_AGAIN
+        };
+        let widest = self.widest(ui, &[texts::CHECKING, texts::CHECK_AGAIN]);
+        let again = PixelButton::new(text, self.tokens).least_width(widest);
+        let is_free = self.introduction.signing_in().is_none();
         if ui.add_enabled(is_free, again).clicked() {
             self.actions.push(UserAction::CheckSetupAgain);
         }
+    }
+
+    fn widest(&self, ui: &Ui, texts: &[&str]) -> f32 {
+        let widths = texts
+            .iter()
+            .map(|text| PixelButton::new(text, self.tokens).width(ui));
+        widths.fold(0.0, f32::max)
     }
 
     fn main_button(&mut self, ui: &mut Ui, text: &str, action: UserAction) -> bool {
@@ -582,6 +710,8 @@ impl Mark {
             SetupState::WrongPath => ('✖', words::WRONG_PATH, tokens.bad),
             SetupState::CouldNotLook => ('⚠', texts::COULD_NOT_CHECK, tokens.ink),
             SetupState::TooOld(_) => ('✖', words::TOO_OLD, tokens.bad),
+            SetupState::DoesNotAnswer { .. } => ('✖', words::DOES_NOT_ANSWER, tokens.bad),
+            SetupState::NoAnswerYet => ('⚠', words::NO_ANSWER_YET, tokens.ink),
             SetupState::Installed { account, .. } => match account {
                 Account::SignedIn | Account::NotNeeded => ('✔', texts::READY, tokens.good),
                 Account::SignedOut => ('⚠', words::WITHOUT_SESSION, tokens.ink),
@@ -592,16 +722,20 @@ impl Mark {
     }
 
     fn of_install(row: &SetupRow, is_cancelling: bool, tokens: &Tokens) -> Self {
+        let is_update = row.task == InstallTask::Update;
         let (icon, words, color) = match row.install {
             InstallProgress::NotAsked => ('◻', words::MISSING, tokens.ink_muted),
             InstallProgress::Waiting => ('◻', words::WAITS_ITS_TURN, tokens.ink_muted),
             InstallProgress::Installing if is_cancelling => ('⌛', words::CANCELLING, tokens.ink),
+            InstallProgress::Installing if is_update => ('⌛', words::UPDATING, tokens.ink),
             InstallProgress::Installing => ('⌛', words::INSTALLING, tokens.ink),
             InstallProgress::Checking => ('⌛', texts::CHECKING, tokens.ink),
+            InstallProgress::Installed if is_update => ('✔', words::UPDATED, tokens.good),
             InstallProgress::Installed => ('✔', words::INSTALLED, tokens.good),
             InstallProgress::Failed(WhyNotInstalled::Installer(InstallFailure::Cancelled)) => {
                 ('◻', words::CANCELLED, tokens.ink)
             }
+            InstallProgress::Failed(_) if is_update => ('✖', words::NOT_UPDATED, tokens.bad),
             InstallProgress::Failed(_) => ('✖', words::NOT_INSTALLED, tokens.bad),
         };
         Self { icon, words, color }
@@ -640,8 +774,7 @@ fn framed(ui: &mut Ui, tokens: &Tokens, content: impl FnOnce(&mut Ui)) {
 
 fn first_line(ui: &mut Ui, row: &SetupRow, mark: Mark, tokens: &Tokens) {
     let version = match &row.state {
-        SetupState::TooOld(version) => Some(version),
-        SetupState::Installed { version, .. } => version.as_ref(),
+        SetupState::TooOld(version) | SetupState::Installed { version, .. } => Some(version),
         _ => None,
     };
     ui.horizontal(|ui| {

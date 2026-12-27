@@ -57,10 +57,14 @@ Para testar, sem abrir uma janela, cada sequência que o usuário ou o núcleo p
   projeto mudou, ele é ignorado. Escolher de novo a mesma pasta, ou achar o Git que faltava, apaga a verificação da
   pasta. O que não está conferido começa sozinho, na janela, e por isso quem quer outra conferência só precisa fazer o
   estado esquecer a anterior (`check_everything_again`). Só um problema certo impede o começo: "não verificado" e `Unknown` não impedem.
-- Uma instalação só começa por `install_marked_programs` ou `install_again`, que são cliques, com a introdução aberta, e uma de
-  cada vez. Um clique até meio segundo depois de o passo mudar não conta: pode ser o segundo de um clique duplo.
+- Uma instalação só começa por `install_marked_programs`, `install_again`, `update_program` ou `replace_program`, que são
+  cliques, com a introdução aberta, e uma de cada vez. Um clique até meio segundo depois de os botões mudarem não conta: o
+  tempo começa na troca de passo e também no fim de uma conferência (`buttons_since`).
+- Só `replace_program` leva a apagar um arquivo, e só o que uma instalação desta mesma janela deixou (`file_to_replace`).
+  "Tentar de novo" nunca apaga.
 - Uma execução e uma instalação nunca acontecem juntas: cada uma recusa a outra. Fechar no meio de qualquer das duas pergunta.
-- O instalador dizer que terminou não basta: o programa só conta como instalado depois de achado.
+- O instalador dizer que terminou não basta: o programa só conta como instalado depois de achado e de responder. Uma falha
+  continua falha enquanto ele não responde.
 - Quem cancela espera: a linha só deixa de instalar quando o trabalho dela terminou de verdade.
 - `is_introduction_unfinished` fica ligado entre abrir a introdução no primeiro uso e sair dela. Assim, quem fecha o programa no
   meio a encontra de novo. `set_panel` desliga.

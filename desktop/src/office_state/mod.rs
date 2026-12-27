@@ -30,8 +30,8 @@ pub use checks::{CheckOrder, CheckState, ShownProgram, ShownStatus, WhatToDo};
 pub use desks::DeskStatus;
 pub(crate) use desks::moment;
 pub use introduction::{
-    InstallProgress, InstallRefusal, Introduction, IntroductionStep, SetupOrder, SetupRow,
-    SetupState, SignInProgress, WhyNotInstalled,
+    InstallOrder, InstallProgress, InstallRefusal, InstallTask, Introduction, IntroductionStep,
+    SetupOrder, SetupRow, SetupState, SignInProgress, WhyNotInstalled,
 };
 pub use notices::NoticeAction;
 pub use outcome::{ListsState, OutcomeKind, OutcomeView, ShownEvidence, ShownReview};

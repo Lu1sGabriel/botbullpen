@@ -5,16 +5,27 @@ use std::collections::{HashMap, VecDeque};
 use std::io;
 
 use botbullpen::agent_installation::{
-    Account, InstallFailure, InstallationEnd, SetupCheck, SetupProgram, recipe_of,
+    Account, InstallFailure, InstallationEnd, SetupCheck, SetupProgram, SignInFailure, recipe_of,
 };
 
 use super::*;
-use crate::office_state::{InstallProgress, IntroductionStep, SetupRow};
+use crate::office_state::{InstallOrder, InstallProgress, InstallTask, IntroductionStep, SetupRow};
 use crate::screen::introduction_jobs::IntroductionJobs;
 use crate::texts::introduction as words;
 
 /// A click right after a step changed does not count.
 const TIME_TO_SEE: Duration = Duration::from_millis(520);
+
+/// What an installation leaves when it stops in the middle.
+const HALF: &str = "C:\\Users\\Pessoa\\AppData\\Local\\agy\\bin\\agy.exe";
+
+#[derive(Default, PartialEq, Eq)]
+enum Login {
+    #[default]
+    Works,
+    ClosedWithoutSession,
+    HasNoWindow,
+}
 
 /// What was asked to the computer, and what is in it.
 #[derive(Default)]
@@ -25,8 +36,9 @@ struct Computer {
     failures: Mutex<VecDeque<InstallFailure>>,
     /// An installation, or a login, only ends when it is cancelled.
     is_slow: bool,
-    /// The login is closed without a session.
-    is_shy: bool,
+    /// An installation writes only a part of the program.
+    leaves_half: bool,
+    login: Login,
     has_browser: bool,
 }
 
@@ -42,7 +54,7 @@ impl Computer {
 
     fn put(&self, program: SetupProgram, account: Account) {
         let check = SetupCheck::Installed {
-            version: Some("1.2.3".to_owned()),
+            version: "1.2.3".to_owned(),
             account,
         };
         self.found.lock().unwrap().insert(program, check);
@@ -56,10 +68,28 @@ impl Computer {
         self.asked.lock().unwrap().clone()
     }
 
-    fn install(&self, program: SetupProgram, cancel: &CancelToken) -> InstallationEnd {
-        self.note(format!("install {program:?}"));
+    fn install(&self, order: &InstallOrder, cancel: &CancelToken) -> InstallationEnd {
+        let program = order.setup.program;
+        self.note(match &order.task {
+            InstallTask::Install => format!("install {program:?}"),
+            InstallTask::Update => format!("update {program:?}"),
+            InstallTask::Replace(file) => format!("replace {}", file.display()),
+        });
         while self.is_slow && !cancel.is_cancelled() {
             thread::sleep(Duration::from_millis(1));
+        }
+        if self.leaves_half && order.task == InstallTask::Install {
+            let path = PathBuf::from(HALF);
+            let check = SetupCheck::DoesNotAnswer {
+                path: path.clone(),
+                is_of_its_script: true,
+            };
+            self.found.lock().unwrap().insert(program, check);
+            return InstallationEnd {
+                result: Err(InstallFailure::DiskIsFull),
+                details: String::new(),
+                left: Some(path),
+            };
         }
         let failure = self.failures.lock().unwrap().pop_front();
         let result = if cancel.is_cancelled() {
@@ -78,6 +108,7 @@ impl Computer {
         InstallationEnd {
             result,
             details: "words of the installer".to_owned(),
+            left: None,
         }
     }
 
@@ -85,13 +116,16 @@ impl Computer {
         let [to_check, to_install, to_sign_in, to_open] = [(); 4].map(|()| Arc::clone(self));
         SetupSource {
             check: Arc::new(move |order, _| to_check.found.lock().unwrap()[&order.program].clone()),
-            install: Arc::new(move |order, cancel| to_install.install(order.program, cancel)),
+            install: Arc::new(move |order, cancel| to_install.install(order, cancel)),
             sign_in: Arc::new(move |order, cancel| {
                 to_sign_in.note(format!("sign in {:?}", order.program));
                 while to_sign_in.is_slow && !cancel.is_cancelled() {
                     thread::sleep(Duration::from_millis(1));
                 }
-                if !to_sign_in.is_shy {
+                if to_sign_in.login == Login::HasNoWindow {
+                    return Err(SignInFailure::NoProgram);
+                }
+                if to_sign_in.login == Login::Works {
                     to_sign_in.put(order.program, Account::SignedIn);
                 }
                 Ok(())
@@ -194,14 +228,18 @@ fn the_whole_way_with_the_mouse() {
     clippy::cast_possible_truncation,
     reason = "a place on the screen is small"
 )]
-fn click_the_button(window: &mut DrawnWindow, name: &str) {
+fn place_of_the_button(window: &DrawnWindow, name: &str) -> Rect {
     let mut nodes = window.drawn.nodes.iter();
     let (.., node) = nodes.find(|(label, ..)| label == name).expect(name);
     let place = node.bounds().expect(name);
-    let center = Pos2::new(
-        f64::midpoint(place.x0, place.x1) as f32,
-        f64::midpoint(place.y0, place.y1) as f32,
-    );
+    Rect::from_min_max(
+        Pos2::new(place.x0 as f32, place.y0 as f32),
+        Pos2::new(place.x1 as f32, place.y1 as f32),
+    )
+}
+
+fn click_the_button(window: &mut DrawnWindow, name: &str) {
+    let center = place_of_the_button(window, name).center();
     window.frame(vec![Event::PointerMoved(center)]);
     window.frame(vec![primary(center, true)]);
     window.frame(vec![primary(center, false)]);
@@ -213,6 +251,24 @@ fn sees_part(window: &DrawnWindow, part: &str) -> bool {
     texts.any(|(text, area)| text.contains(part) && area.is_positive())
 }
 
+/// Goes on with the Tab key until this button.
+fn focus_on(window: &mut DrawnWindow, name: &str) {
+    for _ in 0..60 {
+        if has_the_focus(window, name) {
+            return;
+        }
+        window.press(Key::Tab);
+    }
+    panic!("the keyboard does not get to {name}");
+}
+
+/// By the place of the button itself: a link of the list may be at the same point, hidden behind the footer.
+fn has_the_focus(window: &DrawnWindow, name: &str) -> bool {
+    let center = place_of_the_button(window, name).center();
+    let focus = window.screen.place_of_the_focus();
+    focus.is_some_and(|focus| focus.center().distance(center) < 1.0)
+}
+
 /// Enter on the button of the step before never gets to the one that installs.
 #[test]
 fn the_button_that_installs_never_begins_with_the_focus() {
@@ -220,24 +276,11 @@ fn the_button_that_installs_never_begins_with_the_focus() {
     let mut window = window_with(&computer);
     window.window.office().begin_introduction(Instant::now());
     settle(&mut window);
-    let focus_on = |window: &mut DrawnWindow, words: &str| {
-        for _ in 0..60 {
-            let place = window.drawn.place_of(words).unwrap().center();
-            let focus = window.screen.place_of_the_focus();
-            if focus.is_some_and(|focus| focus.contains(place)) {
-                return;
-            }
-            window.press(Key::Tab);
-        }
-        panic!("the keyboard does not get to {words}");
-    };
     focus_on(&mut window, words::BEGIN);
     window.press(Key::Enter);
     settle(&mut window);
     assert_eq!(step(&mut window), IntroductionStep::Programs);
-    let install = window.place_of(words::INSTALL_ALL);
-    let focus = window.screen.place_of_the_focus();
-    assert!(focus.is_none_or(|focus| !focus.contains(install)));
+    assert!(!has_the_focus(&window, words::INSTALL_ALL));
     window.press(Key::Enter);
     window.press(Key::Space);
     settle(&mut window);
@@ -247,6 +290,161 @@ fn the_button_that_installs_never_begins_with_the_focus() {
     window.press(Key::Enter);
     settle(&mut window);
     assert_eq!(computer.asked().len(), 4, "it is a button as any other");
+}
+
+fn old_claude() -> SetupCheck {
+    let version = "2.0.0".to_owned();
+    SetupCheck::TooOld { version }
+}
+
+fn everything_ready_but(program: SetupProgram, check: SetupCheck) -> Computer {
+    let computer = Computer::empty();
+    for program in SetupProgram::ALL {
+        computer.put(program, Account::SignedIn);
+    }
+    computer.found.lock().unwrap().insert(program, check);
+    computer
+}
+
+#[test]
+fn an_old_claude_is_updated_without_a_terminal() {
+    let computer = Arc::new(everything_ready_but(SetupProgram::Claude, old_claude()));
+    let mut window = at_the_programs(&computer);
+    assert!(!sees_part(&window, "terminal"));
+    assert_eq!(window.drawn.cut_texts, []);
+    click_the_button(&mut window, "Atualizar: Claude Code");
+    settle(&mut window);
+    assert_eq!(computer.asked(), ["update Claude"]);
+    assert!(sees_part(&window, words::UPDATED));
+    assert!(!sees_part(&window, "tudo instalado"), "it only updated one");
+}
+
+#[test]
+fn a_login_that_does_not_open_offers_a_button_and_only_then_the_command() {
+    let signed_out = SetupCheck::Installed {
+        version: "1.2.3".to_owned(),
+        account: Account::SignedOut,
+    };
+    let computer = Arc::new(Computer {
+        login: Login::HasNoWindow,
+        ..everything_ready_but(SetupProgram::Claude, signed_out)
+    });
+    let mut window = at_the_programs(&computer);
+    window.click(words::CONTINUE);
+    settle(&mut window);
+    click_the_button(&mut window, "Entrar: Claude Code");
+    settle(&mut window);
+    assert!(sees(&window, words::WINDOW_DID_NOT_OPEN));
+    assert!(!sees_part(&window, "claude auth login"));
+
+    click_the_button(&mut window, "Tentar de novo: Claude Code");
+    settle(&mut window);
+    assert!(sees(&window, "claude auth login"));
+    assert!(!sees_part(&window, "terminal"));
+    assert_eq!(window.drawn.cut_texts, []);
+}
+
+/// The disk filled in the middle. The way out names the file, and nothing else removes it.
+#[test]
+fn half_of_a_program_is_told_and_its_button_names_the_file() {
+    let missing = SetupCheck::NotInstalled;
+    let computer = Arc::new(Computer {
+        leaves_half: true,
+        ..everything_ready_but(SetupProgram::Antigravity, missing)
+    });
+    let mut window = at_the_programs(&computer);
+    window.click(words::INSTALL_ALL);
+    settle(&mut window);
+    assert!(sees_part(&window, "O disco está cheio"));
+    assert!(sees_part(&window, HALF));
+    assert!(!sees_part(&window, words::INSTALLED));
+    assert_eq!(window.drawn.cut_texts, []);
+
+    let button = "Apagar agy.exe e instalar de novo: Antigravity";
+    click_the_button(&mut window, button);
+    settle(&mut window);
+    assert_eq!(
+        computer.asked(),
+        ["install Antigravity".to_owned(), format!("replace {HALF}")]
+    );
+    assert!(sees_part(&window, words::INSTALLED));
+}
+
+/// Of an installation of another day, so nobody knows who left it.
+#[test]
+fn a_broken_program_of_before_is_only_shown() {
+    let check = SetupCheck::DoesNotAnswer {
+        path: HALF.into(),
+        is_of_its_script: true,
+    };
+    let computer = Arc::new(everything_ready_but(SetupProgram::Antigravity, check));
+    let mut window = at_the_programs(&computer);
+    assert!(sees_part(&window, words::DOES_NOT_ANSWER));
+    assert!(sees_part(&window, HALF));
+    assert!(!sees_part(&window, "Apagar"));
+    assert_eq!(window.drawn.cut_texts, []);
+
+    let opened = Arc::new(Mutex::new(Vec::new()));
+    let note = Arc::clone(&opened);
+    let app = &mut window.window.app;
+    let mut folders = app.world_mut().non_send_mut::<FolderOpening>();
+    folders.opens_with(move |folder| {
+        note.lock().unwrap().push(folder.to_owned());
+        Ok(())
+    });
+    click_the_button(&mut window, "Abrir a pasta: Antigravity");
+    window
+        .window
+        .run_until(|_| !opened.lock().unwrap().is_empty());
+    let folder = Path::new(HALF).parent().unwrap().to_owned();
+    assert_eq!(*opened.lock().unwrap(), [folder]);
+    assert_eq!(computer.asked(), [""; 0]);
+}
+
+#[test]
+fn a_long_installation_is_told() {
+    let computer = Arc::new(Computer::empty());
+    let mut window = at_the_programs(&computer);
+    let office = window.window.office();
+    office.install_marked_programs(Instant::now());
+    let long_ago = Instant::now().checked_sub(Duration::from_mins(6)).unwrap();
+    // Nobody runs it.
+    assert!(office.next_installation(long_ago).is_some());
+    window.frame(Vec::new());
+    window.frame(Vec::new());
+    assert!(sees(&window, words::TAKES_LONG));
+    assert!(sees(&window, texts::CANCEL));
+    assert_eq!(window.drawn.cut_texts, []);
+}
+
+/// Also while the checks run, which used to disable it.
+#[test]
+fn checking_again_keeps_the_focus_of_the_keyboard() {
+    let computer = Arc::new(Computer::empty());
+    let mut window = at_the_programs(&computer);
+    focus_on(&mut window, texts::CHECK_AGAIN);
+    window.press(Key::Enter);
+    let mut nodes = window.drawn.nodes.iter();
+    if nodes.any(|(name, ..)| name == texts::CHECKING) {
+        assert!(has_the_focus(&window, texts::CHECKING));
+    }
+    settle(&mut window);
+    assert!(has_the_focus(&window, texts::CHECK_AGAIN));
+}
+
+/// What the click does has to be the same before and after the checks.
+#[test]
+fn no_other_button_takes_the_place_of_the_one_that_installs() {
+    let computer = Arc::new(Computer::empty());
+    let mut window = window_with(&computer);
+    window.window.act(UserAction::PreparePrograms);
+    window.frame(Vec::new());
+    let during = place_of_the_button(&window, words::INSTALL_ALL);
+    settle(&mut window);
+    assert_eq!(during, place_of_the_button(&window, words::INSTALL_ALL));
+    window.click("Codex");
+    let with_another_text = place_of_the_button(&window, words::INSTALL_MARKED);
+    assert_eq!(during, with_another_text);
 }
 
 #[test]
@@ -372,7 +570,7 @@ fn the_rest_of_the_window_works_during_an_installation() {
 #[test]
 fn a_login_closed_without_a_session_is_told_and_can_be_skipped() {
     let computer = Arc::new(Computer {
-        is_shy: true,
+        login: Login::ClosedWithoutSession,
         ..Computer::empty()
     });
     for program in SetupProgram::ALL {

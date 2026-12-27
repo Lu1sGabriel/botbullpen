@@ -454,7 +454,7 @@ fn everything_ready() -> CheckSource {
 fn nothing_to_prepare() -> SetupSource {
     SetupSource {
         check: Arc::new(|_, _| SetupCheck::Installed {
-            version: None,
+            version: "1.2.3".to_owned(),
             account: Account::SignedIn,
         }),
         install: Arc::new(|_, _| panic!("nobody asked for it")),

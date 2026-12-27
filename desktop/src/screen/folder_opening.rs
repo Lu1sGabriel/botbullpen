@@ -25,6 +25,8 @@ enum ShownFolder {
     Record,
     /// Of the log of failures, with the settings.
     Data,
+    /// Of a program that does not work.
+    Program,
 }
 
 /// The job can only be used in one thread, which is the one of the window.
@@ -85,6 +87,15 @@ impl FolderOpening {
         self.start(ShownFolder::Data, move || open(&folder));
     }
 
+    /// The folder is one where the introduction found a program. Its path is already on the screen.
+    pub(super) fn open_program_folder(&mut self, folder: Option<&Path>) {
+        let Some(folder) = folder.map(Path::to_owned) else {
+            return;
+        };
+        let open = Arc::clone(&self.open);
+        self.start(ShownFolder::Program, move || open(&folder));
+    }
+
     /// A second click before the file manager started does nothing. After it started, the button works again, whatever the
     /// file manager does.
     fn start(
@@ -128,6 +139,7 @@ pub(super) fn tell_when_the_folder_did_not_open(
                 .0
                 .data_folder_did_not_open(opening.data_folder.as_deref());
         }
+        Some(ShownFolder::Program) => office.0.program_folder_did_not_open(),
         None => {}
     }
 }

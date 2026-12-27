@@ -119,9 +119,14 @@ pub enum UserAction {
     ContinueIntroduction,
     LeaveIntroduction,
     MarkProgram(SetupProgram, bool),
-    /// With [`InstallAgain`](Self::InstallAgain), the only action that leads to an installation.
+    /// With the three below, the only action that leads to an installation.
     InstallPrograms,
     InstallAgain(SetupProgram),
+    UpdateProgram(SetupProgram),
+    /// The only one that removes a file, which the button names: one that an installation left in the middle.
+    ReplaceProgram(SetupProgram),
+    /// Shows where the file is that does not work.
+    OpenProgramFolder(SetupProgram),
     CancelInstallation,
     CheckSetupAgain,
     SignIn(SetupProgram),
@@ -346,6 +351,7 @@ fn bring_to_front(window: Entity) {
     });
 }
 
+#[expect(clippy::too_many_lines, reason = "one arm for each action")]
 pub(super) fn apply_actions(
     mut actions: MessageReader<UserAction>,
     mut office: ResMut<Office>,
@@ -456,7 +462,12 @@ pub(super) fn apply_actions(
             UserAction::LeaveIntroduction => office.leave_introduction(),
             UserAction::MarkProgram(program, is_marked) => office.mark_program(program, is_marked),
             UserAction::InstallPrograms => office.install_marked_programs(Instant::now()),
-            UserAction::InstallAgain(program) => office.install_again(program),
+            UserAction::InstallAgain(program) => office.install_again(program, Instant::now()),
+            UserAction::UpdateProgram(program) => office.update_program(program, Instant::now()),
+            UserAction::ReplaceProgram(program) => office.replace_program(program, Instant::now()),
+            UserAction::OpenProgramFolder(program) => {
+                folder_opening.open_program_folder(office.folder_of_a_broken_program(program));
+            }
             UserAction::CancelInstallation => office.cancel_installation(),
             UserAction::CheckSetupAgain => office.check_setup_again(),
             UserAction::SignIn(program) => introduction.sign_in(program, office),

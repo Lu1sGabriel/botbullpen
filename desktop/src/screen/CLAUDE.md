@@ -166,9 +166,14 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 ### Introdução
 - Abre sozinha só no primeiro uso (há pasta de dados, e o arquivo não existe nela) ou quando o programa fechou no meio dela.
   Depois, "Preparar os programas", nas configurações, leva a ela.
-- `UserAction::InstallPrograms` e `InstallAgain` são as únicas ações que levam a uma instalação. `OpenOfficialPage` só aceita um
+- `UserAction::InstallPrograms`, `InstallAgain`, `UpdateProgram` e `ReplaceProgram` são as únicas ações que levam a uma
+  instalação. O botão da última sempre diz o nome do arquivo que apaga. `OpenOfficialPage` só aceita um
   `OfficialAddress`, que só o núcleo cria: nenhum texto de fora vira endereço.
 - O botão que instala nunca começa com o foco: cada passo tem os próprios `Id`.
+- Nenhum botão do rodapé toma o lugar de outro quando uma conferência acaba. O que continua é sempre o da direita, o que
+  instala ou cancela é o último da esquerda, e cada um tem a largura do maior texto que pode ter (`least_width`).
+- "Conferir de novo" não se desliga durante a conferência, senão perderia o foco do teclado. O clique repetido não faz nada.
+- Nenhum texto daqui manda abrir um terminal. O comando do login só aparece depois que a janela não abriu duas vezes.
 - O escritório das figuras é outro `OfficeLife`, com fatos inventados (`facts_of`). O do usuário continua contando só a verdade.
 - O Bevy desenha atrás do egui, e a figura fica dentro de um painel. Por isso ela é montada na memória e vira uma textura do
   egui, refeita só quando algo nela muda.
