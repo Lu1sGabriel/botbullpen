@@ -62,12 +62,16 @@ mod windows_api {
         if window.is_invalid() {
             return None;
         }
+        describe(window)
+    }
+
+    fn describe(window: HWND) -> Option<WindowInFront> {
         let mut info = WINDOWINFO {
             cbSize: u32::try_from(size_of::<WINDOWINFO>()).ok()?,
             ..WINDOWINFO::default()
         };
         // SAFETY: `info` is a whole `WINDOWINFO` of this function, with its size in `cbSize` as the documentation asks, and
-        // nobody else uses it during the call. A window that closed since the line above is an error, and not a danger:
+        // nobody else uses it during the call. A window that closed since somebody asked for it is an error, and not a danger:
         // Windows checks the handle.
         unsafe { GetWindowInfo(window, &raw mut info) }.ok()?;
         Some(WindowInFront {
@@ -101,6 +105,23 @@ mod windows_api {
         // a handle that is null or not valid anymore, the answer is zero.
         let thread = unsafe { GetWindowThreadProcessId(window, Some(&raw mut process)) };
         (thread != 0).then_some(process)
+    }
+
+    /// The desktop is a window that is always there, so this one tells that Windows really answers.
+    #[cfg(test)]
+    #[test]
+    fn the_desktop_is_a_visible_window_of_the_shell() {
+        // SAFETY: as in `owner_of`.
+        let desktop = unsafe { GetShellWindow() };
+        if desktop.is_invalid() {
+            // A computer that only builds may have no desktop.
+            return;
+        }
+        let desktop = describe(desktop).unwrap();
+        assert_eq!(desktop.owner, WindowOwner::Shell);
+        assert!(desktop.is_visible);
+        assert!(!desktop.is_maximized_with_title);
+        assert!(desktop.place.min.cmplt(desktop.place.max).all());
     }
 }
 
