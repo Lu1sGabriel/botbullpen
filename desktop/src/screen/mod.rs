@@ -17,6 +17,7 @@ mod drawn_screen;
 mod escape_key;
 mod folder_opening;
 mod frame_alarm;
+mod frames_until_drawn;
 mod living_office;
 mod long_text;
 mod mouse_after_zoom;
@@ -81,6 +82,7 @@ pub use theme::{ActualTheme, Tokens, tokens};
 pub use window_rules::UserAction;
 
 use self::folder_opening::FolderOpening;
+use self::frames_until_drawn::add_frames_until_drawn;
 use self::living_office::{LivingOffice, add_living_office};
 use self::pixel_scene::{OfficeView, add_pixel_scene};
 use self::render_settings::light_on_memory;
@@ -93,6 +95,7 @@ use crate::office_life::Scene;
 use crate::office_state::OfficeState;
 use crate::permission_queue::LEAST_TIME_ON_SCREEN;
 use crate::user_settings::{LoadedSettings, ThemeChoice};
+use crate::window_end::watch_video_start;
 
 /// Which agents the runs of the window use.
 #[derive(Clone)]
@@ -129,6 +132,7 @@ impl Plugin for ScreenPlugin {
         add_drawing(app);
         add_pixel_scene(app);
         let wake = wake_of(app);
+        add_frames_until_drawn(app, Arc::clone(&wake));
         let (office, keeper) = open_office(
             self.data_folder.clone(),
             self.settings.clone(),
@@ -157,7 +161,7 @@ fn add_drawing(app: &mut App) {
 }
 
 fn bevy_plugins(theme: ThemeChoice) -> PluginGroupBuilder {
-    let plugins = light_on_memory(DefaultPlugins.build())
+    let plugins = watch_video_start(light_on_memory(DefaultPlugins.build()))
         // It would take the place of the hook that keeps the text of a panic out of the output.
         .disable::<PanicHandlerPlugin>()
         .set(WindowPlugin {
