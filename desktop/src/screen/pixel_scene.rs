@@ -1,7 +1,11 @@
-//! The living office on the screen: the list of pictures of each frame, in the sprites of Bevy.
+//! The living office on the screen: the list of pictures of each frame, each one on a square of Bevy.
 //!
-//! There is no memory of what each sprite was: the first sprite gets the first picture of the list, and so on. A frame
+//! There is no memory of what each square was: the first square gets the first picture of the list, and so on. A frame
 //! writes only in the few that are different.
+//!
+//! They are not `Sprite`, which looks like the obvious choice: in Bevy 0.20 its shader puts each picture in the place of
+//! another one on DirectX 12, which is what a computer without Vulkan uses (<https://github.com/bevyengine/bevy/issues/26509>).
+//! A `Sprite` is a mesh with a material too, and the shader of `ColorMaterial` does not have the defect.
 
 use std::collections::{HashMap, HashSet};
 
@@ -10,7 +14,6 @@ use bevy::camera::visibility::NoFrustumCulling;
 use bevy::image::ImageSampler;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-use bevy::sprite::Anchor;
 use bevy::window::PrimaryWindow;
 use bevy_egui::EguiPostUpdateSet;
 use bevy_egui::egui::{Pos2, Rect};
@@ -58,7 +61,7 @@ impl Default for OfficeView {
 pub(super) fn add_pixel_scene(app: &mut App) {
     app.init_resource::<OfficeView>()
         .init_resource::<PaintedPictures>()
-        .init_resource::<PoolOfSprites>()
+        .init_resource::<PoolOfSquares>()
         .init_resource::<LastDrawing>()
         .add_systems(
             PostUpdate,
@@ -155,12 +158,15 @@ fn height_of_sky(picture: Picture) -> Option<u32> {
 
 /// In the order of the drawing. It only grows, and the ones that a frame does not need are hidden.
 #[derive(Resource, Default)]
-struct PoolOfSprites(Vec<Entity>);
+struct PoolOfSquares(Vec<Entity>);
 
-/// How one picture has to be on the screen, in the units of Bevy.
-struct Shown {
-    sprite: Sprite,
-    transform: Transform,
+/// The materials of one frame, by the image and the bits of the colour. Equal pictures, such as the tiles of the floor,
+/// share one: with one for each picture, the window takes 100 MB more on DirectX 12.
+type SharedMaterials = HashMap<(AssetId<Image>, [u32; 4]), Handle<ColorMaterial>>;
+
+/// One unit on each side, to the right and down from its upper left corner. The transform gives it the size of a picture.
+fn square_from_its_corner() -> Mesh {
+    Mesh::from(Rectangle::new(1.0, 1.0)).translated_by(Vec3::new(0.5, -0.5, 0.0))
 }
 
 #[expect(
@@ -174,9 +180,17 @@ fn show_pictures(
     window: Single<&Window, With<PrimaryWindow>>,
     mut images: ResMut<Assets<Image>>,
     mut painted: ResMut<PaintedPictures>,
-    mut pool: ResMut<PoolOfSprites>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<ColorMaterial>>,
+    mut square: Local<Option<Handle<Mesh>>>,
+    mut materials_before: Local<SharedMaterials>,
+    mut pool: ResMut<PoolOfSquares>,
     mut drawing: ResMut<LastDrawing>,
-    mut sprites: Query<(&mut Sprite, &mut Transform, &mut Visibility)>,
+    mut squares: Query<(
+        &mut MeshMaterial2d<ColorMaterial>,
+        &mut Transform,
+        &mut Visibility,
+    )>,
 ) {
     let Some(scene) = &living.scene else {
         return;
@@ -191,15 +205,24 @@ fn show_pictures(
         .map(|placed| (placed, view.space.min))
         .chain(office.iter().map(|placed| (placed, view.origin)));
 
+    let square = square.get_or_insert_with(|| meshes.add(square_from_its_corner()));
     let units_of_a_pixel = view.units_of_a_pixel(&window);
     let units_of_a_point = units_of_a_pixel / view.pixel.points;
     let corner_of_window = Vec2::new(-window.width() / 2.0, window.height() / 2.0);
+    let mut materials_now = SharedMaterials::new();
     let mut used = 0;
     for (placed, origin) in pictures {
         let Some(picture) = painted.get(placed.picture, &mut images) else {
             continue;
         };
-        let shown = shown(
+        let material = MeshMaterial2d(shared_material(
+            placed,
+            &picture,
+            &mut materials_now,
+            &mut materials_before,
+            &mut materials,
+        ));
+        let place = place_of(
             placed,
             &picture,
             origin * units_of_a_point,
@@ -209,18 +232,18 @@ fn show_pictures(
         );
         if let Some(entity) = pool.0.get(used) {
             // Every one of the pool has the three.
-            if let Ok((mut sprite, mut transform, mut visibility)) = sprites.get_mut(*entity) {
-                if !is_the_same(&sprite, &shown.sprite) {
-                    *sprite = shown.sprite;
-                }
-                transform.set_if_neq(shown.transform);
+            if let Ok((mut its_material, mut transform, mut visibility)) = squares.get_mut(*entity)
+            {
+                its_material.set_if_neq(material);
+                transform.set_if_neq(place);
                 visibility.set_if_neq(Visibility::Inherited);
             }
         } else {
             let entity = commands.spawn((
-                shown.sprite,
-                shown.transform,
-                Anchor::TOP_LEFT,
+                Mesh2d(square.clone()),
+                material,
+                place,
+                Visibility::default(),
                 // Asking for each one whether it is on the screen costs more than drawing it.
                 NoFrustumCulling,
             ));
@@ -228,15 +251,38 @@ fn show_pictures(
         }
         used += 1;
     }
+    *materials_before = materials_now;
     for entity in &pool.0[used..] {
-        if let Ok((mut sprite, _, mut visibility)) = sprites.get_mut(*entity) {
+        if let Ok((mut its_material, _, mut visibility)) = squares.get_mut(*entity) {
             visibility.set_if_neq(Visibility::Hidden);
             // Or an image of another hour or style would stay in the memory.
-            if sprite.image != Handle::default() {
-                sprite.image = Handle::default();
-            }
+            its_material.set_if_neq(MeshMaterial2d::default());
         }
     }
+}
+
+/// One that this frame or the last one already has, or a new one.
+fn shared_material(
+    placed: &PlacedPicture,
+    picture: &Painted,
+    now: &mut SharedMaterials,
+    before: &mut SharedMaterials,
+    materials: &mut Assets<ColorMaterial>,
+) -> Handle<ColorMaterial> {
+    let [red, green, blue] = placed.light;
+    let color = [red, green, blue, placed.opacity];
+    let key = (picture.image.id(), color.map(f32::to_bits));
+    now.entry(key)
+        .or_insert_with(|| {
+            before.remove(&key).unwrap_or_else(|| {
+                materials.add(ColorMaterial {
+                    texture: Some(picture.image.clone()),
+                    color: Color::srgba(red, green, blue, placed.opacity),
+                    ..default()
+                })
+            })
+        })
+        .clone()
 }
 
 fn sky_of(scene: &Scene, view: &OfficeView) -> Vec<PlacedPicture> {
@@ -262,38 +308,27 @@ fn sky_of(scene: &Scene, view: &OfficeView) -> Vec<PlacedPicture> {
     clippy::cast_precision_loss,
     reason = "sizes and places in a window are small numbers"
 )]
-fn shown(
+fn place_of(
     placed: &PlacedPicture,
     picture: &Painted,
     origin: Pos2,
     units_of_a_pixel: f32,
     corner_of_window: Vec2,
     order: usize,
-) -> Shown {
+) -> Transform {
     let left = (placed.at.0 - picture.anchor.0) as f32 * units_of_a_pixel + origin.x;
     let top = (placed.at.1 - picture.anchor.1) as f32 * units_of_a_pixel + origin.y;
-    let [red, green, blue] = placed.light;
-    Shown {
-        sprite: Sprite {
-            image: picture.image.clone(),
-            color: Color::srgba(red, green, blue, placed.opacity),
-            custom_size: Some(
-                Vec2::new(picture.size.0 as f32, picture.size.1 as f32) * units_of_a_pixel,
-            ),
-            ..default()
-        },
-        transform: Transform::from_xyz(
-            corner_of_window.x + left,
-            corner_of_window.y - top,
-            // The camera sees from -1000 to 1000, and the largest team has far less than 10,000 pictures.
-            order as f32 * 0.01,
-        ),
-    }
-}
-
-/// Only what [`shown`] fills in.
-fn is_the_same(one: &Sprite, other: &Sprite) -> bool {
-    one.image == other.image && one.color == other.color && one.custom_size == other.custom_size
+    Transform::from_xyz(
+        corner_of_window.x + left,
+        corner_of_window.y - top,
+        // The camera sees from -1000 to 1000, and the largest team has far less than 10,000 pictures.
+        order as f32 * 0.01,
+    )
+    .with_scale(Vec3::new(
+        picture.size.0 as f32 * units_of_a_pixel,
+        picture.size.1 as f32 * units_of_a_pixel,
+        1.0,
+    ))
 }
 
 #[cfg(test)]
@@ -321,9 +356,11 @@ mod tests {
             let mut app = App::new();
             app.add_plugins((MinimalPlugins, AssetPlugin::default()))
                 .init_asset::<Image>()
+                .init_asset::<Mesh>()
+                .init_asset::<ColorMaterial>()
                 .init_resource::<LivingOffice>()
                 .init_resource::<PaintedPictures>()
-                .init_resource::<PoolOfSprites>()
+                .init_resource::<PoolOfSquares>()
                 .init_resource::<LastDrawing>()
                 .insert_resource(OfficeView {
                     space: Rect::from_min_size(Pos2::ZERO, vec2(1024.0, 492.0)),
@@ -354,7 +391,8 @@ mod tests {
             );
             self.app.world_mut().resource_mut::<LivingOffice>().scene = Some(scene);
             self.app.update();
-            // Bevy lets an image go at the start of the next frame.
+            // Bevy lets a material go at the start of the next frame, and its image may go only in the one after.
+            self.app.update();
             self.app.update();
         }
 
@@ -375,20 +413,38 @@ mod tests {
             let mut windows = self.app.world_mut().query::<&Window>();
             let window = windows.single(self.app.world()).unwrap();
             let middle = pos2(window.width() / 2.0, window.height() / 2.0);
-            let mut sprites = self
-                .app
-                .world_mut()
-                .query::<(&Sprite, &Transform, &Visibility)>();
-            sprites
+            let mut squares = self.app.world_mut().query::<(
+                &MeshMaterial2d<ColorMaterial>,
+                &Mesh2d,
+                &Transform,
+                &Visibility,
+            )>();
+            let materials = self.app.world().resource::<Assets<ColorMaterial>>();
+            let meshes = self.app.world().resource::<Assets<Mesh>>();
+            squares
                 .iter(self.app.world())
-                .filter(|(sprite, _, visibility)| {
-                    **visibility != Visibility::Hidden && wanted.contains(&sprite.image.id())
+                .filter(|(material, _, _, visibility)| {
+                    **visibility != Visibility::Hidden && {
+                        let texture = materials.get(&material.0).unwrap().texture.as_ref();
+                        wanted.contains(&texture.unwrap().id())
+                    }
                 })
-                .map(|(sprite, transform, _)| {
-                    let at = transform.translation;
-                    let size = sprite.custom_size.unwrap();
-                    let corner = pos2(middle.x + at.x, middle.y - at.y);
-                    Rect::from_min_size(corner, vec2(size.x, size.y))
+                .map(|(_, mesh, transform, _)| {
+                    let corners = meshes
+                        .get(&mesh.0)
+                        .unwrap()
+                        .attribute(Mesh::ATTRIBUTE_POSITION)
+                        .unwrap()
+                        .as_float3()
+                        .unwrap();
+                    let in_the_window: Vec<_> = corners
+                        .iter()
+                        .map(|corner| {
+                            let at = transform.transform_point(Vec3::from(*corner));
+                            pos2(middle.x + at.x, middle.y - at.y)
+                        })
+                        .collect();
+                    Rect::from_points(&in_the_window)
                 })
                 .collect()
         }
@@ -419,13 +475,13 @@ mod tests {
         }
 
         fn pool(&self) -> Vec<Entity> {
-            self.app.world().resource::<PoolOfSprites>().0.clone()
+            self.app.world().resource::<PoolOfSquares>().0.clone()
         }
 
         fn count_of_seen(&mut self) -> usize {
-            let mut sprites = self.app.world_mut().query::<(&Sprite, &Visibility)>();
-            let sprites = sprites.iter(self.app.world());
-            sprites
+            let mut squares = self.app.world_mut().query::<(&Mesh2d, &Visibility)>();
+            let squares = squares.iter(self.app.world());
+            squares
                 .filter(|(_, visibility)| **visibility != Visibility::Hidden)
                 .count()
         }
@@ -455,7 +511,8 @@ mod tests {
         let of = |scene: &mut TestScene, style| {
             scene.app.world_mut().resource_mut::<LivingOffice>().style = style;
             scene.app.update();
-            // Bevy lets an image go at the start of the next frame.
+            // Bevy lets a material go at the start of the next frame, and its image may go only in the one after.
+            scene.app.update();
             scene.app.update();
             let images = scene.app.world().resource::<Assets<Image>>().len();
             (scene.others(), images)
@@ -529,8 +586,55 @@ mod tests {
         }
     }
 
+    /// On a computer without Vulkan the program uses DirectX 12, where the `Sprite` of Bevy 0.20 puts each picture in the
+    /// place of another one. This keeps the scene from going back to it.
     #[test]
-    fn each_frame_uses_the_same_sprites_and_hides_the_ones_that_are_left() {
+    fn no_picture_is_a_sprite_of_bevy_which_is_wrong_on_directx_12() {
+        let mut scene = TestScene::new();
+        scene.show(3, NOON);
+        let pool = scene.pool();
+        assert_ne!(pool, Vec::new());
+        for entity in pool {
+            let picture = scene.app.world().entity(entity);
+            assert!(!picture.contains::<Sprite>());
+            assert!(picture.contains::<Mesh2d>());
+            assert!(picture.contains::<MeshMaterial2d<ColorMaterial>>());
+        }
+    }
+
+    /// Each material takes memory of the graphics card, and most of the pictures are the same few.
+    #[test]
+    fn equal_pictures_share_a_material_and_the_ones_that_no_square_uses_are_released() {
+        let mut scene = TestScene::new();
+        for time_of_day in [NOON, DUSK, NOON] {
+            scene.show(3, time_of_day);
+            let used: HashSet<_> = scene
+                .pool()
+                .into_iter()
+                .map(|entity| {
+                    let square = scene.app.world().entity(entity);
+                    square.get::<MeshMaterial2d<ColorMaterial>>().unwrap().id()
+                })
+                // The one of a hidden square, which has no image.
+                .filter(|material| *material != Handle::default().id())
+                .collect();
+            let materials = scene.app.world().resource::<Assets<ColorMaterial>>();
+            assert_eq!(materials.len(), used.len());
+            let different: HashSet<_> = materials
+                .iter()
+                .map(|(_, material)| {
+                    let color = material.color.to_srgba().to_f32_array();
+                    let image = material.texture.as_ref().unwrap().id();
+                    (image, color.map(f32::to_bits))
+                })
+                .collect();
+            assert_eq!(different.len(), used.len());
+            assert!(used.len() < scene.count_of_seen());
+        }
+    }
+
+    #[test]
+    fn each_frame_uses_the_same_squares_and_hides_the_ones_that_are_left() {
         let mut scene = TestScene::new();
         scene.show(1, NOON);
         let (small, seen) = (scene.pool(), scene.count_of_seen());
