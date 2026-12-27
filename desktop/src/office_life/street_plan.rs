@@ -30,7 +30,7 @@ pub const HORIZON: i32 = -30;
 pub const SIDEWALK: i32 = 36;
 /// From one kerb to the other: a gutter, a lane for each direction, and a gutter.
 pub const ROAD: i32 = 72;
-const GUTTER: i32 = 3;
+pub const GUTTER: i32 = 3;
 /// The line between the two lanes is this wide.
 pub const CENTRE_LINE: i32 = 2;
 pub const LANE: i32 = (ROAD - 2 * GUTTER - CENTRE_LINE) / 2;

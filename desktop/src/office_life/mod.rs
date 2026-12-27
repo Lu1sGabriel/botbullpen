@@ -39,8 +39,8 @@ pub use street_life::{
     Passer, PasserKind, Street, StreetLife, StreetMoment, StreetScene, ViewOfTheStreet,
 };
 pub use street_plan::{
-    Block, BuildingOutline, CENTRE_LINE, CROSSING, HORIZON, LANE, Plot, ROAD, SIDEWALK, StreetArea,
-    StreetPlan, Tenant, WALKWAY, Way, building_outline,
+    Block, BuildingOutline, CENTRE_LINE, CROSSING, GUTTER, HORIZON, LANE, Plot, ROAD, SIDEWALK,
+    StreetArea, StreetPlan, Tenant, WALKWAY, Way, building_outline,
 };
 
 use self::activity::Activity;

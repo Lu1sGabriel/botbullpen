@@ -3,7 +3,7 @@
 
 use super::voxels::{Face, first_hit, lit, scatter};
 use crate::office_life::{
-    Block, CENTRE_LINE, CROSSING, ROAD, SIDEWALK, StreetArea, StreetPlan, WALKWAY,
+    Block, CENTRE_LINE, CROSSING, GUTTER, ROAD, SIDEWALK, StreetArea, StreetPlan, WALKWAY,
 };
 use crate::pixel_art::palette::{Ink, Material};
 
@@ -12,7 +12,6 @@ pub(super) const KERB_HEIGHT: i32 = 2;
 /// Of the corners of the sidewalk.
 const ROUND_CORNER: i32 = 16;
 const KERB_WIDTH: i32 = 3;
-const GUTTER: i32 = 3;
 /// Where the kerb goes down to a crossing, and how deep into the sidewalk.
 const RAMP: std::ops::Range<i32> = WALKWAY - 7..WALKWAY + 7;
 const RAMP_DEPTH: i32 = 7;
@@ -115,7 +114,6 @@ impl<'a> Ground<'a> {
         marks
             .or_else(|| self.cover(a, b))
             .unwrap_or_else(|| match scatter(a, b) {
-                _ if self.is_repaired(a, b) => Material::Asphalt.shade(),
                 0..=14 => Material::Asphalt.light(),
                 15..=50 => Material::Asphalt.shade(),
                 _ => Material::Asphalt.base(),
@@ -141,13 +139,6 @@ impl<'a> Ground<'a> {
                 _ => Material::Asphalt.shade(),
             })
         })
-    }
-
-    fn is_repaired(&self, a: i32, b: i32) -> bool {
-        let on_a = b - self.plan.road_along_a;
-        let on_b = a - self.plan.road_along_b;
-        (0..34).contains(&(a - self.office.a.1 + 190)) && (8..23).contains(&on_a)
-            || (45..59).contains(&on_b) && (0..40).contains(&(b - self.office.b.1 + 220))
     }
 
     fn ink_around_the_office(&self, a: i32, b: i32) -> Ink {
