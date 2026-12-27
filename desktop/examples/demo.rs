@@ -440,7 +440,8 @@ fn start_without_agents(mut office: ResMut<Office>) {
     }
 }
 
-/// Everybody starts together, and then reads one file after the other, or takes the work to the next one again and again.
+/// Everybody starts together, and then reads one file after the other. Or every other implementer takes the work to the next
+/// one, who works, and then it is the turn of those: half of them goes while the other half comes back.
 fn keep_everybody_busy(
     everybody: Everybody,
 ) -> impl FnMut(ResMut<Office>, Res<Time<Real>>, MessageWriter<RequestRedraw>) {
@@ -449,19 +450,19 @@ fn keep_everybody_busy(
         Everybody::Walks => BEFORE_THE_NEXT_WALK,
     };
     let mut last = None;
-    let mut times = 0_u32;
+    let mut times = 0_usize;
     move |mut office, time, mut redraw| {
         let now = time.elapsed();
         if last.is_some_and(|last| now.saturating_sub(last) < pause) {
             return;
         }
         last = Some(now);
-        let events = || match everybody {
+        let events = |role| match everybody {
             Everybody::Works if times > 0 => vec![AgentEvent::ToolUse {
                 name: "Read".to_owned(),
                 summary: format!("pagina{times}.html"),
             }],
-            Everybody::Walks if times % 2 == 1 => vec![
+            Everybody::Walks if times > 0 && is_the_turn_of(role, times) => vec![
                 AgentEvent::Text("Pronto, pode conferir.".to_owned()),
                 AgentEvent::Finished,
             ],
@@ -472,7 +473,7 @@ fn keep_everybody_busy(
         let reviewers = (1..=team.reviewers.len()).map(Role::Reviewer);
         let roles: Vec<Role> = implementers.chain(reviewers).collect();
         for role in roles {
-            for event in events() {
+            for event in events(role) {
                 let event = RunEvent::Agent { role, event };
                 office.0.receive(BridgeEvent::Run(event));
             }
@@ -480,6 +481,10 @@ fn keep_everybody_busy(
         times += 1;
         redraw.write(RequestRedraw);
     }
+}
+
+fn is_the_turn_of(role: Role, times: usize) -> bool {
+    matches!(role, Role::Implementer(number) if number % 2 == times % 2)
 }
 
 fn open_a_panel(
