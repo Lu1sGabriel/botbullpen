@@ -48,8 +48,11 @@ pub(super) fn animation(facts: WindowFacts) -> Animation {
 }
 
 /// Whether the window in front is a full screen that hides this whole monitor. In doubt it does not: an office that moves
-/// for nobody costs little, and one that stops in front of the user looks broken.
-pub(super) fn is_covered_by(front: WindowInFront, monitor: IRect) -> bool {
+/// for nobody costs little, and one that stops in front of the user looks broken. So no answer about one of the two is a no.
+pub(super) fn is_covered_by(front: Option<WindowInFront>, monitor: Option<IRect>) -> bool {
+    let (Some(front), Some(monitor)) = (front, monitor) else {
+        return false;
+    };
     front.owner == WindowOwner::AnotherProgram
         && front.is_visible
         // With a taskbar that hides itself, a maximized window has the size of the monitor too.
@@ -189,14 +192,23 @@ mod tests {
 
     #[test]
     fn a_full_screen_covers_only_its_own_monitor() {
-        assert!(is_covered_by(full_screen_on(MAIN), MAIN));
-        assert!(is_covered_by(full_screen_on(LEFT), LEFT));
-        assert!(!is_covered_by(full_screen_on(MAIN), LEFT));
-        assert!(!is_covered_by(full_screen_on(LEFT), MAIN));
+        let covers = |front, monitor| is_covered_by(Some(front), Some(monitor));
+        assert!(covers(full_screen_on(MAIN), MAIN));
+        assert!(covers(full_screen_on(LEFT), LEFT));
+        assert!(!covers(full_screen_on(MAIN), LEFT));
+        assert!(!covers(full_screen_on(LEFT), MAIN));
 
         let on_both = full_screen_on(rect(-1920, 0, 2560, 1440));
-        assert!(is_covered_by(on_both, MAIN));
-        assert!(is_covered_by(on_both, LEFT));
+        assert!(covers(on_both, MAIN));
+        assert!(covers(on_both, LEFT));
+    }
+
+    /// As when somebody unplugs the monitor between two questions.
+    #[test]
+    fn without_an_answer_of_the_system_nothing_is_covered() {
+        assert!(!is_covered_by(Some(full_screen_on(MAIN)), None));
+        assert!(!is_covered_by(None, Some(MAIN)));
+        assert!(!is_covered_by(None, None));
     }
 
     #[test]
@@ -270,7 +282,7 @@ mod tests {
             ),
         ];
         for (case, front) in table {
-            assert!(!is_covered_by(front, MAIN), "{case}");
+            assert!(!is_covered_by(Some(front), Some(MAIN)), "{case}");
         }
     }
 }

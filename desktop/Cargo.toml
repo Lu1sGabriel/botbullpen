@@ -36,10 +36,13 @@ serde_json.workspace = true
 # icon would be of a type that the window of Bevy does not take, and the program would not compile.
 winit = { version = "0.30.13", default-features = false }
 
-# Only to read which window is in front, in `src/screen/window_in_front.rs`. The version is the one of `wgpu`, which already
-# compiles this feature.
+# Only to read which window is in front and the place of a monitor, in `src/screen/window_in_front.rs`. The version is the one
+# of `wgpu`, which already compiles these two features.
 [target."cfg(windows)".dependencies]
-windows = { version = "0.62.2", default-features = false, features = ["Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62.2", default-features = false, features = [
+    "Win32_Graphics_Gdi",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 # The same lints as `[workspace.lints]` of the root, copied because Cargo does not let a package change one of them. The
 # only difference is `unsafe_code`: `forbid` accepts no exception, and `window_in_front.rs` is one.

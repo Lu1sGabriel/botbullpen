@@ -21,7 +21,8 @@ placas e todos os textos.
   primeira entre a da cena e a de "Permitir" poder ser liberado (`set_the_alarm`).
 - `when_to_animate.rs`: se o escritório se mexe (`animation`) e o que é uma tela cheia que cobre o monitor (`is_covered_by`). Só
   regras, com uma tabela de casos.
-- `window_in_front.rs`: pergunta ao Windows qual janela está na frente. O único `unsafe` do programa (ADR 0005).
+- `window_in_front.rs`: pergunta ao Windows qual janela está na frente e o lugar de um monitor. O único `unsafe` do programa
+  (ADR 0005).
 - `frames_until_drawn.rs`: pede outro quadro enquanto a placa de vídeo ainda não consegue desenhar tudo.
 - `office_people.rs`: quem está no escritório e o que se mostra de cada um (`people`), e a área que recebe o clique, o
   teclado, a dica e o leitor de tela (`person_area`). Diz também o que um clique em alguém ou em ninguém faz com o painel
@@ -202,6 +203,8 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 
   - O Windows não avisa quando uma tela cheia começa ou termina, então a janela olha (`look_for_a_full_screen`), no máximo uma vez
     por segundo (`BETWEEN_LOOKS`), e só em um quadro que já ia ser desenhado. Coberta, ela nunca desenha antes do que a cena pede.
+  - Nunca chame `size()` nem `name()` de um `MonitorHandle` do winit 0.30: se o monitor saiu entre duas chamadas, o programa cai.
+    Use `place_of_monitor`, que nesse caso devolve `None`. Sem resposta do Windows, nada está coberto e as animações seguem.
   - O tempo entre os olhares e o que é uma tela cheia são fixos no código: são mecanismo. A opção é do usuário.
   - Parado na frente do usuário é igual a "Menos movimento", e não uma cena congelada: a execução continua desenhando quadros, e
     quem parasse no meio de um andar pularia a cada mensagem.

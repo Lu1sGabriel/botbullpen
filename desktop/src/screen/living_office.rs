@@ -11,7 +11,6 @@ use bevy::window::PrimaryWindow;
 use bevy::winit::WINIT_WINDOWS;
 use jiff::civil::Time;
 use jiff::{Timestamp, ZonedDateTime};
-use winit::monitor::MonitorHandle;
 
 use super::Office;
 use super::frame_alarm::FrameAlarm;
@@ -19,7 +18,7 @@ use super::program_checks::ProgramChecks;
 use super::settings_saving::keep_the_settings;
 use super::toasts::Toasts;
 use super::when_to_animate::{Animation, WindowFacts, animation, is_covered_by};
-use super::window_in_front::window_in_front;
+use super::window_in_front::{place_of_monitor, window_in_front};
 use super::window_rules::{Wake, follow_visibility, has_focus};
 use crate::office_life::{Moment, OfficeFacts, OfficeLife, Scene};
 use crate::office_state::{OfficeState, ProjectChoice};
@@ -119,21 +118,12 @@ fn look_for_a_full_screen(
     full_screen.looked_at = Some(now);
     let monitor = WINIT_WINDOWS.with_borrow(|windows| {
         let window = windows.get_window(*window)?;
-        window.current_monitor()
+        Some(window.current_monitor())
     });
+    // Without a window of the system, as in the tests, it stays as it is.
     if let Some(monitor) = monitor {
-        full_screen.is_there =
-            window_in_front().is_some_and(|front| is_covered_by(front, place_of(&monitor)));
-    }
-}
-
-fn place_of(monitor: &MonitorHandle) -> IRect {
-    let corner = monitor.position();
-    let size = monitor.size();
-    let min = IVec2::new(corner.x, corner.y);
-    IRect {
-        min,
-        max: min + UVec2::new(size.width, size.height).as_ivec2(),
+        let monitor = monitor.as_ref().and_then(place_of_monitor);
+        full_screen.is_there = is_covered_by(window_in_front(), monitor);
     }
 }
 
