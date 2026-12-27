@@ -15,7 +15,7 @@ conferência dos programas e muda as configurações, e o que ele escolhe é gua
   nem relógio (quem chama passa a hora).
 - `office_state/`: o estado que a janela desenha: execução, mesas, painel, resultado, correção e verificações (tem
   o próprio `CLAUDE.md`).
-- `office_life/`: as regras do escritório vivo: salas, caminhos, poses, quem anda e o céu. Só diz o que desenhar
+- `office_life/`: as regras do escritório vivo: salas, caminhos, poses, quem anda, a rua e o céu. Só diz o que desenhar
   (tem o próprio `CLAUDE.md`).
 - `pixel_art/`: a arte do escritório, desenhada no código, como imagens em memória, e a ordem de pôr
   cada uma na tela (tem o próprio `CLAUDE.md`).

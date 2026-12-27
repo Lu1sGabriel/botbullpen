@@ -191,6 +191,21 @@ impl Canvas {
             .find(|ink| ink.is_solid())
     }
 
+    /// The same picture without its empty edges, which would only take memory of the graphics card.
+    pub(super) fn trimmed(&self) -> Self {
+        let mut seen = self.positions().filter(|(x, y)| self.get(*x, *y).is_some());
+        let Some((x, y)) = seen.next() else {
+            return Self::new(1, 1, (0, 0));
+        };
+        let edges = (x, y, x, y);
+        let (left, top, right, bottom) = seen.fold(edges, |(left, top, right, bottom), (x, y)| {
+            (left.min(x), top.min(y), right.max(x), bottom.max(y))
+        });
+        let mut trimmed = Self::new(right - left + 1, bottom - top + 1, (-left, -top));
+        trimmed.put(self, false);
+        trimmed
+    }
+
     pub(super) fn into_image(self) -> PixelImage {
         self.into_image_with(Ink::rgba)
     }

@@ -3,12 +3,14 @@
 
 mod grids;
 mod looks;
+mod neighbours;
 mod stances;
 
 use botbullpen::orchestration::Role;
 
 use self::grids::{BENT_BACK, CONFETTI, MUG, OPEN_HAND, SHEET, SWEAT, TORSO, View};
 use self::looks::PersonLook;
+pub(super) use self::neighbours::{LOOKS_OF_NEIGHBOURS, cyclist, light_of_a_cyclist, neighbour};
 use self::stances::{Arms, Held, Legs, Mood, Stance};
 use super::canvas::{Canvas, PixelImage};
 use super::palette::{Ink, Material, Tone};
@@ -201,7 +203,12 @@ impl Drawing {
         let sleeve = self.look.top.base();
         let moved = |point: Point| (point.0 + x, point.1 + y);
         line(&mut arm, moved(shoulder), moved(elbow), sleeve);
-        line(&mut arm, moved(elbow), moved(hand), sleeve);
+        line(
+            &mut arm,
+            moved(elbow),
+            moved(hand),
+            self.look.lower_sleeve().base(),
+        );
         let (hand_x, hand_y) = moved(hand);
         let is_up = hand.1 < elbow.1 - 2;
         let reach = if (hand.0 - elbow.0).abs() > 2 {

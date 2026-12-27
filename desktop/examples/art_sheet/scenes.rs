@@ -10,7 +10,7 @@ use crate::scene_painter::paint;
 use crate::stage::Stage;
 
 /// An office with a clock that goes only when it is told.
-struct Office {
+pub struct Office {
     life: OfficeLife,
     now: Instant,
     time_of_day: Time,
@@ -18,7 +18,7 @@ struct Office {
 }
 
 impl Office {
-    fn new(implementers: usize, reviewers: usize, time_of_day: Time) -> Self {
+    pub fn new(implementers: usize, reviewers: usize, time_of_day: Time) -> Self {
         let mut office = Self {
             life: OfficeLife::default(),
             now: Instant::now(),
@@ -37,7 +37,7 @@ impl Office {
         office
     }
 
-    fn scene(&mut self) -> Scene {
+    pub fn scene(&mut self) -> Scene {
         let moment = Moment {
             now: self.now,
             time_of_day: self.time_of_day,

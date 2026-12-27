@@ -10,6 +10,7 @@ mod png;
 mod scene_painter;
 mod scenes;
 mod stage;
+mod street_scenes;
 
 use std::error::Error;
 use std::path::PathBuf;
@@ -37,6 +38,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         ("folha-pessoas", contact_sheets::people(), 4),
         ("folha-objetos", contact_sheets::objects(), 3),
         ("digitando", contact_sheets::typing(), 6),
+        ("rua-dia", street_scenes::small_office(12), 2),
+        ("rua-entardecer", street_scenes::small_office(18), 2),
+        ("rua-noite", street_scenes::small_office(22), 2),
+        ("rua-equipe-grande", street_scenes::large_office(), 1),
+        ("rua-quem-passa-dia", street_scenes::everybody(12), 3),
+        ("rua-quem-passa-noite", street_scenes::everybody(21), 3),
     ];
     for (name, picture, scale) in pictures {
         let file = folder.join(format!("arte-{name}-{scale}x.png"));

@@ -8,11 +8,10 @@ use botbullpen_desktop::office_life::{
     Balloon, Direction, ObjectKind, Pose, RoomKind, Screen, Sky, Tile,
 };
 use botbullpen_desktop::pixel_art::{
-    BackWallPart, Ground, PixelImage, SkyColors, TILES_OF_THE_BOARDS, TILES_OF_THE_CITY, back_wall,
-    balloon, building_site, city_behind_window, cloud, door, floor_edge, floor_tile,
-    lamp_light_on_floor, lamp_light_on_wall, low_wall, low_wall_corner, moon, object,
-    padlock_of_the_desk, person, rug, screen_light_on_desk, screen_light_on_person, sky_gradient,
-    skyline, stars, sun, wall_corner,
+    BackWallPart, Ground, PixelImage, SkyColors, TILES_OF_THE_BOARDS, back_wall, balloon,
+    building_site, cloud, door, floor_edge, floor_tile, lamp_light_on_floor, lamp_light_on_wall,
+    low_wall, low_wall_corner, moon, object, padlock_of_the_desk, person, rug,
+    screen_light_on_desk, screen_light_on_person, sky_gradient, skyline, stars, sun, wall_corner,
 };
 use jiff::civil::time;
 
@@ -148,9 +147,5 @@ fn layers_with_colors(sky: &Sky) -> Vec<PixelImage> {
     let colors = SkyColors::of(sky);
     let mut images = vec![sky_gradient(HEIGHT_OF_THE_SKY, colors), skyline(colors)];
     images.extend((0..sky.clouds.len()).map(|number| cloud(number, colors)));
-    for side in [Direction::NorthWest, Direction::NorthEast] {
-        images
-            .extend((0..TILES_OF_THE_CITY).map(|number| city_behind_window(side, number, colors)));
-    }
     images
 }

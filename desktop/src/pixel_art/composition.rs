@@ -6,13 +6,14 @@
 use botbullpen::orchestration::Role;
 
 use super::sky_view::{SKY_WIDTH, SKYLINE_WIDTH, STARS_SIZE};
+use super::street::StreetPicture;
 use super::{
     BackWallPart, Ground, PixelImage, SkyColors, TILE_HEIGHT, TILE_WIDTH, TILES_OF_THE_BOARDS,
-    TILES_OF_THE_CITY, back_wall, balloon, building_site, city_behind_window, cloud, door,
-    floor_edge, floor_tile, height_of_head, highlighted_floor, lamp_light_on_floor,
-    lamp_light_on_wall, low_wall, low_wall_corner, moon, object, padlock_of_the_desk, person,
-    place_of_cloud, place_of_light, rug, rug_tile, screen_light_on_desk, screen_light_on_person,
-    sky_gradient, skyline, stars, sun, wall_corner,
+    back_wall, balloon, building_site, cloud, door, floor_edge, floor_tile, height_of_head,
+    highlighted_floor, lamp_light_on_floor, lamp_light_on_wall, low_wall, low_wall_corner, moon,
+    object, opacity_of_light, padlock_of_the_desk, person, place_of_cloud, place_of_light, rug,
+    rug_tile, screen_light_on_desk, screen_light_on_person, sky_gradient, skyline, stars, sun,
+    wall_corner,
 };
 use crate::office_life::{
     Balloon, Direction, GridPoint, GridRect, ObjectKind, Pose, Room, RoomKind, Scene, Screen, Sky,
@@ -34,11 +35,7 @@ pub enum Picture {
         colors: SkyColors,
     },
     Skyline(SkyColors),
-    CityBehindWindow {
-        side: Direction,
-        number: i32,
-        colors: SkyColors,
-    },
+    Street(StreetPicture),
     BackWall {
         room: RoomKind,
         side: Direction,
@@ -102,11 +99,7 @@ impl Picture {
             Self::Moon => moon(),
             Self::Cloud { number, colors } => cloud(number, colors),
             Self::Skyline(colors) => skyline(colors),
-            Self::CityBehindWindow {
-                side,
-                number,
-                colors,
-            } => city_behind_window(side, number, colors),
+            Self::Street(picture) => picture.paint(),
             Self::BackWall { room, side, part } => back_wall(room, side, part),
             Self::WallCorner => wall_corner(),
             Self::Floor { ground, tile } => floor_tile(ground, tile),
@@ -135,14 +128,13 @@ impl Picture {
         })
     }
 
-    /// The colors of the hour that it already has. When the hour changes, this picture is not needed anymore.
+    /// The colors of the hour that the sky already has. When the hour changes, this picture is not needed anymore.
     #[must_use]
     pub fn sky_colors(self) -> Option<SkyColors> {
         match self {
-            Self::Sky { colors, .. }
-            | Self::Cloud { colors, .. }
-            | Self::Skyline(colors)
-            | Self::CityBehindWindow { colors, .. } => Some(colors),
+            Self::Sky { colors, .. } | Self::Cloud { colors, .. } | Self::Skyline(colors) => {
+                Some(colors)
+            }
             _ => None,
         }
     }
@@ -162,8 +154,8 @@ pub struct PlacedPicture {
 
 const FULL_LIGHT: [f32; 3] = [1.0; 3];
 
-/// Everything behind the office, for a sky of that size in pixels of the art. The positions are from its upper left
-/// corner. It never moves with the office.
+/// The sky, for one of that size in pixels of the art: its lower edge is the line where the ground starts. The positions
+/// are from its upper left corner.
 #[must_use]
 pub fn sky_pictures(sky: &Sky, (width, height): (u32, u32)) -> Vec<PlacedPicture> {
     let colors = SkyColors::of(sky);
@@ -191,7 +183,10 @@ pub fn sky_pictures(sky: &Sky, (width, height): (u32, u32)) -> Vec<PlacedPicture
         SkyLight::Sun => Picture::Sun,
         SkyLight::Moon => Picture::Moon,
     };
-    place(light, place_of_light(sky.light_at, width, height), 1.0);
+    let opacity = opacity_of_light(sky.light_at);
+    if opacity > 0.0 {
+        place(light, place_of_light(sky.light_at, width, height), opacity);
+    }
     for (number, at) in sky.clouds.into_iter().enumerate() {
         let picture = Picture::Cloud { number, colors };
         place(picture, place_of_cloud(at, width, height), 1.0);
@@ -213,7 +208,6 @@ pub fn office_pictures(scene: &Scene) -> Vec<PlacedPicture> {
     let colors = SkyColors::of(&scene.sky);
     let mut composer = Composer {
         scene,
-        colors,
         light: colors.light_in_the_office(),
         pictures: Vec::new(),
     };
@@ -228,7 +222,6 @@ pub fn office_pictures(scene: &Scene) -> Vec<PlacedPicture> {
 
 struct Composer<'a> {
     scene: &'a Scene,
-    colors: SkyColors,
     /// The one of the hour.
     light: [f32; 3],
     pictures: Vec<PlacedPicture>,
@@ -302,20 +295,9 @@ impl Composer<'_> {
         });
     }
 
-    /// The city, and the walls that have the windows.
+    /// Through the glass of their windows the street is seen.
     fn back_walls(&mut self) {
         let scene = self.scene;
-        for window in &scene.windows {
-            for tile in tiles_of(window.tiles) {
-                let picture = Picture::CityBehindWindow {
-                    side: window.side,
-                    // One of the two is always 0.
-                    number: (tile.x + tile.y) % TILES_OF_THE_CITY,
-                    colors: self.colors,
-                };
-                self.place_light(picture, place_on_the_screen(tile.into()));
-            }
-        }
         for room in &scene.rooms {
             let Some(walls) = room.walls else { continue };
             for tile in tiles_of(walls) {
@@ -789,21 +771,20 @@ mod tests {
         facts.reviewers[2] = Situation::Failed;
         let pictures = pictures(&facts, NIGHT);
         let stage_of = |picture| match picture {
-            Picture::CityBehindWindow { .. } => 0,
-            Picture::BackWall { .. } | Picture::WallCorner => 1,
-            Picture::Floor { .. } | Picture::FloorEdge(_) => 2,
-            Picture::Rug(_) => 3,
-            Picture::HighlightedFloor { .. } => 4,
-            Picture::LampLightOnFloor | Picture::LampLightOnWall { .. } => 5,
-            Picture::Balloon(_) => 7,
-            _ => 6,
+            Picture::BackWall { .. } | Picture::WallCorner => 0,
+            Picture::Floor { .. } | Picture::FloorEdge(_) => 1,
+            Picture::Rug(_) => 2,
+            Picture::HighlightedFloor { .. } => 3,
+            Picture::LampLightOnFloor | Picture::LampLightOnWall { .. } => 4,
+            Picture::Balloon(_) => 6,
+            _ => 5,
         };
         let stages: Vec<i32> = pictures
             .iter()
             .map(|placed| stage_of(placed.picture))
             .collect();
         assert!(stages.is_sorted(), "{stages:?}");
-        for stage in 0..=7 {
+        for stage in 0..=6 {
             assert!(stages.contains(&stage), "nothing of {stage}");
         }
     }
@@ -846,8 +827,7 @@ mod tests {
             for placed in pictures {
                 let gives_light = matches!(
                     placed.picture,
-                    Picture::CityBehindWindow { .. }
-                        | Picture::LightOf(_)
+                    Picture::LightOf(_)
                         | Picture::HighlightedFloor { .. }
                         | Picture::LampLightOnFloor
                         | Picture::LampLightOnWall { .. }
@@ -908,18 +888,13 @@ mod tests {
 
     /// The same image for each one of them, so that a large office does not need more memory than a small one.
     #[test]
-    fn a_larger_office_repeats_its_floor_and_its_city() {
+    fn a_larger_office_repeats_its_floor() {
         let kinds = |implementers, reviewers| {
             let pictures = pictures(&team(implementers, reviewers), NOON);
             let mut kinds: Vec<Picture> = pictures
                 .iter()
                 .map(|placed| placed.picture)
-                .filter(|picture| {
-                    matches!(
-                        picture,
-                        Picture::Floor { .. } | Picture::CityBehindWindow { .. }
-                    )
-                })
+                .filter(|picture| matches!(picture, Picture::Floor { .. }))
                 .collect();
             let count = kinds.len();
             kinds.sort_by_key(|kind| format!("{kind:?}"));

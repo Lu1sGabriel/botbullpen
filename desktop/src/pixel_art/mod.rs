@@ -1,4 +1,4 @@
-//! Every picture of the living office, drawn in the code: the people, the furniture, the rooms and the sky.
+//! Every picture of the living office, drawn in the code: the people, the furniture, the rooms, the street and the sky.
 //!
 //! The art is original. It is written as small grids of letters and isometric shapes, all with the colors of one
 //! [`palette`], and becomes images in memory. There is no file, no Bevy and no clock here: who draws asks for the
@@ -18,6 +18,7 @@ mod palette;
 mod people;
 mod rooms;
 mod sky_view;
+mod street;
 #[cfg(test)]
 mod tests;
 
@@ -33,9 +34,10 @@ pub use rooms::{
     rug_tile, wall_corner,
 };
 pub use sky_view::{
-    SkyColors, TILES_OF_THE_CITY, city_behind_window, cloud, moon, place_of_cloud, place_of_light,
-    sky_gradient, skyline, stars, sun,
+    SkyColors, cloud, moon, opacity_of_light, place_of_cloud, place_of_light, sky_gradient,
+    skyline, stars, sun,
 };
+pub use street::{FOUNDATION_HEIGHT, StreetComposer, StreetPicture, StreetPictures};
 
 /// How wide a tile of the floor is on the screen. It is twice as wide as high.
 pub const TILE_WIDTH: i32 = 32;

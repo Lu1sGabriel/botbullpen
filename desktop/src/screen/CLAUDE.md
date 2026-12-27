@@ -81,9 +81,9 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - A ampliação é a maior com que o escritório inteiro cabe, e nunca menos de 2 pontos por pixel: menos que isso, os textos
   não cabem nas placas. Ela depende só do espaço e da equipe (`height_at_rest`), nunca do que acontece na execução: os
   pixels não podem mudar de tamanho na frente do usuário. O que não cabe rola: roda, arrastar, barras, setas (sem foco em nada) e Tab.
-- As placas ficam acima das paredes do fundo, onde só há céu, cada uma na própria coluna da tela. As colunas não se tocam:
-  por isso nenhuma placa cobre outra, um rosto ou um balão, seja qual for a altura dela. Um texto novo na placa aumenta a
-  altura, e é cortado na largura.
+- As placas ficam acima das paredes do fundo, onde só há céu e, longe, a rua, cada uma na própria coluna da tela. As
+  colunas não se tocam: por isso nenhuma placa cobre outra, um rosto ou um balão, seja qual for a altura dela. Um texto novo
+  na placa aumenta a altura, e é cortado na largura.
 - A equipe de quem começa (1 + 2) cabe inteira em 1024x640, com menos de 5 pontos de folga. Um teste confere, com as
   barras de verdade.
 - O modelo padrão fica na linha do agente. O que o usuário escolheu tem a própria linha.
@@ -94,7 +94,10 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - Quem passa a precisar do usuário, ou então quem está aberto no painel, é trazido para a vista uma vez, e de novo se a
   largura mudar. A altura não conta: um aviso que aparece não pode puxar a vista. Quem acabou de entrar na
   equipe também, para o usuário ver a sala ser montada. Depois disso a vista é do usuário.
-- O céu enche o espaço e não rola. As barras são opacas: o que sobra do escritório passa por trás delas.
+- O céu vai do topo do que rola até a linha do chão, e a rua enche o resto. Os dois rolam com o escritório. Abaixo dele sobra
+  um pedaço de calçada e de rua (`STREET_BELOW`), que conta na ampliação; quando o escritório rola, a rua inteira.
+- O que não aparece da rua sai da memória (`forget_what_is_over`).
+- As barras são opacas: o que sobra do escritório passa por trás delas.
 - Uma imagem nova tem de entrar antes de `AssetEventSystems`, ou só aparece no quadro seguinte, que pode demorar segundos.
 - A cena só mostra. O cartão de um pedido de permissão nunca depende dela, e nada se mexe em volta dele.
 
@@ -130,9 +133,10 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 ### Quadros
 - A janela só desenha quando algo acontece. Quem muda o estado depois do desenho pede outro quadro
   (`RequestRedraw`). O cursor de texto não pisca, porque manteria a janela desenhando.
-- O que se mexe sozinho no escritório é a exceção, e só no ritmo que `Scene::next_frame` pede: a cada quadro
-  `living_office` marca o `frame_alarm`, que chama o mesmo `Wake` das execuções. Minimizada, o pedido é `None`, e nada
-  acorda a janela. A volta de minimizada já é um evento da janela, e desenha um quadro com a hora nova.
+- O que se mexe sozinho no escritório e na rua é a exceção, e só no ritmo que `Scene::next_frame` e
+  `StreetScene::next_frame` pedem: a cada quadro `living_office` marca o `frame_alarm`, que chama o mesmo `Wake` das
+  execuções. Minimizada, o pedido é `None`, e nada acorda a janela. A volta de minimizada já é um evento da janela, e
+  desenha um quadro com a hora nova.
 - O `WinitSettings` fica fixo em `reactive_low_power(60 s)`. Mudar a espera a cada quadro faria o winit desenhar um quadro a
   mais por mudança, e o padrão de aplicativo desenha a cada 5 s e a cada movimento do mouse fora da janela.
 - Um quadro lê até 128 eventos da execução. Se chegou ao limite, pede outro.

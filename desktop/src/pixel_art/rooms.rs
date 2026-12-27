@@ -4,6 +4,7 @@
 use super::canvas::{Canvas, PixelImage};
 use super::isometric::IsoBox;
 use super::palette::{Ink, Material};
+use super::street::FOUNDATION_HEIGHT;
 use crate::office_life::{Direction, GridRect, RoomKind, Tile};
 
 /// A little more than a person, for the windows to be large.
@@ -13,7 +14,7 @@ pub(super) const LOW_WALL_HEIGHT: i32 = 12;
 const DOOR_HEIGHT: i32 = 23;
 const POST_HEIGHT: i32 = 25;
 const WALL_THICKNESS: i32 = 4;
-const FLOOR_THICKNESS: i32 = 8;
+const FLOOR_THICKNESS: i32 = FOUNDATION_HEIGHT;
 /// The opening of a window, from the floor.
 const SILL: i32 = 16;
 const WINDOW_TOP: i32 = 50;
@@ -116,7 +117,7 @@ pub fn floor_edge(side: Direction) -> PixelImage {
     };
     let ink_of = |h: i32| match h {
         -1 => Material::Walnut.light(),
-        -7..=-2 => Material::Walnut.base(),
+        -4..=-2 => Material::Walnut.base(),
         _ => Material::Walnut.line(),
     };
     if side == Direction::SouthWest {

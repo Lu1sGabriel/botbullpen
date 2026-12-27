@@ -13,25 +13,70 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::sprite::Anchor;
 use bevy::window::PrimaryWindow;
 use bevy_egui::EguiPostUpdateSet;
-use bevy_egui::egui::{Pos2, Rect};
+use bevy_egui::egui::{Pos2, Rect, pos2};
 
 use super::living_office::LivingOffice;
 use super::office_map::PixelSize;
-use crate::office_life::Scene;
-use crate::pixel_art::{Picture, PlacedPicture, SkyColors, office_pictures, sky_pictures};
+use crate::office_life::{HORIZON, Scene, StreetScene, ViewOfTheStreet};
+use crate::pixel_art::{
+    Picture, PlacedPicture, SkyColors, StreetComposer, StreetPicture, office_pictures, sky_pictures,
+};
 
 /// Where the office is in this frame, in points of egui. The screen tells it after it knows the space that the bars
 /// leave.
 #[derive(Resource, Debug, Clone, Copy, PartialEq)]
 pub(super) struct OfficeView {
-    /// What the sky fills.
+    /// What the sky and the street fill.
     pub(super) space: Rect,
     pub(super) pixel: PixelSize,
     /// The center of the tile `(0, 0)`.
     pub(super) origin: Pos2,
+    /// How far up the user can scroll. The sky goes from here to the line where the street starts, and scrolls with it.
+    pub(super) top_of_the_sky: f32,
 }
 
 impl OfficeView {
+    /// The part of the street in the space, in pixels of the art. `None` before the first frame.
+    pub(super) fn of_the_street(&self) -> Option<ViewOfTheStreet> {
+        let seen = self.space.translate(-self.origin.to_vec2()) / self.pixel.points;
+        if !seen.is_positive() {
+            return None;
+        }
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "a place in a window is far from the limits"
+        )]
+        let in_pixels = |corner: Pos2| (corner.x as i32, corner.y as i32);
+        let (left, top) = in_pixels(seen.min.floor());
+        let (right, bottom) = in_pixels(seen.max.ceil());
+        Some(ViewOfTheStreet {
+            left,
+            top,
+            right,
+            bottom,
+        })
+    }
+
+    /// How high the sky is in pixels of the art, and where its upper left corner goes.
+    fn sky(&self) -> (u32, Pos2) {
+        #[expect(clippy::cast_precision_loss, reason = "it is a small number")]
+        let horizon = self.origin.y + HORIZON as f32 * self.pixel.points;
+        let height = self.in_pixels(horizon - self.top_of_the_sky);
+        #[expect(clippy::cast_precision_loss, reason = "it is a small number")]
+        let top = horizon - height as f32 * self.pixel.points;
+        (height, pos2(self.space.left(), top))
+    }
+
+    fn in_pixels(&self, length: f32) -> u32 {
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "the size of a window is small, and never negative after `max`"
+        )]
+        let pixels = (length / self.pixel.points).ceil().max(0.0) as u32;
+        pixels
+    }
+
     /// How large a pixel of the art is in the units of Bevy. They are not points of egui: a point also grows with the zoom
     /// of the user, and a unit only with the scale of the monitor.
     fn units_of_a_pixel(&self, window: &Window) -> f32 {
@@ -50,6 +95,7 @@ impl Default for OfficeView {
                 points: 1.0,
             },
             origin: Pos2::ZERO,
+            top_of_the_sky: 0.0,
         }
     }
 }
@@ -113,20 +159,33 @@ impl PaintedPictures {
             .clone()
     }
 
-    /// The ones of an hour, or of a height of the window, that is over. Without this a day would leave hundreds of
-    /// skies in the memory.
-    fn forget_other_skies(&mut self, now: &[PlacedPicture]) {
+    /// The skies of an hour, or of a height of the window, that is over: without this a day would leave hundreds of them
+    /// in the memory. And what is not seen of the street, which has no end: it is painted again when it comes back.
+    fn forget_what_is_over(&mut self, now: &[PlacedPicture]) {
         let colors: HashSet<SkyColors> = now
             .iter()
             .filter_map(|placed| placed.picture.sky_colors())
             .collect();
         let height = now.iter().find_map(|placed| height_of_sky(placed.picture));
+        let street: HashSet<StreetPicture> = now
+            .iter()
+            .filter_map(|placed| of_the_street(placed.picture))
+            .collect();
         self.images.retain(|picture, _| {
             let is_of_now = picture
                 .sky_colors()
                 .is_none_or(|its_own| colors.contains(&its_own));
-            is_of_now && height_of_sky(*picture).is_none_or(|its_own| Some(its_own) == height)
+            is_of_now
+                && height_of_sky(*picture).is_none_or(|its_own| Some(its_own) == height)
+                && of_the_street(*picture).is_none_or(|its_own| street.contains(&its_own))
         });
+    }
+}
+
+fn of_the_street(picture: Picture) -> Option<StreetPicture> {
+    match picture {
+        Picture::Street(picture) => Some(picture.in_any_frame()),
+        _ => None,
     }
 }
 
@@ -159,13 +218,14 @@ fn show_pictures(
     mut images: ResMut<Assets<Image>>,
     mut painted: ResMut<PaintedPictures>,
     mut pool: ResMut<PoolOfSprites>,
+    mut composer: Local<StreetComposer>,
     mut sprites: Query<(&mut Sprite, &mut Transform, &mut Visibility)>,
 ) {
-    let Some(scene) = &living.scene else {
+    let (Some(scene), Some(street)) = (&living.scene, &living.street) else {
         return;
     };
-    let pictures = pictures_of(scene, &view);
-    painted.forget_other_skies(
+    let pictures = pictures_of(scene, street, &mut composer, &view);
+    painted.forget_what_is_over(
         &pictures
             .iter()
             .map(|(placed, _)| *placed)
@@ -210,34 +270,40 @@ fn show_pictures(
         used += 1;
     }
     for entity in &pool.0[used..] {
-        if let Ok((_, _, mut visibility)) = sprites.get_mut(*entity) {
-            visibility.set_if_neq(Visibility::Hidden);
+        if let Ok((mut sprite, _, mut visibility)) = sprites.get_mut(*entity)
+            && *visibility != Visibility::Hidden
+        {
+            // With its image, a sprite that nobody sees would keep it in the memory.
+            sprite.image = Handle::default();
+            *visibility = Visibility::Hidden;
         }
     }
 }
 
-/// The sky, which stays still, and then the office, each one with the place from which its positions count.
-fn pictures_of(scene: &Scene, view: &OfficeView) -> Vec<(PlacedPicture, Pos2)> {
-    let in_pixels = |length: f32| {
-        #[expect(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "the size of a window is small, and never negative after `max`"
-        )]
-        let pixels = (length / view.pixel.points).ceil().max(0.0) as u32;
-        pixels
+/// The sky, the street behind the office, the office and the rest of the street, each picture with the place from which
+/// its position counts.
+fn pictures_of(
+    scene: &Scene,
+    street: &StreetScene,
+    composer: &mut StreetComposer,
+    view: &OfficeView,
+) -> Vec<(PlacedPicture, Pos2)> {
+    let Some(seen) = view.of_the_street() else {
+        return Vec::new();
     };
-    let size = (
-        in_pixels(view.space.width()),
-        in_pixels(view.space.height()),
-    );
-    let sky = sky_pictures(&scene.sky, size)
+    let (height, corner_of_the_sky) = view.sky();
+    let width = view.in_pixels(view.space.width());
+    let sky = sky_pictures(&scene.sky, (width, height));
+    let street = composer.pictures(street, &scene.sky, seen);
+    let outside_and_inside = street
+        .behind_the_office
         .into_iter()
-        .map(|placed| (placed, view.space.min));
-    let office = office_pictures(scene)
-        .into_iter()
-        .map(|placed| (placed, view.origin));
-    sky.chain(office).collect()
+        .chain(office_pictures(scene))
+        .chain(street.before_the_office);
+    sky.into_iter()
+        .map(|placed| (placed, corner_of_the_sky))
+        .chain(outside_and_inside.map(|placed| (placed, view.origin)))
+        .collect()
 }
 
 /// Everything is in the units of Bevy. `origin` is from the upper left corner and down, and Bevy counts from the center and
@@ -288,7 +354,10 @@ mod tests {
     use jiff::civil::{Time, time};
 
     use super::*;
-    use crate::office_life::{Moment, OfficeFacts, OfficeLife};
+    use crate::office_life::{
+        Moment, OfficeFacts, OfficeLife, Passer, PasserKind, StreetLife, StreetMoment, StreetPlan,
+        building_outline,
+    };
     use crate::office_state::OfficeState;
     use crate::user_settings::UserSettings;
 
@@ -315,6 +384,7 @@ mod tests {
                         points: 2.0,
                     },
                     origin: pos2(500.0, 200.0),
+                    top_of_the_sky: 0.0,
                 })
                 .add_systems(Update, show_pictures);
             app.world_mut().spawn((Window::default(), PrimaryWindow));
@@ -335,7 +405,28 @@ mod tests {
                     is_minimized: false,
                 },
             );
-            self.app.world_mut().resource_mut::<LivingOffice>().scene = Some(scene);
+            let street = StreetLife::default().update(
+                building_outline(&scene),
+                &StreetMoment {
+                    now: Instant::now(),
+                    is_still: true,
+                    view: None,
+                },
+            );
+            let mut living = self.app.world_mut().resource_mut::<LivingOffice>();
+            living.scene = Some(scene);
+            living.street = Some(street);
+            self.draw();
+        }
+
+        /// Somebody passes, or nobody does.
+        fn show_who_passes(&mut self, passers: Vec<Passer>) {
+            let mut living = self.app.world_mut().resource_mut::<LivingOffice>();
+            living.street.as_mut().unwrap().now.passers = passers;
+            self.draw();
+        }
+
+        fn draw(&mut self) {
             self.app.update();
             // Bevy lets an image go at the start of the next frame.
             self.app.update();
@@ -344,6 +435,14 @@ mod tests {
         fn make_the_window_higher(&mut self) {
             let mut view = self.app.world_mut().resource_mut::<OfficeView>();
             view.space.max.y += 100.0;
+            view.origin.y += 25.0;
+        }
+
+        fn scroll_by(&mut self, by: Vec2) {
+            let mut view = self.app.world_mut().resource_mut::<OfficeView>();
+            view.origin += bevy_egui::egui::vec2(by.x, by.y);
+            view.top_of_the_sky += by.y;
+            self.draw();
         }
 
         /// Where the pictures are in the window, from its upper left corner, in the units of Bevy.
@@ -385,12 +484,23 @@ mod tests {
                 .collect()
         }
 
+        fn of_the_street(&self) -> HashSet<StreetPicture> {
+            let painted = self.app.world().resource::<PaintedPictures>();
+            painted
+                .images
+                .keys()
+                .filter_map(|picture| of_the_street(*picture))
+                .collect()
+        }
+
         /// Of the pictures of the office, which are kept.
         fn others(&self) -> HashSet<Picture> {
             let painted = self.app.world().resource::<PaintedPictures>();
             let pictures = painted.images.keys().copied();
             pictures
-                .filter(|picture| picture.sky_colors().is_none())
+                .filter(|picture| {
+                    picture.sky_colors().is_none() && of_the_street(*picture).is_none()
+                })
                 .collect()
         }
 
@@ -465,11 +575,13 @@ mod tests {
                         points: 3.0 / (zoom * scale),
                     },
                     origin: origin / zoom,
+                    top_of_the_sky: in_the_window.top() / zoom,
                 };
                 scene.show(1, NOON);
                 let case = format!("zoom {zoom}, scale {scale}, {width}, {x}");
 
-                let skies = scene.places(|picture| height_of_sky(picture).is_some());
+                let skies =
+                    scene.places(|picture| height_of_sky(picture).is_some() || is_ground(picture));
                 for across in 0_u8..=20 {
                     for down in 0_u8..=20 {
                         let part = vec2(f32::from(across), f32::from(down)) / 20.0;
@@ -487,6 +599,58 @@ mod tests {
                 assert!((from_the_origin - expected).length() < 0.01, "{case}");
             }
         }
+    }
+
+    fn is_ground(picture: Picture) -> bool {
+        of_the_street(picture).is_some_and(StreetPicture::is_ground)
+    }
+
+    /// The street has no end, so what is not on the screen anymore cannot stay in the memory.
+    #[test]
+    fn what_is_not_seen_of_the_street_is_released() {
+        let mut scene = TestScene::new();
+        scene.show(1, NOON);
+        let (before, lost) = (scene.of_the_street(), scene.lost_images());
+        let pieces = |scene: &mut TestScene| scene.places(is_ground).len();
+        let count = pieces(&mut scene);
+        for _ in 0..12 {
+            scene.scroll_by(Vec2::new(-300.0, -120.0));
+            let kept = scene.of_the_street();
+            let of_the_ground = kept.iter().filter(|picture| picture.is_ground()).count();
+            assert_eq!(of_the_ground, pieces(&mut scene));
+            assert!(of_the_ground <= count + 6);
+            assert_eq!(scene.lost_images(), lost);
+        }
+        scene.scroll_by(Vec2::new(3600.0, 1440.0));
+        assert_eq!(scene.of_the_street(), before);
+        assert_eq!(scene.lost_images(), lost);
+    }
+
+    #[test]
+    fn who_passed_is_released() {
+        let mut scene = TestScene::new();
+        scene.show(1, NOON);
+        let empty = scene.of_the_street();
+        let building = scene.app.world().resource::<LivingOffice>();
+        let building = building.street.as_ref().unwrap().now.building;
+        let way = StreetPlan::around(building).walkways[0];
+        let walker = |frame: u8| {
+            vec![Passer {
+                kind: PasserKind::Walker(1),
+                heading: way.heading,
+                at: way.at(0),
+                frame,
+            }]
+        };
+        let images = |scene: &TestScene| scene.app.world().resource::<Assets<Image>>().len();
+        let count = images(&scene);
+        for frame in [0, 1, 2, 3, 0, 1] {
+            scene.show_who_passes(walker(frame));
+        }
+        // The four pictures of the steps stay while there is somebody who uses them.
+        assert_eq!(images(&scene), count + 4);
+        scene.show_who_passes(Vec::new());
+        assert_eq!((scene.of_the_street(), images(&scene)), (empty, count));
     }
 
     #[test]

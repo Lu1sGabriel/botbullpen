@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use botbullpen::orchestration::Role;
 use jiff::civil::{Time, time};
 
+use super::sky_view::HIGHEST_OF_THE_STREET;
 use super::*;
 use crate::office_life::{
     Balloon, Direction, ObjectKind, Pose, RoomKind, Screen, Sky, SkyPhase, SkyPoint, Tile,
@@ -401,12 +402,6 @@ fn the_sky_covers_everything_and_its_layers_repeat() {
     let gradient = sky_gradient(400, colors);
     assert_eq!(gradient.height, 400);
     assert_eq!(count_of_seen(&gradient), gradient.width as usize * 400);
-    for side in [Direction::NorthWest, Direction::NorthEast] {
-        for number in 0..TILES_OF_THE_CITY {
-            let city = |number| city_behind_window(side, number, colors);
-            assert_eq!(city(number), city(number + TILES_OF_THE_CITY));
-        }
-    }
     assert!(count_of_seen(&skyline(colors)) > 0);
     for number in 0..3 {
         assert!(count_of_seen(&cloud(number, colors)) > 0);
@@ -421,8 +416,7 @@ fn no_size_of_window_breaks_the_sky() {
     for (width, height) in [(1, 1), (320, 200), (3840, 2160)] {
         let (x, y) = place_of_light(sky.light_at, width, height);
         assert!((0..=width.cast_signed()).contains(&x));
-        // It may be a little below the lower edge.
-        assert!((0..height.cast_signed() + 20).contains(&y));
+        assert!((0..height.cast_signed().max(1)).contains(&y));
     }
 }
 
@@ -455,48 +449,46 @@ fn the_light_of_the_screen_stays_on_who_types() {
     }
 }
 
-/// How far down each column goes without a hole, counted from the lower edge.
-fn lowest_top_of_the_city() -> i32 {
-    let city = skyline(colors_at(time(18, 0, 0, 0)));
-    let width = city.width as usize;
-    let rows: Vec<Vec<bool>> = pixels(&city)
-        .map(is_seen)
-        .collect::<Vec<_>>()
-        .chunks(width)
-        .map(<[bool]>::to_vec)
-        .collect();
-    let top_of = |column: usize| rows.iter().rev().take_while(|row| row[column]).count();
-    i32::try_from((0..width).map(top_of).min().unwrap()).unwrap()
-}
-
+/// Nothing of the street goes higher than this over the line where the ground starts.
 #[test]
-fn the_sun_and_the_moon_set_behind_the_city() {
-    let top_of_the_city = lowest_top_of_the_city();
-    for height in [200, 300, 540, 720, 1080, 2160] {
-        for across in [0.0, 1.0] {
+fn the_sun_and_the_moon_never_touch_the_street() {
+    for height in [150, 200, 300, 540, 720, 1080, 2160] {
+        for at_height in 0..=100 {
             let at = SkyPoint {
-                across,
-                height: 0.0,
+                across: 0.5,
+                height: f64::from(at_height) / 100.0,
             };
             let (_, y) = place_of_light(at, 960, height);
             for light in [sun(), moon()] {
-                let top_of_the_light = y - light.anchor.1;
+                assert!(y >= light.anchor.1, "a sky of {height}: it is cut at {y}");
+                let lowest = y - light.anchor.1 + light.height.cast_signed();
                 assert!(
-                    top_of_the_light >= height.cast_signed() - top_of_the_city,
-                    "a sky of {height}: the light starts at {top_of_the_light}"
+                    lowest < height.cast_signed() - HIGHEST_OF_THE_STREET,
+                    "a sky of {height}: the light ends at {lowest}"
                 );
             }
         }
     }
 }
 
+/// It does not come out of the ground anymore, so without this it would appear, and the other one with it.
 #[test]
-fn the_sun_is_seen_over_the_city_until_the_dusk_starts() {
-    let city = skyline(colors_at(time(17, 30, 0, 0)));
-    for height in [300, 540, 1080] {
-        let (_, y) = place_of_light(Sky::at(time(17, 0, 0, 0)).light_at, 960, height);
-        assert!(y < height.cast_signed() - city.height.cast_signed());
+fn the_sun_and_the_moon_come_and_go_little_by_little() {
+    let opacity_at = |minute: i32| {
+        let hour = i8::try_from(minute / 60).unwrap();
+        let sky = Sky::at(time(hour, i8::try_from(minute % 60).unwrap(), 0, 0));
+        (sky.light, opacity_of_light(sky.light_at))
+    };
+    for minute in 1..24 * 60 {
+        let (before, now) = (opacity_at(minute - 1), opacity_at(minute));
+        let jump = if before.0 == now.0 {
+            (before.1 - now.1).abs()
+        } else {
+            before.1 + now.1
+        };
+        assert!(jump < 0.15, "{jump} at the minute {minute}");
     }
+    assert!((opacity_at(12 * 60).1 - 1.0).abs() < 0.01);
 }
 
 #[test]
