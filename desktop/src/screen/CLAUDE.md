@@ -137,16 +137,19 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - O padrão do Bevy é para um jogo grande, e `render_settings.rs` o troca. Medido em 26/12/2026, na demonstração parada, em
   1280x800, com uma RTX 4060 Ti e 28 processadores:
 
-  | | Memória reservada | Memória da placa | Threads |
-  |---|---|---|---|
-  | Padrão do Bevy | 506 MB | 250 MB | 61 |
-  | `MemoryHints::MemoryUsage` e uma thread por tipo de trabalho | 316 MB | 86 MB | 36 |
+  | | RAM ocupada | Memória reservada | Memória da placa | Threads |
+  |---|---|---|---|---|
+  | Padrão do Bevy | 266 MB | 506 MB | 250 MB | 61 |
+  | `MemoryHints::MemoryUsage` e uma thread por tipo de trabalho | 262 MB | 314 MB | 86 MB | 36 |
+  | E nenhum recurso opcional da placa (`disabled_features`), como está hoje | 193 MB | 239 MB | 73 MB | 36 a 37 |
 
-  - Memória reservada não é RAM ocupada. A RAM ocupada quase não mudou: de 266 para 262 MB.
-  - Aberta já em 2560x1400, a reservada cai cerca de 160 MB, e não 190. A janela do programa abre maximizada, e esse
-    caminho não foi medido.
-  - Depois de aumentar e diminuir a janela, a reservada não volta a 316 MB: fica entre 381 e 446 MB. Ela oscila, sem
-    crescer para sempre. Com o padrão do Bevy, fica perto de 525 MB.
+  - **O que baixa a RAM é tirar os recursos da placa.** O Bevy liga todos os que ela tem. Só o traçado de raios faz o driver da
+    NVIDIA ocupar cerca de 67 MB. Na placa integrada da Intel, tirar todos rende 36 MB, e tirar só os raios não rende nada.
+  - Os limites continuam os da placa. Não use `priority: WebGPU` nem `WebGL2`: elas pedem limites fixos, e uma placa abaixo deles
+    faz o programa fechar ao abrir. Limite também não custa memória.
+  - Um recurso novo do Bevy ou do egui que dependa da placa precisa sair de `disabled_features`. Antes, meça a RAM.
+  - Em 2560x1400 a RAM ocupada é 195 MB, e a reservada, 272 MB. Depois de aumentar e diminuir a janela, a reservada fica em
+    cerca de 309 MB, sem crescer para sempre. A janela do programa abre maximizada, e esse caminho não foi medido.
 
 - Não troque o Vulkan pelo DirectX 12 por causa da memória: nesta versão do Bevy, a cena sai errada nele, com os sprites
   fora do lugar. O Bevy escolhe o Vulkan sozinho quando os dois existem. Mudou o Bevy, confira com `WGPU_BACKEND=dx12`.
