@@ -420,9 +420,9 @@ fn everything_with_a_front_looks_to_where_somebody_can_stand() {
 /// Also from the second row.
 fn looks_to_a_board(scene: &Scene, from: Tile, facing: Direction) -> bool {
     let ahead = std::iter::successors(Some(from), |tile| Some(tile.next_to(facing)));
-    // The board is as wide as the first and the second chair, and a chair at its side looks to it too.
+    // The board has two tiles, and a chair at each of its sides looks to it too.
     ahead.take(4).any(|tile| {
-        (tile.x - 1..=tile.x).any(|x| {
+        (tile.x - 1..=tile.x + 1).any(|x| {
             scene.objects.iter().any(|object| {
                 object.kind == ObjectKind::StandingBoard
                     && tiles_of(object).contains(&Tile { x, y: tile.y })
