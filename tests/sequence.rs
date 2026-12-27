@@ -10,7 +10,7 @@ use std::{fs, thread};
 
 use botbullpen::agents::{
     Agent, AgentAccess, AgentError, AgentEvent, AgentKind, AgentMode, AgentTask, CancelToken,
-    ClaudeAgent, Decision, GeminiAgent, PermissionRequest,
+    ClaudeAgent, CodexAgent, Decision, GeminiAgent, PermissionRequest,
 };
 use botbullpen::orchestration::{
     AgentFailure, Baseline, Evidence, GitChange, LARGEST_DIFF_BYTES, LARGEST_PROMPT_BYTES,
@@ -3231,7 +3231,7 @@ fn a_nested_repository_that_the_correction_removes_is_not_named() {
 /// Locked by the fake implementer while it is alive.
 const IMPLEMENTER_LOCK: &str = "implementer.lock";
 
-/// The adapters of the product, with the fake program in the place of both CLIs.
+/// The adapters of the product, with the fake program in the place of the CLIs.
 struct RealAgents {
     repository: TemporaryRepository,
     usage_folder: TemporaryFolder,
@@ -3264,21 +3264,31 @@ impl RealAgents {
                 answers("done"),
             ]),
         });
-        let gemini_script = json!({ "session/prompt": [
-            { "update": {
-                "sessionUpdate": "agent_message_chunk",
-                "content": { "type": "text", "text": APPROVAL },
-            } },
-            { "result": { "stopReason": "end_turn" } },
-        ] });
+        let of_the_turn = |method: &str, field: &str, value: Value| json!({ "print": { "method": method, "params": { "threadId": "thr_123", field: value } } });
+        let reviewer_script = json!({
+            // Of Gemini.
+            "session/prompt": [
+                { "update": {
+                    "sessionUpdate": "agent_message_chunk",
+                    "content": { "type": "text", "text": APPROVAL },
+                } },
+                { "result": { "stopReason": "end_turn" } },
+            ],
+            // Of Codex.
+            "turn/start": [
+                { "result": { "turn": { "id": "turn_456" } } },
+                of_the_turn("item/completed", "item", json!({ "type": "agentMessage", "text": APPROVAL })),
+                of_the_turn("turn/completed", "turn", json!({ "id": "turn_456", "status": "completed" })),
+            ],
+        });
 
         let repository = new_repository();
         repository.write("claude_script.json", claude_script.to_string());
-        repository.write("script.json", gemini_script.to_string());
-        // What the fake CLI of Gemini writes about itself.
+        repository.write("script.json", reviewer_script.to_string());
+        // What the fake CLI of the reviewer writes about itself.
         repository.write(
             ".gitignore",
-            "received.jsonl\nlast_silence.txt\nusage_asked.txt\n",
+            "received.jsonl\nlast_silence.txt\nusage_asked.txt\narguments.json\n",
         );
         Self {
             repository,
@@ -3292,8 +3302,13 @@ impl RealAgents {
     }
 
     fn start(&self) -> StartedRun {
+        self.start_with_reviewer(AgentKind::Gemini)
+    }
+
+    fn start_with_reviewer(&self, reviewer: AgentKind) -> StartedRun {
         let mut settings = settings_for(1, 1);
         settings.mode = AgentMode::Manual;
+        settings.reviewers[0].agent = reviewer;
         // The fake CLI of Gemini has only one model.
         settings.reviewers[0].model = None;
         let usage_folder = self.usage_folder.path().to_owned();
@@ -3304,6 +3319,7 @@ impl RealAgents {
                     Arc::new(ClaudeAgent::new(program).with_usage_folder(usage_folder.clone()))
                 }
                 AgentKind::Gemini => Arc::new(GeminiAgent::new(program)),
+                AgentKind::Codex => Arc::new(CodexAgent::new(program)),
             }
         };
         let diary = Arc::default();
@@ -3380,6 +3396,25 @@ fn the_real_adapters_reach_an_approval() {
     assert_eq!(report.texts_of(Role::Implementer(1)), ["allow"]);
     assert_eq!(report.recorded("plan.md"), PLAN);
     assert!(report.recorded("changes.diff").contains("b/greeting.txt"));
+    assert_eq!(report.recorded("review-1.md"), APPROVAL);
+}
+
+#[test]
+fn codex_reviews_as_any_other_agent() {
+    let agents = RealAgents::new();
+    let run = agents.start_with_reviewer(AgentKind::Codex);
+
+    let (first_events, request) = next_permission(&run);
+    request.reply.send(Decision::Allow).unwrap();
+    let mut report = run.finish();
+    report.events.splice(0..0, first_events);
+
+    let files_of_the_agent = ["arguments.json", "last_silence.txt", "received.jsonl"]
+        .map(|file| (file, NotShownReason::Ignored));
+    assert_eq!(
+        report.outcome,
+        RunOutcome::Approved(not_shown(&files_of_the_agent))
+    );
     assert_eq!(report.recorded("review-1.md"), APPROVAL);
 }
 

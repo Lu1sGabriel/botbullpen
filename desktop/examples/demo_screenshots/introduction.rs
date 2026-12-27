@@ -252,6 +252,11 @@ fn steps_of_what_is_rare() -> Vec<Step> {
             begin: |world| act(world, UserAction::ContinueIntroduction),
             is_ready: |office| is_at(office, IntroductionStep::SignIn),
         },
+        Step {
+            name: "introducao-28-fim-sem-saber-a-versao",
+            begin: |world| act(world, UserAction::SkipSignIn(SetupProgram::Claude)),
+            is_ready: |office| is_at(office, IntroductionStep::End),
+        },
     ]
 }
 

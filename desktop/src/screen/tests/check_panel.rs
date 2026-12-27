@@ -53,35 +53,57 @@ fn what_is_ready_says_its_version() {
     let window = panel_with(everything_ready());
     let ready = window.drawn.texts.iter();
     let ready = ready.filter(|(text, _)| text.contains(texts::READY));
-    assert_eq!(ready.count(), 4, "Claude, Gemini, Git and the folder");
+    assert_eq!(
+        ready.count(),
+        5,
+        "Claude, Gemini, Codex, Git and the folder"
+    );
     assert!(sees(&window, "1.2.3"));
     assert!(sees(&window, &texts::tested_version(TESTED_GEMINI_VERSION)));
+    assert!(sees(&window, texts::CODEX_IS_NOT_TESTED));
+    assert!(sees(&window, "da 0.180.0 em diante"));
 }
 
-/// The introduction does not update it.
 #[test]
-fn the_address_of_the_page_that_updates_is_only_copied() {
-    let old = CheckStatus::Problem(AgentError::UnsupportedVersion {
-        found: Some("1.0.0".to_owned()),
-        minimum: "1.6.0",
-    });
-    let page = "https://antigravity.google/docs/cli/install";
-    let mut window = panel_with(answer(AgentKind::Gemini, &old));
-    assert!(sees(&window, texts::HAS_PROBLEM) && sees(&window, page));
-    let place = window.place_of(texts::COPY);
-    let mut copied = Vec::new();
-    for event in [
-        Event::PointerMoved(place),
-        primary(place, true),
-        primary(place, false),
+fn the_address_of_what_the_introduction_does_not_do_is_only_copied() {
+    let old = AgentError::UnsupportedVersion {
+        found: Some("0.1.0".to_owned()),
+        minimum: "0.180.0",
+    };
+    for (kind, error, page) in [
+        (
+            AgentKind::Gemini,
+            old.clone(),
+            "https://antigravity.google/docs/cli/install",
+        ),
+        (
+            AgentKind::Codex,
+            old,
+            "https://learn.chatgpt.com/docs/codex/cli",
+        ),
+        (
+            AgentKind::Codex,
+            AgentError::SandboxNotReady,
+            "https://learn.chatgpt.com/docs/windows/windows-sandbox",
+        ),
     ] {
-        window.frame(vec![event]);
-        copied.append(&mut window.drawn.copied);
+        let mut window = panel_with(answer(kind, &CheckStatus::Problem(error)));
+        assert!(sees(&window, texts::HAS_PROBLEM) && sees(&window, page));
+        let place = window.place_of(texts::COPY);
+        let mut copied = Vec::new();
+        for event in [
+            Event::PointerMoved(place),
+            primary(place, true),
+            primary(place, false),
+        ] {
+            window.frame(vec![event]);
+            copied.append(&mut window.drawn.copied);
+        }
+        assert_eq!(copied, [page]);
+        window.frame(Vec::new());
+        window.frame(Vec::new());
+        assert!(sees(&window, texts::COPIED));
     }
-    assert_eq!(copied, [page]);
-    window.frame(Vec::new());
-    window.frame(Vec::new());
-    assert!(sees(&window, texts::COPIED));
 }
 
 /// The introduction does it with a click.
@@ -96,9 +118,11 @@ fn what_the_introduction_does_leads_to_it_and_never_to_a_terminal() {
     let programs = [
         (AgentKind::Claude, missing.clone(), NOT_INSTALLED),
         (AgentKind::Gemini, missing.clone(), NOT_INSTALLED),
+        (AgentKind::Codex, missing.clone(), NOT_INSTALLED),
         (AgentKind::Claude, old, "A versão é antiga"),
         (AgentKind::Claude, AgentError::LoginRequired, no_session),
         (AgentKind::Gemini, AgentError::LoginRequired, no_session),
+        (AgentKind::Codex, AgentError::LoginRequired, no_session),
     ];
     let without_git = CheckSource {
         git: Arc::new(move |_, _| ProgramCheck {

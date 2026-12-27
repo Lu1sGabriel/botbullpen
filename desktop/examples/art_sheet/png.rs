@@ -5,32 +5,40 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-use crate::stage::Stage;
-
 /// The most that one stored block can have.
 const LARGEST_BLOCK: usize = 65_535;
 
-pub fn write(path: &Path, picture: &Stage) -> io::Result<()> {
+/// Each pixel is red, green and blue, and the opacity when there is a fourth byte.
+pub fn write<const CHANNELS: usize>(
+    path: &Path,
+    width: i32,
+    pixels: &[[u8; CHANNELS]],
+) -> io::Result<()> {
+    const COLORS: u8 = 2;
+    const COLORS_AND_OPACITY: u8 = 6;
+
+    let row_length = usize::try_from(width).unwrap_or(1).max(1);
+    let height = u32::try_from(pixels.len() / row_length).unwrap_or(0);
     let mut header = Vec::new();
-    header.extend(picture.width.to_be_bytes());
-    header.extend(picture.height.to_be_bytes());
-    // Eight bits for each of red, green and blue.
-    header.extend([8, 2, 0, 0, 0]);
+    header.extend(width.to_be_bytes());
+    header.extend(height.to_be_bytes());
+    let kind = if CHANNELS == 4 {
+        COLORS_AND_OPACITY
+    } else {
+        COLORS
+    };
+    // Eight bits for each one.
+    header.extend([8, kind, 0, 0, 0]);
+    // Each row starts with a zero: it has no filter.
+    let rows: Vec<u8> = pixels
+        .chunks(row_length)
+        .flat_map(|row| [0].into_iter().chain(row.iter().flatten().copied()))
+        .collect();
     let mut file = b"\x89PNG\r\n\x1a\n".to_vec();
     add_chunk(&mut file, *b"IHDR", &header);
-    add_chunk(&mut file, *b"IDAT", &stored(&rows_of(picture)));
+    add_chunk(&mut file, *b"IDAT", &stored(&rows));
     add_chunk(&mut file, *b"IEND", &[]);
     fs::write(path, file)
-}
-
-/// Each row starts with a zero: it has no filter.
-fn rows_of(picture: &Stage) -> Vec<u8> {
-    let width = usize::try_from(picture.width).unwrap_or(1).max(1);
-    picture
-        .pixels
-        .chunks(width)
-        .flat_map(|row| [0].into_iter().chain(row.iter().flatten().copied()))
-        .collect()
 }
 
 fn stored(data: &[u8]) -> Vec<u8> {

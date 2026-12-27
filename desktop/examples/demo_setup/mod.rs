@@ -87,7 +87,7 @@ impl InventedComputer {
         let version = match program {
             SetupProgram::Claude => "2.1.358",
             SetupProgram::Antigravity => "1.6.4",
-            SetupProgram::Codex => "0.98.0",
+            SetupProgram::Codex => "0.180.0",
             SetupProgram::Git => "2.56.1",
         };
         let version = version.to_owned();

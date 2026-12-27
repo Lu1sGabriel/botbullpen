@@ -1,7 +1,7 @@
 # Módulo `agents`
 
 ## O que é
-A camada que conversa com os agentes de IA (Claude Code e Antigravity/Gemini).
+A camada que conversa com os agentes de IA (Claude Code, Antigravity/Gemini e Codex).
 
 ## O que faz
 - `types.rs`: os tipos comuns. Quem é o agente, o modo (automático ou manual), o acesso (só leitura ou
@@ -22,6 +22,8 @@ A camada que conversa com os agentes de IA (Claude Code e Antigravity/Gemini).
   (`deliver`) para os eventos dela.
 - `claude/`: o adaptador do Claude Code (tem o próprio CLAUDE.md).
 - `gemini/`: o adaptador do Antigravity CLI (tem o próprio CLAUDE.md).
+- `codex/`: o adaptador do Codex CLI (tem o próprio CLAUDE.md). Ainda não testado com uma conta de verdade.
+- `version.rs` e `project_items.rs`: o que mais de um adaptador usa para comparar versões e olhar as pastas do projeto.
 
 Cada protocolo tem um adaptador que traduz as próprias mensagens para os eventos comuns.
 
@@ -83,7 +85,7 @@ mais um adaptador, sem refazer a sequência.
 - `AgentEvent::Notice` é o que o usuário deve saber e que não encerra a execução: nova tentativa do
   serviço, outro modelo no lugar, limite atingido, ferramenta que falhou, aviso do agente. A falha de uma
   ferramenta já negada não se repete, e o motivo leva só os primeiros 500 caracteres.
-- Troca de modo de permissão no meio do turno é erro nos dois adaptadores.
+- Troca de modo de permissão no meio do turno é erro.
 - Os erros e o motivo de uma ferramenta bloqueada (`BlockReason`) levam variantes, não textos de tela (a
   tradução fica na interface). `AgentEvent::Failed` leva o próprio `AgentError`.
 - O processo termina no cancelamento e no `Drop`. No Windows ele fica em um Job Object (`process-wrap`),
@@ -95,7 +97,7 @@ mais um adaptador, sem refazer a sequência.
   parecer um agente que ainda trabalha.
 - Um agente que precisa gravar o próprio estado antes de sair (`start_with_grace`) tem um prazo depois do
   cancelamento. Quem o usa se despede com `end_gracefully`; no fim do prazo ele é encerrado de qualquer
-  forma. Só o Gemini usa isso; os outros terminam na hora.
+  forma. O Gemini e o Codex usam isso; o Claude termina na hora.
 - Só a thread supervisora é dona do processo e o encerra, pelo identificador do grupo e nunca pelo número
   (PID), que o sistema pode dar a outro programa.
 - As threads que leem e escrevem não são esperadas (`join`): fora do Windows, um processo deixado para
@@ -108,13 +110,14 @@ mais um adaptador, sem refazer a sequência.
   última linha maior que isso fica o fim, sem a primeira palavra: ela pode ser um pedaço desse endereço,
   que o adaptador não reconheceria.
 - Linha de até 16 MiB; acima disso é erro. Linha que não começa com `{` é ignorada, a não ser que tenha o
-  começo de uma mensagem (`{"jsonrpc"` ou `{"type"`) depois de outro texto. Essa, e a que começa e não
+  começo de uma mensagem depois de outro texto. Cada adaptador diz como as mensagens do seu agente começam (`MESSAGE_STARTS`):
+  o começo de um não pode encerrar a execução de outro. Essa linha, e a que começa e não
   é JSON válido é erro: ela podia ser o fim do turno, e ignorá-la travaria a execução. Metade de um
   caractere (`\ud83d` sozinho) vira o caractere de substituição (`json_text.rs`).
-- O agente não herda as variáveis `CLAUDE*`, `ANTHROPIC*` (inclusive `ANTHROPIC_API_KEY`), `AI_AGENT*` e
+- O agente não herda as variáveis `CLAUDE*`, `ANTHROPIC*` (inclusive `ANTHROPIC_API_KEY`), `CODEX*`, `AI_AGENT*` e
   `HERDR*`: elas o fariam achar que roda dentro de outro agente, ou do Herdr, cujas regras mandam abrir
-  outros agentes. Exceções: `CLAUDE_CONFIG_DIR` e `CLAUDE_CODE_GIT_BASH_PATH`, que só dizem onde estão a
-  conta do usuário e o Git Bash.
+  outros agentes. Exceções: `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_GIT_BASH_PATH`, `CODEX_HOME`, `CODEX_SQLITE_HOME` e
+  `CODEX_CA_CERTIFICATE`, que só dizem onde estão a conta do usuário, o Git Bash e o certificado da rede.
 - Caminho configurado que não existe não é trocado por outro programa. Caminho relativo nunca vale, e no
   Windows só `.exe`.
 - Caminho configurado de dentro da pasta do projeto, ou que passe por ela, não é usado (`find_agent_program`): um

@@ -135,6 +135,13 @@ impl OfficeState {
         self.notices.add_once(notice, None);
     }
 
+    /// The button of the settings did nothing. The folder comes with the installer, so a developer has none.
+    pub fn licenses_folder_did_not_open(&mut self, folder: Option<&Path>) {
+        let folder = CleanText::of_path(folder.unwrap_or(Path::new("?")));
+        let notice = CleanMessage::quoting(texts::LICENSES_FOLDER_DID_NOT_OPEN, folder);
+        self.notices.add_once(notice, None);
+    }
+
     /// Takes the notice on the screen away, and the next one appears.
     pub fn dismiss_notice(&mut self) {
         self.notices.waiting.pop_front();

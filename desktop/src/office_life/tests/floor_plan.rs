@@ -1,5 +1,7 @@
 //! The rooms never touch what is not theirs, and every path is on free floor.
 
+use std::collections::HashSet;
+
 use super::super::floor_plan::{Place, Route, place_of};
 use super::*;
 
@@ -20,17 +22,46 @@ fn scene_of(implementers: usize, reviewers: usize) -> Scene {
 #[test]
 fn the_plan_of_the_smallest_team() {
     let plan = [
-        "oOwOOooIwIo",
-        "dhvOOOdhvII",
-        "dOOOOOdIIII",
-        "OOOODOIIIDI",
+        "OOOwOoIIwIo",
+        "dhdhOsdhvII",
+        "dOdhOodIIII",
+        "OOvODOIIIDI",
         "oRwR.......",
         "dhvD.......",
-        "dRRR..",
-        "RRRR..",
+        "dRRR...oooo",
+        "RRRR.......",
+        "s..........",
+        "s......hhh.",
+        ".......ttt.",
+        "o......h.h.",
     ];
 
     assert_eq!(plan_in_text(&scene_of(1, 1)), plan.join("\n"));
+}
+
+/// Two cells to the side and two to the front, each one different from the ones beside it, and no hall.
+#[test]
+fn the_plan_of_a_larger_team_has_no_empty_middle() {
+    let plan = [
+        "OOOwOoIIwIoIIwIo",
+        "dhdhOsdhvIIdhvII",
+        "dOdhOodIIIIdIIII",
+        "OOvODOIIIDIIIIDI",
+        "oRwR............",
+        "dhvD............",
+        "dRRR...oooo....o",
+        "RRRR........oo.o",
+        "oRwR............",
+        "dhvR...hhh.sss.o",
+        "dRRR...ttt.....o",
+        "RRRR...h.h...oso",
+        "oRwR............",
+        "dhvR....ooohth.s",
+        "dRRR............",
+        "RRRR...sos...hth",
+    ];
+
+    assert_eq!(plan_in_text(&scene_of(2, 3)), plan.join("\n"));
 }
 
 #[test]
@@ -53,13 +84,13 @@ fn every_role_has_a_place_of_its_own() {
                     .iter()
                     .filter(|room| room.floor.contains(tile))
                     .count();
-                let arms = scene
-                    .corridor
-                    .iter()
-                    .filter(|arm| arm.contains(tile))
+                let floors = scene.corridor.into_iter().chain([scene.common_area]);
+                let of_everybody = floors
+                    .chain(scene.hall)
+                    .filter(|floor| floor.contains(tile))
                     .count();
                 assert_eq!(stations, rooms, "a station is a part of a room: {tile:?}");
-                assert!(rooms + arms <= 1, "two floors at {tile:?}");
+                assert_eq!(rooms + of_everybody, 1, "one floor at {tile:?}");
             }
         }
     }
@@ -69,17 +100,16 @@ fn every_role_has_a_place_of_its_own() {
 fn furniture_is_inside_of_its_room_and_never_over_another_one() {
     for (implementers, reviewers) in teams() {
         let scene = scene_of(implementers, reviewers);
-        let mut taken = std::collections::HashSet::new();
+        let mut taken = HashSet::new();
         for object in &scene.objects {
-            // They are on the desk.
-            if matches!(
-                object.kind,
-                ObjectKind::Computer(_) | ObjectKind::Lamp { .. }
-            ) {
+            let is_on_the_desk = matches!(object.kind, ObjectKind::Computer(_));
+            if is_on_the_desk || object.kind.is_on_a_wall() {
                 continue;
             }
+            let floor = floor_of(&scene, object.tile);
+            assert!(floor.is_some(), "{object:?} is out of the office");
             for tile in tiles_of(object) {
-                assert!(floor_of(&scene, tile).is_some_and(|floor| floor < scene.rooms.len()));
+                assert_eq!(floor_of(&scene, tile), floor, "{object:?} is in a wall");
                 assert!(taken.insert(tile), "two objects at {tile:?}");
             }
         }
@@ -126,12 +156,17 @@ fn every_path_goes_through_doors_and_over_free_floor() {
     }
 }
 
-/// What is on one of these tiles is drawn over who stands behind it.
+/// What is on one of these tiles is drawn over who stands behind it. Only the orchestrator has something there, the low
+/// desk for the visitors and their chairs, and a test of the art looks at what is still seen.
 #[test]
 fn nothing_is_right_in_front_of_who_stands_or_sits() {
     for (implementers, reviewers) in teams() {
         let scene = scene_of(implementers, reviewers);
-        for station in &scene.stations {
+        let others = scene
+            .stations
+            .iter()
+            .filter(|station| station.role != Role::Orchestrator);
+        for station in others {
             let own = place_of(station.role);
             for Tile { x, y } in [own.chair, own.by_the_window, own.visitor] {
                 let in_front = [(x + 1, y), (x, y + 1), (x + 1, y + 1)];
@@ -175,16 +210,16 @@ fn who_waits_covers_no_desk_and_is_not_cut_by_a_low_wall() {
 #[test]
 fn the_same_decoration_is_never_on_both_sides_of_a_wall() {
     let scene = scene_of(12, 12);
-    let decorations = scene.objects.iter().filter(|object| {
-        matches!(
-            object.kind,
-            ObjectKind::Bookshelf
-                | ObjectKind::Plant
-                | ObjectKind::Board
-                | ObjectKind::CoffeeMachine
-        )
-    });
-    let all: Vec<_> = decorations.collect();
+    let all: Vec<_> = scene
+        .objects
+        .iter()
+        .filter(|object| {
+            matches!(
+                object.kind,
+                ObjectKind::Storage { .. } | ObjectKind::Plant | ObjectKind::StandingLight { .. }
+            ) && floor_of(&scene, object.tile).is_some_and(|floor| floor < scene.rooms.len())
+        })
+        .collect();
     for one in &all {
         for side in [Direction::SouthEast, Direction::SouthWest] {
             let next = one.tile.next_to(side);
@@ -222,10 +257,190 @@ fn a_team_without_anybody_has_no_negative_size() {
     for (implementers, reviewers) in [(0, 0), (0, 2), (2, 0)] {
         let scene = scene_of(implementers, reviewers);
         let floors = scene.rooms.iter().map(|room| room.floor);
-        for part in floors.chain(scene.corridor) {
+        for part in floors
+            .chain(scene.corridor)
+            .chain([scene.common_area])
+            .chain(scene.hall)
+        {
             assert!(part.width >= 0 && part.depth >= 0, "{part:?}");
             assert!(part.right() <= scene.bounds.right(), "{part:?}");
             assert!(part.front() <= scene.bounds.front(), "{part:?}");
+        }
+    }
+}
+
+/// The tiles from which a person uses it.
+fn tiles_in_front_of(object: &Object, front: Direction) -> Vec<Tile> {
+    let own = tiles_of(object);
+    own.iter()
+        .map(|tile| tile.next_to(front))
+        .filter(|tile| !own.contains(tile))
+        .collect()
+}
+
+/// Where somebody who comes in from the street can go, through the doors and between the furniture.
+fn tiles_that_can_be_reached(scene: &Scene) -> HashSet<Tile> {
+    let entrance = scene.entrance().tiles;
+    let mut reached = HashSet::new();
+    let mut next = vec![Tile {
+        x: entrance.x,
+        y: entrance.y,
+    }];
+    while let Some(tile) = next.pop() {
+        if has_furniture(scene, tile) || !reached.insert(tile) {
+            continue;
+        }
+        let sides = [
+            Direction::NorthWest,
+            Direction::NorthEast,
+            Direction::SouthEast,
+            Direction::SouthWest,
+        ];
+        next.extend(
+            sides
+                .map(|side| tile.next_to(side))
+                .into_iter()
+                .filter(|other| is_open_between(scene, tile, *other)),
+        );
+    }
+    reached
+}
+
+/// A table is lower than a plant: right behind one, it would seem to stand on the leaves.
+#[test]
+fn no_small_table_seems_to_stand_on_a_plant() {
+    for (implementers, reviewers) in teams() {
+        let scene = scene_of(implementers, reviewers);
+        let is_table = |kind| matches!(kind, ObjectKind::LowTable | ObjectKind::RoundTable);
+        for table in scene.objects.iter().filter(|object| is_table(object.kind)) {
+            let Tile { x, y } = table.tile;
+            for step in 1..=2 {
+                let before = Tile {
+                    x: x + step,
+                    y: y + step,
+                };
+                let has_plant = scene
+                    .objects
+                    .iter()
+                    .any(|object| object.kind == ObjectKind::Plant && object.tile == before);
+                assert!(!has_plant, "{implementers} and {reviewers}: {table:?}");
+            }
+        }
+    }
+}
+
+/// An arcade with its screen to the outer edge, a shelf that opens to a wall: the user sees at once that nobody can use it.
+#[test]
+fn everything_with_a_front_looks_to_where_somebody_can_stand() {
+    for (implementers, reviewers) in teams() {
+        let scene = scene_of(implementers, reviewers);
+        let reached = tiles_that_can_be_reached(&scene);
+        for object in &scene.objects {
+            let Some(front) = object.kind.front() else {
+                continue;
+            };
+            let before = tiles_in_front_of(object, front);
+            let is_before = |other: &&Object, is_it: fn(ObjectKind) -> bool| {
+                is_it(other.kind) && tiles_of(other).iter().any(|tile| before.contains(tile))
+            };
+            let looks_to = |is_it: fn(ObjectKind) -> bool| {
+                scene.objects.iter().any(|other| is_before(&other, is_it))
+            };
+            let is_right = match object.kind {
+                ObjectKind::Desk | ObjectKind::Computer(_) => looks_to(|kind| {
+                    matches!(kind, ObjectKind::Chair { .. } | ObjectKind::Armchair { .. })
+                }),
+                ObjectKind::ExecutiveDesk => {
+                    looks_to(|kind| matches!(kind, ObjectKind::Armchair { .. }))
+                }
+                ObjectKind::MeetingChair { facing, .. } => {
+                    looks_to(|kind| {
+                        matches!(
+                            kind,
+                            ObjectKind::MeetingTable
+                                | ObjectKind::RoundTable
+                                | ObjectKind::ExecutiveDesk
+                        )
+                    }) || looks_to_a_board(&scene, object.tile, facing)
+                }
+                // It turns with who sits on it.
+                ObjectKind::Chair { .. } | ObjectKind::Armchair { .. } => {
+                    reached.contains(&object.tile)
+                }
+                _ if object.kind.is_on_a_wall() => is_on_a_wall_at_the_back(object, front),
+                _ => before.iter().all(|tile| reached.contains(tile)),
+            };
+            assert!(
+                is_right,
+                "{implementers} and {reviewers}: {object:?} looks to {front:?}"
+            );
+        }
+    }
+}
+
+/// Also from the second row.
+fn looks_to_a_board(scene: &Scene, from: Tile, facing: Direction) -> bool {
+    let ahead = std::iter::successors(Some(from), |tile| Some(tile.next_to(facing)));
+    // The board is as wide as the first and the second chair, and a chair at its side looks to it too.
+    ahead.take(4).any(|tile| {
+        (tile.x - 1..=tile.x).any(|x| {
+            scene.objects.iter().any(|object| {
+                object.kind == ObjectKind::StandingBoard
+                    && tiles_of(object).contains(&Tile { x, y: tile.y })
+            })
+        })
+    })
+}
+
+/// And so its front is the room.
+fn is_on_a_wall_at_the_back(object: &Object, front: Direction) -> bool {
+    match front {
+        Direction::SouthEast => object.tile.x == 0,
+        Direction::SouthWest => object.tile.y == 0,
+        _ => false,
+    }
+}
+
+/// Every seat, and every desk from where a messenger or the user would go to it.
+#[test]
+fn every_seat_can_be_reached_from_the_street() {
+    for (implementers, reviewers) in teams() {
+        let scene = scene_of(implementers, reviewers);
+        let reached = tiles_that_can_be_reached(&scene);
+        for station in &scene.stations {
+            assert!(reached.contains(&place_of(station.role).chair));
+        }
+        for object in &scene.objects {
+            let is_a_seat = matches!(
+                object.kind,
+                ObjectKind::MeetingChair { .. } | ObjectKind::Sofa { .. } | ObjectKind::SoftSeat(_)
+            );
+            let sides = [
+                Direction::NorthWest,
+                Direction::NorthEast,
+                Direction::SouthEast,
+                Direction::SouthWest,
+            ];
+            let can_sit = sides
+                .iter()
+                .any(|side| reached.contains(&object.tile.next_to(*side)));
+            assert!(!is_a_seat || can_sit, "{object:?}");
+        }
+    }
+}
+
+/// Who builds the street puts the sidewalk there.
+#[test]
+fn the_entrance_is_at_the_outer_edge_and_leads_to_the_corridor() {
+    for (implementers, reviewers) in teams() {
+        let scene = scene_of(implementers, reviewers);
+        let Entrance { tiles, side } = scene.entrance();
+        assert_eq!(side, Direction::SouthEast);
+        assert_eq!(tiles.right(), scene.bounds.right());
+        for y in tiles.y..tiles.front() {
+            let tile = Tile { x: tiles.x, y };
+            assert!(scene.corridor.iter().any(|arm| arm.contains(tile)));
+            assert!(!has_furniture(&scene, tile));
         }
     }
 }

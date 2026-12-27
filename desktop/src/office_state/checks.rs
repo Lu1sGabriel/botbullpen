@@ -57,6 +57,8 @@ pub enum WhatToDo {
     CorrectThePath,
     Update,
     SignIn,
+    /// Codex has no protection for the commands that it runs.
+    SetUpTheSandbox,
 }
 
 impl WhatToDo {
@@ -65,6 +67,7 @@ impl WhatToDo {
             CheckStatus::Problem(AgentError::ProgramNotFound) => Some(Self::Install),
             CheckStatus::Problem(AgentError::UnsupportedVersion { .. }) => Some(Self::Update),
             CheckStatus::Problem(AgentError::LoginRequired) => Some(Self::SignIn),
+            CheckStatus::Problem(AgentError::SandboxNotReady) => Some(Self::SetUpTheSandbox),
             CheckStatus::Ready | CheckStatus::Problem(_) | CheckStatus::Unknown(_) => None,
         }
     }
@@ -159,6 +162,7 @@ impl<T> NewestCheck<T> {
 pub(super) struct PerAgent<T> {
     claude: T,
     gemini: T,
+    codex: T,
 }
 
 impl<T> PerAgent<T> {
@@ -166,6 +170,7 @@ impl<T> PerAgent<T> {
         match kind {
             AgentKind::Claude => &self.claude,
             AgentKind::Gemini => &self.gemini,
+            AgentKind::Codex => &self.codex,
         }
     }
 
@@ -173,6 +178,7 @@ impl<T> PerAgent<T> {
         match kind {
             AgentKind::Claude => &mut self.claude,
             AgentKind::Gemini => &mut self.gemini,
+            AgentKind::Codex => &mut self.codex,
         }
     }
 }

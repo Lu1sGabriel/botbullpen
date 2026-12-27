@@ -2,6 +2,7 @@
 //! leads to it.
 
 mod check_panel;
+mod closing_the_panel;
 mod correction;
 mod introduction;
 mod mouse_after_zoom;
@@ -12,6 +13,7 @@ mod result_panel;
 mod settings_panel;
 mod settings_saving;
 mod toasts;
+mod window_size;
 mod zoom;
 
 use std::path::Path;
@@ -22,18 +24,22 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use bevy::ecs::message::Messages;
+use bevy::render::RenderPlugin;
+use bevy::render::settings::{Backends, RenderCreation, WgpuSettings};
 use bevy::window::{PrimaryWindow, RequestRedraw, WindowCloseRequested, WindowFocused};
+use bevy::winit::WinitPlugin;
 use bevy_egui::egui::{Area, Event, Id, Key, Modifiers, Order, PointerButton, Pos2, Rect};
 use botbullpen::agent_installation::{Account, SetupCheck};
 use botbullpen::agents::{
-    Agent, AgentError, AgentEvent, AgentMode, AgentTask, CancelToken, Decision, PermissionId,
-    PermissionRequest,
+    Agent, AgentError, AgentEvent, AgentKind, AgentMode, AgentTask, CancelToken, Decision,
+    PermissionId, PermissionRequest,
 };
 use botbullpen::orchestration::{Role, RunEvent};
 use botbullpen::program_check::{AgentCheck, CheckStatus, ProgramCheck};
 use jiff::civil::time;
 
 use super::drawn_screen::{Drawn, DrawnScreen};
+use super::frame_alarm::FrameAlarm;
 use super::introduction_jobs::IntroductionJobs;
 use super::living_office::{IsMinimized, LivingOffice};
 use super::program_checks::ProgramChecks;
@@ -41,6 +47,7 @@ use super::toasts::Toasts;
 use super::window_rules::{
     Dialog, MOST_EVENTS_IN_A_FRAME, OpenDialog, Runner, UserAction, add_office,
 };
+use super::window_size::LEAST_SIZE;
 use super::zoom_that_fits_the_window::zoom_with_the_keyboard;
 use super::*;
 use crate::messages::Entry;
@@ -52,6 +59,7 @@ use crate::settings_keeper::SettingsKeeper;
 use crate::test_folder::TestFolder;
 use crate::texts;
 use crate::user_settings::UserSettings;
+use crate::window_end::run_window;
 
 /// Only stops a test that would hang.
 const DEADLINE: Duration = Duration::from_secs(30);
@@ -304,6 +312,21 @@ impl TestWindow {
         living.scene.as_ref().unwrap().next_frame
     }
 
+    /// Counts from now on only what the alarm does. A job wakes the window after it delivers its result, which a frame of
+    /// the scene may have taken already, so a wake of the window can come late and says nothing about the scene. It is a new
+    /// alarm because the one of before may also be about to wake.
+    fn count_wakes_of_the_alarm(&mut self) -> Arc<AtomicUsize> {
+        let of_the_alarm = Arc::new(AtomicUsize::new(0));
+        let counters = [Arc::clone(&of_the_alarm), Arc::clone(&self.wakes)];
+        let wake: Wake = Arc::new(move || {
+            for counter in &counters {
+                counter.fetch_add(1, Ordering::SeqCst);
+            }
+        });
+        self.app.insert_resource(FrameAlarm::start(wake).unwrap());
+        of_the_alarm
+    }
+
     /// How many times the window was woken in that time, with a frame for each one.
     fn wakes_in(&mut self, time: Duration) -> u32 {
         let start = Instant::now();
@@ -351,13 +374,10 @@ impl DrawnWindow {
 
     /// One frame with these inputs, and what they change.
     fn frame(&mut self, events: Vec<Event>) {
-        let scene = self
-            .window
-            .app
-            .world()
-            .resource::<LivingOffice>()
-            .shown_scene()
-            .cloned();
+        let living = self.window.app.world().resource::<LivingOffice>();
+        let shown = living
+            .shown_office()
+            .map(|shown| (shown.scene.clone(), shown.street.clone(), shown.style));
         let over = OverTheScreen {
             dialog: self.window.dialog(),
             toast: self
@@ -373,10 +393,15 @@ impl DrawnWindow {
         let size = self.screen.window;
         self.drawn = self.screen.frame(events, |ui, tokens| {
             zoom_with_the_keyboard(ui.ctx(), size);
+            let shown = shown.as_ref().map(|(scene, street, style)| ShownOffice {
+                scene,
+                street,
+                style: *style,
+            });
             everything(
                 ui,
                 office,
-                scene.as_ref(),
+                shown,
                 over,
                 tokens,
                 &mut self.view,
@@ -714,16 +739,20 @@ fn a_minimized_window_is_never_woken_by_the_scene() {
     window.start();
     window.run_until(|window| window.office().status_of(Role::Orchestrator) == DeskStatus::Working);
     window.settle();
+    // "Salvo" also sets the alarm, to leave the screen.
+    window.app.insert_resource(Toasts::default());
     window.minimize(true);
+    let wakes_of_the_alarm = window.count_wakes_of_the_alarm();
     window.frame();
     assert_eq!(window.next_frame(), None);
-    window.wakes.store(0, Ordering::SeqCst);
-    assert_eq!(window.wakes_in(Duration::from_millis(600)), 0);
+    window.wakes_in(Duration::from_millis(600));
+    assert_eq!(wakes_of_the_alarm.load(Ordering::SeqCst), 0);
 
     // The first frame after it comes back starts the rhythm again.
     window.minimize(false);
     window.frame();
-    assert!(window.wakes_in(Duration::from_millis(600)) > 0);
+    window.wakes_in(Duration::from_millis(600));
+    assert!(wakes_of_the_alarm.load(Ordering::SeqCst) > 0);
 }
 
 /// The scene is drawn many times while a request waits, and only the window, a dialog and the focus may hide it.
@@ -822,4 +851,30 @@ fn the_panel_takes_the_place_of_the_office_and_gives_it_back() {
     window.click(texts::CLOSE);
     assert!(window.drawn.place_of(texts::MESSAGES).is_none());
     assert!((window.view.space.width() - LEAST_SIZE.x).abs() < 1.0);
+}
+
+#[test]
+fn the_window_tells_when_no_video_card_serves() {
+    let no_card = RenderPlugin {
+        render_creation: RenderCreation::Automatic(Box::new(WgpuSettings {
+            backends: Some(Backends::empty()),
+            ..default()
+        })),
+        ..default()
+    };
+    // A test has no window of the system, and the log belongs to the whole process.
+    let plugins = bevy_plugins(ThemeChoice::System)
+        .set(no_card)
+        .disable::<WinitPlugin>()
+        .disable::<LogPlugin>();
+    let mut told = String::new();
+    run_window(
+        None,
+        |video| {
+            App::new().insert_resource(video).add_plugins(plugins);
+            AppExit::Success
+        },
+        |text| text.clone_into(&mut told),
+    );
+    assert_eq!(told, texts::NO_VIDEO_CARD_SERVES);
 }

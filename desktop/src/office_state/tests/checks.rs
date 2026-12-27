@@ -303,6 +303,10 @@ fn a_problem_comes_with_what_to_do() {
             CheckStatus::Problem(AgentError::LoginRequired),
             Some(WhatToDo::SignIn),
         ),
+        (
+            CheckStatus::Problem(AgentError::SandboxNotReady),
+            Some(WhatToDo::SetUpTheSandbox),
+        ),
         (CheckStatus::Ready, None),
         (CheckStatus::Unknown(AgentError::NotReadyInTime), None),
     ] {

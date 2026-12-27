@@ -130,6 +130,7 @@ pub fn locate_program(
     let program = match kind {
         AgentKind::Claude => SetupProgram::Claude,
         AgentKind::Gemini => SetupProgram::Antigravity,
+        AgentKind::Codex => SetupProgram::Codex,
     };
     ProgramPlaces::of_this_computer().find(program, project_folder)
 }

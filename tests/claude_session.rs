@@ -344,6 +344,19 @@ fn a_result_that_cannot_be_read_ends_the_run() {
     assert!(matches!(result, Err(AgentError::Protocol(_))), "{result:?}");
 }
 
+/// They are the starts of the messages of Codex, and here only a part of some other text.
+#[test]
+fn a_warning_with_the_start_of_a_message_of_another_agent_is_ignored() {
+    let line = r#"{"type":"result","subtype":"success","is_error":false,"result":"done"}"#;
+    for warning in [r#"a warning {"id":1,"#, r#"a warning {"method":"x","#] {
+        let steps = json!([started("default"), { "print_raw": warning }, { "print_raw": line }]);
+
+        let (result, _) = start_manual(&steps).finish();
+
+        assert_eq!(result.expect("an answer"), "done");
+    }
+}
+
 /// Claude cuts long texts, and the cut may leave half of an emoji.
 #[test]
 fn half_of_a_character_does_not_end_the_run() {

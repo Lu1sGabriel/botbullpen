@@ -70,11 +70,14 @@ Codex, sem ele fazer nada além de entrar nas contas.
   abre de novo, e a tela diz isso.
 - **Entrar** abre o login da própria ferramenta em uma janela de console visível, fora do nosso grupo de processos: encerrá-la
   fecharia também o navegador que ela abriu. O BotBullpen só espera a janela fechar e pergunta o estado.
-- **Primeira vez:** `is_introduction_unfinished` nas configurações, com a versão do arquivo em 2. Um arquivo antigo conta como visto.
+- **Primeira vez:** `is_introduction_unfinished` nas configurações, na versão 3 do arquivo. Um arquivo antigo conta como visto.
   Sair da introdução por qualquer caminho conta como visto; fechar o programa no meio dela, não.
-- **Codex:** esta parte não mexe nos agentes. `SetupProgram` é um tipo próprio, e a tela diz que ele é novo no BotBullpen.
+- **Codex:** esta parte não mexe nos agentes. `SetupProgram` é um tipo próprio, porque o Git não é um agente. O Codex é instalado
+  e entra na conta como os outros, no caminho das configurações se houver um. A tela diz que ele ainda não foi testado com uma
+  conta de verdade. Em aberto: a introdução não atualiza um Codex antigo nem prepara a proteção dele no Windows. Quem avisa
+  sobre os dois é a conferência, com o endereço da página oficial.
 - **Arte:** um escritório de verdade do `office_life`, com fatos inventados só para esta tela, onde a personagem reage a cada
-  passo. O escritório do usuário não muda por causa dela.
+  passo. O escritório do usuário não muda por causa dela. Ele fica na rua, no estilo escolhido, sem ninguém passando.
 - Fixo no código: receitas, endereços e pastas (mecanismo e segurança). Dinâmico: só `is_introduction_unfinished`.
 
 ## Partes

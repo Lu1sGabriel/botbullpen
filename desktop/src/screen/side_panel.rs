@@ -6,12 +6,13 @@ use bevy_egui::egui::{CentralPanel, Frame, Id, Margin, Panel, Rect, Ui};
 use super::UserAction;
 use super::check_panel::check_panel;
 use super::introduction::introduction;
+use super::living_office::ShownOffice;
 use super::person_panel::person_panel;
 use super::pixel_frame::{PixelButton, border_of_a_panel};
 use super::result_panel::{forget_result, result_panel};
+use super::seen_panel::was_seen_by_the_click;
 use super::settings_panel::settings_panel;
 use super::theme::Tokens;
-use crate::office_life::Scene;
 use crate::office_state::{OfficeState, Panel as OpenPanel};
 use crate::texts;
 
@@ -24,7 +25,7 @@ const MOST_WIDTH: f32 = 640.0;
 pub(super) fn side_panel(
     ui: &mut Ui,
     office: &mut OfficeState,
-    scene: Option<&Scene>,
+    shown: Option<ShownOffice<'_>>,
     tokens: &Tokens,
     actions: &mut Vec<UserAction>,
 ) {
@@ -41,7 +42,7 @@ pub(super) fn side_panel(
         bottom: 10,
     });
     let place = if is_the_whole_space(office) {
-        let content = |ui: &mut Ui| open_panel(ui, office, scene, tokens, actions);
+        let content = |ui: &mut Ui| open_panel(ui, office, shown, tokens, actions);
         CentralPanel::default().frame(frame).show(ui, content)
     } else {
         let width = (ui.max_rect().width() * PART_OF_THE_WINDOW).clamp(LEAST_WIDTH, MOST_WIDTH);
@@ -50,7 +51,7 @@ pub(super) fn side_panel(
             .resizable(false)
             .show_separator_line(false)
             .frame(frame)
-            .show(ui, |ui| open_panel(ui, office, scene, tokens, actions))
+            .show(ui, |ui| open_panel(ui, office, shown, tokens, actions))
     };
     border_of_a_panel(ui.painter(), place.response.rect, tokens);
 }
@@ -69,7 +70,7 @@ fn is_drawn(office: &OfficeState) -> bool {
 fn open_panel(
     ui: &mut Ui,
     office: &mut OfficeState,
-    scene: Option<&Scene>,
+    shown: Option<ShownOffice<'_>>,
     tokens: &Tokens,
     actions: &mut Vec<UserAction>,
 ) {
@@ -78,7 +79,7 @@ fn open_panel(
         OpenPanel::Result(tab) => result_panel(ui, office, tab, tokens, actions),
         OpenPanel::Check => check_panel(ui, office, tokens, actions),
         OpenPanel::Settings => settings_panel(ui, office, tokens, actions),
-        OpenPanel::Introduction => introduction(ui, office, scene, tokens, actions),
+        OpenPanel::Introduction => introduction(ui, office, shown, tokens, actions),
         OpenPanel::Closed => {}
     }
 }
@@ -131,7 +132,8 @@ pub(super) fn size_and_close(
     if size.clicked() {
         actions.push(UserAction::EnlargePanel(!is_enlarged));
     }
-    if ui.add(close).clicked() {
+    let close = ui.add(close);
+    if close.clicked() && was_seen_by_the_click(&close) {
         actions.push(UserAction::ClosePanel);
     }
 }

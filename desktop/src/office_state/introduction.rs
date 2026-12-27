@@ -830,7 +830,8 @@ impl OfficeState {
         let configured = match program {
             SetupProgram::Claude => self.program_path(AgentKind::Claude),
             SetupProgram::Antigravity => self.program_path(AgentKind::Gemini),
-            SetupProgram::Codex | SetupProgram::Git => None,
+            SetupProgram::Codex => self.program_path(AgentKind::Codex),
+            SetupProgram::Git => None,
         };
         SetupOrder {
             program,

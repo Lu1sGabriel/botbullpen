@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 
 use crate::agents::{
-    AgentError, AgentKind, CLAUDE_MINIMUM_VERSION, CancelToken, QuotaWindow,
+    AgentError, AgentKind, CLAUDE_MINIMUM_VERSION, CancelToken, CodexAgent, QuotaWindow,
     is_claude_older_than_minimum, is_inside_the_project, locate_git, locate_program,
     read_claude_usage, read_gemini_usage, read_program_output,
 };
@@ -62,6 +62,8 @@ struct SignIn {
 /// `configured` and `project` are the ones of [`locate_program`]. It may take 10 seconds for each
 /// question, and there are at most three.
 ///
+/// Codex is asked for everything after the version in one process, within 10 seconds.
+///
 /// The result of a cancelled check has no meaning, not even when it is [`CheckStatus::Ready`]: drop it.
 #[must_use]
 pub fn check_agent(
@@ -81,6 +83,7 @@ pub fn check_agent(
     let quota = match kind {
         AgentKind::Claude => check_claude(&program, &version, cancel),
         AgentKind::Gemini => check_gemini(&program, cancel),
+        AgentKind::Codex => check_codex(program, cancel),
     };
     match quota {
         Ok(quota) => AgentCheck {
@@ -185,6 +188,19 @@ fn check_gemini(program: &Path, cancel: &CancelToken) -> Result<Vec<QuotaWindow>
     Ok(quota)
 }
 
+/// Codex tells its sign-in, and on Windows also whether it can protect the commands that it runs. Its limits
+/// are only information.
+fn check_codex(program: PathBuf, cancel: &CancelToken) -> Result<Vec<QuotaWindow>, AgentError> {
+    CodexAgent::new(program)
+        .check_account(cancel)
+        .map_err(|error| match error {
+            // The words of the CLI may have account data.
+            AgentError::ExitedWithError(_) => AgentError::ExitedEarly,
+            AgentError::Agent(_) => AgentError::Protocol("codex answered with an error".to_owned()),
+            error => error,
+        })
+}
+
 /// What `--version` says.
 fn read_version(program: &Path, cancel: &CancelToken) -> Result<String, AgentError> {
     match ask_version(program, cancel)? {
@@ -218,11 +234,11 @@ pub(crate) fn ask_version(
     })
 }
 
-/// The version in `2.1.358 (Claude Code)`, `1.6.4`, `codex-cli 0.98.0` or `git version 2.56.1.windows.2`: alone in the line, or
+/// The version in `2.1.358 (Claude Code)`, `1.6.4`, `codex-cli 0.180.0` or `git version 2.56.1.windows.2`: alone in the line, or
 /// with a remark in parentheses. Any other line may have the version of something else.
 fn version_in_line(line: &str) -> Option<&str> {
     let line = line.trim();
-    let line = ["git version ", "codex-cli "]
+    let line = ["git version ", "codex-cli ", "codex "]
         .into_iter()
         .find_map(|name| line.strip_prefix(name))
         .unwrap_or(line);
@@ -259,7 +275,9 @@ fn status_of(error: AgentError) -> CheckStatus {
     match error {
         AgentError::ProgramNotFound
         | AgentError::UnsupportedVersion { .. }
-        | AgentError::LoginRequired => CheckStatus::Problem(error),
+        | AgentError::LoginRequired
+        | AgentError::SandboxNotReady
+        | AgentError::OptionNotOff(_) => CheckStatus::Problem(error),
         _ => CheckStatus::Unknown(error),
     }
 }
@@ -273,10 +291,11 @@ mod tests {
         for (line, version) in [
             ("2.1.358 (Claude Code)", "2.1.358"),
             ("1.6.4", "1.6.4"),
-            ("codex-cli 0.98.0", "0.98.0"),
             ("  1.7.0-rc.1\r", "1.7.0-rc.1"),
             ("git version 2.56.1.windows.2", "2.56.1.windows.2"),
             ("git version 2.39.5 (Apple Git-154)", "2.39.5"),
+            ("codex-cli 0.180.0", "0.180.0"),
+            ("codex 0.181.0-alpha.1", "0.181.0-alpha.1"),
         ] {
             assert_eq!(version_in_line(line), Some(version), "{line}");
         }

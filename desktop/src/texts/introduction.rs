@@ -47,7 +47,6 @@ pub const REMOVE_BY_HAND: &str = "Se ele sobrou de uma instalação interrompida
 pub const INSTALL_OVER_BY_THE_PAGE: &str = "Instale de novo pela página oficial e depois clique em";
 pub const OPEN_THE_FOLDER: &str = "Abrir a pasta";
 pub const FOLDER_DID_NOT_OPEN: &str = "Não deu para abrir a pasta do programa.";
-pub const NEW_IN_BOTBULLPEN: &str = "Novo no BotBullpen.";
 pub const ACCEPTS_TERMS: &str = "Instalar significa aceitar os termos:";
 pub const NEEDS_NO_ADMINISTRATOR: &str = "Não precisa de administrador.";
 pub const MAY_ASK_FOR_ADMINISTRATOR: &str = "O Windows pode pedir um administrador.";

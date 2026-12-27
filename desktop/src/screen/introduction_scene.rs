@@ -17,17 +17,23 @@ use bevy_egui::egui::{
 use botbullpen::agent_installation::Account;
 use botbullpen::orchestration::Role;
 
+use super::living_office::ShownOffice;
 use super::office_map::floor_of;
 use super::pixel_frame::{FRAME_WIDTH, FrameColors, pixel_frame};
 use super::theme::Tokens;
-use crate::office_life::{GridPoint, OfficeFacts, Scene, Situation};
+use crate::office_life::{GridPoint, HORIZON, OfficeFacts, Scene, Situation, ViewOfTheStreet};
 use crate::office_state::{Introduction, IntroductionStep, OutcomeKind, SetupRow, SignInProgress};
+use crate::office_style::OfficeStyle;
 use crate::pixel_art::{
-    Picture, PixelImage, PlacedPicture, office_pictures, place_on_the_screen, sky_pictures,
+    OfficeDrawing, Picture, PixelImage, PlacedPicture, StreetComposer, place_on_the_screen,
+    sky_pictures,
 };
 
 /// What is seen of the art around the orchestrator, from the middle of the desk: left, top, right and bottom.
 const AROUND_THE_ORCHESTRATOR: [i32; 4] = [-46, -58, 46, 26];
+
+/// In pixels of the art.
+const LEAST_HEIGHT_OF_THE_SKY: i32 = 100;
 
 /// What the invented office shows in this step.
 pub(super) fn facts_of(introduction: &Introduction, has_less_movement: bool) -> OfficeFacts {
@@ -93,7 +99,7 @@ pub(super) enum PartOfTheOffice {
 /// Draws the scene in a frame that fills that size. `description` is what a screen reader says.
 pub(super) fn introduction_scene(
     ui: &mut Ui,
-    scene: Option<&Scene>,
+    shown: Option<ShownOffice<'_>>,
     part: PartOfTheOffice,
     size: Vec2,
     description: &str,
@@ -109,7 +115,7 @@ pub(super) fn introduction_scene(
     let frame = pixel_frame(ui.painter(), area, colors);
     ui.painter().add(frame);
     let inside = area.shrink(FRAME_WIDTH);
-    let Some(scene) = scene.filter(|_| ui.is_rect_visible(area)) else {
+    let Some(shown) = shown.filter(|_| ui.is_rect_visible(area)) else {
         return;
     };
     let painted = ui.data_mut(|data| {
@@ -117,8 +123,12 @@ pub(super) fn introduction_scene(
         Arc::clone(data.get_temp_mut_or_default::<Arc<Mutex<PaintedScene>>>(id))
     });
     let mut painted = painted.lock();
-    let view = View::of(scene, part, inside.size() * ui.ctx().pixels_per_point());
-    if let Some(texture) = painted.texture_of(ui, scene, view) {
+    let view = View::of(
+        shown.scene,
+        part,
+        inside.size() * ui.ctx().pixels_per_point(),
+    );
+    if let Some(texture) = painted.texture_of(ui, shown, view) {
         // A pixel of the art is a whole number of pixels of the monitor, so the last one may not fit.
         let size = view.size_on_the_monitor() / ui.ctx().pixels_per_point();
         let picture = Rect::from_min_size(inside.min, size);
@@ -165,6 +175,24 @@ impl View {
         }
     }
 
+    /// How high the sky is, and where it starts. It ends where the ground starts, and goes on over the picture: in a low sky
+    /// the sun and the clouds would be right behind the walls.
+    fn sky(self) -> (u32, i32) {
+        let horizon = self.origin.1 + HORIZON;
+        let height = horizon.max(LEAST_HEIGHT_OF_THE_SKY);
+        (height.unsigned_abs(), horizon - height)
+    }
+
+    fn of_the_street(self) -> ViewOfTheStreet {
+        let (left, top) = (-self.origin.0, -self.origin.1);
+        ViewOfTheStreet {
+            left,
+            top,
+            right: left + self.width.cast_signed(),
+            bottom: top + self.height.cast_signed(),
+        }
+    }
+
     #[expect(
         clippy::cast_precision_loss,
         reason = "the size of a window is far from the limits"
@@ -206,20 +234,27 @@ fn around_the_orchestrator(scene: &Scene) -> [i32; 4] {
 struct PaintedScene {
     pictures: Vec<PlacedPicture>,
     view: Option<View>,
+    office: OfficeDrawing,
+    street: StreetComposer,
     /// Only the ones of the last picture. Without this a day would leave the sky of every hour in the memory.
     images: HashMap<Picture, Option<PixelImage>>,
+    /// The one that the images have.
+    style: OfficeStyle,
     texture: Option<TextureHandle>,
 }
 
 impl PaintedScene {
-    fn texture_of(&mut self, ui: &Ui, scene: &Scene, view: View) -> Option<&TextureHandle> {
-        let mut pictures = sky_pictures(&scene.sky, (view.width, view.height));
-        let of_the_office = office_pictures(scene).into_iter().map(|mut placed| {
-            placed.at.0 += view.origin.0;
-            placed.at.1 += view.origin.1;
-            placed
-        });
-        pictures.extend(of_the_office);
+    fn texture_of(
+        &mut self,
+        ui: &Ui,
+        shown: ShownOffice<'_>,
+        view: View,
+    ) -> Option<&TextureHandle> {
+        if self.style != shown.style {
+            self.style = shown.style;
+            self.images.clear();
+        }
+        let pictures = self.pictures_of(shown, view);
         if self.texture.is_none() || self.view != Some(view) || self.pictures != pictures {
             let image = self.put_together(&pictures, view);
             let options = TextureOptions::NEAREST;
@@ -235,6 +270,30 @@ impl PaintedScene {
         self.texture.as_ref()
     }
 
+    /// From the farthest to the closest.
+    fn pictures_of(&mut self, shown: ShownOffice<'_>, view: View) -> Vec<PlacedPicture> {
+        let sky = &shown.scene.sky;
+        let (height, top) = view.sky();
+        let mut pictures = sky_pictures(sky, (view.width, height));
+        for placed in &mut pictures {
+            placed.at.1 += top;
+        }
+        let street = self
+            .street
+            .pictures(shown.street, sky, view.of_the_street());
+        let office = self.office.follow(shown.scene, shown.style);
+        let outside_and_inside = street
+            .behind_the_office
+            .iter()
+            .chain(office)
+            .chain(&street.before_the_office);
+        pictures.extend(outside_and_inside.map(|placed| PlacedPicture {
+            at: (placed.at.0 + view.origin.0, placed.at.1 + view.origin.1),
+            ..*placed
+        }));
+        pictures
+    }
+
     fn put_together(&mut self, pictures: &[PlacedPicture], view: View) -> ColorImage {
         let used: HashSet<Picture> = pictures.iter().map(|placed| placed.picture).collect();
         self.images.retain(|picture, _| used.contains(picture));
@@ -244,7 +303,7 @@ impl PaintedScene {
             let picture = self
                 .images
                 .entry(placed.picture)
-                .or_insert_with(|| placed.picture.paint());
+                .or_insert_with(|| placed.picture.paint(self.style));
             if let Some(picture) = picture {
                 draw_over(&mut image, picture, placed);
             }
@@ -299,4 +358,70 @@ fn mixed(below: Color32, [red, green, blue, alpha]: [u8; 4], placed: &PlacedPict
         channel(below.g(), green, placed.light[1]),
         channel(below.b(), blue, placed.light[2]),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use jiff::civil::time;
+
+    use super::*;
+    use crate::office_life::{Moment, OfficeLife, StreetLife, StreetMoment, building_outline};
+
+    /// The ground and the sky meet, and between them they leave nothing empty, by day and by night.
+    #[test]
+    fn the_office_stands_on_the_street_and_not_in_the_sky() {
+        let now = Instant::now();
+        for (hour, style) in [(12, OfficeStyle::Startup), (23, OfficeStyle::GamerStudio)] {
+            let facts = OfficeFacts {
+                orchestrator: Situation::Waiting,
+                implementers: vec![Situation::Waiting],
+                reviewers: vec![Situation::Waiting],
+                is_running: false,
+                outcome: None,
+                rejected_by: None,
+                has_less_movement: false,
+            };
+            let moment = Moment {
+                now,
+                time_of_day: time(hour, 0, 0, 0),
+                is_minimized: false,
+            };
+            let scene = OfficeLife::default().update(facts, &moment);
+            let still = StreetMoment {
+                now,
+                is_still: true,
+                view: None,
+            };
+            let street = StreetLife::default().update(building_outline(&scene), &still);
+            let shown = ShownOffice {
+                scene: &scene,
+                street: &street,
+                style,
+            };
+            for part in [PartOfTheOffice::Whole, PartOfTheOffice::Orchestrator] {
+                let view = View::of(&scene, part, Vec2::new(960.0, 420.0));
+                let mut painted = PaintedScene {
+                    style,
+                    ..PaintedScene::default()
+                };
+                let pictures = painted.pictures_of(shown, view);
+                let is_ground = |placed: &PlacedPicture| matches!(placed.picture, Picture::Street(picture) if picture.is_ground());
+                assert!(pictures.iter().any(is_ground), "{part:?}");
+                let light = pictures
+                    .iter()
+                    .find(|placed| matches!(placed.picture, Picture::Sun | Picture::Moon))
+                    .unwrap();
+                let is_close = part == PartOfTheOffice::Orchestrator;
+                assert_eq!(light.at.1 < 0, is_close, "behind the walls at {hour}");
+                let image = painted.put_together(&pictures, view);
+                let empty = image
+                    .pixels
+                    .iter()
+                    .filter(|pixel| **pixel == Color32::BLACK);
+                assert_eq!(empty.count(), 0, "{part:?} at {hour}");
+            }
+        }
+    }
 }

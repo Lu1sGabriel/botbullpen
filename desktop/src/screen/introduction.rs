@@ -19,12 +19,12 @@ use super::UserAction;
 use super::agent_text::{agent_text, drawable};
 use super::check_panel::something_to_copy;
 use super::introduction_scene::{PartOfTheOffice, introduction_scene};
+use super::living_office::ShownOffice;
 use super::panel_parts::{add_button, explanation, paragraph, scrolling};
 use super::pixel_frame::{FrameColors, PixelButton, pixel_frame};
 use super::side_panel::remember_empty_part_of_the_row;
 use super::theme::Tokens;
 use crate::clean_text::CleanText;
-use crate::office_life::Scene;
 use crate::office_state::{
     InstallProgress, InstallRefusal, InstallTask, Introduction, IntroductionStep, OfficeState,
     SetupRow, SetupState, SignInProgress, WhyNotInstalled,
@@ -58,7 +58,7 @@ const MOST_HEIGHT_OF_THE_DETAILS: f32 = 120.0;
 pub(super) fn introduction(
     ui: &mut Ui,
     office: &OfficeState,
-    scene: Option<&Scene>,
+    shown: Option<ShownOffice<'_>>,
     tokens: &Tokens,
     actions: &mut Vec<UserAction>,
 ) {
@@ -80,11 +80,11 @@ pub(super) fn introduction(
         // From the top to the bottom, which is also the way of the Tab key.
         if introduction.step() == IntroductionStep::Welcome {
             let whole = UiBuilder::new().max_rect(space);
-            ui.scope_builder(whole, |ui| welcome(ui, scene, tokens));
+            ui.scope_builder(whole, |ui| welcome(ui, shown, tokens));
         } else {
             let body = space.with_max_y(top_of_the_footer - tokens.space);
             ui.scope_builder(UiBuilder::new().max_rect(body), |ui| {
-                screen.beside_the_orchestrator(ui, scene);
+                screen.beside_the_orchestrator(ui, shown);
             });
         }
         let footer = UiBuilder::new()
@@ -95,10 +95,10 @@ pub(super) fn introduction(
 }
 
 /// The words are beside the button, and not over it, so that the office has the height to be large.
-fn welcome(ui: &mut Ui, scene: Option<&Scene>, tokens: &Tokens) {
+fn welcome(ui: &mut Ui, shown: Option<ShownOffice<'_>>, tokens: &Tokens) {
     let size = ui.available_size() - vec2(0.0, HEIGHT_OF_THE_WELCOME);
     let whole = PartOfTheOffice::Whole;
-    introduction_scene(ui, scene, whole, size, words::PICTURE_OF_THE_OFFICE, tokens);
+    introduction_scene(ui, shown, whole, size, words::PICTURE_OF_THE_OFFICE, tokens);
     ui.set_max_width(ui.available_width() - WIDTH_FOR_THE_BUTTON);
     ui.label(RichText::new(words::WELCOME_TITLE).size(WELCOME_TITLE_SIZE));
     paragraph(ui, words::WELCOME);
@@ -149,7 +149,7 @@ impl Screen<'_> {
         });
     }
 
-    fn beside_the_orchestrator(&mut self, ui: &mut Ui, scene: Option<&Scene>) {
+    fn beside_the_orchestrator(&mut self, ui: &mut Ui, shown: Option<ShownOffice<'_>>) {
         let space = ui.available_rect_before_wrap();
         let (least, most) = WIDTHS_OF_THE_SCENE;
         let width = (space.width() * PART_OF_THE_SCENE)
@@ -164,7 +164,7 @@ impl Screen<'_> {
             let part = PartOfTheOffice::Orchestrator;
             introduction_scene(
                 ui,
-                scene,
+                shown,
                 part,
                 size,
                 words::PICTURE_OF_THE_ORCHESTRATOR,
@@ -192,6 +192,8 @@ impl Screen<'_> {
         use words::speech;
         let rows = self.introduction.rows();
         let is_missing = |row: &SetupRow| row.state == SetupState::NotInstalled;
+        let is_usable_agent =
+            |row: &SetupRow| row.program != SetupProgram::Git && row.can_be_used();
         match self.introduction.step() {
             IntroductionStep::Welcome => "",
             _ if self.introduction.signing_in().is_some() => speech::WAITING_FOR_YOU,
@@ -230,7 +232,7 @@ impl Screen<'_> {
             IntroductionStep::End if rows.iter().all(SetupRow::can_be_used) => {
                 speech::CAN_BEGIN_ANYWAY
             }
-            IntroductionStep::End if rows.iter().any(SetupRow::can_be_used) => speech::PART_READY,
+            IntroductionStep::End if rows.iter().any(is_usable_agent) => speech::PART_READY,
             IntroductionStep::End => speech::NOTHING_READY,
         }
     }
@@ -829,7 +831,7 @@ fn purpose(ui: &mut Ui, program: SetupProgram, tokens: &Tokens) {
     if program == SetupProgram::Codex {
         explanation(
             ui,
-            &format!("{purpose} {}", words::NEW_IN_BOTBULLPEN),
+            &format!("{purpose} {}", texts::CODEX_IS_NOT_TESTED),
             tokens,
         );
     } else {

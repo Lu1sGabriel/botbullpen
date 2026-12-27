@@ -136,6 +136,13 @@ fn gemini(usage: &Value) -> FakeCli {
     FakeCli::new(&json!({ "version": prints(TESTED_GEMINI_VERSION), "usage": usage }))
 }
 
+/// A Codex whose `app-server` answers as the documentation says, except for the methods of `script`.
+fn codex(version: &str, script: &Value) -> FakeCli {
+    FakeCli::new(&json!({
+        "version": prints(&format!("codex-cli {version}")), "app-server": script,
+    }))
+}
+
 fn without_quota(version: Option<&str>, status: CheckStatus) -> AgentCheck {
     AgentCheck {
         program: ProgramCheck {
@@ -197,6 +204,109 @@ fn a_gemini_that_tells_its_limits_is_ready() {
         }
     );
     assert_eq!(cli.asked(), ["--version", "usage --json"]);
+}
+
+#[test]
+fn a_codex_that_is_ready_tells_its_version_and_its_limits() {
+    let cli = codex(
+        "0.180.0",
+        &json!({ "account/rateLimits/read": [{ "result": { "rateLimits": { "primary": {
+            "usedPercent": 42, "windowDurationMins": 10_080, "resetsAt": 1_730_947_200,
+        } } } }] }),
+    );
+
+    let check = cli.check(AgentKind::Codex);
+
+    let quota = vec![QuotaWindow {
+        kind: WindowKind::Weekly,
+        used_percent: 42,
+        resets_at: Some(ResetTime::UnixSeconds(1_730_947_200)),
+    }];
+    let program = ProgramCheck {
+        version: Some("0.180.0".to_owned()),
+        status: CheckStatus::Ready,
+    };
+    assert_eq!(check, AgentCheck { program, quota });
+    // No conversation and no prompt, so it spends nothing.
+    let received = fs::read_to_string(cli.path("received.jsonl")).expect("the questions");
+    for method in ["thread/start", "turn/start"] {
+        assert!(!received.contains(method), "{received}");
+    }
+}
+
+#[test]
+fn what_is_missing_in_codex_is_a_problem() {
+    let not_supported = |found: &str| AgentError::UnsupportedVersion {
+        found: Some(found.to_owned()),
+        minimum: "0.180.0",
+    };
+    let version = |version: &str| {
+        json!({ "initialize": [{ "usual_result_with": {
+            "userAgent": format!("botbullpen/{version} (x)"),
+        } }] })
+    };
+    let mut cases = vec![
+        ("0.179.0", version("0.179.0"), not_supported("0.179.0")),
+        (
+            "0.181.0-alpha.1",
+            version("0.181.0-alpha.1"),
+            not_supported("0.181.0-alpha.1"),
+        ),
+        (
+            "0.180.0",
+            json!({ "account/read": [
+                { "result": { "account": null, "requiresOpenaiAuth": true } },
+            ] }),
+            AgentError::LoginRequired,
+        ),
+        // A feature that this version does not know.
+        (
+            "0.180.0",
+            json!({ "experimentalFeature/list": [{ "result": { "data": [], "nextCursor": null } }] }),
+            AgentError::OptionNotOff("features.multi_agent=false"),
+        ),
+    ];
+    if cfg!(windows) {
+        cases.push((
+            "0.180.0",
+            json!({ "windowsSandbox/readiness": [{ "result": { "status": "notConfigured" } }] }),
+            AgentError::SandboxNotReady,
+        ));
+    }
+    for (version, script, error) in cases {
+        let check = codex(version, &script).check(AgentKind::Codex);
+
+        assert_eq!(
+            check,
+            without_quota(Some(version), CheckStatus::Problem(error))
+        );
+    }
+}
+
+/// An account that pays by API key has no limits.
+#[test]
+fn a_codex_that_does_not_tell_its_limits_is_ready() {
+    let error = json!([{ "error": { "code": -32600, "message": ACCOUNT } }]);
+    let cli = codex("0.200.1", &json!({ "account/rateLimits/read": error }));
+
+    let check = cli.check(AgentKind::Codex);
+
+    assert_eq!(check, without_quota(Some("0.200.1"), CheckStatus::Ready));
+}
+
+#[test]
+fn an_error_of_codex_leaves_the_status_unknown_and_its_words_out() {
+    let error = json!([{ "error": { "code": -32600, "message": ACCOUNT } }]);
+    let died = json!([{ "exit": true }]);
+    for answer in [error, died] {
+        let check = codex("0.180.0", &json!({ "account/read": answer })).check(AgentKind::Codex);
+
+        assert!(
+            matches!(check.program.status, CheckStatus::Unknown(_)),
+            "{check:?}"
+        );
+        assert!(!format!("{check:?}").contains(ACCOUNT), "{check:?}");
+    }
 }
 
 /// The limits are only information: Claude tells the sign-in by itself.

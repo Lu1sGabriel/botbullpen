@@ -471,6 +471,31 @@ fn an_unknown_version_does_not_stop_anybody_at_the_end() {
     }
 }
 
+/// The gear leads to the settings, and they lead to the introduction.
+#[test]
+fn escape_leaves_the_introduction_and_the_focus_goes_to_the_settings() {
+    let computer = Arc::new(Computer::empty());
+    let mut window = at_the_programs(&computer);
+    window.press(Key::Escape);
+    window.frame(Vec::new());
+    assert_eq!(window.window.office().panel(), Panel::Closed);
+    let focus = window.screen.place_of_the_focus().unwrap();
+    assert!(focus.contains(window.place_of("⚙")));
+    assert_eq!(computer.asked(), [""; 0]);
+}
+
+/// Git works alone, but it is not an agent.
+#[test]
+fn without_an_agent_nobody_says_that_the_user_can_begin() {
+    let computer = Computer::empty();
+    computer.put(SetupProgram::Git, Account::NotNeeded);
+    let mut window = at_the_programs(&Arc::new(computer));
+    window.window.act(UserAction::ContinueIntroduction);
+    settle(&mut window);
+    assert_eq!(step(&mut window), IntroductionStep::End);
+    assert!(sees(&window, words::speech::NOTHING_READY));
+}
+
 #[test]
 fn a_long_installation_is_told() {
     let computer = Arc::new(Computer::empty());

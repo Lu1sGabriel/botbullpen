@@ -11,12 +11,16 @@
 //! ```
 
 mod activity;
+mod common_area;
 mod facts;
 mod floor_plan;
+mod furniture;
 mod look;
 mod rhythm;
 mod scene;
 mod sky;
+mod street_life;
+mod street_plan;
 #[cfg(test)]
 mod tests;
 
@@ -27,12 +31,21 @@ use std::time::{Duration, Instant};
 use botbullpen::orchestration::Role;
 use jiff::civil::{Time, time};
 
+pub use common_area::{Area, AreaKind};
 pub use facts::{OfficeFacts, Situation};
 pub use floor_plan::{Direction, GridPoint, GridRect, RoomKind, Tile, Window};
+pub use furniture::{Object, ObjectKind, Screen};
 pub use look::Pose;
 pub use rhythm::{FRAME, REST_BEAT};
-pub use scene::{Balloon, Character, Door, Object, ObjectKind, Room, Scene, Screen, Station};
+pub use scene::{Balloon, Character, Door, Entrance, Room, Scene, Station};
 pub use sky::{Sky, SkyLight, SkyPhase, SkyPoint};
+pub use street_life::{
+    Passer, PasserKind, Street, StreetLife, StreetMoment, StreetScene, ViewOfTheStreet,
+};
+pub use street_plan::{
+    Block, BuildingOutline, CENTRE_LINE, CROSSING, GUTTER, HORIZON, LANE, Plot, ROAD, SIDEWALK,
+    StreetArea, StreetPlan, Tenant, WALKWAY, Way, building_outline,
+};
 
 use self::activity::Activity;
 use self::look::Habit;

@@ -6,7 +6,7 @@ use super::grids::{
     BLAZER_BACK, BLAZER_FRONT, BOB_BACK, BOB_FRONT, BUN_BACK, BUN_FRONT, CARDIGAN_BACK,
     CARDIGAN_FRONT, CROPPED_BACK, CROPPED_FRONT, CURLS_BACK, CURLS_FRONT, HOODIE_BACK,
     HOODIE_FRONT, LONG_BACK, LONG_FRONT, PONYTAIL_BACK, PONYTAIL_FRONT, Placed, QUIFF_BACK,
-    QUIFF_FRONT, SCARF_BACK, SCARF_FRONT, TOUSLED_BACK, TOUSLED_FRONT, View,
+    QUIFF_FRONT, Rows, SCARF_BACK, SCARF_FRONT, TOUSLED_BACK, TOUSLED_FRONT, View,
 };
 use crate::pixel_art::palette::{Ink, Material};
 
@@ -21,29 +21,44 @@ pub(super) enum HairStyle {
     Scarf,
     Bob,
     Quiff,
+    /// Only in the street: with the hair that is seen below it.
+    Hat {
+        front: Placed,
+        back: Placed,
+    },
 }
 
 /// The clothes tell what somebody does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Clothes {
+pub(super) enum Clothes {
     Blazer,
     Hoodie,
     Cardigan,
+    /// Only in the street, for nobody there to look like an agent.
+    Casual(Casual),
+}
+
+/// The grids go over the torso, and down over the legs if they are longer than it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Casual {
+    pub(super) front: Rows,
+    pub(super) back: Rows,
+    pub(super) has_short_sleeves: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct PersonLook {
     pub(super) skin: Material,
-    hair: Material,
+    pub(super) hair: Material,
     pub(super) hair_style: HairStyle,
     pub(super) has_beard: bool,
     pub(super) has_glasses: bool,
-    clothes: Clothes,
+    pub(super) clothes: Clothes,
     pub(super) top: Material,
-    under: Material,
-    accent: Material,
+    pub(super) under: Material,
+    pub(super) accent: Material,
     pub(super) pants: Material,
-    shoes: Material,
+    pub(super) shoes: Material,
 }
 
 /// Somebody without the clothes of the role.
@@ -119,7 +134,8 @@ const FACES: [[Face; 2]; 7] = [
 
 /// Cold colors for who implements and warm ones for who reviews: the top, what is under it, the accent, the pants
 /// and the shoes. Their numbers share nothing with the one of the faces, so that a face that comes back has other
-/// clothes. None is like the chairs, where most of them sit.
+/// clothes. None is like the chairs, where most of them sit, and no trousers or shoes are dark: they would be lost before
+/// the darker desks.
 const HOODIES: [[Material; 5]; 5] = [
     [
         Material::Ocean,
@@ -139,7 +155,7 @@ const HOODIES: [[Material; 5]; 5] = [
         Material::Lavender,
         Material::Linen,
         Material::Mustard,
-        Material::Charcoal,
+        Material::Slate,
         Material::Coral,
     ],
     [
@@ -153,7 +169,7 @@ const HOODIES: [[Material; 5]; 5] = [
         Material::Denim,
         Material::Mustard,
         Material::Mint,
-        Material::Charcoal,
+        Material::Slate,
         Material::Linen,
     ],
 ];
@@ -163,21 +179,21 @@ const CARDIGANS: [[Material; 5]; 4] = [
         Material::Linen,
         Material::Ocean,
         Material::Leather,
-        Material::Charcoal,
+        Material::Linen,
     ],
     [
         Material::Mustard,
         Material::Linen,
         Material::Coral,
-        Material::Charcoal,
+        Material::Slate,
         Material::Leather,
     ],
     [
         Material::Clay,
         Material::Linen,
         Material::Mustard,
-        Material::Charcoal,
-        Material::Linen,
+        Material::Birch,
+        Material::Leather,
     ],
     [
         Material::Berry,
@@ -200,6 +216,7 @@ impl HairStyle {
             Self::Scarf => (SCARF_FRONT, SCARF_BACK),
             Self::Bob => (BOB_FRONT, BOB_BACK),
             Self::Quiff => (QUIFF_FRONT, QUIFF_BACK),
+            Self::Hat { front, back } => (front, back),
         };
         match view {
             View::Front => front,
@@ -226,8 +243,8 @@ impl PersonLook {
                     Material::Plum,
                     Material::Linen,
                     Material::Mustard,
-                    Material::Charcoal,
-                    Material::Leather,
+                    Material::Stone,
+                    Material::Berry,
                 ],
                 face(Material::Bronze, Material::Raven, HairStyle::Bun),
             ),
@@ -272,6 +289,16 @@ impl PersonLook {
             (Clothes::Hoodie, View::Back) => HOODIE_BACK,
             (Clothes::Cardigan, View::Front) => CARDIGAN_FRONT,
             (Clothes::Cardigan, View::Back) => CARDIGAN_BACK,
+            (Clothes::Casual(casual), View::Front) => casual.front,
+            (Clothes::Casual(casual), View::Back) => casual.back,
+        }
+    }
+
+    /// What covers the arm below the elbow.
+    pub(super) fn lower_sleeve(&self) -> Material {
+        match self.clothes {
+            Clothes::Casual(casual) if casual.has_short_sleeves => self.skin,
+            _ => self.top,
         }
     }
 

@@ -7,7 +7,8 @@ O passeio da demonstração pelas telas, que salva uma imagem de cada uma.
 `cargo run -p botbullpen-desktop --example demo -- --screenshots <pasta>` percorre as telas, salva um BMP de cada e
 fecha. `--introduction-pictures <pasta>` faz o mesmo com a introdução (`introduction.rs`), `--panels <pasta>` com o painel da pessoa e os pedidos de permissão (`panels.rs`), e
 `--results <pasta>` com o resultado e a correção (`results.rs`). Todos contam o tempo dos quadros de cada passo.
-`--light`, `--dark`, `--large-team` e `--size 1024x640` escolhem o que aparece. `--with-result` só abre o painel com o
+`--light`, `--dark`, `--large-team` e `--size 1024x640` escolhem o que aparece. Sem `--size`, as fotos têm 1280x800: a
+demonstração só abre maximizada quando ninguém pede fotos, tamanho ou medida. `--with-result` só abre o painel com o
 maior diff e fica parado, para medir o processador.
 
 O passo `permissao-nao-cabe` usa zoom de 1,4: só em 1024x640 o cartão deixa de caber. O `permissao-caso-mais-cheio`

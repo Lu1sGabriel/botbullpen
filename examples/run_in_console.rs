@@ -27,8 +27,8 @@ use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use botbullpen::agents::{
-    Agent, AgentEvent, AgentKind, AgentMode, CancelToken, ClaudeAgent, Decision, GeminiAgent,
-    PermissionRequest, QuotaWindow, ResetTime, WindowKind, locate_program,
+    Agent, AgentEvent, AgentKind, AgentMode, CancelToken, ClaudeAgent, CodexAgent, Decision,
+    GeminiAgent, PermissionRequest, QuotaWindow, ResetTime, WindowKind, locate_program,
 };
 use botbullpen::orchestration::{
     Role, RunEvent, RunFailure, RunOutcome, RunSettings, Unreviewed, WorkOrder, run_sequence,
@@ -200,9 +200,14 @@ fn find_agents(
     };
     let claude: Arc<dyn Agent> = Arc::new(ClaudeAgent::new(find(AgentKind::Claude, "claude")?));
     let gemini: Arc<dyn Agent> = Arc::new(GeminiAgent::new(find(AgentKind::Gemini, "agy")?));
+    // The team of this example does not have Codex, so nothing is missing without it: an empty path starts nothing.
+    // `examples/codex_diagnosis.rs` is the one that tries it.
+    let codex = locate_program(AgentKind::Codex, None, Some(project)).unwrap_or_default();
+    let codex: Arc<dyn Agent> = Arc::new(CodexAgent::new(codex));
     Ok(move |kind| match kind {
         AgentKind::Claude => Arc::clone(&claude),
         AgentKind::Gemini => Arc::clone(&gemini),
+        AgentKind::Codex => Arc::clone(&codex),
     })
 }
 

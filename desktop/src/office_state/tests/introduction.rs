@@ -69,6 +69,31 @@ fn step(office: &OfficeState) -> IntroductionStep {
     office.introduction().unwrap().step()
 }
 
+#[test]
+fn each_program_is_searched_where_the_settings_say() {
+    let mut office = ready_office();
+    let path = |name: &str| Some(PathBuf::from(format!("C:/tools/{name}.exe")));
+    let configured = [
+        (SetupProgram::Claude, path("claude")),
+        (SetupProgram::Antigravity, path("agy")),
+        (SetupProgram::Codex, path("codex")),
+        (SetupProgram::Git, None),
+    ];
+    for (kind, name) in [
+        (AgentKind::Claude, "claude"),
+        (AgentKind::Gemini, "agy"),
+        (AgentKind::Codex, "codex"),
+    ] {
+        office.change_program_path(kind, path(name));
+    }
+    office.prepare_programs(test_clock()(0));
+    let orders = std::iter::from_fn(|| office.next_setup_check());
+    let orders: Vec<_> = orders
+        .map(|order| (order.program, order.configured))
+        .collect();
+    assert_eq!(orders, configured);
+}
+
 /// Every action that is not the button, for as long as it takes.
 #[test]
 fn nothing_is_installed_before_the_click() {

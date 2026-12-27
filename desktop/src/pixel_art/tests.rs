@@ -3,10 +3,12 @@ use std::collections::HashSet;
 use botbullpen::orchestration::Role;
 use jiff::civil::{Time, time};
 
+use super::sky_view::HIGHEST_OF_THE_STREET;
 use super::*;
 use crate::office_life::{
-    Balloon, Direction, ObjectKind, Pose, RoomKind, Screen, Sky, SkyPhase, SkyPoint, Tile,
+    Balloon, Direction, ObjectKind, Pose, RoomKind, Screen, Sky, SkyPhase, SkyPoint,
 };
+use crate::office_style::OfficeStyle;
 
 const ROOMS: [RoomKind; 6] = [
     RoomKind::Orchestrator,
@@ -23,6 +25,13 @@ const ALL_DIRECTIONS: [Direction; 4] = [
     Direction::NorthWest,
 ];
 
+fn looks_of_the_rooms() -> impl Iterator<Item = RoomLook> {
+    ROOMS
+        .into_iter()
+        .map(RoomLook::from)
+        .chain([RoomLook::Hall])
+}
+
 /// One orchestrator, and that many of the others.
 fn team(implementers: usize, reviewers: usize) -> Vec<Role> {
     std::iter::once(Role::Orchestrator)
@@ -31,17 +40,47 @@ fn team(implementers: usize, reviewers: usize) -> Vec<Role> {
         .collect()
 }
 
+/// A new one has to be here too, and in every style.
 fn every_object() -> Vec<ObjectKind> {
+    let on_the_back_walls = [Direction::NorthWest, Direction::NorthEast];
+    let to_the_front = [Direction::SouthEast, Direction::SouthWest];
     let mut objects = vec![
         ObjectKind::Desk,
-        ObjectKind::Lamp { is_on: false },
-        ObjectKind::Lamp { is_on: true },
+        ObjectKind::TaskBoard,
         ObjectKind::Plant,
-        ObjectKind::Bookshelf,
-        ObjectKind::Board,
-        ObjectKind::CoffeeMachine,
+        ObjectKind::StandingLight { is_on: false },
+        ObjectKind::StandingLight { is_on: true },
+        ObjectKind::WaterCooler,
+        ObjectKind::Kitchenette,
+        ObjectKind::MeetingTable,
+        ObjectKind::StandingBoard,
+        ObjectKind::LowTable,
+        ObjectKind::Planter,
+        ObjectKind::GameTable,
+        ObjectKind::RoundTable,
+        ObjectKind::Tree,
+        ObjectKind::ExecutiveDesk,
+        ObjectKind::PieceOfHonour,
+        ObjectKind::Keepsake,
     ];
-    objects.extend(ALL_DIRECTIONS.map(|facing| ObjectKind::Chair { facing }));
+    for wall in on_the_back_walls {
+        objects.extend([false, true].map(|is_on| ObjectKind::Lamp { is_on, wall }));
+    }
+    objects.extend((0..4).map(ObjectKind::WallPiece));
+    objects.extend((0..2).map(ObjectKind::SoftSeat));
+    for facing in ALL_DIRECTIONS {
+        objects.push(ObjectKind::Chair { facing });
+        objects.push(ObjectKind::Armchair { facing });
+        objects.extend((0..4).map(|number| ObjectKind::MeetingChair { facing, number }));
+    }
+    for facing in to_the_front {
+        objects.extend([
+            ObjectKind::Storage { facing },
+            ObjectKind::Sofa { facing },
+            ObjectKind::PhoneBooth { facing },
+            ObjectKind::Curio { facing },
+        ]);
+    }
     let lines = (0..Screen::LINES_FRAMES).map(|frame| Screen::Lines { frame });
     let smoke = (0..Screen::SMOKE_FRAMES).map(|frame| Screen::Smoking { frame });
     objects.extend(
@@ -52,6 +91,10 @@ fn every_object() -> Vec<ObjectKind> {
             .map(ObjectKind::Computer),
     );
     objects
+}
+
+fn thing(kind: ObjectKind) -> Thing {
+    Thing::Object { kind, look: 0 }
 }
 
 fn colors_at(hour: Time) -> SkyColors {
@@ -90,6 +133,10 @@ fn assert_is_whole(image: &PixelImage, name: &str) {
     }
 }
 
+fn body(role: Role, pose: Pose, facing: Direction, frame: u8) -> PixelImage {
+    person(role, pose, facing, frame).body
+}
+
 fn different_pixels(one: &PixelImage, other: &PixelImage) -> usize {
     pixels(one)
         .zip(pixels(other))
@@ -105,13 +152,22 @@ fn every_pose_of_everybody_has_a_whole_image_of_the_same_size() {
             for facing in pose.directions() {
                 for frame in 0..pose.frames() {
                     let name = format!("{role:?} {pose:?} {facing:?} {frame}");
-                    let image = person(role, pose, *facing, frame);
-                    assert_is_whole(&image, &name);
-                    assert_eq!(
-                        (image.width, image.height, image.anchor),
-                        (48, 64, (24, 53)),
-                        "{name}"
-                    );
+                    let PersonPicture {
+                        below_the_seat,
+                        body,
+                    } = person(role, pose, *facing, frame);
+                    assert_is_whole(&body, &name);
+                    for image in [&body, &below_the_seat] {
+                        assert_eq!(
+                            (image.width, image.height, image.anchor),
+                            (64, 68, (32, 55)),
+                            "{name}"
+                        );
+                    }
+                    let has_the_back_to_the_screen = pose.is_seated()
+                        && matches!(facing, Direction::NorthWest | Direction::NorthEast);
+                    let is_seat_over_the_legs = count_of_seen(&below_the_seat) > 0;
+                    assert_eq!(is_seat_over_the_legs, has_the_back_to_the_screen, "{name}");
                 }
             }
         }
@@ -122,7 +178,7 @@ fn every_pose_of_everybody_has_a_whole_image_of_the_same_size() {
 fn each_pose_moves_from_one_frame_to_the_next() {
     for pose in Pose::ALL {
         for facing in pose.directions() {
-            let image = |frame| person(Role::Implementer(1), pose, *facing, frame);
+            let image = |frame| body(Role::Implementer(1), pose, *facing, frame);
             for frame in 0..pose.frames() {
                 let next = (frame + 1) % pose.frames();
                 assert!(
@@ -138,7 +194,7 @@ fn each_pose_moves_from_one_frame_to_the_next() {
 #[test]
 fn who_types_moves_the_hands_enough_to_be_seen() {
     for role in team(5, 4) {
-        let image = |frame| person(role, Pose::Typing, Direction::NorthWest, frame);
+        let image = |frame| body(role, Pose::Typing, Direction::NorthWest, frame);
         assert!(different_pixels(&image(0), &image(1)) >= 40, "{role:?}");
     }
 }
@@ -152,10 +208,8 @@ fn nobody_of_a_large_team_looks_like_somebody_else() {
     ] {
         for (index, one) in team.iter().enumerate() {
             for other in &team[index + 1..] {
-                let difference = different_pixels(
-                    &person(*one, pose, facing, 0),
-                    &person(*other, pose, facing, 0),
-                );
+                let difference =
+                    different_pixels(&body(*one, pose, facing, 0), &body(*other, pose, facing, 0));
                 assert!(difference > 100, "{one:?} and {other:?}, {pose:?}");
             }
         }
@@ -165,7 +219,7 @@ fn nobody_of_a_large_team_looks_like_somebody_else() {
 #[test]
 fn a_role_with_a_very_high_number_still_has_a_look() {
     for role in [Role::Implementer(usize::MAX), Role::Reviewer(usize::MAX)] {
-        let image = person(role, Pose::Standing, Direction::SouthEast, 0);
+        let image = body(role, Pose::Standing, Direction::SouthEast, 0);
         assert_is_whole(&image, "the last one");
     }
 }
@@ -174,7 +228,7 @@ fn a_role_with_a_very_high_number_still_has_a_look() {
 fn a_balloon_is_always_over_the_head() {
     for role in team(7, 7) {
         for pose in Pose::ALL {
-            let image = person(role, pose, pose.directions()[0], 0);
+            let image = body(role, pose, pose.directions()[0], 0);
             let width = image.width as usize;
             let is_part_of_the_head = |index: usize| {
                 let x = i32::try_from(index % width).unwrap() - image.anchor.0;
@@ -191,56 +245,116 @@ fn a_balloon_is_always_over_the_head() {
     }
 }
 
+/// The canvas is far larger than any of them, so an image that touches its border was cut.
 #[test]
-fn every_object_has_a_whole_image_and_its_light_fits_over_it() {
+fn every_object_is_in_every_style_and_is_whole() {
+    for style in OfficeStyle::ALL {
+        for kind in every_object() {
+            let is_games = style == OfficeStyle::GamerStudio;
+            let image = Picture::Thing(thing(kind)).paint(style);
+            // A figure of light is nothing else.
+            let image = match kind {
+                ObjectKind::WallPiece(_) if is_games => Picture::LightOf(thing(kind)).paint(style),
+                _ => image,
+            };
+            let is_missing = is_games && matches!(kind, ObjectKind::Lamp { .. });
+            assert_eq!(image.is_none(), is_missing, "{style:?} {kind:?}");
+            if let Some(image) = image {
+                assert!(count_of_seen(&image) > 20, "{style:?} {kind:?}");
+                assert!(image.width < 140 && image.height < 90, "{style:?} {kind:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn two_styles_never_have_the_same_furniture() {
     for kind in every_object() {
-        let picture = object(kind);
-        assert_is_whole(&picture.image, &format!("{kind:?}"));
-        if let Some(glow) = picture.glow {
-            assert!(count_of_seen(&glow) > 0, "{kind:?}");
-            assert_eq!(
-                (glow.width, glow.height, glow.anchor),
-                (
-                    picture.image.width,
-                    picture.image.height,
-                    picture.image.anchor
-                ),
-                "{kind:?}"
-            );
+        let images: Vec<_> = OfficeStyle::ALL
+            .into_iter()
+            .filter_map(|style| Picture::Thing(thing(kind)).paint(style))
+            .map(|image| (image.width, image.rgba))
+            .collect();
+        let different: HashSet<_> = images.iter().collect();
+        assert_eq!(different.len(), images.len(), "{kind:?}");
+    }
+}
+
+/// The light goes over the thing: a part of it anywhere else would be in the air.
+#[test]
+fn the_light_of_an_object_is_over_it() {
+    for style in OfficeStyle::ALL {
+        for kind in every_object() {
+            let Some(light) = Picture::LightOf(thing(kind)).paint(style) else {
+                continue;
+            };
+            let Some(image) = Picture::Thing(thing(kind)).paint(style) else {
+                continue;
+            };
+            let edges = |image: &PixelImage| {
+                let (left, top) = (-image.anchor.0, -image.anchor.1);
+                let (width, height) = (image.width.cast_signed(), image.height.cast_signed());
+                [left, top, -(left + width), -(top + height)]
+            };
+            for (light, image) in edges(&light).into_iter().zip(edges(&image)) {
+                assert!(light >= image - 2, "{style:?} {kind:?}");
+            }
         }
     }
 }
 
 #[test]
 fn only_what_gives_light_has_a_light() {
-    let has_light = |kind| object(kind).glow.is_some();
-    assert!(has_light(ObjectKind::Lamp { is_on: true }));
-    assert!(has_light(ObjectKind::Computer(Screen::On)));
-    assert!(!has_light(ObjectKind::Lamp { is_on: false }));
-    assert!(!has_light(ObjectKind::Computer(Screen::Off)));
-    assert!(!has_light(ObjectKind::Desk));
+    for style in OfficeStyle::ALL {
+        let has_light = |kind| Picture::LightOf(thing(kind)).paint(style).is_some();
+        assert!(has_light(ObjectKind::Computer(Screen::On)), "{style:?}");
+        assert!(has_light(ObjectKind::StandingLight { is_on: true }));
+        assert!(!has_light(ObjectKind::Computer(Screen::Off)), "{style:?}");
+        assert!(!has_light(ObjectKind::Chair {
+            facing: Direction::SouthEast,
+        }));
+    }
 }
 
 #[test]
-fn the_rooms_doors_and_signs_are_whole() {
-    for side in [Direction::SouthWest, Direction::SouthEast] {
-        for is_locked in [false, true] {
-            let picture = door(side, is_locked);
-            assert_is_whole(&picture.front, "door");
-            assert_eq!(picture.behind.is_some(), !is_locked);
-            if let Some(leaf) = picture.behind {
-                assert_is_whole(&leaf, "leaf");
+fn the_doors_carpets_and_signs_are_seen_in_every_style() {
+    let seen = |picture: Picture, style| {
+        let image = picture.paint(style);
+        assert!(
+            image.is_some_and(|image| count_of_seen(&image) >= 10),
+            "{style:?} {picture:?}"
+        );
+    };
+    for style in OfficeStyle::ALL {
+        for side in [Direction::SouthWest, Direction::SouthEast] {
+            for is_fine in [false, true] {
+                seen(Picture::DoorLeaf { side, is_fine }, style);
+            }
+            for room in looks_of_the_rooms() {
+                for is_locked in [false, true] {
+                    let door = Thing::DoorFront {
+                        room,
+                        side,
+                        is_locked,
+                    };
+                    seen(Picture::Thing(door), style);
+                }
             }
         }
+        for picture in [
+            Picture::Thing(Thing::Entrance),
+            Picture::Doormat,
+            Picture::WallCorner,
+            Picture::PadlockOfTheDesk,
+            Picture::BuildingSite,
+            Picture::ScreenLightOnDesk,
+        ] {
+            seen(picture, style);
+        }
+        for kind in [Balloon::Exclamation, Balloon::Cross, Balloon::Sleep] {
+            seen(Picture::Balloon(kind), style);
+        }
     }
-    for room in ROOMS {
-        assert_is_whole(&rug(room), &format!("rug of {room:?}"));
-    }
-    for kind in [Balloon::Exclamation, Balloon::Cross, Balloon::Sleep] {
-        assert_is_whole(&balloon(kind), &format!("{kind:?}"));
-    }
-    assert_is_whole(&padlock_of_the_desk(), "padlock");
-    assert_is_whole(&building_site(), "building site");
 }
 
 /// From the center of the tile to the highest pixel.
@@ -252,82 +366,70 @@ fn height_of(image: &PixelImage) -> i32 {
 /// Higher ones would hide the desks behind them.
 #[test]
 fn the_walls_in_front_are_low() {
-    for room in ROOMS {
-        for side in [Direction::SouthWest, Direction::SouthEast] {
-            assert!(height_of(&low_wall(room, side)) <= 24, "{room:?}");
+    for style in OfficeStyle::ALL {
+        for room in looks_of_the_rooms() {
+            for side in [Direction::SouthWest, Direction::SouthEast] {
+                let wall = Thing::Partition {
+                    room,
+                    side,
+                    tiles: 1,
+                };
+                let image = Picture::Thing(wall).paint(style).unwrap();
+                assert!(height_of(&image) <= 24, "{style:?} {room:?}");
+            }
         }
-        assert!(height_of(&low_wall_corner(room)) <= 24, "{room:?}");
     }
 }
 
-#[test]
-fn each_kind_of_room_is_known_by_its_wall_and_its_rug() {
-    let walls: HashSet<_> = ROOMS
-        .into_iter()
-        .map(|room| back_wall(room, Direction::NorthEast, BackWallPart::Plain).rgba)
-        .collect();
-    let rugs: HashSet<_> = ROOMS.into_iter().map(|room| rug(room).rgba).collect();
-    assert_eq!(walls.len(), ROOMS.len());
-    assert_eq!(rugs.len(), ROOMS.len());
+fn back_wall(room: RoomLook, side: Direction, has_window: bool) -> Picture {
+    Picture::Thing(Thing::BackWall {
+        room,
+        side,
+        tiles: 4,
+        has_window,
+    })
 }
 
 #[test]
-fn a_window_lets_the_city_be_seen() {
-    let window = BackWallPart::Window {
-        is_first: true,
-        is_last: true,
-    };
-    for side in [Direction::NorthWest, Direction::NorthEast] {
-        let count_of_solid = |part| {
-            pixels(&back_wall(RoomKind::Review, side, part))
-                .filter(|pixel| pixel[3] == u8::MAX)
-                .count()
+fn each_kind_of_room_is_known_by_its_wall() {
+    for style in OfficeStyle::ALL {
+        let looks: HashSet<_> = looks_of_the_rooms()
+            .map(|room| {
+                let wall = back_wall(room, Direction::NorthEast, true);
+                let Picture::Thing(thing) = wall else {
+                    unreachable!("a wall is a thing");
+                };
+                let light = Picture::LightOf(thing).paint(style);
+                (
+                    wall.paint(style).unwrap().rgba,
+                    light.map(|light| light.rgba),
+                )
+            })
+            .collect();
+        // The tubes have only two colors.
+        let least = if style == OfficeStyle::GamerStudio {
+            2
+        } else {
+            5
         };
-        assert!(count_of_solid(window) + 100 < count_of_solid(BackWallPart::Plain));
+        assert!(looks.len() >= least, "{style:?}: {}", looks.len());
     }
 }
 
+/// What is outside is drawn behind the building, so the glass has to be really empty.
 #[test]
-fn the_floor_needs_only_a_few_images() {
-    let (along_x, along_y) = TILES_OF_THE_BOARDS;
-    for x in 0..along_x {
-        for y in 0..along_y {
-            let tile = floor_tile(Ground::Room, Tile { x, y });
-            let far = Tile {
-                x: x + along_x * 3,
-                y: y + along_y,
+fn a_window_lets_the_street_be_seen() {
+    for style in OfficeStyle::ALL {
+        for side in [Direction::NorthWest, Direction::NorthEast] {
+            let count_of_solid = |has_window| {
+                let wall = back_wall(RoomLook::Review, side, has_window).paint(style);
+                let wall = wall.unwrap();
+                pixels(&wall).filter(|pixel| pixel[3] > 128).count()
             };
-            assert_eq!(tile, floor_tile(Ground::Room, far), "{x}, {y}");
-        }
-    }
-    for x in 0..4 {
-        let slab = |x| floor_tile(Ground::Corridor, Tile { x, y: 3 });
-        assert_eq!(slab(x), slab(x + 2));
-    }
-}
-
-#[test]
-fn the_floor_has_no_holes_between_two_tiles() {
-    let tile = |x, y| floor_tile(Ground::Room, Tile { x, y });
-    let is_floor = |image: &PixelImage, (x, y): (i32, i32)| {
-        let (column, row) = (x + image.anchor.0, y + image.anchor.1);
-        let is_inside = (0..image.width.cast_signed()).contains(&column)
-            && (0..image.height.cast_signed()).contains(&row);
-        let index = row * image.width.cast_signed() + column;
-        is_inside
-            && pixels(image)
-                .nth(usize::try_from(index).unwrap())
-                .is_some_and(is_seen)
-    };
-    // Around the corner that four tiles share, at the lower end of the first one.
-    let corners = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(x, y)| (tile(x, y), (x, y)));
-    for down in 2..14 {
-        for across in -6..6 {
-            let is_covered = corners.iter().any(|(image, (x, y))| {
-                let (left, top) = ((x - y) * TILE_WIDTH / 2, (x + y) * TILE_HEIGHT / 2);
-                is_floor(image, (across - left, down - top))
-            });
-            assert!(is_covered, "{across}, {down}");
+            assert!(
+                count_of_solid(true) + 250 < count_of_solid(false),
+                "{style:?} {side:?}"
+            );
         }
     }
 }
@@ -401,12 +503,6 @@ fn the_sky_covers_everything_and_its_layers_repeat() {
     let gradient = sky_gradient(400, colors);
     assert_eq!(gradient.height, 400);
     assert_eq!(count_of_seen(&gradient), gradient.width as usize * 400);
-    for side in [Direction::NorthWest, Direction::NorthEast] {
-        for number in 0..TILES_OF_THE_CITY {
-            let city = |number| city_behind_window(side, number, colors);
-            assert_eq!(city(number), city(number + TILES_OF_THE_CITY));
-        }
-    }
     assert!(count_of_seen(&skyline(colors)) > 0);
     for number in 0..3 {
         assert!(count_of_seen(&cloud(number, colors)) > 0);
@@ -421,30 +517,15 @@ fn no_size_of_window_breaks_the_sky() {
     for (width, height) in [(1, 1), (320, 200), (3840, 2160)] {
         let (x, y) = place_of_light(sky.light_at, width, height);
         assert!((0..=width.cast_signed()).contains(&x));
-        // It may be a little below the lower edge.
-        assert!((0..height.cast_signed() + 20).contains(&y));
+        assert!((0..height.cast_signed().max(1)).contains(&y));
     }
-}
-
-#[test]
-fn the_lights_of_the_night_are_seen_only_near_the_lamp() {
-    assert!(count_of_seen(&lamp_light_on_floor()) > 0);
-    assert!(count_of_seen(&screen_light_on_desk()) > 0);
-    for from_lamp in -2..=1 {
-        let light = lamp_light_on_wall(BackWallPart::Plain, from_lamp);
-        assert!(count_of_seen(&light) > 0, "{from_lamp}");
-    }
-    assert_eq!(
-        count_of_seen(&lamp_light_on_wall(BackWallPart::Plain, 6)),
-        0
-    );
 }
 
 #[test]
 fn the_light_of_the_screen_stays_on_who_types() {
     for frame in 0..Pose::Typing.frames() {
         let role = Role::Reviewer(1);
-        let person = person(role, Pose::Typing, Direction::NorthWest, frame);
+        let person = body(role, Pose::Typing, Direction::NorthWest, frame);
         let light = screen_light_on_person(role, frame);
         assert_eq!(light.anchor, person.anchor);
         assert!(count_of_seen(&light) > 0);
@@ -455,48 +536,46 @@ fn the_light_of_the_screen_stays_on_who_types() {
     }
 }
 
-/// How far down each column goes without a hole, counted from the lower edge.
-fn lowest_top_of_the_city() -> i32 {
-    let city = skyline(colors_at(time(18, 0, 0, 0)));
-    let width = city.width as usize;
-    let rows: Vec<Vec<bool>> = pixels(&city)
-        .map(is_seen)
-        .collect::<Vec<_>>()
-        .chunks(width)
-        .map(<[bool]>::to_vec)
-        .collect();
-    let top_of = |column: usize| rows.iter().rev().take_while(|row| row[column]).count();
-    i32::try_from((0..width).map(top_of).min().unwrap()).unwrap()
-}
-
+/// Nothing of the street goes higher than this over the line where the ground starts.
 #[test]
-fn the_sun_and_the_moon_set_behind_the_city() {
-    let top_of_the_city = lowest_top_of_the_city();
-    for height in [200, 300, 540, 720, 1080, 2160] {
-        for across in [0.0, 1.0] {
+fn the_sun_and_the_moon_never_touch_the_street() {
+    for height in [150, 200, 300, 540, 720, 1080, 2160] {
+        for at_height in 0..=100 {
             let at = SkyPoint {
-                across,
-                height: 0.0,
+                across: 0.5,
+                height: f64::from(at_height) / 100.0,
             };
             let (_, y) = place_of_light(at, 960, height);
             for light in [sun(), moon()] {
-                let top_of_the_light = y - light.anchor.1;
+                assert!(y >= light.anchor.1, "a sky of {height}: it is cut at {y}");
+                let lowest = y - light.anchor.1 + light.height.cast_signed();
                 assert!(
-                    top_of_the_light >= height.cast_signed() - top_of_the_city,
-                    "a sky of {height}: the light starts at {top_of_the_light}"
+                    lowest < height.cast_signed() - HIGHEST_OF_THE_STREET,
+                    "a sky of {height}: the light ends at {lowest}"
                 );
             }
         }
     }
 }
 
+/// It does not come out of the ground anymore, so without this it would appear, and the other one with it.
 #[test]
-fn the_sun_is_seen_over_the_city_until_the_dusk_starts() {
-    let city = skyline(colors_at(time(17, 30, 0, 0)));
-    for height in [300, 540, 1080] {
-        let (_, y) = place_of_light(Sky::at(time(17, 0, 0, 0)).light_at, 960, height);
-        assert!(y < height.cast_signed() - city.height.cast_signed());
+fn the_sun_and_the_moon_come_and_go_little_by_little() {
+    let opacity_at = |minute: i32| {
+        let hour = i8::try_from(minute / 60).unwrap();
+        let sky = Sky::at(time(hour, i8::try_from(minute % 60).unwrap(), 0, 0));
+        (sky.light, opacity_of_light(sky.light_at))
+    };
+    for minute in 1..24 * 60 {
+        let (before, now) = (opacity_at(minute - 1), opacity_at(minute));
+        let jump = if before.0 == now.0 {
+            (before.1 - now.1).abs()
+        } else {
+            before.1 + now.1
+        };
+        assert!(jump < 0.15, "{jump} at the minute {minute}");
     }
+    assert!((opacity_at(12 * 60).1 - 1.0).abs() < 0.01);
 }
 
 #[test]

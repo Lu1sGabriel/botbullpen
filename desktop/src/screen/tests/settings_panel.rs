@@ -7,6 +7,7 @@ use botbullpen::agents::AgentKind;
 
 use super::*;
 use crate::office_state::{NoticeAction, SettingsTrouble};
+use crate::office_style::OfficeStyle;
 use crate::user_settings::ThemeChoice;
 
 fn panel() -> DrawnWindow {
@@ -23,6 +24,18 @@ fn whole_panel() -> DrawnWindow {
     window.frame(Vec::new());
     window.frame(Vec::new());
     window
+}
+
+/// In the automatic mode, the one that decides about a connector is the agent, and not the user.
+const NO_CLICK_FOR_A_CONNECTOR: &str =
+    "o próprio agente pode aprovar o uso de um conector, sem o seu clique";
+/// `computer-use` and `chrome` are plugins of Codex, and the plugins are on when the connectors are.
+const A_PLUGIN_USES_THE_COMPUTER: &str =
+    "Um plugin instalado no seu Codex pode usar o computador e o navegador";
+
+fn texts_with(window: &DrawnWindow, words: &str) -> usize {
+    let texts = window.drawn.texts.iter();
+    texts.filter(|(text, _)| text.contains(words)).count()
 }
 
 fn sees(window: &DrawnWindow, words: &str) -> bool {
@@ -59,11 +72,28 @@ fn the_appearance_changes_with_one_click() {
     let settings = window.window.office().settings();
     assert_eq!(settings.theme, ThemeChoice::Dark);
     assert!(settings.reduce_motion);
+    assert!(!settings.full_screen);
+    click_button(&mut window, texts::FULL_SCREEN_IS_ON);
+    assert!(window.window.office().settings().full_screen);
     click_button(&mut window, texts::THEME_OF_THE_SYSTEM);
     click_button(&mut window, texts::WHOLE_MOVEMENT);
+    click_button(&mut window, texts::FULL_SCREEN_IS_OFF);
     let settings = window.window.office().settings();
     assert_eq!(settings.theme, ThemeChoice::System);
     assert!(!settings.reduce_motion);
+    assert!(!settings.full_screen);
+}
+
+/// Also during a run: it changes only the drawing.
+#[test]
+fn the_style_of_the_office_changes_with_one_click() {
+    let mut window = panel();
+    let style = |window: &mut DrawnWindow| window.window.office().settings().office_style;
+    assert_eq!(style(&mut window), OfficeStyle::Startup);
+    click_button(&mut window, texts::GAMER_STYLE);
+    assert_eq!(style(&mut window), OfficeStyle::GamerStudio);
+    click_button(&mut window, texts::CORPORATE_STYLE);
+    assert_eq!(style(&mut window), OfficeStyle::Corporate);
 }
 
 #[test]
@@ -71,9 +101,15 @@ fn the_connectors_count_only_after_the_user_accepts_what_they_cost() {
     let mut window = whole_panel();
     window.window.act(UserAction::TurnConnectorsOn);
     assert!(!are_connectors_on(&mut window), "without the notice");
+    for risk in [NO_CLICK_FOR_A_CONNECTOR, A_PLUGIN_USES_THE_COMPUTER] {
+        assert_eq!(texts_with(&window, risk), 1, "{risk}");
+    }
 
     click_button(&mut window, texts::CONNECTORS_ARE_ON);
     assert!(sees(&window, texts::CONNECTORS_COST));
+    for risk in [NO_CLICK_FOR_A_CONNECTOR, A_PLUGIN_USES_THE_COMPUTER] {
+        assert_eq!(texts_with(&window, risk), 2, "{risk}, in the question too");
+    }
     assert!(!are_connectors_on(&mut window));
     click_button(&mut window, texts::CANCEL);
     assert!(!are_connectors_on(&mut window));
@@ -102,7 +138,7 @@ fn gemini_as_implementer_has_its_own_warning() {
 /// What Windows gives as the path of a file has quotes, and an empty field searches for the program.
 #[test]
 fn a_path_is_typed_in_place_and_tidied_when_the_user_leaves() {
-    let mut window = panel();
+    let mut window = whole_panel();
     let path = |window: &mut DrawnWindow| {
         let path = window.window.office().program_path(AgentKind::Claude);
         path.map(Path::to_owned)
@@ -123,7 +159,7 @@ fn a_path_is_typed_in_place_and_tidied_when_the_user_leaves() {
 
 #[test]
 fn during_a_run_the_paths_and_the_connectors_are_only_to_read() {
-    let mut window = panel();
+    let mut window = whole_panel();
     window.window.start();
     window.window.act(UserAction::OpenSettings);
     window.frame(Vec::new());
@@ -160,6 +196,33 @@ fn the_folder_of_the_log_opens_and_a_failure_is_told() {
     window.frame(Vec::new());
     window.frame(Vec::new());
     assert!(sees(&window, texts::DATA_FOLDER_DID_NOT_OPEN));
+}
+
+/// The folder only exists where the program was installed, and then it is next to it.
+#[test]
+fn the_folder_of_the_licenses_is_next_to_the_program_and_a_failure_is_told() {
+    let mut window = panel();
+    let (tell, opened) = channel();
+    let tell = Mutex::new(tell);
+    let mut folders = window
+        .window
+        .app
+        .world_mut()
+        .non_send_mut::<FolderOpening>();
+    folders.opens_with(move |folder| {
+        let _ = tell.lock().unwrap().send(folder.to_owned());
+        Err(std::io::ErrorKind::NotFound.into())
+    });
+    window.window.act(UserAction::OpenLicensesFolder);
+    let folder = opened.recv_timeout(DEADLINE).unwrap();
+    let program = std::env::current_exe().unwrap();
+    assert_eq!(folder, program.with_file_name("licencas"));
+    window
+        .window
+        .run_until(|window| window.office().notice().is_some());
+    window.frame(Vec::new());
+    window.frame(Vec::new());
+    assert!(sees(&window, texts::LICENSES_FOLDER_DID_NOT_OPEN));
 }
 
 /// The notice at the top can be dismissed, and what it told is still true.
@@ -204,7 +267,7 @@ fn the_last_button_is_reached_with_the_keyboard() {
             window.press(Key::Tab);
             window.frame(Vec::new());
             let focus = window.screen.place_of_the_focus();
-            let button = window.drawn.place_of(texts::OPEN_FAILURE_LOG_FOLDER);
+            let button = window.drawn.place_of(texts::OPEN_LICENSES_FOLDER);
             is_reached |= matches!(
                 (focus, button),
                 (Some(focus), Some(button)) if focus.contains_rect(button)

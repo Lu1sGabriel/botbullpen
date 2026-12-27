@@ -6,7 +6,8 @@ use bevy_egui::egui::{
     RawInput, Rect, Shape, Ui, Vec2,
 };
 
-use super::theme::{ActualTheme, Tokens, fonts, tokens};
+use super::prepare;
+use super::theme::{ActualTheme, Tokens, tokens};
 
 /// The smallest window.
 pub(super) const LEAST_WINDOW: Vec2 = Vec2::new(1024.0, 640.0);
@@ -36,7 +37,7 @@ pub(super) struct Drawn {
 impl DrawnScreen {
     pub(super) fn new() -> Self {
         let context = Context::default();
-        context.set_fonts(fonts());
+        prepare(&context);
         context.enable_accesskit();
         let tokens = tokens(ActualTheme::Light, true);
         context.all_styles_mut(|style| *style = tokens.style());
