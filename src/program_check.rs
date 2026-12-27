@@ -186,13 +186,36 @@ fn check_gemini(program: &Path, cancel: &CancelToken) -> Result<Vec<QuotaWindow>
 }
 
 /// What `--version` says.
-pub(crate) fn read_version(program: &Path, cancel: &CancelToken) -> Result<String, AgentError> {
+fn read_version(program: &Path, cancel: &CancelToken) -> Result<String, AgentError> {
+    match ask_version(program, cancel)? {
+        VersionAnswer::Version(version) => Ok(version),
+        VersionAnswer::OtherWords | VersionAnswer::Nothing => Err(AgentError::Protocol(
+            "the version cannot be read".to_owned(),
+        )),
+    }
+}
+
+/// What a program wrote when it was asked for its version.
+pub(crate) enum VersionAnswer {
+    Version(String),
+    /// It works, and nobody knows this way to write a version.
+    OtherWords,
+    Nothing,
+}
+
+/// The same question as the check of a run, for who has to know whether the program opens at all.
+pub(crate) fn ask_version(
+    program: &Path,
+    cancel: &CancelToken,
+) -> Result<VersionAnswer, AgentError> {
     let output = read_program_output(program, &["--version"], cancel)?;
-    String::from_utf8_lossy(&output)
-        .lines()
-        .find_map(version_in_line)
-        .map(str::to_owned)
-        .ok_or_else(|| AgentError::Protocol("the version cannot be read".to_owned()))
+    let output = String::from_utf8_lossy(&output);
+    let version = output.lines().find_map(version_in_line);
+    Ok(match version {
+        Some(version) => VersionAnswer::Version(version.to_owned()),
+        None if output.trim().is_empty() => VersionAnswer::Nothing,
+        None => VersionAnswer::OtherWords,
+    })
 }
 
 /// The version in `2.1.358 (Claude Code)`, `1.6.4`, `codex-cli 0.98.0` or `git version 2.56.1.windows.2`: alone in the line, or

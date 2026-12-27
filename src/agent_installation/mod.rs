@@ -31,7 +31,7 @@ use crate::agents::{
     is_inside_the_project, is_program,
 };
 use crate::process_tree::ProcessTree;
-use crate::program_check::read_version;
+use crate::program_check::{VersionAnswer, ask_version};
 
 /// Whether the installers can run here. On other systems the recipes are only a text to follow by hand, because nobody
 /// tested them.
@@ -62,11 +62,15 @@ pub enum SetupCheck {
     TooOld {
         version: String,
     },
-    /// There is a file, and it does not start or does not tell its version: only a part of it was written, or something
-    /// blocks it.
+    /// There is a file, and it does not start or ends without a word: only a part of it was written, or something blocks
+    /// it.
     DoesNotAnswer {
         file: ProgramFile,
         found_in: FoundIn,
+    },
+    /// It opens, and it writes its version in a way that nobody here knows. Nothing says that it is broken.
+    UnknownVersion {
+        account: Account,
     },
     /// It is there, and the check was cancelled or took too long, as in a computer that is busy. Nobody knows whether it
     /// works.
@@ -134,10 +138,16 @@ pub fn check_setup(
         Ok(path) => path,
         Err(missing) => return missing,
     };
-    let version = match read_version(&path, cancel) {
-        Ok(version) => version,
+    let version = match ask_version(&path, cancel) {
+        Ok(VersionAnswer::Version(version)) => version,
+        // The error is of one that wrote too much.
+        Ok(VersionAnswer::OtherWords) | Err(AgentError::Protocol(_)) => {
+            return SetupCheck::UnknownVersion {
+                account: account_of(program, &path, cancel),
+            };
+        }
         Err(error) if says_nothing_about_the_program(&error) => return SetupCheck::NoAnswerYet,
-        Err(_) => {
+        Ok(VersionAnswer::Nothing) | Err(_) => {
             return SetupCheck::DoesNotAnswer {
                 found_in: found_in(program, &path, places),
                 file: ProgramFile::at(path),

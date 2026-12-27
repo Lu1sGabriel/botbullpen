@@ -503,6 +503,31 @@ fn only_the_file_of_this_installation_is_removed_and_only_by_its_button() {
     }
 }
 
+/// It opens, so it is only a warning: the user can sign in, and nothing offers to remove it.
+#[test]
+fn a_version_that_nobody_can_read_is_only_a_warning() {
+    let unknown = |account| SetupCheck::UnknownVersion { account };
+    let program = SetupProgram::Claude;
+    let mut office = ready_office();
+    let now = install_all(&mut office);
+    while let Some(order) = next(&mut office) {
+        office.installation_ended(order.program, &ended(Ok(())));
+        answer(&mut office, &[(program, unknown(Account::SignedOut))], now);
+    }
+    let claude = row(&office, program);
+    assert_eq!(claude.install, InstallProgress::Installed);
+    assert!(!claude.is_ready() && claude.file_to_replace().is_none());
+
+    let now = now + Duration::from_secs(1);
+    office.continue_introduction(now);
+    assert_eq!(step(&office), IntroductionStep::SignIn);
+    let now = now + Duration::from_secs(1);
+    assert!(office.begin_sign_in(program, now).is_some());
+    office.sign_in_ended(program, Ok(()));
+    answer(&mut office, &[(program, unknown(Account::SignedIn))], now);
+    assert_eq!(step(&office), IntroductionStep::End);
+}
+
 /// What is broken there later is of somebody else.
 #[test]
 fn the_file_is_forgotten_after_an_installation_that_worked() {

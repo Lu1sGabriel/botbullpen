@@ -21,9 +21,7 @@ use super::office_map::floor_of;
 use super::pixel_frame::{FRAME_WIDTH, FrameColors, pixel_frame};
 use super::theme::Tokens;
 use crate::office_life::{GridPoint, OfficeFacts, Scene, Situation};
-use crate::office_state::{
-    Introduction, IntroductionStep, OutcomeKind, SetupRow, SetupState, SignInProgress,
-};
+use crate::office_state::{Introduction, IntroductionStep, OutcomeKind, SetupRow, SignInProgress};
 use crate::pixel_art::{
     Picture, PixelImage, PlacedPicture, office_pictures, place_on_the_screen, sky_pictures,
 };
@@ -72,7 +70,10 @@ fn situation_in(introduction: &Introduction) -> Situation {
             }
         }
         IntroductionStep::End => {
-            let is_there = |row: &SetupRow| matches!(&row.state, SetupState::Installed { account, .. } if *account != Account::SignedOut);
+            let is_there = |row: &SetupRow| {
+                row.account()
+                    .is_some_and(|account| account != Account::SignedOut)
+            };
             if rows.iter().any(is_there) {
                 Situation::Finished
             } else {

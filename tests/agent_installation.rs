@@ -468,8 +468,8 @@ fn break_it(program: &Path) {
 }
 
 #[test]
-fn a_program_that_fails_or_tells_no_version_does_not_answer() {
-    for steps in [json!([{ "exit_with": 3 }]), json!([{ "print_raw": "hi" }])] {
+fn a_program_that_ends_without_a_word_does_not_answer() {
+    for steps in [json!([{ "exit_with": 3 }]), json!([{ "print_raw": " " }])] {
         let computer = FakeComputer::new();
         computer.put("Local/agy/bin/agy.exe", &json!({ "version": steps }));
         let check = computer.check(SetupProgram::Antigravity);
@@ -478,6 +478,27 @@ fn a_program_that_fails_or_tells_no_version_does_not_answer() {
             "{check:?}"
         );
     }
+}
+
+/// It opens, so it is not broken, and nothing may remove it.
+#[test]
+fn a_program_with_a_version_that_nobody_can_read_is_never_removed() {
+    let computer = FakeComputer::new();
+    let program = SetupProgram::Antigravity;
+    let path = computer.path("Local/agy/bin/agy.exe");
+    let whole = json!({ "path": path, "answers": answers("agy, the edition of spring", 1) });
+    computer.put(POWERSHELL, &json!({ "install": [{ "install": whole }] }));
+    let left = computer.install(program).left.expect("the program");
+    let account = Account::SignedOut;
+    assert_eq!(
+        computer.check(program),
+        SetupCheck::UnknownVersion { account }
+    );
+
+    let _ = replace_what_was_left(program, &left, &computer.places(), &CancelToken::new());
+
+    assert!(path.is_file());
+    assert_eq!(computer.starts_of(POWERSHELL).len(), 1);
 }
 
 /// Nothing is wrong with the program then.

@@ -430,6 +430,25 @@ fn a_configured_program_that_does_not_open_leads_to_the_settings() {
 }
 
 #[test]
+fn a_version_that_nobody_can_read_is_told_and_still_offers_the_login() {
+    let account = Account::SignedOut;
+    let unknown = SetupCheck::UnknownVersion { account };
+    let computer = Arc::new(everything_ready_but(SetupProgram::Codex, unknown));
+    let mut window = at_the_programs(&computer);
+    assert!(sees_part(&window, texts::COULD_NOT_CHECK));
+    assert!(sees(&window, words::UNKNOWN_VERSION_EXPLAINED));
+    assert!(!sees_part(&window, words::DOES_NOT_ANSWER) && !sees_part(&window, "Apagar"));
+    assert_eq!(window.drawn.cut_texts, []);
+
+    window.click(words::CONTINUE);
+    settle(&mut window);
+    assert!(sees_part(&window, words::WITHOUT_SESSION));
+    click_the_button(&mut window, "Entrar: Codex");
+    settle(&mut window);
+    assert_eq!(computer.asked(), ["sign in Codex"]);
+}
+
+#[test]
 fn a_long_installation_is_told() {
     let computer = Arc::new(Computer::empty());
     let mut window = at_the_programs(&computer);

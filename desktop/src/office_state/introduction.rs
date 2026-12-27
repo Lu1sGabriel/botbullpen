@@ -46,6 +46,8 @@ pub enum SetupState {
         file: ProgramFile,
         found_in: FoundIn,
     },
+    /// It opens, and its version cannot be read. It is only a warning.
+    UnknownVersion(Account),
     /// It is there, and took too long to answer.
     NoAnswerYet,
     Installed {
@@ -153,7 +155,9 @@ impl SetupRow {
     #[must_use]
     pub fn account(&self) -> Option<Account> {
         match self.state {
-            SetupState::Installed { account, .. } => Some(account),
+            SetupState::Installed { account, .. } | SetupState::UnknownVersion(account) => {
+                Some(account)
+            }
             _ => None,
         }
     }
@@ -230,7 +234,10 @@ impl SetupRow {
             (
                 InstallProgress::Checking | InstallProgress::Failed(_),
                 SetupState::Installed { .. },
-            ) => return InstallProgress::Installed,
+            )
+            | (InstallProgress::Checking, SetupState::UnknownVersion(_)) => {
+                return InstallProgress::Installed;
+            }
             (InstallProgress::Checking, SetupState::TooOld(_)) => WhyNotInstalled::StillOld,
             (InstallProgress::Checking, SetupState::DoesNotAnswer { .. }) => {
                 WhyNotInstalled::DoesNotAnswer
@@ -658,6 +665,7 @@ impl OfficeState {
             Some(SetupCheck::DoesNotAnswer { file, found_in }) => {
                 SetupState::DoesNotAnswer { file, found_in }
             }
+            Some(SetupCheck::UnknownVersion { account }) => SetupState::UnknownVersion(account),
             Some(SetupCheck::NoAnswerYet) => SetupState::NoAnswerYet,
             Some(SetupCheck::Installed { version, account }) => SetupState::Installed {
                 version: CleanText::name(&version),

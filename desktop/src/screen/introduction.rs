@@ -219,8 +219,7 @@ impl Screen<'_> {
                 speech::SOMETHING_IS_MISSING
             }
             IntroductionStep::Programs => {
-                let is_there = |row: &SetupRow| matches!(row.state, SetupState::Installed { .. });
-                if rows.iter().all(is_there) {
+                if rows.iter().all(|row| row.account().is_some()) {
                     speech::NOTHING_IS_MISSING
                 } else {
                     speech::NEEDS_YOUR_HAND
@@ -329,6 +328,7 @@ impl Screen<'_> {
                 });
             }
             SetupState::DoesNotAnswer { .. } => self.about_the_broken_file(ui, row),
+            SetupState::UnknownVersion(_) => paragraph(ui, words::UNKNOWN_VERSION_EXPLAINED),
             SetupState::NoAnswerYet => paragraph(ui, words::NO_ANSWER_YET_EXPLAINED),
             SetupState::WrongPath => {
                 paragraph(ui, texts::CORRECT_THE_PATH);
@@ -435,6 +435,9 @@ impl Screen<'_> {
                         self.after_a_failure(ui, row);
                     }
                 }
+                if matches!(row.state, SetupState::UnknownVersion(_)) {
+                    paragraph(ui, words::UNKNOWN_VERSION_EXPLAINED);
+                }
                 if let Some(details) = &row.details {
                     show_details(ui, row.program, details, self.tokens);
                 }
@@ -478,10 +481,7 @@ impl Screen<'_> {
         }
         for row in self.introduction.rows() {
             let has_account = sign_in_command_of(row.program).is_some();
-            let is_there = matches!(
-                row.state,
-                SetupState::Installed { .. } | SetupState::NoAnswerYet
-            );
+            let is_there = row.account().is_some() || row.state == SetupState::NoAnswerYet;
             if !has_account || !(is_there || row.is_being_checked()) {
                 continue;
             }
@@ -722,15 +722,24 @@ impl Mark {
             }
             SetupState::NotInstalled => ('◻', words::MISSING, tokens.ink),
             SetupState::WrongPath => ('✖', words::WRONG_PATH, tokens.bad),
-            SetupState::CouldNotLook => ('⚠', texts::COULD_NOT_CHECK, tokens.ink),
+            SetupState::CouldNotLook | SetupState::UnknownVersion(_) => {
+                ('⚠', texts::COULD_NOT_CHECK, tokens.ink)
+            }
             SetupState::TooOld(_) => ('✖', words::TOO_OLD, tokens.bad),
             SetupState::DoesNotAnswer { .. } => ('✖', words::DOES_NOT_ANSWER, tokens.bad),
             SetupState::NoAnswerYet => ('⚠', words::NO_ANSWER_YET, tokens.ink),
-            SetupState::Installed { account, .. } => match account {
-                Account::SignedIn | Account::NotNeeded => ('✔', texts::READY, tokens.good),
-                Account::SignedOut => ('⚠', words::WITHOUT_SESSION, tokens.ink),
-                Account::Unknown => ('⚠', words::UNKNOWN_SESSION, tokens.ink),
-            },
+            SetupState::Installed { account, .. } => {
+                return Self::of_account(*account, texts::READY, tokens);
+            }
+        };
+        Self { icon, words, color }
+    }
+
+    fn of_account(account: Account, when_ready: &'static str, tokens: &Tokens) -> Self {
+        let (icon, words, color) = match account {
+            Account::SignedIn | Account::NotNeeded => ('✔', when_ready, tokens.good),
+            Account::SignedOut => ('⚠', words::WITHOUT_SESSION, tokens.ink),
+            Account::Unknown => ('⚠', words::UNKNOWN_SESSION, tokens.ink),
         };
         Self { icon, words, color }
     }
@@ -761,8 +770,12 @@ impl Mark {
             SignInProgress::Skipped if row.needs_sign_in() => {
                 ('◻', words::SKIPPED, tokens.ink_muted)
             }
-            _ if row.is_ready() => ('✔', words::SIGNED_IN, tokens.good),
-            _ => return Self::of_state(row, tokens),
+            _ => {
+                return match row.account() {
+                    Some(account) => Self::of_account(account, words::SIGNED_IN, tokens),
+                    None => Self::of_state(row, tokens),
+                };
+            }
         };
         Self { icon, words, color }
     }

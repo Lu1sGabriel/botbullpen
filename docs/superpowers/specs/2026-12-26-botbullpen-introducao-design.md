@@ -48,8 +48,10 @@ Codex, sem ele fazer nada além de entrar nas contas.
   PowerShell por variável de ambiente, nunca montado dentro de um comando.
 - **Um programa que existe nunca é reinstalado.** A procura é repetida logo antes de instalar. Um caminho errado nas
   configurações é para corrigir, não para instalar por cima.
-- **Achado não é instalado.** Um arquivo que não abre ou não diz a versão é "Não abre". Se a conferência foi cancelada, demorou
+- **Achado não é instalado.** Um arquivo que não abre ou não escreve nada é "Não abre". Se a conferência foi cancelada, demorou
   ou faltou memória, é "Demorou a responder". Uma instalação que falhou continua como falha até o programa responder.
+- **Versão em um formato desconhecido** é só um aviso ("Não deu para conferir"): o programa abre, "Entrar" aparece, e nada
+  oferece apagá-lo.
 - **O arquivo pela metade** só é apagado por um botão com o nome dele, e só se uma instalação desta mesma janela o deixou e o
   tamanho e a data continuam iguais. Antes de apagar, ele é conferido de novo. Nos outros casos, a tela mostra o arquivo e
   "Abrir a pasta", e a pessoa decide. Se o caminho veio das configurações, a saída é "Abrir as configurações".

@@ -27,8 +27,9 @@ Para o usuário não precisar de terminal. O desenho, com os endereços e os cam
 - `replace_what_was_left` é a única função que apaga algo: um arquivo só, na pasta do script do fabricante, que ainda não
   responde, e que veio de `InstallationEnd::left` com o mesmo tamanho e a mesma data (`ProgramFile`). Quem chama já mostrou o
   nome do arquivo à pessoa.
-- Achar o arquivo não basta: sem responder a versão, é `DoesNotAnswer`. Cancelar, demorar ou faltar memória é
+- Achar o arquivo não basta: sem abrir, ou sem escrever nada, é `DoesNotAnswer`. Cancelar, demorar ou faltar memória é
   `NoAnswerYet`, porque não diz nada sobre o programa. Nenhum dos dois conta como instalado.
+- Um programa que abre e escreve a versão em um formato novo é `UnknownVersion`: só um aviso, e nunca é apagado.
 - Um script que chegou pela metade nunca roda. Por isso o tamanho recebido é comparado com o anunciado, e uma resposta sem
   tamanho e sem blocos é recusada: ninguém saberia onde ela acaba.
 - O instalador roda em um `ProcessTree`: cancelar encerra tudo o que ele abriu. Fica fora o que o Windows abriu como

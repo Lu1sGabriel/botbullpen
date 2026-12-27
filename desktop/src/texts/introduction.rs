@@ -37,6 +37,7 @@ pub const DOES_NOT_ANSWER: &str = "Não abre";
 pub const NO_ANSWER_YET: &str = "Demorou a responder";
 pub const NO_ANSWER_YET_EXPLAINED: &str =
     "O computador pode estar ocupado. Espere um pouco e confira de novo.";
+pub const UNKNOWN_VERSION_EXPLAINED: &str = "O programa abre, mas escreveu a versão de um jeito que o BotBullpen não conhece. Você pode tentar usar assim mesmo.";
 /// Before the path of the file.
 pub const FOUND_BUT_BROKEN: &str = "O arquivo do programa está no computador, mas não abre. Ele pode ter ficado incompleto, ou algo \
      pode estar bloqueando:";
