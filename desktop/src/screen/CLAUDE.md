@@ -232,7 +232,7 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
     por segundo (`BETWEEN_LOOKS`), e só em um quadro que já ia ser desenhado. Coberta, só isso marca o despertador: nem a cena, nem a rua.
   - Uma decisão só para tudo o que se mexe: escritório, rua, céu, balões, o escritório da introdução e as transições do egui leem
     `has_less_movement` depois de `live` o decidir (`LivingOffice::has_less_movement`). Nada do que é desenhado lê `reduce_motion`
-    direto. As transições do egui (`choose_theme`) não têm teste: nenhuma janela de teste tem o egui com o tema.
+    direto. O teste das transições do egui está em `tests/mouse_after_zoom.rs`, a única janela de teste com o egui de verdade.
   - Coberta, a cena recebe também `is_minimized`, para não pedir quadro. E todos ficam no próprio lugar, porque o que está desenhado
     tem até um segundo quando a tela cheia acaba, e quem estivesse no caminho pularia na frente do usuário.
   - Uma parada que acaba (`Animation::is_stopped_for_now`: a tela cheia, ou a opção com outro programa na frente) nunca faz alguém
