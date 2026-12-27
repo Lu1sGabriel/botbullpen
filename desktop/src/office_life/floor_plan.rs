@@ -389,6 +389,19 @@ impl Route {
         }));
     }
 
+    /// The same way out of the building after rooms were added at the end of the corridor. The door never comes closer.
+    pub(super) fn with_a_longer_corridor(mut self, end_of_the_corridor: i32) -> Self {
+        self.0.retain(|corner| !corner.is_on_the_street);
+        if let Some(door) = self.0.pop() {
+            let Tile { x, y } = door.at.tile();
+            self.go_out_from(Tile {
+                x: x.max(end_of_the_corridor - 1),
+                y,
+            });
+        }
+        self
+    }
+
     /// Always five corners, some of them maybe equal: the tile, the way to the lane, the lane, the door and the corridor.
     pub(super) fn to_the_corridor(place: &Place, from: Tile) -> Self {
         let Doorway { inside, side } = place.doorway;

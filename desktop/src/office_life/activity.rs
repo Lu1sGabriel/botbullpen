@@ -116,6 +116,24 @@ impl Walk {
         self.since + self.route.time_to_the_door(self.step)
     }
 
+    /// Who is still in the building walks on through the new part of it. Outside, the street moves along with the
+    /// building, and everybody stays at the same place of the pavement.
+    fn with_a_longer_corridor(self, end_of_the_corridor: i32, clock: Duration) -> Self {
+        let before = self.route.time_to_the_door(self.step);
+        let is_outside = self.walked_until(clock) >= before;
+        let route = self.route.with_a_longer_corridor(end_of_the_corridor);
+        let longer = route.time_to_the_door(self.step).saturating_sub(before);
+        Self {
+            route,
+            already_walked: if is_outside {
+                self.already_walked + longer
+            } else {
+                self.already_walked
+            },
+            ..self
+        }
+    }
+
     fn hurry(&mut self, clock: Duration) {
         if self.hurry != HURRY {
             self.already_walked = self.walked_until(clock);
@@ -175,6 +193,20 @@ impl Activity {
         Self::Walking {
             errand: Errand::Leave,
             walk: Walk::at_the_pace(step, way, since),
+        }
+    }
+
+    /// Does nothing to who is not on the way out.
+    pub(super) fn with_a_longer_corridor(self, end_of_the_corridor: i32, clock: Duration) -> Self {
+        match self {
+            Self::Walking {
+                errand: Errand::Leave,
+                walk,
+            } => Self::Walking {
+                errand: Errand::Leave,
+                walk: walk.with_a_longer_corridor(end_of_the_corridor, clock),
+            },
+            other => other,
         }
     }
 
@@ -442,6 +474,11 @@ impl Activity {
     /// When this person goes out through the door, on the way home.
     pub(super) fn time_at_the_door(&self) -> Option<Duration> {
         self.walk_out().map(Walk::time_at_the_door)
+    }
+
+    /// When nobody sees this person anymore, not even one who is called back at the last moment and hurries.
+    pub(super) fn end_of_leaving(&self) -> Option<Duration> {
+        self.walk_out().map(|walk| walk.end() + walk.time() / HURRY)
     }
 
     /// Makes a messenger who still has the sheet faster. It does nothing to anybody else.

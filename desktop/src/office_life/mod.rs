@@ -173,26 +173,46 @@ impl OfficeLife {
 
     /// There is always one free room on each side. When somebody gets it, the next one is built, and when a role leaves the
     /// team the last one is taken apart. The facts only tell how many roles there are, so the others keep their places.
+    ///
+    /// Who is leaving goes on to the end of the way. For that the building may only grow meanwhile: a room is taken apart
+    /// after the last one of them is gone.
     fn follow_rooms(&mut self, before: &OfficeFacts, now: &OfficeFacts) {
         let (rooms_before, rooms_now) = (before.rooms(), now.rooms());
         if rooms_before == rooms_now {
             return;
         }
         let clock = self.clock;
+        let end_of_the_corridor = now.end_of_the_corridor();
+        self.people = mem::take(&mut self.people)
+            .into_iter()
+            .map(|(role, activity)| {
+                let activity = activity.with_a_longer_corridor(end_of_the_corridor, clock);
+                (role, activity)
+            })
+            .collect();
+        let everybody_is_gone = self
+            .people
+            .values()
+            .filter_map(Activity::end_of_leaving)
+            .fold(clock, Duration::max);
         for role in rooms_now.iter().filter(|role| !rooms_before.contains(role)) {
-            self.works
-                .insert(*role, RoomWork::Building { since: clock });
+            let work = self.works.remove(role);
+            if !work.is_some_and(|work| work.has_not_begun(clock)) {
+                self.works
+                    .insert(*role, RoomWork::Building { since: clock });
+            }
         }
         for role in rooms_before.iter().filter(|role| !rooms_now.contains(role)) {
             let work = self.works.remove(role);
-            if !matches!(work, Some(RoomWork::Building { .. })) {
-                self.works
-                    .insert(*role, RoomWork::TakingApart { since: clock });
+            let is_a_beginning = matches!(work, Some(RoomWork::Building { .. }));
+            if !is_a_beginning || everybody_is_gone > clock {
+                let since = everybody_is_gone;
+                self.works.insert(*role, RoomWork::TakingApart { since });
             }
         }
         // The door to the street and the furniture of everybody may be somewhere else now.
         self.people
-            .retain(|role, activity| rooms_now.contains(role) && !activity.is_leaving());
+            .retain(|role, activity| rooms_now.contains(role) || activity.is_leaving());
         for activity in self.people.values_mut() {
             if activity.is_in_the_part_of_everybody() {
                 *activity = Activity::AtTheDesk;

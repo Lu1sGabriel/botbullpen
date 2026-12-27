@@ -37,11 +37,19 @@ impl RoomWork {
         since + PIECE_TIME * Piece::COUNT
     }
 
+    /// The room still waits, whole, for the last ones who leave.
+    pub(super) fn has_not_begun(self, clock: Duration) -> bool {
+        matches!(self, Self::TakingApart { since } if clock < since)
+    }
+
     /// How many pieces of the room can be seen.
     pub(super) fn pieces(self, clock: Duration) -> u32 {
         let changed = |since: Duration| {
-            let pieces = clock.saturating_sub(since).as_nanos() / PIECE_TIME.as_nanos();
-            u32::try_from(pieces).unwrap_or(u32::MAX).saturating_add(1)
+            // It may still have to begin.
+            clock.checked_sub(since).map_or(0, |passed| {
+                let pieces = passed.as_nanos() / PIECE_TIME.as_nanos();
+                u32::try_from(pieces).unwrap_or(u32::MAX).saturating_add(1)
+            })
         };
         match self {
             Self::Building { since } => changed(since).min(Piece::COUNT),

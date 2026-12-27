@@ -41,7 +41,8 @@ Para testar sem janela o que o usuário vê se mexer, e para a cena nunca contar
 - Nada aqui muda o `OfficeState`, nem decide, atrasa ou esconde um pedido de permissão. A execução nunca espera um andar.
 - O lugar de um papel depende só do papel. Quem entra ou sai não move ninguém. A equipe não tem limite de tamanho.
 - De cada lado há sempre uma sala livre, com móveis, tela desligada e pouca luz (`Occupancy::Free`). Quando alguém fica com
-  ela, a seguinte é montada; quando um papel sai da equipe, a última é desmontada.
+  ela, a seguinte é montada; quando um papel sai da equipe, a última é desmontada, mas só depois que quem estava indo embora
+  sumiu: a porta e a calçada andam com o prédio. Se o prédio cresce, quem está saindo continua de onde estava.
 - O orquestrador está sempre no escritório. Os outros chegam da rua quando o trabalho começa, um depois do outro
   (`GAP_AT_THE_DOOR`), e acendem a luz da sala. Quem ainda não trabalhou não está lá.
 - Quem chega e quem vai embora usa o mesmo caminho: a passagem entre as duas primeiras casas do lado da porta, a calçada
