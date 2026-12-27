@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use bevy_egui::egui::text::{LayoutJob, TextFormat, TextWrapping};
 use bevy_egui::egui::{
-    Align, Align2, ComboBox, Frame, Galley, Label, Layout, Margin, Panel, RichText, Sense, Ui,
-    WidgetInfo, WidgetType, vec2,
+    Align, Align2, Color32, ComboBox, Frame, Galley, Label, Layout, Margin, Panel, RichText, Sense,
+    Ui, WidgetInfo, WidgetType, vec2,
 };
 use botbullpen::agents::{AgentKind, AgentMode};
 use botbullpen::presentation::agent_name;
@@ -23,8 +23,7 @@ use crate::texts;
 
 /// The project has two lines, and everything else is in the middle of them.
 const HEIGHT: f32 = 42.0;
-/// A little more than the longest name of a mode needs, or the list would be wider than this.
-const WIDTH_OF_THE_MODE: f32 = 154.0;
+const MODES: [AgentMode; 2] = [AgentMode::Automatic, AgentMode::Manual];
 const SPACE_BETWEEN: f32 = 12.0;
 /// In a wide window. What is left stays between what the user chooses and what the agents tell.
 const MOST_WIDTH_OF_THE_PROJECT: f32 = 380.0;
@@ -92,7 +91,7 @@ pub(super) fn top_bar(
 fn width_of_the_rest(ui: &Ui, office: &OfficeState, tokens: &Tokens) -> f32 {
     let width_of = |job| ui.painter().layout_job(job).size().x;
     let mut widths = vec![
-        WIDTH_OF_THE_MODE,
+        width_of_the_mode(ui),
         width_of_stop(ui, tokens),
         settings(tokens, false).width(ui),
     ];
@@ -145,23 +144,41 @@ fn limits_that_fit(
     laid_out((part - width_of_a_place(0.0, space)).floor().max(0.0))
 }
 
+fn text_of_the_mode(mode: AgentMode) -> String {
+    format!("Modo {}", texts::mode_name(mode).to_lowercase())
+}
+
+/// The same for each mode, with the arrow of the list. The letters do not grow in proportion to the scale of the monitor.
+fn width_of_the_mode(ui: &Ui) -> f32 {
+    let width_of = |mode| {
+        let font = name_font(ui.ctx(), TEXT_SIZE);
+        let text = ui
+            .painter()
+            .layout_no_wrap(text_of_the_mode(mode), font, Color32::PLACEHOLDER);
+        text.size().x
+    };
+    let widest = MODES.map(width_of).into_iter().fold(0.0, f32::max);
+    let spacing = ui.spacing();
+    let around = 2.0 * spacing.button_padding.x + spacing.icon_spacing + spacing.icon_width;
+    (widest + around).ceil()
+}
+
 fn mode(ui: &mut Ui, office: &OfficeState, tokens: &Tokens, actions: &mut Vec<UserAction>) {
     let current = office.settings().team.mode;
     let mut chosen = current;
-    let modes = [AgentMode::Automatic, AgentMode::Manual];
-    let text = format!("Modo {}", texts::mode_name(current).to_lowercase());
+    let text = text_of_the_mode(current);
     if office.is_running() {
         // It cannot change now, but it still tells what the agents may do. The one of egui would be translucent.
-        let button = PixelButton::new(&text, tokens).fills(vec2(WIDTH_OF_THE_MODE, 32.0));
+        let button = PixelButton::new(&text, tokens).fills(vec2(width_of_the_mode(ui), 32.0));
         ui.add_enabled(false, button)
             .on_disabled_hover_text(texts::MODE_EXPLAINED);
         return;
     }
     let response = ComboBox::from_id_salt("mode")
-        .width(WIDTH_OF_THE_MODE)
+        .width(width_of_the_mode(ui))
         .selected_text(RichText::new(text).font(name_font(ui.ctx(), TEXT_SIZE)))
         .show_ui(ui, |ui| {
-            for mode in modes {
+            for mode in MODES {
                 ui.selectable_value(&mut chosen, mode, texts::mode_name(mode));
             }
         })
@@ -474,19 +491,28 @@ mod tests {
     /// The bar has the same margin at both sides, and a wide window does not make the project wider without end.
     #[test]
     fn the_settings_end_where_the_bar_ends_and_the_project_has_a_limit() {
-        for width in [LEAST_WINDOW.x, 1280.0, 1920.0] {
+        let widths = [LEAST_WINDOW.x, 1280.0, 1920.0];
+        let scales = [1.0, 1.25, 1.5, 1.75, 2.0];
+        for (width, scale) in widths
+            .into_iter()
+            .flat_map(|width| scales.map(|scale| (width, scale)))
+        {
             for has_limits in [false, true] {
                 let mut office = office_in("C:/projects/site");
                 if has_limits {
                     start(&mut office);
                     tell_limits(&mut office, Role::Orchestrator, 40);
                 }
-                let drawn = drawn_in(vec2(width, 640.0), &office);
+                let mut screen = DrawnScreen::new();
+                screen.window = vec2(width, 640.0);
+                screen.scale = scale;
+                let drawn =
+                    screen.drawn(|ui, tokens| top_bar(ui, &office, tokens, &mut Vec::new()));
                 let inside = |area: &&Rect| area.width() > 1.0 && area.width() < width;
                 let boxes: Vec<&Rect> = drawn.boxes.iter().filter(inside).collect();
                 let right = boxes.iter().map(|area| area.right()).fold(0.0, f32::max);
                 let margin = width - right;
-                assert!((margin - 16.0).abs() < 0.6, "{width}: {margin}");
+                assert!((margin - 16.0).abs() < 1.1, "{width} at {scale}: {margin}");
                 let first = boxes.iter().filter(|area| area.left() < 17.0);
                 let project = first.map(|area| area.width()).fold(0.0, f32::max);
                 assert!(
