@@ -188,11 +188,9 @@ fn every_path_goes_through_doors_and_over_free_floor() {
             for to in scene.stations.iter().filter(|to| to.role != from.role) {
                 let (own, other) = (place_of(from.role), place_of(to.role));
                 let route = Route::between((&own, own.chair), (&other, other.visitor));
-                assert_eq!(route.after(0.0).0, own.chair.into());
-                assert_eq!(
-                    route.after(f64::from(route.length())).0,
-                    other.visitor.into()
-                );
+                let tiles = tiles_of_the_way(&route);
+                assert_eq!(tiles.first(), Some(&own.chair));
+                assert_eq!(tiles.last(), Some(&other.visitor));
                 assert_free(&scene, &route, &format!("{} to {}", from.role, to.role));
             }
         }
@@ -275,20 +273,17 @@ fn the_same_decoration_is_never_on_both_sides_of_a_wall() {
 #[test]
 fn no_messenger_walks_over_who_waits() {
     let scene = scene_of(4, 4);
-    let waiting: Vec<GridPoint> = scene
+    let waiting: Vec<Tile> = scene
         .stations
         .iter()
-        .map(|station| place_of(station.role).by_the_window.into())
+        .map(|station| place_of(station.role).by_the_window)
         .collect();
     for from in &scene.stations {
         for to in &scene.stations {
             let (own, other) = (place_of(from.role), place_of(to.role));
             let route = Route::between((&own, own.chair), (&other, other.visitor));
-            for steps in 0..=route.length() {
-                let (point, _) = route.after(f64::from(steps));
-                let is_over =
-                    |place: &GridPoint| (place.x - point.x).abs() + (place.y - point.y).abs() < 0.5;
-                assert!(!waiting.iter().any(is_over), "{} to {}", from.role, to.role);
+            for tile in tiles_of_the_way(&route) {
+                assert!(!waiting.contains(&tile), "{} to {}", from.role, to.role);
             }
         }
     }
@@ -497,15 +492,7 @@ fn every_way_out_is_free() {
 }
 
 fn assert_free(scene: &Scene, route: &Route, name: &str) {
-    let tiles: Vec<Tile> = (0..=route.length())
-        .map(|steps| {
-            let (point, _) = route.after(f64::from(steps));
-            Tile {
-                x: whole(point.x),
-                y: whole(point.y),
-            }
-        })
-        .collect();
+    let tiles = tiles_of_the_way(route);
     for pair in tiles.windows(2) {
         let distance = pair[0].x.abs_diff(pair[1].x) + pair[0].y.abs_diff(pair[1].y);
         assert_eq!(distance, 1, "{name} jumps: {pair:?}");

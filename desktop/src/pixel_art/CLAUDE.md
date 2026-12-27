@@ -26,8 +26,7 @@ imagens em memória (`PixelImage`, RGBA). Sem Bevy, sem arquivo e sem biblioteca
 - `sky_view.rs`: o céu em camadas, a cidade, e a névoa e as árvores distantes onde o chão acaba.
 - `street/`: a rua em volta do prédio (tem o próprio `CLAUDE.md`).
 - `composition/`: de uma `Scene` à lista ordenada de imagens (`sky_pictures` e `office_pictures`; a da rua é do
-  `StreetComposer`): qual, onde, com que
-  luz. Não pinta nada: quem desenha pinta cada `Picture` na primeira vez e guarda. `OfficeDrawing` guarda a última lista e só
+  `StreetComposer`, também com quem está na calçada): qual, onde, com que luz. Não pinta nada: quem desenha pinta cada `Picture` na primeira vez e guarda. `OfficeDrawing` guarda a última lista e só
   a refaz quando algo muda. Ela só tem o que pode aparecer em `SeenPart`: ordenar o escritório inteiro de 50+50 pessoas levava
   843 ms. O contorno do prédio e a entrada, para a rua, são do `building_outline` (`office_life`). `floor_and_walls.rs` é
   o que fica plano, `low_walls.rs` as paredes baixas e as portas, `furniture_and_people.rs` os móveis e as pessoas, `sky.rs` o céu.

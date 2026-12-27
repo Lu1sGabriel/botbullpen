@@ -47,7 +47,7 @@ pub use sky_view::{
     SkyColors, cloud, moon, opacity_of_light, place_of_cloud, place_of_light, sky_gradient,
     skyline, stars, sun,
 };
-pub use street::{StreetComposer, StreetPicture, StreetPictures};
+pub use street::{StreetComposer, StreetPicture, StreetPictures, place_of_somebody};
 pub use style_sample::style_sample;
 
 /// How wide a tile of the floor is on the screen. It is twice as wide as high.

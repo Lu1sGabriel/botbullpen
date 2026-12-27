@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
+use botbullpen::orchestration::Role;
 use jiff::civil::{Time, time};
 
 use super::arrangement::{TREES_OF_A_KIND, on_the_sidewalk};
@@ -11,13 +12,15 @@ use super::painter::FULL_LIGHT;
 use super::plants::Tree;
 use super::*;
 use crate::office_life::{
-    LANE, Moment, OfficeFacts, OfficeLife, Situation, StreetArea, StreetLife, StreetMoment, Way,
+    LANE, Moment, OfficeFacts, OfficeLife, Scene, Situation, StreetLife, StreetMoment, Way,
     building_outline,
 };
+use crate::office_state::OutcomeKind;
 use crate::office_style::OfficeStyle;
 use crate::pixel_art::canvas::Canvas;
+use crate::pixel_art::composition::office_pictures;
 use crate::pixel_art::palette::{Ink, Tone};
-use crate::pixel_art::picture::Picture;
+use crate::pixel_art::picture::{PartOfThePerson, Picture};
 
 const NOON: Time = time(12, 0, 0, 0);
 const DUSK: Time = time(18, 0, 0, 0);
@@ -120,7 +123,7 @@ fn with(building: BuildingOutline, kind: PasserKind, way: &Way, steps: i32) -> S
 }
 
 fn pictures(scene: &StreetScene, hour: Time, view: SeenPart) -> StreetPictures {
-    StreetComposer::default().pictures(scene, &Sky::at(hour), view)
+    StreetComposer::default().pictures(scene, &Sky::at(hour), &[], view)
 }
 
 fn pictures_at_night(scene: &StreetScene) -> StreetPictures {
@@ -165,7 +168,7 @@ fn the_street_goes_on_beside_the_whole_of_a_very_large_office() {
     let plan = StreetPlan::around(LARGEST);
     let mut composer = StreetComposer::default();
     let mut has = |at, is_it: fn(&Kind) -> bool| {
-        let pictures = composer.pictures(&quiet(LARGEST), &Sky::at(NOON), around(at));
+        let pictures = composer.pictures(&quiet(LARGEST), &Sky::at(NOON), &[], around(at));
         all(pictures)
             .iter()
             .any(|placed| is_it(&of_the_street(placed).0))
@@ -476,7 +479,10 @@ fn what_is_behind_is_drawn_first() {
                     let scene = with(building, kind, &way, steps);
                     let things: Vec<Thing> = with_who_passes(known, &scene.now, WIDEST, 0)
                         .into_iter()
-                        .map(|standing| standing.thing)
+                        .filter_map(|standing| match standing {
+                            Standing::Thing(thing) | Standing::Passer(thing) => Some(thing),
+                            Standing::Person(_) => None,
+                        })
                         .collect();
                     check(&things);
                 }
@@ -528,7 +534,7 @@ fn who_moves_changes_the_light_only_a_few_times() {
         let mut looks: HashMap<Picture, HashSet<[u32; 4]>> = HashMap::new();
         for steps in -900..900 {
             let scene = with(building, kind, &way, steps);
-            for placed in all(composer.pictures(&scene, &sky, WIDEST)) {
+            for placed in all(composer.pictures(&scene, &sky, &[], WIDEST)) {
                 let [red, green, blue] = placed.light;
                 let look = [red, green, blue, placed.opacity].map(f32::to_bits);
                 looks.entry(placed.picture).or_default().insert(look);
@@ -740,7 +746,7 @@ fn a_street_that_scrolls_or_changes_is_like_one_that_is_seen_for_the_first_time(
                 bottom: corner.1 + 250,
             };
             let scene = quiet(building);
-            let known = composer.pictures(&scene, &sky, view);
+            let known = composer.pictures(&scene, &sky, &[], view);
             assert_eq!(all(known), all(pictures(&scene, NOON, view)));
         }
     }
@@ -824,6 +830,177 @@ fn nothing_of_the_street_of_before_is_on_the_floor_of_a_new_room() {
 fn the_street_follows_a_new_room_once() {
     let outlines = buildings_of_a_growing_team();
     assert_eq!(outlines.len(), 2, "{outlines:?}");
+}
+
+/// Everything from when the first one gets up to work until everybody but the orchestrator is gone.
+fn who_comes_and_leaves(implementers: usize, reviewers: usize) -> Vec<Scene> {
+    let start = Instant::now();
+    let mut life = OfficeLife::default();
+    let facts = |situation, outcome: Option<OutcomeKind>| OfficeFacts {
+        orchestrator: Situation::Finished,
+        implementers: vec![situation; implementers],
+        reviewers: vec![situation; reviewers],
+        is_running: outcome.is_none(),
+        outcome,
+        rejected_by: Vec::new(),
+        may_be_corrected: false,
+        has_less_movement: false,
+    };
+    (0..900_u64)
+        .map(|frame| {
+            let facts = match frame {
+                0 => facts(Situation::Waiting, None),
+                1..300 => facts(Situation::Working, None),
+                _ => facts(Situation::Finished, Some(OutcomeKind::Approved)),
+            };
+            let moment = Moment {
+                now: start + Duration::from_millis(frame * 60),
+                time_of_day: NIGHT,
+                is_minimized: false,
+            };
+            life.update(facts, &moment)
+        })
+        .collect()
+}
+
+fn around((x, y): (i32, i32)) -> SeenPart {
+    SeenPart {
+        left: x - 150,
+        top: y - 150,
+        right: x + 150,
+        bottom: y + 150,
+    }
+}
+
+/// In the pictures of the office or in the ones of the street, and through the door without a jump.
+#[test]
+fn who_comes_and_leaves_is_always_drawn_once_and_never_jumps() {
+    const LONGEST_STEP: i32 = 9;
+    let mut composer = StreetComposer::default();
+    let mut before: HashMap<Role, (i32, i32)> = HashMap::new();
+    let mut outside = 0;
+    for scene in who_comes_and_leaves(1, 1) {
+        let building = building_outline(&scene);
+        let street = composer.pictures(&quiet(building), &scene.sky, &scene.characters, WIDEST);
+        let mut now = HashMap::new();
+        for placed in street
+            .behind_the_office
+            .iter()
+            .chain(&office_pictures(&scene, OfficeStyle::default()))
+            .chain(&street.before_the_office)
+        {
+            if let Picture::Person {
+                role,
+                part: PartOfThePerson::Body,
+                ..
+            } = placed.picture
+            {
+                assert_eq!(now.insert(role, placed.at), None, "{role} is there twice");
+            }
+        }
+        assert_eq!(now.len(), scene.characters.len());
+        for who in &scene.characters {
+            let (role, place) = (who.role, place_of_somebody(who.at, building));
+            assert_eq!(now[&role], place, "a click on {role} would miss");
+            outside += usize::from(building.is_outside(who.at));
+            if let Some(old) = before.get(&role)
+                && who.pose.is_walking()
+            {
+                let far = (place.0 - old.0).abs() + (place.1 - old.1).abs();
+                assert!(
+                    far <= LONGEST_STEP,
+                    "{who:?} jumps from {old:?} to {place:?}"
+                );
+            }
+        }
+        before = now;
+    }
+    assert!(outside > 100, "{outside}");
+}
+
+/// Nobody appears before the eyes of the user, nor vanishes.
+#[test]
+fn who_comes_and_leaves_is_hidden_behind_a_house_at_the_two_ends() {
+    let mut composer = StreetComposer::default();
+    let scenes = who_comes_and_leaves(1, 1);
+    let mut ends = 0;
+    for pair in scenes.windows(2) {
+        for (scene, other) in [(&pair[0], &pair[1]), (&pair[1], &pair[0])] {
+            let is_there =
+                |who: &&Character| other.characters.iter().all(|one| one.role != who.role);
+            for who in scene.characters.iter().filter(is_there) {
+                let building = building_outline(scene);
+                let street = quiet(building);
+                let pictures = composer.pictures(&street, &scene.sky, &[*who], WIDEST);
+                let pictures = pictures.behind_the_office;
+                let is_a_person =
+                    |placed: &PlacedPicture| matches!(placed.picture, Picture::Person { .. });
+                let own = pictures.iter().position(is_a_person).unwrap();
+                let mut seen = places_of(&pictures[own]);
+                for over in pictures[own + 1..]
+                    .iter()
+                    .filter(|over| matches!(of_the_street(over).0, Kind::House(_)))
+                {
+                    let hidden = places_of(over);
+                    seen.retain(|place| !hidden.contains(place));
+                }
+                assert!(seen.is_empty(), "{who:?} is seen at {seen:?}");
+                ends += 1;
+            }
+        }
+    }
+    assert_eq!(ends, 4);
+}
+
+/// The pixels on the screen that are of that picture alone.
+fn places_of(placed: &PlacedPicture) -> HashSet<(i32, i32)> {
+    let image = placed.picture.paint(OfficeStyle::default()).unwrap();
+    let (left, top) = (placed.at.0 - image.anchor.0, placed.at.1 - image.anchor.1);
+    let width = image.width.cast_signed();
+    (0..)
+        .zip(image.rgba.as_chunks::<4>().0)
+        .filter(|(_, pixel)| pixel[3] == u8::MAX)
+        .map(|(index, _)| (left + index % width, top + index / width))
+        .collect()
+}
+
+/// Only the steps are below them.
+#[test]
+fn who_comes_and_leaves_goes_through_nothing_and_nobody_else_walks_there() {
+    for (implementers, reviewers) in [(1, 1), (4, 2), (25, 25)] {
+        let mut outside = 0;
+        for scene in who_comes_and_leaves(implementers, reviewers)
+            .iter()
+            .step_by(4)
+        {
+            let building = building_outline(scene);
+            let plan = StreetPlan::around(building);
+            let people = scene.characters.iter();
+            for who in people.filter(|who| building.is_outside(who.at)).take(3) {
+                let person = PersonOutside::of(who, building);
+                outside += 1;
+                for thing in things_in(&plan, building, around(person.place)) {
+                    assert!(
+                        !person.ground.touches(&thing.ground),
+                        "{who:?} goes through {thing:?}"
+                    );
+                }
+                for way in plan.walkways {
+                    let across = StreetArea::around(way.at(0), 7, 7);
+                    let is_beside = match way.heading {
+                        Direction::SouthEast | Direction::NorthWest => {
+                            across.b.0 >= person.ground.b.1
+                        }
+                        Direction::SouthWest | Direction::NorthEast => {
+                            across.a.0 + 1 >= person.ground.a.1
+                        }
+                    };
+                    assert!(is_beside, "{who:?} is on {way:?}");
+                }
+            }
+        }
+        assert!(outside > 20, "{implementers}+{reviewers}: {outside}");
+    }
 }
 
 /// Somebody who comes to work walks from the sidewalk to the door in a straight line.

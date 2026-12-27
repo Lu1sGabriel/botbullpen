@@ -10,6 +10,7 @@ mod sky;
 #[cfg(test)]
 mod tests;
 
+pub(super) use furniture_and_people::whole_person;
 pub use sky::sky_pictures;
 
 use super::drawing_order::{Lighting, Standing, from_back_to_front};
@@ -208,7 +209,7 @@ impl Composer<'_> {
         let light = match lighting {
             Lighting::OfTheHour => self.light,
             Lighting::OfAnEmptyRoom => self.light.map(|part| part * IN_AN_EMPTY_ROOM),
-            Lighting::OnPeople => self.light.map(|part| part * 0.45 + 0.55),
+            Lighting::OnPeople => light_on_people(self.light),
             Lighting::Full => FULL_LIGHT,
         };
         self.pictures.push(PlacedPicture {
@@ -275,6 +276,11 @@ impl Composer<'_> {
             }
         }
     }
+}
+
+/// Less than the one around them, for everybody to be easy to see.
+pub(super) fn light_on_people(light: [f32; 3]) -> [f32; 3] {
+    light.map(|part| part * 0.45 + 0.55)
 }
 
 fn pictures_of(thing: Thing) -> Vec<(Picture, Lighting)> {

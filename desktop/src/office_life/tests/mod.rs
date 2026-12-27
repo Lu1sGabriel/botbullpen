@@ -13,6 +13,8 @@ use std::time::{Duration, Instant};
 use botbullpen::orchestration::Role;
 use jiff::civil::{Time, time};
 
+use super::floor_plan::Route;
+use super::rhythm::STEP_TIME;
 use super::*;
 
 const ORCHESTRATOR: Role = Role::Orchestrator;
@@ -222,6 +224,20 @@ fn whole(number: f64) -> i32 {
     number.round() as i32
 }
 
+/// One place for each tile, from the start to the end.
+fn tiles_of_the_way(route: &Route) -> Vec<Tile> {
+    let steps = whole(route.time(STEP_TIME).div_duration_f64(STEP_TIME));
+    (0..=steps.cast_unsigned())
+        .map(|steps| {
+            let (GridPoint { x, y }, _) = route.after(STEP_TIME * steps, STEP_TIME);
+            Tile {
+                x: whole(x),
+                y: whole(y),
+            }
+        })
+        .collect()
+}
+
 /// Between two frames that follow each other. Only who has to be seen at once may be somewhere else in the next one, and a
 /// change of the rooms sends to their desks the ones whose way is not there anymore.
 fn assert_nobody_jumps(before: &Scene, now: &Scene, facts: &OfficeFacts) {
@@ -249,17 +265,13 @@ fn assert_nobody_jumps(before: &Scene, now: &Scene, facts: &OfficeFacts) {
                     || (own.has(who.at) && own.has(later.at)),
                 "{who:?} jumps to {later:?}"
             ),
-            None => assert!(
-                now.entrance().tiles.contains(who.at.tile()),
-                "{who:?} disappears"
-            ),
+            None => assert!(is_out_of_sight(now, who.at), "{who:?} disappears"),
         }
     }
     for who in &now.characters {
         let is_new = find(before, who.role).is_none();
-        let is_at_the_door = now.entrance().tiles.contains(who.at.tile());
         assert!(
-            !is_new || is_at_the_door || station(now, who.role).has(who.at),
+            !is_new || is_out_of_sight(now, who.at) || station(now, who.role).has(who.at),
             "{who:?} comes from nowhere"
         );
     }
@@ -277,9 +289,31 @@ fn is_a_seat(scene: &Scene, tile: Tile) -> bool {
     scene.common_area.contains(tile) && scene.objects.iter().any(is_it)
 }
 
-/// Nobody is out of the floor, inside of a wall or over furniture.
+/// In the passage between two houses, behind the first one: where people come from and where they go.
+fn is_out_of_sight(scene: &Scene, at: GridPoint) -> bool {
+    let (a, b) = steps_of(at);
+    b < -100 && a < building_outline(scene).right - 10
+}
+
+/// Nobody is inside of a wall or over furniture. Outside there is only the way along the building, and a test of the art
+/// looks at what stands there.
 fn assert_everybody_is_on_free_floor(scene: &Scene) {
+    let building = building_outline(scene);
     for character in &scene.characters {
+        let (a, b) = steps_of(character.at);
+        let (door, end_of_the_door) = building.entrance;
+        // From the middle of the last tile on.
+        if a >= building.right - 8 && (door..end_of_the_door).contains(&b) {
+            continue;
+        }
+        if building.is_outside(character.at) {
+            let is_beside_the_building = a > building.right + 10 && b < end_of_the_door;
+            assert!(
+                is_beside_the_building || b < -100,
+                "in a wall: {character:?}"
+            );
+            continue;
+        }
         let [one, other] = tiles_under(character.at);
         assert!(
             (one.x == other.x || one.y == other.y)

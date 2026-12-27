@@ -184,7 +184,7 @@ impl OpenFloor {
         if spot.at != spot.beside {
             tiles.push(spot.at);
         }
-        Some(Route::from_tiles(tiles))
+        Some(Route::from_tiles(&tiles))
     }
 
     /// From the desk of somebody to a spot starts with the way to the corridor, and this is the rest.

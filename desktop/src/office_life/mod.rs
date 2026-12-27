@@ -47,7 +47,7 @@ pub use street_life::{
 };
 pub use street_plan::{
     Block, BuildingOutline, CENTRE_LINE, CROSSING, GUTTER, HORIZON, LANE, Plot, ROAD, SIDEWALK,
-    StreetArea, StreetPlan, Tenant, WALKWAY, Way, building_outline,
+    StreetArea, StreetPlan, Tenant, WALKWAY, Way, building_outline, steps_of,
 };
 
 use self::activity::Activity;

@@ -5,7 +5,7 @@ use super::super::picture::{PartOfThePerson, Picture};
 use super::low_walls::{entrance, front_of_the_room, padlocks_and_boxes};
 use super::{Composer, is_flat_on_a_wall, pictures_of, place_on_the_screen, rounded, thing_of};
 use crate::office_life::{
-    Character, Direction, GridPoint, Object, ObjectKind, Pose, Scene, Screen,
+    Character, Direction, GridPoint, Object, ObjectKind, Pose, Scene, Screen, building_outline,
 };
 use crate::office_style::OfficeStyle;
 
@@ -20,11 +20,12 @@ impl Composer<'_> {
         things.extend(padlocks_and_boxes(scene));
         things.retain(|thing| self.seen.may_have(thing.at));
         things.extend(self.furniture());
-        // Each of them is looked for between all the objects, so first the ones who are seen.
-        let seen_people = scene
-            .characters
-            .iter()
-            .filter(|who| self.seen.may_have(place_on_the_screen(who.at)));
+        // Each of them is looked for between all the objects, so first the ones who are seen. Who is outside is drawn with
+        // what stands on the street.
+        let building = building_outline(scene);
+        let seen_people = scene.characters.iter().filter(|who| {
+            !building.is_outside(who.at) && self.seen.may_have(place_on_the_screen(who.at))
+        });
         for who in seen_people {
             things.extend(legs_below_a_table(scene, self.style, who));
             // The others are on their chairs.
@@ -187,6 +188,10 @@ fn person(who: &Character, part: PartOfThePerson) -> Picture {
     }
 }
 
+pub(in crate::pixel_art) fn whole_person(who: &Character) -> Picture {
+    person(who, PartOfThePerson::Body)
+}
+
 fn who_is_on_foot(who: &Character) -> Standing {
     let tile = GridPoint {
         x: who.at.x * f64::from(TILE),
@@ -199,7 +204,7 @@ fn who_is_on_foot(who: &Character) -> Standing {
             b: around(tile.y),
         },
         at: place_on_the_screen(who.at),
-        pictures: vec![(person(who, PartOfThePerson::Body), Lighting::OnPeople)],
+        pictures: vec![(whole_person(who), Lighting::OnPeople)],
         has_shadow: false,
     }
 }

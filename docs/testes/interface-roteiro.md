@@ -77,9 +77,9 @@ cargo run --release -p botbullpen-desktop --example demo
 
 - [ ] **4.1** Escreva qualquer pedido e clique em "Começar". → Na primeira vez no projeto, uma pergunta diz para onde vão
   o pedido e as mudanças. Clique em "Enviar e começar".
-- [ ] **4.2** Olhe. → O Orquestrador trabalha primeiro, na mesa grande, de frente para você. Depois o Implementador 1 entra
-  pela porta, vai até a sala dele e a luz acende. O pedido, o modo e o projeto ficam travados, e "Parar tudo" acende.
-- [ ] **4.3** Espere o fim e olhe por meio minuto. → Quem terminou acena e sai pela porta, um de cada vez. O Orquestrador
+- [ ] **4.2** Olhe. → O Orquestrador trabalha primeiro, na mesa grande, de frente para você. Depois o Implementador 1 sai
+  de trás da casa ao lado, anda pela calçada, entra pela porta, vai até a sala dele e a luz acende. O pedido, o modo e o projeto ficam travados, e "Parar tudo" acende.
+- [ ] **4.3** Espere o fim e olhe por meio minuto. → Quem terminou acena, sai pela porta e vai embora pela calçada, um de cada vez. O Orquestrador
   fica. Durante a execução, quem espera às vezes senta, joga ou toma um café, e volta.
   Depois de um "reprovado", ficam também os implementadores e quem reprovou, e todos ficam depois de uma correção parada. A sala vazia ainda abre com um clique.
 

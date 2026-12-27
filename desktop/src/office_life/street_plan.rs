@@ -18,7 +18,7 @@
 
 use std::ops::Range;
 
-use super::floor_plan::Direction;
+use super::floor_plan::{Direction, GridPoint};
 use super::scene::Scene;
 
 const STEPS_OF_A_TILE: i32 = 16;
@@ -46,6 +46,13 @@ const YARD: i32 = 44;
 const BETWEEN_HOUSES: i32 = 44;
 const DEPTH_OF_A_HOUSE: i32 = 62;
 const WIDTHS_OF_HOUSES: [i32; 4] = [76, 104, 88, 92];
+/// How far from the wall on the side of the door who comes and goes walks: after the steps, the pots and the hedges.
+const FROM_THE_WALL: i32 = 17;
+/// In the passage between the first two houses on that side, behind the first one: how far from the line of the wall, and
+/// the `b`.
+const OUT_OF_SIGHT: (i32, i32) = (-35, -130);
+/// How deep the passage is.
+const PASSAGE: i32 = 110;
 /// How long the park and the court are, from the corner. After them there are houses again.
 const PARK_LENGTH: i32 = 210;
 const COURT_LENGTH: i32 = 345;
@@ -70,6 +77,47 @@ pub fn building_outline(scene: &Scene) -> BuildingOutline {
         front: end_of(scene.bounds.front()),
         entrance: (end_of(entrance.y), end_of(entrance.front())),
     }
+}
+
+impl BuildingOutline {
+    /// Whether somebody there is on the street, or in the passage from which people come. Between the posts of the door
+    /// they already are.
+    #[must_use]
+    pub fn is_outside(&self, at: GridPoint) -> bool {
+        const DEPTH_OF_THE_DOOR: i32 = 4;
+        let (a, b) = steps_of(at);
+        a >= self.right - DEPTH_OF_THE_DOOR || b < -STEPS_OF_A_TILE / 2
+    }
+}
+
+/// The step of a place of the office.
+#[must_use]
+pub fn steps_of(GridPoint { x, y }: GridPoint) -> (i32, i32) {
+    let steps = |tiles: f64| {
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "a place in the street is far from the limits"
+        )]
+        let steps = (tiles * f64::from(STEPS_OF_A_TILE)).round() as i32;
+        steps
+    };
+    (steps(x), steps(y))
+}
+
+/// The corners of the way of who leaves, after the door: straight out, along the building, and into the passage where
+/// nobody sees them anymore. `y` is the one of the tile where they go through the door.
+pub(super) fn way_out_of_sight(end_of_the_corridor: i32, y: i32) -> [GridPoint; 3] {
+    let right = end_of_the_corridor * STEPS_OF_A_TILE - STEPS_OF_A_TILE / 2;
+    let of_the_passage = OUT_OF_SIGHT.1;
+    [
+        (right + FROM_THE_WALL, y * STEPS_OF_A_TILE),
+        (right + FROM_THE_WALL, of_the_passage),
+        (right + OUT_OF_SIGHT.0, of_the_passage),
+    ]
+    .map(|(a, b)| GridPoint {
+        x: f64::from(a) / f64::from(STEPS_OF_A_TILE),
+        y: f64::from(b) / f64::from(STEPS_OF_A_TILE),
+    })
 }
 
 /// A part of the ground, on both sides from the first step to the one after the last.
@@ -272,6 +320,17 @@ impl StreetPlan {
     #[must_use]
     pub fn office(&self) -> StreetArea {
         self.plots[0].area
+    }
+
+    /// Between the first two houses on the side of the door, from where the people of the office come.
+    #[must_use]
+    pub fn passage(&self) -> StreetArea {
+        let right = self.office().a.1;
+        let end = -YARD - WIDTHS_OF_HOUSES[0];
+        StreetArea {
+            a: (right - PASSAGE, right),
+            b: (end - BETWEEN_HOUSES, end),
+        }
     }
 
     /// How many steps from the middle of a [`Way`] nobody can be on the screen anymore: they are behind the line of the

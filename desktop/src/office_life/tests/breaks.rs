@@ -35,8 +35,8 @@ fn the_smallest_office_has_a_place_for_everybody_and_all_can_be_reached() {
             let way =
                 way.unwrap_or_else(|| panic!("{implementers}+{reviewers}: no way to {spot:?}"));
             assert_eq!(way.last(), Some(spot.at));
-            for steps in 0..way.length() {
-                let tile = way.after(f64::from(steps)).0.tile();
+            let tiles = tiles_of_the_way(&way);
+            for tile in tiles[..tiles.len() - 1].iter().copied() {
                 assert!(!has_furniture(&scene, tile), "{spot:?} through {tile:?}");
                 assert!(floor_of(&scene, tile).is_some());
             }
@@ -53,7 +53,7 @@ fn nobody_climbs_over_a_chair_or_a_table_to_sit_down() {
     for spot in spots.iter().filter(|spot| spot.pastime == Pastime::Sit) {
         let door = place_of(ORCHESTRATOR).doorway;
         let way = floor.way_to(door.inside.next_to(door.side), spot).unwrap();
-        let (_, last_step) = way.after(f64::from(way.length()));
+        let (_, last_step) = way.after(way.time(STEP_TIME), STEP_TIME);
         let along = |side| matches!(side, Direction::NorthWest | Direction::SouthEast);
         assert_ne!(last_step, spot.facing, "{spot:?}");
         let is_a_chair = scene.objects.iter().any(|object| {

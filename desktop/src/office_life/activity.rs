@@ -9,7 +9,7 @@ use botbullpen::orchestration::Role;
 
 use super::break_spots::Spot;
 use super::floor_plan::{Direction, GridPoint, Route, Tile, place_of};
-use super::rhythm::{HANDING_OVER_TIME, HURRY, LONGEST_WALK, STEP_TIME};
+use super::rhythm::{HANDING_OVER_TIME, HURRY, LONGEST_WALK};
 
 /// The times are the ones of the clock of the office. Somebody without an activity is not in the office.
 #[derive(Debug, Clone, PartialEq)]
@@ -64,31 +64,37 @@ pub(super) struct Walk {
     route: Route,
     /// It may be a little later than now, for two people not to come through the door together.
     since: Duration,
-    /// The tiles walked before `since`, at another speed.
-    already_walked: f64,
+    /// The part of the time of the route that was over at `since`.
+    already_walked: Duration,
+    /// For one tile of the building.
     step: Duration,
-    is_hurrying: bool,
+    /// How many times faster than that.
+    hurry: u32,
 }
 
 impl Walk {
     pub(super) fn new(route: Route, since: Duration) -> Self {
-        let step = STEP_TIME.min(LONGEST_WALK / route.length().max(1));
         Self {
+            step: route.step_within(LONGEST_WALK),
             route,
             since,
-            already_walked: 0.0,
-            step,
-            is_hurrying: false,
+            already_walked: Duration::ZERO,
+            hurry: 1,
         }
     }
 
-    fn walked_until(&self, clock: Duration) -> f64 {
-        self.already_walked + clock.saturating_sub(self.since).div_duration_f64(self.step)
+    fn walked_until(&self, clock: Duration) -> Duration {
+        let passed = clock.saturating_sub(self.since);
+        self.already_walked
+            .saturating_add(passed.saturating_mul(self.hurry))
+    }
+
+    fn time(&self) -> Duration {
+        self.route.time(self.step)
     }
 
     fn end(&self) -> Duration {
-        let left = f64::from(self.route.length()) - self.already_walked;
-        self.since + self.step.mul_f64(left.max(0.0))
+        self.since + self.time().saturating_sub(self.already_walked) / self.hurry
     }
 
     pub(super) fn has_started(&self, clock: Duration) -> bool {
@@ -96,23 +102,21 @@ impl Walk {
     }
 
     pub(super) fn position(&self, clock: Duration) -> (GridPoint, Direction) {
-        self.route.after(self.walked_until(clock))
+        self.route.after(self.walked_until(clock), self.step)
     }
 
     fn hurry(&mut self, clock: Duration) {
-        if !self.is_hurrying {
+        if self.hurry != HURRY {
             self.already_walked = self.walked_until(clock);
             self.since = clock;
-            self.step /= HURRY;
-            self.is_hurrying = true;
+            self.hurry = HURRY;
         }
     }
 
     /// From the same point, on the way back.
     fn turned_back(self, clock: Duration) -> Self {
-        let length = f64::from(self.route.length());
         Self {
-            already_walked: (length - self.walked_until(clock)).max(0.0),
+            already_walked: self.time().saturating_sub(self.walked_until(clock)),
             since: clock,
             route: self.route.reversed(),
             ..self

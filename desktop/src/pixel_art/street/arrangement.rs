@@ -4,6 +4,7 @@
 use super::animals::COATS;
 use super::furniture::{
     DEPTH_OF_THE_STEPS, HEIGHT_OF_A_STREET_LAMP, RADIUS_OF_THE_FOUNTAIN, REACH_OF_A_LAMP,
+    height_of_the_steps,
 };
 use super::ground::{COURT, COURT_SIZE, FOUNTAIN, PARKING, PARKING_PLACE, is_path_of_the_park};
 use super::houses::{HIGHEST_ROOF, House};
@@ -12,8 +13,10 @@ use super::vehicles::{Body, Car, SIZE_OF_A_CAR, ground_of};
 use super::voxels::scatter;
 use super::{HIGHEST_PLACE, HORIZON, Kind};
 use crate::office_life::{
-    Block, BuildingOutline, Direction, ROAD, SIDEWALK, SeenPart, StreetArea, StreetPlan, Tenant,
+    Block, BuildingOutline, Direction, GridPoint, ROAD, SIDEWALK, SeenPart, StreetArea, StreetPlan,
+    Tenant, steps_of,
 };
+use crate::pixel_art::composition::place_on_the_screen;
 use crate::pixel_art::palette::Material;
 use crate::pixel_art::shell::FOUNDATION_HEIGHT;
 
@@ -74,6 +77,22 @@ impl Thing {
 /// The pixel of a step of the sidewalk, or of a lawn.
 pub(super) fn on_the_sidewalk((a, b): (i32, i32)) -> (i32, i32) {
     (a - b, (a + b).div_euclid(2) + FOUNDATION_HEIGHT)
+}
+
+/// Where somebody of the office is on the screen: on its floor, on the steps before the door or on the ground outside.
+#[must_use]
+pub fn place_of_somebody(at: GridPoint, building: BuildingOutline) -> (i32, i32) {
+    let (x, y) = place_on_the_screen(at);
+    let (a, b) = steps_of(at);
+    let is_before_the_door = b >= 0;
+    let below_the_floor = if !building.is_outside(at) {
+        0
+    } else if is_before_the_door && a < building.right + DEPTH_OF_THE_STEPS {
+        FOUNDATION_HEIGHT - height_of_the_steps(a - building.right, FOUNDATION_HEIGHT)
+    } else {
+        FOUNDATION_HEIGHT
+    };
+    (x, y + below_the_floor)
 }
 
 /// How far a thing or its shadow goes on the screen from its place, for the widest house.
@@ -343,7 +362,7 @@ fn at_the_court(plan: &StreetPlan) -> Vec<Thing> {
 /// office, so that the trees go with the street.
 fn trees(plan: &StreetPlan, view: SeenPart, others: &[Thing]) -> Vec<Thing> {
     const STEP: i32 = 46;
-    let office = plan.office();
+    let (office, passage) = (plan.office(), plan.passage());
     // Only the squares that may be seen, or the ones of a very large office would take longer than a frame.
     let (left, right) = (view.left - REACH, view.right + REACH);
     let (top, bottom) = (view.top - REACH, view.bottom + REACH);
@@ -365,7 +384,8 @@ fn trees(plan: &StreetPlan, view: SeenPart, others: &[Thing]) -> Vec<Thing> {
             continue;
         };
         let room = StreetArea::around(at, 13, 13);
-        if others.iter().any(|other| other.ground.touches(&room)) {
+        let is_taken = |other: &Thing| other.ground.touches(&room);
+        if passage.touches(&room) || others.iter().any(is_taken) {
             continue;
         }
         let wanted = kinds[usize::try_from(turn / 7).unwrap_or(0) % kinds.len()];

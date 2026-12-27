@@ -37,8 +37,13 @@ Para testar sem janela o que o usuário vê se mexer, e para a cena nunca contar
 - O lugar de um papel depende só do papel. Quem entra ou sai não move ninguém. A equipe não tem limite de tamanho.
 - De cada lado há sempre uma sala livre, com móveis, tela desligada e pouca luz (`Occupancy::Free`). Quando alguém fica com
   ela, a seguinte é montada; quando um papel sai da equipe, a última é desmontada.
-- O orquestrador está sempre no escritório. Os outros entram pela porta quando o trabalho começa, um depois do outro
+- O orquestrador está sempre no escritório. Os outros chegam da rua quando o trabalho começa, um depois do outro
   (`GAP_AT_THE_DOOR`), e acendem a luz da sala. Quem ainda não trabalhou não está lá.
+- Quem chega e quem vai embora usa o mesmo caminho: a passagem entre as duas primeiras casas do lado da porta, a calçada
+  junto ao prédio e a porta (`way_out_of_sight`). As duas pontas ficam atrás de uma casa, para ninguém surgir nem sumir
+  diante de quem olha. A linha dele fica livre de plantas e de quem passa.
+  Na rua todos têm o mesmo passo, para ninguém alcançar quem vai na frente. No escritório, quem vai longe anda mais rápido
+  (`LONGEST_WALK`).
 - Quem espera algo fica (`OfficeFacts::has_to_stay`): até o fim da execução, por uma permissão, pela renovação do uso ou pela
   correção depois de um "reprovado", também quando ela falha ou é parada e "Mandar corrigir" volta. Os outros se despedem e saem `FAREWELL_TIME` depois do fim. Esse tempo não passa com a
   janela minimizada: o usuário acharia um escritório vazio sem ter visto quem trabalhou.
@@ -57,7 +62,7 @@ Para testar sem janela o que o usuário vê se mexer, e para a cena nunca contar
   quem entra. O notebook é baixo, para nada cobrir o rosto. Só a aparência diz que é o chefe: ele continua só lendo e
   planejando.
 - Os enfeites de cada sala são uma lista (`decorations_of`), que aceita mais peças.
-- Caminho são cantos fixos: a faixa livre da sala, a porta e o corredor. Um móvel novo não pode ficar na faixa, na porta,
+- Caminho são cantos fixos: a faixa livre da sala, a porta, o corredor e a rua. Um móvel novo não pode ficar na faixa, na porta,
   na cadeira, no lugar da visita nem no da janela, nem nas casas logo à frente de onde alguém fica. Só a mesa baixa do
   orquestrador fica à frente dele, e um teste confere que ela não cobre o rosto nem as mãos.
 - Só parede com janela pode ser alta: as outras ficam na frente de alguma coisa.

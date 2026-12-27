@@ -19,7 +19,13 @@
 //! [`common_area`](super::common_area). Inside of every room there is a free lane from the back to the front, and the door is
 //! on it. That is why a path between two rooms, or from the street, is only a few fixed corners, without any search.
 
+use std::cmp::Ordering;
+use std::time::Duration;
+
 use botbullpen::orchestration::Role;
+
+use super::rhythm::STEP_TIME;
+use super::street_plan::way_out_of_sight;
 
 /// One square of the floor. `x` grows to the lower right of the screen and `y` to the lower left, so the tile
 /// `(0, 0)` is the farthest one.
@@ -326,8 +332,23 @@ pub(super) fn corridor(right: i32, front: i32) -> [GridRect; 2] {
 }
 
 /// The corners of a walk, each one in line with the one before.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Route(Vec<Tile>);
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Route(Vec<Corner>);
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Corner {
+    at: GridPoint,
+    is_on_the_street: bool,
+}
+
+impl From<Tile> for Corner {
+    fn from(tile: Tile) -> Self {
+        Self {
+            at: tile.into(),
+            is_on_the_street: false,
+        }
+    }
+}
 
 impl Route {
     /// From a tile of one place to a tile of another.
@@ -339,24 +360,29 @@ impl Route {
             corners.truncate(3);
             way_in.drain(..2);
         } else if let (Some(out), Some(into)) = (corners.last(), way_in.first())
-            && out.x != into.x
-            && out.y != into.y
+            && out != into
+            && direction(out.at, into.at).is_none()
         {
-            corners.push(CORRIDOR_CORNER);
+            corners.push(CORRIDOR_CORNER.into());
         }
         corners.append(&mut way_in);
         Self(corners)
     }
 
-    /// To the last tile of the building before the street. The ones of the review room walk in the closer lane of the
-    /// corridor, and the others in the farther one.
+    /// Through the door and along the building, up to where nobody sees them anymore. The ones of the review room walk in
+    /// the closer lane of the corridor, and the others in the farther one.
     pub(super) fn to_the_street(place: &Place, from: Tile, end_of_the_corridor: i32) -> Self {
         let mut route = Self::to_the_corridor(place, from);
-        let y = place.doorway.inside.next_to(place.doorway.side).y;
-        route.0.push(Tile {
+        let at_the_door = Tile {
             x: end_of_the_corridor - 1,
-            y,
-        });
+            y: place.doorway.inside.next_to(place.doorway.side).y,
+        };
+        route.0.push(at_the_door.into());
+        let outside = way_out_of_sight(end_of_the_corridor, at_the_door.y);
+        route.0.extend(outside.map(|at| Corner {
+            at,
+            is_on_the_street: true,
+        }));
         route
     }
 
@@ -369,7 +395,7 @@ impl Route {
         } else {
             from.y
         };
-        Self(vec![
+        Self::from_tiles(&[
             from,
             Tile { y: way, ..from },
             on_the_lane(way),
@@ -384,19 +410,20 @@ impl Route {
         self
     }
 
-    pub(super) fn from_tiles(tiles: Vec<Tile>) -> Self {
-        Self(tiles)
+    pub(super) fn from_tiles(tiles: &[Tile]) -> Self {
+        Self(tiles.iter().copied().map(Corner::from).collect())
     }
 
+    /// The tile where it ends.
     pub(super) fn last(&self) -> Option<Tile> {
-        self.0.last().copied()
+        self.0.last().map(|corner| corner.at.tile())
     }
 
     /// Who comes back from the window has one more step to the chair, along the wall and then to the front.
     pub(super) fn end_at(&mut self, chair: Tile) {
         if let Some(last) = self.last().filter(|last| *last != chair) {
-            self.0.push(Tile { x: chair.x, ..last });
-            self.0.push(chair);
+            self.0.push(Tile { x: chair.x, ..last }.into());
+            self.0.push(chair.into());
         }
     }
 
@@ -405,59 +432,93 @@ impl Route {
         self
     }
 
-    /// In tiles.
-    pub(super) fn length(&self) -> u32 {
-        self.legs().map(|(from, to)| distance(from, to)).sum()
+    /// How long one tile of the building takes, so that all of them together do not take longer than that.
+    pub(super) fn step_within(&self, longest: Duration) -> Duration {
+        let tiles: f64 = self
+            .legs()
+            .filter(|leg| !leg.is_on_the_street)
+            .map(|leg| leg.length)
+            .sum();
+        STEP_TIME.min(longest.div_f64(tiles.max(1.0)))
     }
 
-    /// Where somebody is after that many tiles, and where they look. After the end they stay there.
-    pub(super) fn after(&self, tiles: f64) -> (GridPoint, Direction) {
-        let mut left = tiles.max(0.0);
-        let first = self.0.first().copied().unwrap_or(CORRIDOR_CORNER);
-        let mut last = (first.into(), Direction::SouthEast);
-        for (from, to) in self.legs() {
-            let length = f64::from(distance(from, to));
-            let part = (left / length).min(1.0);
-            let start = GridPoint::from(from);
-            let end = GridPoint::from(to);
-            let point = GridPoint {
-                x: start.x + (end.x - start.x) * part,
-                y: start.y + (end.y - start.y) * part,
-            };
-            last = (point, direction(from, to));
-            if left < length {
+    /// `step` is the time for one tile of the building. On the street everybody has the same pace: they walk there one
+    /// after the other, and nobody catches up with the one before.
+    pub(super) fn time(&self, step: Duration) -> Duration {
+        self.legs().map(|leg| leg.time(step)).sum()
+    }
+
+    /// Where somebody is after that time, and where they look. After the end they stay there.
+    pub(super) fn after(&self, time: Duration, step: Duration) -> (GridPoint, Direction) {
+        let mut left = time;
+        let first = self.0.first().map(|corner| corner.at);
+        let mut last = (
+            first.unwrap_or(CORRIDOR_CORNER.into()),
+            Direction::SouthEast,
+        );
+        for leg in self.legs() {
+            let time = leg.time(step);
+            last = (leg.at(left.div_duration_f64(time)), leg.direction);
+            if left < time {
                 break;
             }
-            left -= length;
+            left -= time;
         }
         last
     }
 
     /// The straight parts that are not empty.
-    fn legs(&self) -> impl Iterator<Item = (Tile, Tile)> {
-        self.0
-            .windows(2)
-            .filter_map(|pair| match pair {
-                [from, to] => Some((*from, *to)),
-                _ => None,
-            })
-            .filter(|(from, to)| from != to)
+    fn legs(&self) -> impl Iterator<Item = Leg> {
+        self.0.windows(2).filter_map(|pair| match pair {
+            [from, to] => Some(Leg {
+                from: from.at,
+                to: to.at,
+                length: (from.at.x - to.at.x).abs() + (from.at.y - to.at.y).abs(),
+                direction: direction(from.at, to.at)?,
+                is_on_the_street: from.is_on_the_street || to.is_on_the_street,
+            }),
+            _ => None,
+        })
     }
 }
 
-fn distance(from: Tile, to: Tile) -> u32 {
-    from.x.abs_diff(to.x) + from.y.abs_diff(to.y)
+/// A straight part of a walk.
+struct Leg {
+    from: GridPoint,
+    to: GridPoint,
+    /// In tiles.
+    length: f64,
+    direction: Direction,
+    is_on_the_street: bool,
 }
 
-/// Of a straight part, which is never empty.
-fn direction(from: Tile, to: Tile) -> Direction {
-    if to.x > from.x {
-        Direction::SouthEast
-    } else if to.x < from.x {
-        Direction::NorthWest
-    } else if to.y > from.y {
-        Direction::SouthWest
-    } else {
-        Direction::NorthEast
+impl Leg {
+    fn time(&self, step: Duration) -> Duration {
+        let step = if self.is_on_the_street {
+            STEP_TIME
+        } else {
+            step
+        };
+        step.mul_f64(self.length)
+    }
+
+    fn at(&self, part: f64) -> GridPoint {
+        let part = part.min(1.0);
+        let (from, to) = (self.from, self.to);
+        GridPoint {
+            x: from.x + (to.x - from.x) * part,
+            y: from.y + (to.y - from.y) * part,
+        }
+    }
+}
+
+/// `None` when they are the same place, or not in line with each other.
+fn direction(from: GridPoint, to: GridPoint) -> Option<Direction> {
+    match (to.x.total_cmp(&from.x), to.y.total_cmp(&from.y)) {
+        (Ordering::Greater, Ordering::Equal) => Some(Direction::SouthEast),
+        (Ordering::Less, Ordering::Equal) => Some(Direction::NorthWest),
+        (Ordering::Equal, Ordering::Greater) => Some(Direction::SouthWest),
+        (Ordering::Equal, Ordering::Less) => Some(Direction::NorthEast),
+        _ => None,
     }
 }

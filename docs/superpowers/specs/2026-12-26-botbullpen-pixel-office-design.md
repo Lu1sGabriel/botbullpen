@@ -59,7 +59,7 @@ Visão isométrica 2:1, pixels nítidos, ampliação só por números inteiros.
 | Um implementador termina | leva a folha ao próximo implementador; o último, à sala da revisão |
 | Um revisor reprova, no fim da execução | leva a folha de volta ao último implementador |
 | Aprovado | quem participou comemora |
-| Implementador ou revisor novo na equipe | a sala nova é montada peça por peça, e o boneco entra pela porta |
+| Implementador ou revisor novo na equipe | a sala nova é montada peça por peça, e o boneco chega pela calçada quando o trabalho dele começa |
 | Implementador ou revisor removido | o boneco sai, e a sala é desmontada |
 
 **A cena nunca mente.** O estado verdadeiro é o da plaquinha, que muda na hora. O andar é enfeite: se o próximo agente

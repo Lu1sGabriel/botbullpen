@@ -24,7 +24,7 @@ pub(super) const PIECE_TIME: Duration = Duration::from_millis(200);
 
 /// To walk over one tile.
 pub(super) const STEP_TIME: Duration = Duration::from_millis(280);
-/// In a large team the steps get faster, so that no walk takes longer than this.
+/// In a large team the steps get faster, so that no walk in the building takes longer than this.
 pub(super) const LONGEST_WALK: Duration = Duration::from_secs(8);
 /// How many times faster a messenger who is late walks.
 pub(super) const HURRY: u32 = 2;

@@ -1,15 +1,15 @@
 //! What one street gives to the two lists of a frame: each picture with its place, its light and how much of it is seen.
 
-use super::arrangement::{below_the_lamp, is_near, on_the_sidewalk};
+use super::arrangement::{Thing, below_the_lamp, is_near, on_the_sidewalk};
 use super::ground::KERB_HEIGHT;
 use super::houses::LIT_STEPS;
 use super::lights::{self, LightOfTheOffice};
 use super::vehicles::{SIZE_OF_A_BICYCLE, SIZE_OF_A_CAR, SIZE_OF_THE_BUS};
-use super::{Kind, PIECE, Standing, StreetPicture, StreetPictures};
+use super::{Kind, PIECE, PersonOutside, Standing, StreetPicture, StreetPictures};
 use crate::office_life::{
     BuildingOutline, Direction, HORIZON, SeenPart, Sky, StreetArea, StreetPlan,
 };
-use crate::pixel_art::composition::PlacedPicture;
+use crate::pixel_art::composition::{PlacedPicture, light_on_people, whole_person};
 use crate::pixel_art::picture::Picture;
 use crate::pixel_art::sky_view::{MIST_WIDTH, SkyColors, TREE_LINE_WIDTH, TREE_LINES};
 
@@ -184,7 +184,11 @@ impl StreetPainter<'_> {
         {
             place(Kind::LightOfTheOffice(part), on_the_sidewalk(at), 1.0);
         }
-        for Standing { thing, is_passing } in things {
+        for standing in things {
+            let (Standing::Thing(thing) | Standing::Passer(thing)) = standing else {
+                continue;
+            };
+            let is_passing = matches!(standing, Standing::Passer(_));
             let (to, (nose, _), apart) = match thing.kind {
                 Kind::StreetLamp(to) => {
                     let below = on_the_sidewalk(below_the_lamp(thing.at, to));
@@ -194,7 +198,7 @@ impl StreetPainter<'_> {
                     }
                     continue;
                 }
-                Kind::Car(_, to) if *is_passing => (to, SIZE_OF_A_CAR, 7),
+                Kind::Car(_, to) if is_passing => (to, SIZE_OF_A_CAR, 7),
                 Kind::Bus(to) => (to, SIZE_OF_THE_BUS, 8),
                 Kind::Cyclist { to, .. } => (to, SIZE_OF_A_BICYCLE, 0),
                 _ => continue,
@@ -204,30 +208,62 @@ impl StreetPainter<'_> {
         }
     }
 
-    pub(super) fn thing(&mut self, Standing { thing, is_passing }: &Standing) {
-        let (office, ground) = (self.office, thing.ground);
-        let is_before_the_office = ground.a.0 >= office.a.1 || ground.b.0 >= office.b.1;
-        let light = if is_before_the_office {
-            self.light.at(steps_between(ground, office))
+    pub(super) fn standing(&mut self, standing: &Standing) {
+        match standing {
+            Standing::Thing(thing) => self.thing(thing, false),
+            Standing::Passer(thing) => self.thing(thing, true),
+            Standing::Person(person) => self.person(person),
+        }
+    }
+
+    fn is_before_the_office(&self, ground: StreetArea) -> bool {
+        ground.a.0 >= self.office.a.1 || ground.b.0 >= self.office.b.1
+    }
+
+    fn light_on(&self, ground: StreetArea) -> [f32; 3] {
+        if self.is_before_the_office(ground) {
+            self.light.at(steps_between(ground, self.office))
         } else {
             self.light.light
+        }
+    }
+
+    fn list_of(&mut self, ground: StreetArea) -> &mut Vec<PlacedPicture> {
+        if self.is_before_the_office(ground) {
+            &mut self.pictures.before_the_office
+        } else {
+            &mut self.pictures.behind_the_office
+        }
+    }
+
+    /// As inside: the user looks for them, so they are never as dark as the night.
+    fn person(&mut self, person: &PersonOutside) {
+        let light = light_on_people(self.light_on(person.ground));
+        let picture = PlacedPicture {
+            picture: whole_person(&person.who),
+            at: person.place,
+            light,
+            opacity: 1.0,
         };
+        self.list_of(person.ground).push(picture);
+    }
+
+    fn thing(&mut self, thing: &Thing, is_passing: bool) {
+        let light = self.light_on(thing.ground);
         let (_, from_b, from_a) = self.plan.block_of(thing.at.0, thing.at.1);
         let at = if from_a.min(from_b) < 0 {
             on_the_road(thing.at)
         } else {
             thing.place()
         };
-        let list = if is_before_the_office {
-            &mut self.pictures.before_the_office
-        } else {
-            &mut self.pictures.behind_the_office
-        };
-        let opacity = if *is_passing {
+        let opacity = if is_passing {
             self.presence * clearness(at)
         } else {
             self.presence
         };
+        let (are_lights_on, lit_windows) =
+            (self.light.are_lights_on, self.light.step_of_the_windows);
+        let list = self.list_of(thing.ground);
         let mut place = |kind, light| {
             list.push(PlacedPicture {
                 picture: Picture::Street(StreetPicture(kind)),
@@ -238,15 +274,15 @@ impl StreetPainter<'_> {
         };
         place(thing.kind, light);
         let own_light = match thing.kind {
-            Kind::House(house) => Kind::LightsOfAHouse(house, self.light.step_of_the_windows),
+            Kind::House(house) => Kind::LightsOfAHouse(house, lit_windows),
             Kind::StreetLamp(to) => Kind::LightOfAStreetLamp(to),
             // Who parked the car turned its lights off.
-            Kind::Car(car, to) if *is_passing => Kind::LightsOfACar(car, to),
+            Kind::Car(car, to) if is_passing => Kind::LightsOfACar(car, to),
             Kind::Bus(to) => Kind::LightsOfTheBus(to),
             Kind::Cyclist { number, to, frame } => Kind::LightOfACyclist { number, to, frame },
             _ => return,
         };
-        if self.light.are_lights_on {
+        if are_lights_on {
             place(own_light, FULL_LIGHT);
         }
     }

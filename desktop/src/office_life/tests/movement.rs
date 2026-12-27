@@ -92,7 +92,8 @@ fn a_rejection_walks_at_the_usual_pace() {
         (&reviewer, reviewer.chair),
         (&implementer, implementer.visitor),
     );
-    assert_eq!(character(&scene, Role::Reviewer(1)).at, route.after(3.0).0);
+    let fourth = tiles_of_the_way(&route)[3];
+    assert_eq!(character(&scene, Role::Reviewer(1)).at, fourth.into());
 }
 
 /// A run where everybody finished, and all of them are at the own desk.
@@ -285,16 +286,17 @@ fn who_begins_to_work_comes_in_from_the_street() {
 
         let scene = office.set(role, Situation::Working);
 
-        let entrance = scene.entrance().tiles;
         let who = character(&scene, role);
         assert_eq!(who.pose, Pose::Walking);
-        assert!(entrance.contains(who.at.tile()), "{who:?}");
+        assert!(is_out_of_sight(&scene, who.at), "{who:?}");
         assert_eq!(station(&scene, role).occupancy, Occupancy::Empty);
         let mut was_in_the_dark = false;
+        let mut was_at_the_door = false;
         loop {
             let scene = office.after(84);
             assert_everybody_is_on_free_floor(&scene);
             let who = character(&scene, role);
+            was_at_the_door |= scene.entrance().tiles.contains(who.at.tile());
             let is_in_the_room = station(&scene, role).has(who.at);
             let is_lit = station(&scene, role).occupancy == Occupancy::InUse;
             assert_eq!(is_lit, is_in_the_room, "who comes in turns the light on");
@@ -306,7 +308,7 @@ fn who_begins_to_work_comes_in_from_the_street() {
                 break;
             }
         }
-        assert!(was_in_the_dark);
+        assert!(was_in_the_dark && was_at_the_door);
     }
 }
 
@@ -327,8 +329,8 @@ fn nobody_comes_in_before_the_door_has_its_place() {
         assert!(frames < 60, "nobody comes");
     }
     let place = character(&scene, role).at;
-    let entrance = scene.entrance();
-    assert!(entrance.tiles.contains(place.tile()), "{place:?}");
+    assert_eq!(scene.built, scene.bounds);
+    assert!(is_out_of_sight(&scene, place), "{place:?}");
 }
 
 /// One after the other, and the last one still gets there soon.
@@ -360,7 +362,7 @@ fn many_who_begin_together_come_in_one_after_the_other() {
         }
     }
     assert!(frames * 84 < 8_000, "{frames}");
-    office.after(10_000);
+    office.after(14_000);
     let scene = office.draw();
     let typing = scene
         .characters
@@ -418,7 +420,7 @@ fn after_the_end_everybody_but_the_orchestrator_says_goodbye_and_leaves() {
         facts.is_running = false;
         facts.outcome = Some(OutcomeKind::Approved);
     });
-    office.after(10_000);
+    office.after(14_000);
     let before = office.after(4_000);
     assert_eq!(before.characters.len(), 5, "the user still sees who did it");
 
@@ -476,9 +478,8 @@ fn after_a_rejection_who_waits_for_the_correction_stays() {
     });
     assert_eq!(who_is_there(&office.after(5_000)), stay);
     let scene = office.change(|facts| facts.reviewers = vec![Situation::Working; 3]);
-    let entrance = scene.entrance().tiles;
-    assert!(entrance.contains(character(&scene, Role::Reviewer(1)).at.tile()));
-    assert!(!entrance.contains(character(&scene, Role::Reviewer(2)).at.tile()));
+    let comes_in = |role| is_out_of_sight(&scene, character(&scene, role).at);
+    assert!(comes_in(Role::Reviewer(1)) && !comes_in(Role::Reviewer(2)));
 }
 
 /// The user may ask for the same correction again, and it is not known who will be needed.
@@ -576,7 +577,12 @@ fn a_messenger_hurries_when_the_next_one_already_works() {
             character(&scene, ORCHESTRATOR),
             "nobody jumps"
         );
-        delivery(&mut office, ORCHESTRATOR).1
+        let scenes = office.frames_until_rest();
+        // The other one may still be on the way to the own desk after that.
+        let last_step = scenes
+            .iter()
+            .rposition(|scene| is_walking(scene, ORCHESTRATOR));
+        last_step.unwrap()
     };
 
     assert!(frames(Situation::Working) + 10 < frames(Situation::Waiting));
@@ -594,7 +600,7 @@ fn many_events_in_one_frame_leave_only_the_walk_that_means_something() {
     assert_eq!(character(&scene, ORCHESTRATOR).pose, Pose::Resting);
     assert!(is_walking(&scene, Role::Implementer(1)));
     let entering = character(&scene, Role::Implementer(2));
-    assert!(scene.entrance().tiles.contains(entering.at.tile()));
+    assert!(is_out_of_sight(&scene, entering.at));
 }
 
 #[test]
@@ -818,7 +824,8 @@ fn no_walk_is_too_long_in_a_large_team() {
     office.set(Role::Implementer(60), Situation::Finished);
 
     let longest = u64::try_from(LONGEST_WALK.as_millis()).unwrap();
-    let arrived = office.after(longest);
+    // The clock of the test only has whole milliseconds.
+    let arrived = office.after(longest + 1);
 
     let person = character(&arrived, Role::Implementer(60));
     assert_eq!(person.at, place_of(Role::Reviewer(1)).visitor.into());

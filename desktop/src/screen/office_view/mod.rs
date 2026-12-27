@@ -26,9 +26,9 @@ use super::office_people::{click_on_nobody, click_on_person, people};
 use super::pixel_frame::PixelButton;
 use super::pixel_scene::OfficeView;
 use super::theme::Tokens;
-use crate::office_life::{Character, GridPoint, Scene};
+use crate::office_life::{Character, Scene, building_outline};
 use crate::office_state::OfficeState;
-use crate::pixel_art::place_on_the_screen;
+use crate::pixel_art::place_of_somebody;
 use crate::texts;
 
 /// Draws the plates in what is left of `ui`, and tells in `view` where the pictures go.
@@ -128,7 +128,7 @@ fn who_is_away(
     else {
         return;
     };
-    let area = area_of(character.at, map.origin, pixel);
+    let area = area_of(character, scene, map.origin, pixel);
     let response = ui
         .interact(area, plate.person.id().with("away"), Sense::CLICK)
         .on_hover_cursor(CursorIcon::PointingHand)
@@ -151,9 +151,9 @@ fn empty_part(ui: &Ui, office: &OfficeState, map: &OfficeMap, actions: &mut Vec<
 }
 
 /// Around a person who stands there.
-fn area_of(at: GridPoint, origin: Pos2, pixel: PixelSize) -> Rect {
+fn area_of(who: &Character, scene: &Scene, origin: Pos2, pixel: PixelSize) -> Rect {
     const SIZE: Vec2 = vec2(24.0, 48.0);
-    let (x, y) = place_on_the_screen(at);
+    let (x, y) = place_of_somebody(who.at, building_outline(scene));
     #[expect(
         clippy::cast_precision_loss,
         reason = "a place in the office is far from the limits"

@@ -22,7 +22,9 @@ mod vehicles;
 mod voxels;
 
 use self::animals::{LENGTH_OF_THE_LEAD, SIZE_OF_THE_DOG};
+pub use self::arrangement::place_of_somebody;
 use self::arrangement::{Shadow, Thing, coat_of, in_order, is_near, things_in};
+use self::furniture::DEPTH_OF_THE_STEPS;
 use self::ground::Ground;
 use self::houses::House;
 use self::lights::LightOfTheOffice;
@@ -39,8 +41,8 @@ use super::people::{LOOKS_OF_NEIGHBOURS, cyclist, light_of_a_cyclist, neighbour}
 use super::shell::FOUNDATION_HEIGHT;
 use super::sky_view::{HIGHEST_OF_THE_STREET, SkyColors, mist, tree_line};
 use crate::office_life::{
-    BuildingOutline, Direction, HORIZON, Passer, PasserKind, SeenPart, Sky, Street, StreetPlan,
-    StreetScene,
+    BuildingOutline, Character, Direction, HORIZON, Passer, PasserKind, SeenPart, Sky, Street,
+    StreetArea, StreetPlan, StreetScene, steps_of,
 };
 use crate::office_style::OfficeStyle;
 
@@ -289,7 +291,14 @@ struct Known {
 }
 
 impl StreetComposer {
-    pub fn pictures(&mut self, scene: &StreetScene, sky: &Sky, view: SeenPart) -> StreetPictures {
+    /// Of the people of the office, the ones who are outside are here, between what stands on the street.
+    pub fn pictures(
+        &mut self,
+        scene: &StreetScene,
+        sky: &Sky,
+        people: &[Character],
+        view: SeenPart,
+    ) -> StreetPictures {
         let light = LightOfTheHour::of(sky);
         let streets = || scene.before.iter().chain([&scene.now]);
         self.known
@@ -301,7 +310,11 @@ impl StreetComposer {
             // The ground of before stays whole under the new one, or the sky would be seen through both.
             let is_ground_whole = scene.before.as_ref() == Some(street);
             let known = self.known(street.building, view);
-            let things = with_who_passes(known, street, view, scene.slow_frame);
+            let mut things = with_who_passes(known, street, view, scene.slow_frame);
+            // Who comes or leaves does it at the door of now.
+            if street == &scene.now {
+                things = with_the_people(things, people, street.building, view);
+            }
             let mut scene = StreetPainter {
                 plan: &known.plan,
                 office,
@@ -320,9 +333,9 @@ impl StreetComposer {
                 scene.lights_on_the_ground(&things);
             }
             // Where a new room is, what stood there before is gone at once.
-            let is_outside = |standing: &&Standing| !standing.thing.ground.touches(&office);
+            let is_outside = |standing: &&Standing| !standing.ground().touches(&office);
             for standing in things.iter().filter(is_outside) {
-                scene.thing(standing);
+                scene.standing(standing);
             }
         }
         pictures
@@ -350,10 +363,63 @@ impl StreetComposer {
     }
 }
 
-/// A thing, and whether it moves.
-struct Standing {
-    thing: Thing,
-    is_passing: bool,
+enum Standing {
+    /// What never moves.
+    Thing(Thing),
+    Passer(Thing),
+    Person(PersonOutside),
+}
+
+impl Standing {
+    fn ground(&self) -> StreetArea {
+        match self {
+            Self::Thing(thing) | Self::Passer(thing) => thing.ground,
+            Self::Person(person) => person.ground,
+        }
+    }
+}
+
+/// Somebody of the office who comes to work or leaves.
+struct PersonOutside {
+    who: Character,
+    place: (i32, i32),
+    ground: StreetArea,
+}
+
+impl PersonOutside {
+    fn of(who: &Character, building: BuildingOutline) -> Self {
+        const HALF: i32 = 4;
+        let (a, b) = steps_of(who.at);
+        // On the steps they are over them, and so closer.
+        let after_the_steps = building.right + DEPTH_OF_THE_STEPS;
+        let is_before_the_door = b >= 0;
+        let a = if is_before_the_door {
+            a.max(after_the_steps + HALF)
+        } else {
+            a
+        };
+        Self {
+            who: *who,
+            place: place_of_somebody(who.at, building),
+            ground: StreetArea::around((a, b), HALF, HALF),
+        }
+    }
+}
+
+fn with_the_people(
+    things: Vec<Standing>,
+    people: &[Character],
+    building: BuildingOutline,
+    view: SeenPart,
+) -> Vec<Standing> {
+    people
+        .iter()
+        .filter(|who| building.is_outside(who.at))
+        .map(|who| PersonOutside::of(who, building))
+        .filter(|person| is_near(person.place, view))
+        .fold(things, |things, person| {
+            put_in_order(things, Standing::Person(person))
+        })
 }
 
 /// Everything that stands and who passes, in order.
@@ -372,20 +438,13 @@ fn with_who_passes(
             if let Kind::Cat { frame } = &mut thing.kind {
                 *frame = slow_frame;
             }
-            Standing {
-                thing,
-                is_passing: false,
-            }
+            Standing::Thing(thing)
         })
         .collect();
     for passer in street.passers.iter().flat_map(things_of_a_passer) {
         let place = passer.place();
         if is_near(place, view) && place.1 > HORIZON {
-            let standing = Standing {
-                thing: passer,
-                is_passing: true,
-            };
-            things = put_in_order(things, standing);
+            things = put_in_order(things, Standing::Passer(passer));
         }
     }
     things
@@ -397,11 +456,8 @@ fn put_in_order(things: Vec<Standing>, new: Standing) -> Vec<Standing> {
     let mut behind = vec![new];
     let mut rest = Vec::with_capacity(things.len() + 1);
     for standing in things.into_iter().rev() {
-        let ground = standing.thing.ground;
-        if behind
-            .iter()
-            .any(|other| ground.is_behind(&other.thing.ground))
-        {
+        let ground = standing.ground();
+        if behind.iter().any(|other| ground.is_behind(&other.ground())) {
             behind.push(standing);
         } else {
             rest.push(standing);

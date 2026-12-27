@@ -54,7 +54,7 @@ fn a_click_on_who_walks_opens_who_walks() {
         if !character.pose.is_walking() {
             continue;
         }
-        let place = area_of(character.at, office.view.origin, office.view.pixel).center();
+        let place = area_of(character, &scene, office.view.origin, office.view.pixel).center();
         assert_eq!(
             office.click(place),
             [UserAction::OpenPerson(role)],
@@ -72,6 +72,35 @@ fn a_click_on_who_walks_opens_who_walks() {
     assert!(in_the_corridor > 5, "{in_the_corridor}");
     assert!(beside_the_desk > 5, "{beside_the_desk}");
     assert!(on_the_way_back > 5, "{on_the_way_back}");
+}
+
+/// Also before they come through the door.
+#[test]
+fn who_comes_from_the_street_opens_by_a_click_on_them() {
+    let mut office = TestOffice::with_movement(1, 1, vec2(1600.0, 1000.0));
+    office.start();
+    let role = Role::Implementer(1);
+    office.receive(role, AgentEvent::Started { model: None });
+
+    let (mut outside, mut inside) = (0, 0);
+    for _ in 0..100 {
+        office.now += Duration::from_millis(100);
+        let scene = office.scene();
+        let who = scene.characters.iter().find(|one| one.role == role);
+        let who = who.unwrap();
+        let place = area_of(who, &scene, office.view.origin, office.view.pixel).center();
+        assert_eq!(
+            office.click(place),
+            [UserAction::OpenPerson(role)],
+            "{who:?}"
+        );
+        if building_outline(&scene).is_outside(who.at) {
+            outside += 1;
+        } else {
+            inside += 1;
+        }
+    }
+    assert!(outside > 10 && inside > 10, "{outside} and {inside}");
 }
 
 /// On the sofa, at the coffee machine or before the board, and also by the empty room.
@@ -94,7 +123,7 @@ fn who_has_a_break_opens_by_a_click_on_them_and_on_the_own_room() {
         if who.pose.is_walking() || !scene.common_area.contains(who.at.tile()) {
             continue;
         }
-        let place = area_of(who.at, office.view.origin, office.view.pixel).center();
+        let place = area_of(who, &scene, office.view.origin, office.view.pixel).center();
         assert_eq!(
             office.click(place),
             [UserAction::OpenPerson(role)],

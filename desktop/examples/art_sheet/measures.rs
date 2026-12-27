@@ -134,7 +134,7 @@ fn street(implementers: usize, reviewers: usize) {
         }
         start.elapsed().as_secs_f64() * 1000.0 / f64::from(TIMES)
     };
-    let list = || StreetComposer::default().pictures(&street, &scene.sky, VIEW);
+    let list = || StreetComposer::default().pictures(&street, &scene.sky, &scene.characters, VIEW);
     let pictures = list();
     let of_the_building = average(&|| {
         black_box(list());

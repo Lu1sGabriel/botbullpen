@@ -24,7 +24,10 @@ Para o escritório ficar em um lugar, e não solto no céu, sem ninguém de fora
   acompanha a equipe, e outro prédio pode ocupar outro lote.
 - Um modelo olha para a frente dele (`turned`). Farol, porta e roda ficam certos nas quatro direções.
 - Nada passa de `HIGHEST_OF_THE_STREET` acima da linha do chão: o sol e a lua ficam sempre acima disso.
-- As linhas de quem anda (10 a 20 passos do meio-fio) e as faixas dos carros ficam livres. Um teste percorre todas.
+- As linhas de quem anda (perto do meio-fio), a de quem chega ao escritório (perto do prédio) e as faixas dos carros ficam
+  livres. Um teste percorre todas.
+- Quem chega ou vai embora é desenhado aqui, na ordem do que há na rua, e nunca na lista do escritório. O pé fica no piso,
+  nos degraus ou na calçada, conforme o lugar (`place_of_somebody`), e o clique usa a mesma conta.
 - Quem vai embora por uma rua some aos poucos na névoa (`clearness`), e nunca passa da linha do chão (`HORIZON`).
 - A altura de uma árvore (`Tree::height`) decide onde ela pode ficar. Um teste a compara com o desenho.
 - O que dá luz tem uma segunda imagem, sem as cores da hora. Ela só entra com pouca luz do dia (`LIGHTS_ON`).

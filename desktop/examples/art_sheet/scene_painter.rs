@@ -38,7 +38,7 @@ pub fn paint_with(
         right: width - origin.0,
         bottom: height - origin.1,
     };
-    let street = StreetComposer::default().pictures(&street, &scene.sky, view);
+    let street = StreetComposer::default().pictures(&street, &scene.sky, &scene.characters, view);
     draw(&mut stage, style, street.behind_the_office, origin);
     draw(&mut stage, style, office_pictures(scene, style), origin);
     draw(&mut stage, style, street.before_the_office, origin);

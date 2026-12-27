@@ -315,7 +315,7 @@ fn show_pictures(
     painted.follow_style(living.style);
     let (height, corner_of_the_sky) = view.sky();
     let sky = sky_pictures(&scene.sky, (view.in_pixels(view.space.width()), height));
-    let street = composer.pictures(street, &scene.sky, seen);
+    let street = composer.pictures(street, &scene.sky, &scene.characters, seen);
     let office = drawing.0.follow(scene, living.style, seen);
     // The sky has its own place from which its positions count.
     let outside_and_inside = street
