@@ -1,7 +1,7 @@
 //! The living office on the screen: the list of pictures of each frame, in the sprites of Bevy.
 //!
 //! There is no memory of what each sprite was: the first sprite gets the first picture of the list, and so on. A frame
-//! writes only in the few that are different.
+//! writes only in the few that are different. What is out of the space gets no sprite: a large team costs only what is seen.
 
 use std::collections::{HashMap, HashSet};
 
@@ -13,7 +13,7 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::sprite::Anchor;
 use bevy::window::PrimaryWindow;
 use bevy_egui::EguiPostUpdateSet;
-use bevy_egui::egui::{Pos2, Rect};
+use bevy_egui::egui::{Pos2, Rect, pos2, vec2};
 
 use super::living_office::LivingOffice;
 use super::office_map::PixelSize;
@@ -194,19 +194,22 @@ fn show_pictures(
     let units_of_a_pixel = view.units_of_a_pixel(&window);
     let units_of_a_point = units_of_a_pixel / view.pixel.points;
     let corner_of_window = Vec2::new(-window.width() / 2.0, window.height() / 2.0);
+    let space = view.space * units_of_a_point;
     let mut used = 0;
     for (placed, origin) in pictures {
         let Some(picture) = painted.get(placed.picture, &mut images) else {
             continue;
         };
-        let shown = shown(
+        let place = place_in_the_window(
             placed,
             &picture,
             origin * units_of_a_point,
             units_of_a_pixel,
-            corner_of_window,
-            used,
         );
+        if !space.intersects(place) {
+            continue;
+        }
+        let shown = shown(placed, &picture, place, corner_of_window, used);
         if let Some(entity) = pool.0.get(used) {
             // Every one of the pool has the three.
             if let Ok((mut sprite, mut transform, mut visibility)) = sprites.get_mut(*entity) {
@@ -221,7 +224,7 @@ fn show_pictures(
                 shown.sprite,
                 shown.transform,
                 Anchor::TOP_LEFT,
-                // Asking for each one whether it is on the screen costs more than drawing it.
+                // This system already left out what is not on the screen.
                 NoFrustumCulling,
             ));
             pool.0.push(entity.id());
@@ -256,35 +259,46 @@ fn sky_of(scene: &Scene, view: &OfficeView) -> Vec<PlacedPicture> {
     sky_pictures(&scene.sky, size)
 }
 
-/// Everything is in the units of Bevy. `origin` is from the upper left corner and down, and Bevy counts from the center and
-/// up.
+/// From its upper left corner, in the units of Bevy.
 #[expect(
     clippy::cast_precision_loss,
     reason = "sizes and places in a window are small numbers"
 )]
-fn shown(
+fn place_in_the_window(
     placed: &PlacedPicture,
     picture: &Painted,
     origin: Pos2,
     units_of_a_pixel: f32,
+) -> Rect {
+    let left = (placed.at.0 - picture.anchor.0) as f32 * units_of_a_pixel + origin.x;
+    let top = (placed.at.1 - picture.anchor.1) as f32 * units_of_a_pixel + origin.y;
+    let size = vec2(picture.size.0 as f32, picture.size.1 as f32) * units_of_a_pixel;
+    Rect::from_min_size(pos2(left, top), size)
+}
+
+/// `place` is from the upper left corner of the window and down, and Bevy counts from the center and up.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "the largest team has far less than 10,000 pictures"
+)]
+fn shown(
+    placed: &PlacedPicture,
+    picture: &Painted,
+    place: Rect,
     corner_of_window: Vec2,
     order: usize,
 ) -> Shown {
-    let left = (placed.at.0 - picture.anchor.0) as f32 * units_of_a_pixel + origin.x;
-    let top = (placed.at.1 - picture.anchor.1) as f32 * units_of_a_pixel + origin.y;
     let [red, green, blue] = placed.light;
     Shown {
         sprite: Sprite {
             image: picture.image.clone(),
             color: Color::srgba(red, green, blue, placed.opacity),
-            custom_size: Some(
-                Vec2::new(picture.size.0 as f32, picture.size.1 as f32) * units_of_a_pixel,
-            ),
+            custom_size: Some(Vec2::new(place.width(), place.height())),
             ..default()
         },
         transform: Transform::from_xyz(
-            corner_of_window.x + left,
-            corner_of_window.y - top,
+            corner_of_window.x + place.left(),
+            corner_of_window.y - place.top(),
             // The camera sees from -1000 to 1000, and the largest team has far less than 10,000 pictures.
             order as f32 * 0.01,
         ),
@@ -300,7 +314,6 @@ fn is_the_same(one: &Sprite, other: &Sprite) -> bool {
 mod tests {
     use std::time::Instant;
 
-    use bevy_egui::egui::{pos2, vec2};
     use jiff::civil::{Time, time};
 
     use super::*;
@@ -522,10 +535,52 @@ mod tests {
                 }
                 // The office starts where the plates and the clicks have it.
                 let corners = scene.places(|picture| picture == Picture::WallCorner);
-                let from_the_origin = (corners[0].min - origin) * scale / 3.0;
+                let Some(corner) = corners.first() else {
+                    assert_ne!(
+                        x, 500.0,
+                        "{case}: the corner is in the middle of the window"
+                    );
+                    continue;
+                };
+                let from_the_origin = (corner.min - origin) * scale / 3.0;
                 let expected = *place_of_the_corner.get_or_insert(from_the_origin);
                 assert!((from_the_origin - expected).length() < 0.01, "{case}");
             }
+        }
+    }
+
+    /// The office is dragged until one side of it is out of the space, and all of what is still seen is there.
+    #[test]
+    fn what_is_out_of_the_space_gets_no_sprite() {
+        let mut scene = TestScene::new();
+        let show_from = |scene: &mut TestScene, size, x| {
+            let mut view = scene.app.world_mut().resource_mut::<OfficeView>();
+            view.space = Rect::from_min_size(Pos2::ZERO, size);
+            view.origin.x = x;
+            scene.show(6, NOON);
+            // The sun goes with the space, and not with the office.
+            scene.places(|picture| {
+                let is_in_the_sky = picture.sky_colors().is_some()
+                    || matches!(picture, Picture::Sun | Picture::Moon | Picture::Stars);
+                !is_in_the_sky
+            })
+        };
+        let everything = vec2(6000.0, 3000.0);
+        let all = show_from(&mut scene, everything, 3000.0);
+        let small = vec2(1024.0, 492.0);
+        for x in [-900.0, 500.0, 1400.0] {
+            let expected = all
+                .iter()
+                .map(|place| place.translate(vec2(x - 3000.0, 0.0)))
+                .filter(|place| place.intersects(Rect::from_min_size(Pos2::ZERO, small)))
+                .count();
+            let seen = show_from(&mut scene, small, x).len();
+            assert_eq!(seen, expected, "{x}");
+            assert!(
+                0 < seen && seen < all.len() * 3 / 4,
+                "{seen} of {}",
+                all.len()
+            );
         }
     }
 
