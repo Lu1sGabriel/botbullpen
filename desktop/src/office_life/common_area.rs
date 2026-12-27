@@ -253,7 +253,8 @@ fn cafe(cell: Cell) -> Vec<Object> {
     };
     let mut cafe = Vec::from(table(x, y + 1, 0));
     cafe.extend(table(x + 2, y + 3, 1));
-    cafe.push(at(x + 4, y + 1, ObjectKind::Plant));
+    // Low: the small table of a lounge may be right behind it, and would seem to stand on the leaves of a plant.
+    cafe.push(at(x + 4, y + 1, ObjectKind::SoftSeat(0)));
     cafe
 }
 

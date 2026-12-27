@@ -56,7 +56,7 @@ fn the_plan_of_a_larger_team_has_no_empty_middle() {
         "dRRR...ttt.....o",
         "RRRR...h.h...oso",
         "oRwR............",
-        "dhvR....ooohth.o",
+        "dhvR....ooohth.s",
         "dRRR............",
         "RRRR...sos...hth",
     ];
@@ -304,6 +304,29 @@ fn tiles_that_can_be_reached(scene: &Scene) -> HashSet<Tile> {
         );
     }
     reached
+}
+
+/// A table is lower than a plant: right behind one, it would seem to stand on the leaves.
+#[test]
+fn no_small_table_seems_to_stand_on_a_plant() {
+    for (implementers, reviewers) in teams() {
+        let scene = scene_of(implementers, reviewers);
+        let is_table = |kind| matches!(kind, ObjectKind::LowTable | ObjectKind::RoundTable);
+        for table in scene.objects.iter().filter(|object| is_table(object.kind)) {
+            let Tile { x, y } = table.tile;
+            for step in 1..=2 {
+                let before = Tile {
+                    x: x + step,
+                    y: y + step,
+                };
+                let has_plant = scene
+                    .objects
+                    .iter()
+                    .any(|object| object.kind == ObjectKind::Plant && object.tile == before);
+                assert!(!has_plant, "{implementers} and {reviewers}: {table:?}");
+            }
+        }
+    }
 }
 
 /// An arcade with its screen to the outer edge, a shelf that opens to a wall: the user sees at once that nobody can use it.
