@@ -26,6 +26,8 @@ const HEIGHT: f32 = 42.0;
 /// A little more than the longest name of a mode needs, or the list would be wider than this.
 const WIDTH_OF_THE_MODE: f32 = 154.0;
 const SPACE_BETWEEN: f32 = 12.0;
+/// In a wide window. What is left stays between what the user chooses and what the agents tell.
+const MOST_WIDTH_OF_THE_PROJECT: f32 = 380.0;
 /// It is a button, so with a large zoom it still has a place for a click.
 const LEAST_WIDTH_OF_THE_PROJECT: f32 = 72.0;
 const PADDING_OF_THE_SIGN: f32 = 8.0;
@@ -61,17 +63,23 @@ pub(super) fn top_bar(
                 .iter()
                 .map(|text| width_of_a_place(text.size().x, space))
                 .sum();
-            let width_of_the_project = (left - used).max(0.0);
+            let left = (left - used).max(0.0);
+            let width_of_the_project = left.min(MOST_WIDTH_OF_THE_PROJECT);
             ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
                 let size = vec2(width_of_the_project, HEIGHT);
                 project_button(ui, office, size, tokens, actions);
                 mode(ui, office, tokens, actions);
+                ui.add_space(left - width_of_the_project);
                 for (kind, text) in agents.into_iter().zip(limits_of_the_agents) {
                     limits(ui, office, kind, text);
                 }
                 if office.settings().team.implementers_use_mcp_servers {
                     connectors_sign(ui, tokens);
                 }
+                // What is left of the places that were rounded: the last one ends where the bar ends.
+                let last_two =
+                    width_of_stop(ui, tokens) + space + settings(tokens, false).width(ui);
+                ui.add_space((ui.available_width() - last_two).max(0.0));
                 stop_button(ui, office, tokens, actions);
                 settings_button(ui, office, tokens, actions);
             });
@@ -459,6 +467,32 @@ mod tests {
                     let width = title(&drawn).1.width();
                     assert!(width >= 100.0, "{case}: the project has {width}");
                 }
+            }
+        }
+    }
+
+    /// The bar has the same margin at both sides, and a wide window does not make the project wider without end.
+    #[test]
+    fn the_settings_end_where_the_bar_ends_and_the_project_has_a_limit() {
+        for width in [LEAST_WINDOW.x, 1280.0, 1920.0] {
+            for has_limits in [false, true] {
+                let mut office = office_in("C:/projects/site");
+                if has_limits {
+                    start(&mut office);
+                    tell_limits(&mut office, Role::Orchestrator, 40);
+                }
+                let drawn = drawn_in(vec2(width, 640.0), &office);
+                let inside = |area: &&Rect| area.width() > 1.0 && area.width() < width;
+                let boxes: Vec<&Rect> = drawn.boxes.iter().filter(inside).collect();
+                let right = boxes.iter().map(|area| area.right()).fold(0.0, f32::max);
+                let margin = width - right;
+                assert!((margin - 16.0).abs() < 0.6, "{width}: {margin}");
+                let first = boxes.iter().filter(|area| area.left() < 17.0);
+                let project = first.map(|area| area.width()).fold(0.0, f32::max);
+                assert!(
+                    project <= MOST_WIDTH_OF_THE_PROJECT + 1.0,
+                    "{width}: {project}"
+                );
             }
         }
     }
