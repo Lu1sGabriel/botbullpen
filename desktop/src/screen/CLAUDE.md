@@ -98,12 +98,15 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - O céu enche o espaço e não rola. As barras são opacas: o que sobra do escritório passa por trás delas.
 - Não use `Sprite` na cena: no Bevy 0.20 ele põe cada imagem no lugar de outra com o DirectX 12, que é o que um computador
   sem Vulkan usa ([bevy#26509](https://github.com/bevyengine/bevy/issues/26509)). O `Mesh2d` com `ColorMaterial` sai certo
-  nos dois. Um teste impede a volta. Um material nosso, com shader próprio, só pode ler `vertex.instance_index` direto, sem
-  copiar para um `let`, até o Bevy usar o wgpu 31.
+  nos dois. Um teste impede a volta.
+- Até o Bevy usar o wgpu 31, que tem a correção do naga, um shader nosso lê `vertex.instance_index` só na função de entrada e
+  sem copiar para um `let`. Outra função recebe o índice como parâmetro, nunca a struct inteira para lê-lo lá dentro: isso
+  também sai errado no DirectX 12 ([wgpu#4564](https://github.com/gfx-rs/wgpu/issues/4564)).
 - Imagens iguais usam o mesmo material. Com um material para cada quadrado, a janela gasta cerca de 100 MB a mais no
   DirectX 12.
 - O Bevy escolhe o Vulkan sozinho quando os dois existem, então quem desenvolve não vê um defeito do DirectX 12. Mudou o
-  Bevy ou o desenho da cena, confira também com `WGPU_BACKEND=dx12`.
+  Bevy, o wgpu ou o desenho da cena, faça o passo 8.8 do roteiro (`docs/testes/interface-roteiro.md`): nenhum teste
+  automático desenha na placa.
 - Uma imagem nova tem de entrar antes de `AssetEventSystems`, ou só aparece no quadro seguinte, que pode demorar segundos.
 - A cena só mostra. O cartão de um pedido de permissão nunca depende dela, e nada se mexe em volta dele.
 
