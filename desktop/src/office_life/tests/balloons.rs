@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use botbullpen::agents::{AgentEvent, BlockReason, Decision, PermissionRequest};
+use botbullpen::agents::{AgentEvent, AgentKind, BlockReason, Decision, PermissionRequest};
 use botbullpen::orchestration::{RunOutcome, Unreviewed, Verdict};
 
 use super::facts::{end, facts_of, running_office, send};
@@ -11,6 +11,7 @@ use crate::office_state::OfficeState;
 
 const IMPLEMENTER: Role = Role::Implementer(1);
 const REVIEWER: Role = Role::Reviewer(1);
+const SECOND_REVIEWER: Role = Role::Reviewer(2);
 /// More than one frame, and less than anything that is told.
 const A_MOMENT: u64 = 100;
 
@@ -312,6 +313,39 @@ fn what_is_not_done_anymore_leaves() {
     assert_eq!(words(&office.draw(), IMPLEMENTER), None);
 }
 
+/// The refusal is older than the new words, and the tool does not wait for its time on the screen.
+#[test]
+fn a_refused_tool_leaves_also_when_something_new_is_said() {
+    let mut office = TalkingOffice::with_a_working_orchestrator();
+    office.use_tool(ORCHESTRATOR, "Bash", "cargo test");
+    office.draw();
+    assert_eq!(
+        words(&office.after(A_MOMENT), ORCHESTRATOR).unwrap(),
+        "Rodando cargo test"
+    );
+
+    let reason = BlockReason::ReadOnlyTask;
+    let tool = "Bash".to_owned();
+    office.send(ORCHESTRATOR, AgentEvent::Blocked { tool, reason });
+    office.say(ORCHESTRATOR, "Então só leio.");
+    assert_eq!(
+        words(&office.draw(), ORCHESTRATOR).unwrap(),
+        "Então só leio."
+    );
+}
+
+/// The window may not have drawn anything meanwhile.
+#[test]
+fn what_waited_for_too_long_is_not_said() {
+    let mut office = TalkingOffice::with_a_working_orchestrator();
+    office.say(ORCHESTRATOR, "Primeiro isto.");
+    office.draw();
+    office.say(ORCHESTRATOR, "Depois isto.");
+    office.after(A_MOMENT);
+    assert!(is_silent(&office.after(6_000)));
+    assert!(is_silent(&office.after(A_MOMENT)));
+}
+
 #[test]
 fn who_delivers_tells_the_beginning_and_who_gets_it_answers() {
     let mut office = TalkingOffice::with_a_working_orchestrator();
@@ -474,9 +508,8 @@ fn a_new_run_does_not_tell_what_the_last_one_said() {
     }
 }
 
-/// The messages of who stays change of person then, and that is not something that somebody says.
-#[test]
-fn nobody_speaks_because_somebody_left_the_team() {
+/// A run that just ended, whose two reviewers said these things.
+fn two_reviewers_who_said(texts: [&[&str]; 2]) -> TalkingOffice {
     let mut office = TalkingOffice::new();
     // The team only changes between two runs.
     end(
@@ -488,14 +521,11 @@ fn nobody_speaks_because_somebody_left_the_team() {
     "Outra página.".clone_into(office.state.request_mut().unwrap());
     assert!(office.state.start().is_ok());
     office.draw();
-    let last = Role::Reviewer(2);
-    for role in [REVIEWER, last] {
+    for (role, texts) in [REVIEWER, SECOND_REVIEWER].into_iter().zip(texts) {
         office.start(role);
-    }
-    // More than the messages that the other one has, so that some of them look new.
-    office.say(last, "Vou conferir.");
-    office.say(last, "Está certo.");
-    for role in [REVIEWER, last] {
+        for text in texts {
+            office.say(role, text);
+        }
         office.send(role, AgentEvent::Finished);
     }
     end(
@@ -503,12 +533,64 @@ fn nobody_speaks_because_somebody_left_the_team() {
         RunOutcome::Approved(Unreviewed::default()),
         &[Verdict::Approved, Verdict::Approved],
     );
-    assert!(words(&office.draw(), last).is_some());
+    office
+}
+
+/// The messages of who stays change of person then, and that is not something that somebody says.
+#[test]
+fn nobody_speaks_because_somebody_left_the_team() {
+    // More than the messages that the other one has, so that some of them look new.
+    let mut office = two_reviewers_who_said([&[], &["Vou conferir.", "Está certo."]]);
+    assert!(words(&office.draw(), SECOND_REVIEWER).is_some());
     office.after(LONG_ENOUGH);
 
     assert!(office.state.remove_role(REVIEWER));
     office.draw();
     assert_eq!(office.after(A_MOMENT).spoken, []);
+}
+
+/// The second reviewer becomes the first one, and never says what the one who left said.
+#[test]
+fn the_words_of_who_left_are_not_of_who_takes_the_place() {
+    let mut office = two_reviewers_who_said([&["A senha aparece."], &["Está certo."]]);
+    assert_eq!(words(&office.draw(), REVIEWER).unwrap(), "A senha aparece.");
+    assert!(office.state.remove_role(REVIEWER));
+    assert_eq!(office.draw().spoken, []);
+    for _ in 0..300 {
+        assert_eq!(office.after(A_MOMENT).spoken, []);
+    }
+}
+
+#[test]
+fn another_agent_does_not_say_the_words_of_the_one_before() {
+    let mut office = two_reviewers_who_said([&["A senha aparece."], &["Está certo."]]);
+    office.draw();
+    let agent = office.state.assignment_of(REVIEWER).unwrap().agent;
+    let other = if agent == AgentKind::Claude {
+        AgentKind::Gemini
+    } else {
+        AgentKind::Claude
+    };
+    assert!(office.state.change_agent(REVIEWER, other));
+    assert_eq!(office.draw().spoken, []);
+}
+
+/// A drawing that is only there to look nice is movement too. What tells something about a person stays.
+#[test]
+fn less_movement_leaves_out_what_is_only_decoration() {
+    let mut office = TestOffice::new(OfficeFacts {
+        has_balloons: true,
+        has_less_movement: true,
+        orchestrator: Situation::Failed,
+        ..waiting_team(3, 2)
+    });
+    for _ in 0..1_200 {
+        let scene = office.after(1_000);
+        for person in &scene.characters {
+            let expected = (person.role == ORCHESTRATOR).then_some(Balloon::Cross);
+            assert_eq!(person.balloon, expected, "{}", person.role);
+        }
+    }
 }
 
 #[test]

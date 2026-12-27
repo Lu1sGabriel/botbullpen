@@ -32,6 +32,8 @@ use crate::office_state::OfficeState;
 pub(super) struct Balloons {
     speakers: HashMap<Role, Speaker>,
     was_running: bool,
+    /// Who told the words.
+    team: Vec<(Role, AgentKind)>,
 }
 
 #[derive(Debug, Default)]
@@ -125,27 +127,29 @@ impl Balloons {
     /// time.
     pub(super) fn listen(&mut self, office: &OfficeState) {
         let is_running = office.is_running();
-        if is_running && !self.was_running {
+        let agent_of = |role| Some((role, office.assignment_of(role)?.agent));
+        let team: Vec<_> = office.roles().into_iter().filter_map(agent_of).collect();
+        // Who takes the place of another one never says the words of the one before.
+        let is_another_team = team != self.team;
+        if is_another_team || (is_running && !self.was_running) {
             self.speakers.clear();
         }
         // The last words of a run may come together with its end. After that the messages only change of person, when
         // somebody leaves the team, and that is not something that they say.
-        let is_live = is_running || self.was_running;
+        let is_live = (is_running || self.was_running) && !is_another_team;
         self.was_running = is_running;
-        for role in office.roles() {
-            let Some(messages) = office.messages_of(role) else {
+        for (role, agent) in &team {
+            let Some(messages) = office.messages_of(*role) else {
                 continue;
             };
-            let Some(assignment) = office.assignment_of(role) else {
-                continue;
-            };
-            let speaker = self.speakers.entry(role).or_default();
+            let speaker = self.speakers.entry(*role).or_default();
             if is_live {
-                speaker.read(messages, assignment.agent);
+                speaker.read(messages, *agent);
             } else {
                 speaker.read = count_of(messages);
             }
         }
+        self.team = team;
     }
 
     /// Gives each person of the scene the balloon of this moment. Tells how long nothing of it changes, or `None` when
@@ -160,7 +164,7 @@ impl Balloons {
         let needs_you = |role| facts.situation_of(role) == Some(Situation::NeedsYou);
         if !facts.has_balloons || facts.roles().any(needs_you) {
             for speaker in self.speakers.values_mut() {
-                speaker.is_silent();
+                speaker.falls_silent();
             }
             return None;
         }
@@ -176,38 +180,53 @@ impl Balloons {
             .filter(|conversation| !activities.contains_key(&conversation.to))
             .collect();
         for role in facts.roles() {
-            let speaker = self.speakers.entry(role).or_default();
-            let of_the_messenger = conversations.iter().find(|one| one.from == role);
+            // Who walks, waits or stopped has nothing to say now.
             let can_speak = !activities.contains_key(&role)
                 && matches!(
                     facts.situation_of(role),
                     Some(Situation::Working | Situation::Reading | Situation::Finished)
                 );
-            let spoken = if let Some(conversation) = of_the_messenger {
-                speaker.is_silent();
-                speaker.delivers(*conversation, &mut clock)
-            } else if can_speak {
-                // Who listens says nothing until the other one goes away.
-                let listens = conversations.iter().any(|one| one.to == role);
-                speaker.speaks(listens, &mut clock)
-            } else {
-                speaker.is_silent();
-                None
-            };
-            scene.spoken.extend(spoken.map(|(words, size)| Spoken {
-                role,
-                words,
-                beside: of_the_messenger.map(|conversation| conversation.to),
-                is_small: size == Size::Small,
-            }));
+            let spoken = self.spoken_by(role, can_speak, &conversations, &mut clock);
+            scene.spoken.extend(spoken);
         }
         for conversation in &conversations {
             if let Some(answer) = conversation.answer(&mut clock) {
                 give(scene, conversation.to, answer);
             }
         }
-        small_talk(scene, facts, activities, &mut clock);
+        // It is only decoration. The conversations are too, and without walks there is none.
+        if !facts.has_less_movement {
+            small_talk(scene, facts, activities, &mut clock);
+        }
         clock.next_change.map(|next| next.saturating_sub(now))
+    }
+
+    fn spoken_by(
+        &mut self,
+        role: Role,
+        can_speak: bool,
+        conversations: &[Conversation],
+        clock: &mut Clock,
+    ) -> Option<Spoken> {
+        let speaker = self.speakers.entry(role).or_default();
+        let of_the_messenger = conversations.iter().find(|one| one.from == role);
+        let (words, size) = if let Some(conversation) = of_the_messenger {
+            speaker.falls_silent();
+            speaker.delivers(*conversation, clock)?
+        } else if can_speak {
+            // Who listens says nothing until the other one goes away.
+            let listens = conversations.iter().any(|one| one.to == role);
+            speaker.speaks(listens, clock)?
+        } else {
+            speaker.falls_silent();
+            return None;
+        };
+        Some(Spoken {
+            role,
+            words,
+            beside: of_the_messenger.map(|conversation| conversation.to),
+            is_small: size == Size::Small,
+        })
     }
 }
 
@@ -228,31 +247,19 @@ impl Speaker {
         let count = count_of(messages);
         let new = count.saturating_sub(self.read);
         self.read = count;
-        let mut is_the_last = true;
-        for entry in messages.entries().iter().rev().take(new) {
+        let entries = messages.entries();
+        for entry in entries.range(entries.len().saturating_sub(new)..) {
             match entry {
                 // It may tell that the tool was refused, so what the agent wanted to do is not said anymore.
-                Entry::Program(_) if is_the_last => {
-                    self.stops_doing();
-                    is_the_last = false;
-                }
-                Entry::Program(_) => {}
+                Entry::Program(_) => self.stops_doing(),
                 Entry::Tool { name, summary } => {
-                    if is_the_last {
-                        self.new = Some(Arc::new(Words::doing(agent, name, summary)));
-                        is_the_last = false;
-                    }
+                    self.new = Some(Arc::new(Words::doing(agent, name, summary)));
                 }
                 Entry::Agent(text) => {
-                    let words = Words::said(text).map(Arc::new);
-                    // A long text that was cut has a line of the program after it.
-                    if self.new.is_none() {
-                        self.new.clone_from(&words);
+                    if let Some(words) = Words::said(text).map(Arc::new) {
+                        self.last_said = Some(Arc::clone(&words));
+                        self.new = Some(words);
                     }
-                    if words.is_some() {
-                        self.last_said = words;
-                    }
-                    break;
                 }
             }
         }
@@ -266,7 +273,7 @@ impl Speaker {
     }
 
     /// What was not read until now is not said later: it would be about another moment.
-    fn is_silent(&mut self) {
+    fn falls_silent(&mut self) {
         self.new = None;
         self.next = None;
         self.shown = None;
