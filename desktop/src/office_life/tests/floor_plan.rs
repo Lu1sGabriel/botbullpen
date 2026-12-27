@@ -289,6 +289,21 @@ fn no_messenger_walks_over_who_waits() {
     }
 }
 
+/// With the sheet beside a desk, somebody waits there for the other one to come back to it.
+#[test]
+fn nobody_walks_over_a_messenger_to_the_own_desk() {
+    for role in [
+        Role::Implementer(1),
+        Role::Implementer(4),
+        Role::Reviewer(1),
+        Role::Reviewer(4),
+    ] {
+        let own = place_of(role);
+        let way = tiles_of_the_way(&Route::to_the_corridor(&own, own.chair));
+        assert!(!way.contains(&own.visitor), "{role}: {way:?}");
+    }
+}
+
 /// A settings file edited by hand can have it, although no run starts with such a team.
 #[test]
 fn a_team_without_anybody_has_no_negative_size() {

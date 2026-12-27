@@ -116,7 +116,7 @@ pub(super) struct Place {
     pub(super) doorway: Doorway,
     /// The `x` of the free lane.
     lane: i32,
-    /// The `y` along which who sits goes to the lane.
+    /// The `y` along which who sits goes to the lane. It is not the one of the visitor, who may be there already.
     way_from_the_chair: i32,
 }
 
@@ -274,7 +274,7 @@ fn private_room(room: RoomKind, x: i32, width: i32) -> Place {
             side: Direction::SouthWest,
         },
         lane,
-        way_from_the_chair: 1,
+        way_from_the_chair: 2,
     }
 }
 
@@ -307,7 +307,7 @@ fn review_desk(y: i32) -> Place {
         },
         doorway: REVIEW_DOORWAY,
         lane: ROOM_DEPTH - 1,
-        way_from_the_chair: y + 1,
+        way_from_the_chair: y + 2,
     }
 }
 
