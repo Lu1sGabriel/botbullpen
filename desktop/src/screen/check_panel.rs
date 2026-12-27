@@ -8,9 +8,10 @@ use botbullpen::program_check::TESTED_GEMINI_VERSION;
 
 use super::UserAction;
 use super::agent_text::{clean_message, drawable};
+use super::lettering::name_font;
 use super::panel_parts::{add_button, explanation, first_row, paragraph, scrolling};
 use super::pixel_frame::PixelButton;
-use super::theme::Tokens;
+use super::theme::{TEXT_SIZE, Tokens};
 use crate::clean_text::{CleanMessage, CleanText};
 use crate::office_state::{CheckState, OfficeState, ShownProgram, ShownStatus, WhatToDo};
 use crate::texts;
@@ -200,7 +201,8 @@ impl<'a> Item<'a> {
 
     fn first_line(&self, ui: &mut Ui, tokens: &Tokens) {
         ui.horizontal(|ui| {
-            ui.label(RichText::new(self.name).strong());
+            let font = name_font(ui.ctx(), TEXT_SIZE);
+            ui.label(RichText::new(self.name).font(font).strong());
             if let Some(version) = self.version {
                 let version = drawable(ui.ctx(), version.as_str()).into_owned();
                 ui.label(RichText::new(version).color(tokens.ink_muted));
