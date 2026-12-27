@@ -59,11 +59,16 @@ fn the_appearance_changes_with_one_click() {
     let settings = window.window.office().settings();
     assert_eq!(settings.theme, ThemeChoice::Dark);
     assert!(settings.reduce_motion);
+    assert!(!settings.full_screen);
+    click_button(&mut window, texts::FULL_SCREEN_IS_ON);
+    assert!(window.window.office().settings().full_screen);
     click_button(&mut window, texts::THEME_OF_THE_SYSTEM);
     click_button(&mut window, texts::WHOLE_MOVEMENT);
+    click_button(&mut window, texts::FULL_SCREEN_IS_OFF);
     let settings = window.window.office().settings();
     assert_eq!(settings.theme, ThemeChoice::System);
     assert!(!settings.reduce_motion);
+    assert!(!settings.full_screen);
 }
 
 #[test]
@@ -123,7 +128,7 @@ fn a_path_is_typed_in_place_and_tidied_when_the_user_leaves() {
 
 #[test]
 fn during_a_run_the_paths_and_the_connectors_are_only_to_read() {
-    let mut window = panel();
+    let mut window = whole_panel();
     window.window.start();
     window.window.act(UserAction::OpenSettings);
     window.frame(Vec::new());

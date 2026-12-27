@@ -8,6 +8,7 @@ textos.
 - `mod.rs`: `ScreenPlugin`, com os plugins do Bevy, o tema e a ordem de cada quadro.
 - `window_rules.rs`: o que não desenha: lê a execução, acompanha o foco, aplica o que o usuário fez (`UserAction`) e
   fecha o programa. Os testes (`tests.rs`) rodam estes sistemas sem janela.
+- `window_size.rs`: como a janela abre (maximizada, sem aparecer pequena antes) e a tela cheia.
 - `escape_key.rs`: o que Esc faz com o painel, e para onde o foco do teclado vai depois.
 - `theme.rs`: cores, espaços, durações e fontes dos dois temas.
 - `top_bar.rs`, `request_bar.rs`, `notice_strip.rs`: as barras e a faixa de avisos. A barra do pedido também é onde se
@@ -76,6 +77,16 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   se estiver minimizada ou coberta.
 - Um evento nunca é impresso nem registrado. O `LogPlugin` só mostra erros, e só na compilação de desenvolvimento: os
   avisos do Bevy trazem as teclas digitadas. No programa final ele fica desligado.
+
+### Tamanho da janela
+- O Bevy não cria uma janela já maximizada: ele pede isso ao sistema no fim do primeiro quadro. Por isso ela nasce com
+  `visible: false` e aparece nesse mesmo quadro, já no tamanho certo. Mostrar em um quadro seguinte faz a janela piscar:
+  o winit 0.30.13 mostra uma janela escondida para maximizá-la e a esconde de novo (`WindowFlags::apply_diff`). No mesmo
+  quadro ela ainda some por 10 a 40 ms, já maximizada, e o Bevy 0.20.1 não oferece outro caminho.
+- A tela cheia é sempre `BorderlessFullscreen`, nunca a exclusiva. Ao sair dela, o modo muda e a janela é maximizada no mesmo
+  quadro: o Bevy aplica nessa ordem. Sem o segundo pedido, o Windows voltaria ao tamanho de antes, que pode ser o pequeno.
+- 1280x800 é o tamanho de quando o usuário restaura a janela. Quem precisa de um tamanho exato (fotos e medida da
+  demonstração) pede `set_maximized(false)` no `Startup`, antes de o pedido chegar ao sistema.
 
 ### Fechar o painel
 - Um clique em quem está aberto, na placa, na mesa ou andando, fecha. No escritório vazio, fecha só o painel de uma pessoa: o

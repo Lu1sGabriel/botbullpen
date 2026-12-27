@@ -48,6 +48,7 @@ mod theme;
 mod toasts;
 mod top_bar;
 mod window_rules;
+mod window_size;
 mod wrapped_rows;
 mod zoom_that_fits_the_window;
 
@@ -59,7 +60,7 @@ use bevy::app::{PanicHandlerPlugin, PluginGroupBuilder};
 use bevy::ecs::system::NonSendMarker;
 use bevy::log::{Level, LogPlugin};
 use bevy::prelude::*;
-use bevy::window::{PrimaryWindow, WindowResizeConstraints, WindowTheme};
+use bevy::window::{PrimaryWindow, WindowTheme};
 use bevy::winit::converters::convert_winit_theme;
 use bevy::winit::{
     EventLoopProxyWrapper, UpdateMode, WINIT_WINDOWS, WinitSettings, WinitUserEvent,
@@ -79,14 +80,11 @@ use self::pixel_scene::{OfficeView, add_pixel_scene};
 use self::settings_saving::open_office;
 use self::toasts::{ShownToast, ToastPlace, Toasts};
 use self::window_rules::{Dialog, OpenDialog, Wake, add_office};
+use self::window_size::{add_window_size, first_window};
 use crate::agent_factory::AgentFactory;
 use crate::office_life::Scene;
 use crate::office_state::OfficeState;
 use crate::user_settings::{LoadedSettings, ThemeChoice};
-
-const TITLE: &str = "BotBullpen";
-const FIRST_SIZE: (u32, u32) = (1280, 800);
-const LEAST_SIZE: Vec2 = Vec2::new(1024.0, 640.0);
 
 /// Which agents the runs of the window use.
 #[derive(Clone)]
@@ -118,6 +116,7 @@ impl Plugin for ScreenPlugin {
             .insert_resource(only_when_something_happens())
             .insert_resource(tokens(ActualTheme::Light, settings.reduce_motion))
             .add_systems(Startup, add_camera);
+        add_window_size(app);
         add_drawing(app);
         add_pixel_scene(app);
         let wake = wake_of(app);
@@ -149,23 +148,12 @@ fn add_drawing(app: &mut App) {
 }
 
 fn bevy_plugins(theme: ThemeChoice) -> PluginGroupBuilder {
-    let window = Window {
-        title: TITLE.to_owned(),
-        resolution: FIRST_SIZE.into(),
-        resize_constraints: WindowResizeConstraints {
-            min_width: LEAST_SIZE.x,
-            min_height: LEAST_SIZE.y,
-            ..default()
-        },
-        window_theme: chosen_theme(theme),
-        ..default()
-    };
     let plugins = DefaultPlugins
         .build()
         // It would take the place of the hook that keeps the text of a panic out of the output.
         .disable::<PanicHandlerPlugin>()
         .set(WindowPlugin {
-            primary_window: Some(window),
+            primary_window: Some(first_window(chosen_theme(theme))),
             // During a run the program has to ask first, and then wait for the agents.
             close_when_requested: false,
             ..default()

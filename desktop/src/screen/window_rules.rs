@@ -76,6 +76,8 @@ pub enum UserAction {
     CheckAgain,
     ChangeTheme(ThemeChoice),
     ReduceMotion(bool),
+    /// Or back to a maximized window.
+    FullScreen(bool),
     /// Opens the notice of what they cost and reach. Only its answer turns them on.
     AskForConnectors,
     TurnConnectorsOn,
@@ -377,6 +379,7 @@ pub(super) fn apply_actions(
             UserAction::CheckAgain => office.check_everything_again(),
             UserAction::ChangeTheme(theme) => office.change_theme(theme),
             UserAction::ReduceMotion(is_reduced) => office.change_reduce_motion(is_reduced),
+            UserAction::FullScreen(is_full) => office.change_full_screen(is_full),
             UserAction::AskForConnectors if office.is_running() => {}
             UserAction::AskForConnectors => dialog.0 = Some(Dialog::Connectors),
             UserAction::TurnConnectorsOn => {

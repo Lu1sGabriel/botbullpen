@@ -162,6 +162,10 @@ impl OfficeState {
         self.settings.reduce_motion = is_reduced;
     }
 
+    pub fn change_full_screen(&mut self, is_full: bool) {
+        self.settings.full_screen = is_full;
+    }
+
     /// The path that the user configured. `None` searches for the program.
     #[must_use]
     pub fn program_path(&self, kind: AgentKind) -> Option<&Path> {

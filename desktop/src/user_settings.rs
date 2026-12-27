@@ -20,7 +20,9 @@ const FILE_NAME: &str = "settings.json";
 ///
 /// In every future version, `version` stays a whole number at the first level of the JSON, and the file
 /// stays within [`LARGEST_FILE_BYTES`]. Otherwise an older program takes a good file for a damaged one.
-const CURRENT_VERSION: u32 = 1;
+///
+/// 2: `full_screen`.
+const CURRENT_VERSION: u32 = 2;
 
 /// Far more than any real file, whose largest texts are the instructions of the agents.
 const LARGEST_FILE_BYTES: usize = 1024 * 1024;
@@ -45,6 +47,8 @@ pub struct UserSettings {
     pub version: u32,
     pub theme: ThemeChoice,
     pub reduce_motion: bool,
+    /// Without the frame of the window and over the bar of the system. Off, the window opens maximized.
+    pub full_screen: bool,
     /// The agent of each role, and also the mode and the connectors.
     pub team: RunSettings,
     /// At most 8, the newest first, without repetition: see [`remember_project`](Self::remember_project).
@@ -63,6 +67,7 @@ impl Default for UserSettings {
             version: CURRENT_VERSION,
             theme: ThemeChoice::default(),
             reduce_motion: false,
+            full_screen: false,
             team: RunSettings::default(),
             recent_projects: Vec::new(),
             informed_projects: Vec::new(),
@@ -323,6 +328,7 @@ mod tests {
         let mut settings = UserSettings {
             theme: ThemeChoice::Dark,
             reduce_motion: true,
+            full_screen: true,
             informed_projects: vec![PathBuf::from("C:/projects/ação")],
             claude_path: Some(PathBuf::from("C:/programs/claude.exe")),
             ..UserSettings::default()
@@ -505,7 +511,11 @@ mod tests {
     #[test]
     fn a_file_of_a_newer_version_stays_as_it_is() {
         // The unknown agent would be a damaged file in the current version.
-        let newer = json!({"version": 2, "team": {"orchestrator": {"agent": "Codex"}}}).to_string();
+        let newer = json!({
+            "version": CURRENT_VERSION + 1,
+            "team": {"orchestrator": {"agent": "Codex"}},
+        })
+        .to_string();
         let folder = folder_with(newer.as_bytes());
 
         assert_eq!(load(folder.path()), LoadedSettings::NewerVersion);
@@ -522,6 +532,42 @@ mod tests {
             load_json(&json!({"version": 0})),
             LoadedSettings::Found(UserSettings::default())
         );
+    }
+
+    /// What the program wrote before the full screen existed.
+    #[test]
+    fn a_file_of_the_first_version_opens_with_everything_that_it_has() {
+        let before = json!({
+            "version": 1,
+            "theme": "Dark",
+            "reduce_motion": true,
+            "team": {"mode": "Manual"},
+            "recent_projects": ["C:/projects/site"],
+            "informed_projects": ["C:/projects/site"],
+            "claude_path": "C:/programs/claude.exe",
+            "gemini_path": null,
+        });
+        let project = PathBuf::from("C:/projects/site");
+        let mut expected = UserSettings {
+            theme: ThemeChoice::Dark,
+            reduce_motion: true,
+            full_screen: false,
+            recent_projects: vec![project.clone()],
+            informed_projects: vec![project],
+            claude_path: Some("C:/programs/claude.exe".into()),
+            ..UserSettings::default()
+        };
+        expected.team.mode = AgentMode::Manual;
+        assert_eq!(load_json(&before), LoadedSettings::Found(expected));
+    }
+
+    /// The program of the first version would open this file, and lose the full screen when it writes it.
+    #[test]
+    fn a_program_of_the_first_version_does_not_touch_the_file_of_this_one() {
+        let folder = TestFolder::new();
+        save(folder.path(), &UserSettings::default()).unwrap();
+        let stored: Value = serde_json::from_str(&stored_text(folder.path())).unwrap();
+        assert_eq!(stored["version"], 2);
     }
 
     #[test]

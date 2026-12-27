@@ -25,6 +25,10 @@ const THEMES: [(ThemeChoice, &str); 3] = [
     (ThemeChoice::Dark, texts::DARK_THEME),
 ];
 const MOVEMENTS: [(bool, &str); 2] = [(false, texts::WHOLE_MOVEMENT), (true, texts::LESS_MOVEMENT)];
+const FULL_SCREEN: [(bool, &str); 2] = [
+    (false, texts::FULL_SCREEN_IS_OFF),
+    (true, texts::FULL_SCREEN_IS_ON),
+];
 const CONNECTORS: [(bool, &str); 2] = [
     (false, texts::CONNECTORS_ARE_OFF),
     (true, texts::CONNECTORS_ARE_ON),
@@ -89,6 +93,11 @@ fn appearance(ui: &mut Ui, office: &OfficeState, tokens: &Tokens, actions: &mut 
     if let Some(is_reduced) = one_of(ui, &MOVEMENTS, settings.reduce_motion, tokens) {
         actions.push(UserAction::ReduceMotion(is_reduced));
     }
+    title(ui, texts::FULL_SCREEN);
+    if let Some(is_full) = one_of(ui, &FULL_SCREEN, settings.full_screen, tokens) {
+        actions.push(UserAction::FullScreen(is_full));
+    }
+    explanation(ui, texts::FULL_SCREEN_EXPLAINED, tokens);
 }
 
 fn programs(ui: &mut Ui, office: &mut OfficeState, tokens: &Tokens, actions: &mut Vec<UserAction>) {

@@ -12,6 +12,7 @@ mod result_panel;
 mod settings_panel;
 mod settings_saving;
 mod toasts;
+mod window_size;
 mod zoom;
 
 use std::path::Path;
@@ -39,6 +40,7 @@ use super::toasts::Toasts;
 use super::window_rules::{
     Dialog, MOST_EVENTS_IN_A_FRAME, OpenDialog, Runner, UserAction, add_office,
 };
+use super::window_size::LEAST_SIZE;
 use super::zoom_that_fits_the_window::zoom_with_the_keyboard;
 use super::*;
 use crate::messages::Entry;

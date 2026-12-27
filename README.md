@@ -41,6 +41,8 @@ Para experimentar sem gastar cota, com agentes de mentira em uma pasta temporár
 cargo run --release -p botbullpen-desktop --example demo
 ```
 
+Ela abre maximizada. A tela cheia é uma opção das configurações, desligada no começo.
+
 O que ela mostra e faz:
 
 - **Projeto:** você escolhe a pasta na barra de cima, e os últimos 8 ficam no menu. A pasta precisa estar em um
@@ -57,7 +59,7 @@ O que ela mostra e faz:
 - **Parar tudo:** para os agentes e mostra o resultado.
 - **Resultado:** aprovado, reprovado ou sem revisão, com o que nenhum revisor viu, o que mudou no Git, o diff, o plano, as
   revisões e o resumo do implementador.
-- **Configurações** (a engrenagem): tema, menos movimento, o caminho do `claude` e do `agy`, e os conectores.
+- **Configurações** (a engrenagem): tema, menos movimento, tela cheia, o caminho do `claude` e do `agy`, e os conectores.
 
 O teclado faz tudo, menos permitir: Tab, Shift+Tab, Enter e Espaço. Esc fecha o painel ao lado. Ctrl e `+`,
 `-` ou `0` mudam o zoom.
