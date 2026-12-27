@@ -11,7 +11,7 @@ use botbullpen::presentation::agent_name;
 use super::UserAction;
 use super::check_panel::result_of_agent;
 use super::panel_parts::{
-    add_button, explanation, first_row, one_of, scrolling, text_field, title, warning,
+    add_button, explanation, first_row, one_of, one_of_named, scrolling, text_field, title, warning,
 };
 use super::pixel_frame::PixelButton;
 use super::style_cards::one_of_the_styles;
@@ -26,9 +26,17 @@ const THEMES: [(ThemeChoice, &str); 3] = [
     (ThemeChoice::Dark, texts::DARK_THEME),
 ];
 const MOVEMENTS: [(bool, &str); 2] = [(false, texts::WHOLE_MOVEMENT), (true, texts::LESS_MOVEMENT)];
-const IN_ANOTHER_PROGRAM: [(bool, &str); 2] = [
-    (false, texts::ANIMATIONS_GO_ON),
-    (true, texts::ANIMATIONS_STOP),
+const IN_ANOTHER_PROGRAM: [(bool, &str, &str); 2] = [
+    (
+        false,
+        texts::ANIMATIONS_GO_ON,
+        texts::ANIMATIONS_GO_ON_IN_ANOTHER_PROGRAM,
+    ),
+    (
+        true,
+        texts::ANIMATIONS_STOP,
+        texts::ANIMATIONS_STOP_IN_ANOTHER_PROGRAM,
+    ),
 ];
 const FULL_SCREEN: [(bool, &str); 2] = [
     (false, texts::FULL_SCREEN_IS_OFF),
@@ -106,7 +114,7 @@ fn appearance(ui: &mut Ui, office: &OfficeState, tokens: &Tokens, actions: &mut 
     }
     title(ui, texts::IN_ANOTHER_PROGRAM);
     let do_stop = settings.stop_animations_in_another_program;
-    if let Some(do_stop) = one_of(ui, &IN_ANOTHER_PROGRAM, do_stop, tokens) {
+    if let Some(do_stop) = one_of_named(ui, IN_ANOTHER_PROGRAM, do_stop, tokens) {
         actions.push(UserAction::StopAnimationsInAnotherProgram(do_stop));
     }
     explanation(ui, texts::IN_ANOTHER_PROGRAM_EXPLAINED, tokens);

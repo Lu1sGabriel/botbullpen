@@ -2,6 +2,7 @@
 
 use std::sync::mpsc::channel;
 
+use bevy_egui::egui::accesskit::Role as NodeRole;
 use bevy_egui::egui::vec2;
 use botbullpen::agents::AgentKind;
 
@@ -100,6 +101,19 @@ fn the_animations_in_another_program_change_with_one_click() {
     assert!(!window.window.office().settings().reduce_motion);
     click_button(&mut window, texts::ANIMATIONS_GO_ON);
     assert!(!do_stop(&mut window));
+}
+
+/// A screen reader may go from button to button, without the title above them.
+#[test]
+fn the_buttons_about_another_program_say_all_of_it_to_the_screen_reader() {
+    let window = panel();
+    for name in [
+        "Continuar as animações quando você estiver em outro programa",
+        "Parar as animações quando você estiver em outro programa",
+    ] {
+        let (_, node) = window.drawn.node(name).expect(name);
+        assert_eq!(node.role(), NodeRole::Button, "{name}");
+    }
 }
 
 /// Also during a run: it changes only the drawing.
