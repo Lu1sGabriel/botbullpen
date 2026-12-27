@@ -18,10 +18,7 @@ use botbullpen::orchestration::Role;
 use super::UserAction;
 use super::agent_text::drawable;
 use super::office_map::{OfficeMap, PixelSize};
-use super::office_people::{
-    Person, click_on_nobody, click_on_person, people, person_area,
-    remember_who_is_open_at_the_press,
-};
+use super::office_people::{Person, click_on_nobody, click_on_person, people, person_area};
 use super::pixel_frame::{FRAME_WIDTH, FrameColors, PixelButton, pixel_frame};
 use super::pixel_scene::OfficeView;
 use super::theme::{TEXT_SIZE, Tokens};
@@ -90,7 +87,6 @@ pub(super) fn office(
                 start_at_the_orchestrator(ui, &map);
                 show_who_is_new(ui, &plates, &map);
                 show_who_matters_now(ui, &plates, &map);
-                remember_who_is_open_at_the_press(ui, office);
                 // Before everybody and the buttons, which are over it.
                 empty_part(ui, office, &map, actions);
                 for plate in &plates {
@@ -551,6 +547,7 @@ mod tests {
     use crate::office_state::{BridgeEvent, Panel, PersonTab};
     use crate::screen::drawn_screen::{Drawn, DrawnScreen};
     use crate::screen::request_bar::request_bar;
+    use crate::screen::seen_panel::remember_what_is_seen;
     use crate::screen::theme::{ActualTheme, fonts, tokens};
     use crate::screen::top_bar::top_bar;
     use crate::user_settings::UserSettings;
@@ -654,6 +651,7 @@ mod tests {
             let tokens = tokens(ActualTheme::Light, true);
             let mut heights = HashMap::new();
             let output = self.context.run_ui(input, |ui| {
+                remember_what_is_seen(ui, &self.state);
                 for person in people(&self.state) {
                     let plate = Plate::of(ui, person, &tokens);
                     heights.insert(plate.person.role, plate.height);

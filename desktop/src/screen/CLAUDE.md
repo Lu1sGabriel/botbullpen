@@ -96,8 +96,10 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   conferido à parte.
 - O segundo clique de um clique duplo não conta: o painel muda a largura do escritório, e ele cairia em outra coisa. Quando um
   quadro demorado recebe os dois juntos, vale um. Uma tecla segurada também não conta.
-- Um clique só fecha quem já estava aberto quando o botão foi apertado: um pedido de permissão abre a pessoa sozinho, no meio de
-  um clique. Com um menu aberto, o clique fora só fecha o menu.
+- Um pedido de permissão abre a pessoa sozinho, e nada fecha um pedido que o usuário ainda não viu. `seen_panel` guarda o painel
+  e o pedido do quadro anterior e os de quando o botão do mouse foi apertado. "Fechar", Esc, a pessoa e o escritório vazio
+  só fecham se nada novo apareceu desde então. Um jeito novo de fechar também precisa perguntar a ele.
+- Com um menu aberto, o clique fora só fecha o menu.
 - Esc faz uma coisa por vez: diálogo, menu, campo com o foco (só perde o foco) e, por último, o painel, de qualquer tipo. O
   egui tira o foco antes de o quadro começar, então `remember_the_field` guarda no quadro anterior se havia um campo. Uma tecla
   segurada só vale uma vez.

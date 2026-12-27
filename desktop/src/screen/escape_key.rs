@@ -7,6 +7,7 @@
 use bevy_egui::egui::{Event, Id, Key, Popup, Response, Ui};
 
 use super::UserAction;
+use super::seen_panel::was_seen_before_this_frame;
 use crate::office_state::{OfficeState, Panel};
 
 /// Before anything of the frame is drawn, because a menu closes itself with the same key.
@@ -19,7 +20,11 @@ pub(super) fn close_the_panel(
     let was_in_a_field = ui.data(|data| data.get_temp(field_had_the_focus()));
     let is_for_something_else =
         has_dialog || Popup::is_any_open(ui.ctx()) || was_in_a_field == Some(true);
-    if office.panel() == Panel::Closed || is_for_something_else || !is_pressed(ui) {
+    let closes = is_pressed(ui)
+        && office.panel() != Panel::Closed
+        && !is_for_something_else
+        && was_seen_before_this_frame(ui.ctx());
+    if !closes {
         return;
     }
     actions.push(UserAction::ClosePanel);

@@ -39,6 +39,7 @@ mod request_bar;
 mod request_rows;
 mod result_panel;
 mod scroll_keys;
+mod seen_panel;
 mod settings_panel;
 mod settings_saving;
 mod side_panel;
@@ -301,6 +302,7 @@ fn everything(
     view: &mut OfficeView,
     actions: &mut Vec<UserAction>,
 ) {
+    seen_panel::remember_what_is_seen(ui, office);
     escape_key::close_the_panel(ui, office, over.dialog.is_some(), actions);
     top_bar::top_bar(ui, office, tokens, actions);
     notice_strip::notice_strip(ui, office, tokens, actions);

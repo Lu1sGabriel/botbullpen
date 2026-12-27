@@ -26,6 +26,10 @@ impl Asked {
         (request, Self { id, decision })
     }
 
+    pub(super) fn id(&self) -> PermissionId {
+        self.id
+    }
+
     /// `None` while the agent waits.
     pub(super) fn answer(&self) -> Option<Decision> {
         self.decision.try_recv().ok()

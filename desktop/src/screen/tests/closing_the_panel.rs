@@ -40,6 +40,11 @@ fn person(role: Role) -> Panel {
     Panel::Person { role, tab }
 }
 
+fn messages(role: Role) -> Panel {
+    let tab = PersonTab::Messages;
+    Panel::Person { role, tab }
+}
+
 impl DrawnWindow {
     fn panel(&mut self) -> Panel {
         self.window.office().panel()
@@ -59,6 +64,16 @@ impl DrawnWindow {
     fn has_the_focus_on(&self, place: Pos2) -> bool {
         let focus = self.screen.place_of_the_focus();
         focus.is_some_and(|focus| focus.contains(place))
+    }
+
+    fn focus_on(&mut self, words: &str) {
+        for _ in 0..60 {
+            if self.has_the_focus_on(self.place_of(words)) {
+                return;
+            }
+            self.press(Key::Tab);
+        }
+        panic!("the focus never reaches {words}");
     }
 
     /// Long enough for the next click not to be the second one of a double click.
@@ -272,6 +287,81 @@ fn closing_never_answers_a_request_and_a_click_brings_it_back() {
         assert!(window.is_enabled(), "{way}");
         window.click_at(window.place_of(texts::ALLOW));
         asked.assert_received(Decision::Allow);
+    }
+}
+
+/// A request opens the panel by itself, and the user may be closing what was there: before it comes, or in the very
+/// frame in which it comes.
+#[test]
+fn a_request_is_not_closed_before_it_is_seen() {
+    let nothing: Way = |_| {};
+    let ways: [(&str, Way, Way); 7] = [
+        (
+            "the button, pressed before",
+            |window| window.mouse(window.place_of(texts::CLOSE), true),
+            |window| window.mouse(window.place_of(texts::CLOSE), false),
+        ),
+        (
+            "the sky, pressed before",
+            |window| window.mouse(SKY, true),
+            |window| window.mouse(SKY, false),
+        ),
+        ("the button", nothing, WAYS[0].1),
+        ("the person", nothing, WAYS[1].1),
+        ("the sky", nothing, WAYS[2].1),
+        ("Esc", nothing, WAYS[3].1),
+        (
+            "the button, by the keyboard",
+            |window| window.focus_on(texts::CLOSE),
+            |window| window.press(Key::Enter),
+        ),
+    ];
+    let of_the_request = messages(WHO);
+    let mut lost = Vec::new();
+    for open in [messages(Role::Reviewer(1)), person(WHO), of_the_request] {
+        for (way, begin, end) in ways {
+            let mut window = with_a_run();
+            window.window.office().show_panel(open);
+            window.show();
+            begin(&mut window);
+            let asked = window.ask(WHO, "Bash", "rm a.txt");
+            end(&mut window);
+            asked.assert_waits();
+            if window.panel() != of_the_request {
+                lost.push(format!("{way} from {open:?}"));
+                continue;
+            }
+
+            window.rest();
+            assert!(window.sees_text(texts::ALLOW), "{way} from {open:?}");
+            window.click_at(window.place_of(texts::CLOSE));
+            assert_eq!(window.panel(), Panel::Closed, "{way} from {open:?}");
+            asked.assert_waits();
+        }
+    }
+    assert!(lost.is_empty(), "{lost:#?}");
+}
+
+/// Then there is nothing to lose, and the click or the key counts.
+#[test]
+fn a_request_that_ends_at_the_same_time_does_not_keep_the_panel_open() {
+    // A notice about it comes in at the top, and pushes everything down.
+    const LOW_SKY: Pos2 = pos2(SKY.x, SKY.y + 60.0);
+    let ways: [(&str, Way, Way); 2] = [
+        (
+            "the sky",
+            |window| window.mouse(LOW_SKY, true),
+            |window| window.mouse(LOW_SKY, false),
+        ),
+        ("Esc", |_| {}, WAYS[3].1),
+    ];
+    for (way, begin, end) in ways {
+        let mut window = with_a_run();
+        let asked = window.ask_and_wait();
+        begin(&mut window);
+        window.receive(WHO, AgentEvent::PermissionEnded(asked.id()));
+        end(&mut window);
+        assert_eq!(window.panel(), Panel::Closed, "{way}");
     }
 }
 

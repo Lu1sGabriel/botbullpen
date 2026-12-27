@@ -3,10 +3,8 @@
 //! A drawing of the office asks for the [`people`], decides where each one is, and gives that place to
 //! [`person_area`]. The click, the keyboard, the tooltip and the screen reader are done here.
 
-use bevy_egui::egui::util::IdTypeMap;
 use bevy_egui::egui::{
-    CursorIcon, Event, Id, Key, PointerButton, Popup, Rect, Response, Sense, Ui, WidgetInfo,
-    WidgetType,
+    CursorIcon, Event, Id, Key, PointerButton, Rect, Response, Sense, Ui, WidgetInfo, WidgetType,
 };
 use botbullpen::orchestration::Role;
 use botbullpen::presentation::agent_name;
@@ -16,6 +14,7 @@ use jiff::tz::TimeZone;
 use super::UserAction;
 use super::agent_text::drawable;
 use super::escape_key::take_the_focus_after;
+use super::seen_panel::{began_with_a_menu, was_seen_by_the_click};
 use crate::clean_text::CleanText;
 use crate::office_state::{DeskStatus, OfficeState, Panel};
 use crate::texts;
@@ -143,9 +142,7 @@ pub(super) fn click_on_person(response: &Response, person: &Person) -> Option<Us
     if !is_a_new_click(response) {
         return None;
     }
-    let is_the_mouse = response.clicked_by(PointerButton::Primary);
-    let closes = person.is_open
-        && (!is_the_mouse || who_was_open_at_the_press(response) == Some(person.role));
+    let closes = person.is_open && was_seen_by_the_click(response) && !began_with_a_menu(response);
     Some(if closes {
         UserAction::ClosePanel
     } else {
@@ -156,8 +153,10 @@ pub(super) fn click_on_person(response: &Response, person: &Person) -> Option<Us
 /// The empty part of the office was clicked. Only a person leaves by it: the user may be reading a result or changing the
 /// settings while looking at the office.
 pub(super) fn click_on_nobody(response: &Response, office: &OfficeState) -> Option<UserAction> {
-    let open = who_is_open(office)?;
-    let closes = is_a_new_click(response) && who_was_open_at_the_press(response) == Some(open);
+    let closes = who_is_open(office).is_some()
+        && is_a_new_click(response)
+        && was_seen_by_the_click(response)
+        && !began_with_a_menu(response);
     closes.then_some(UserAction::ClosePanel)
 }
 
@@ -204,22 +203,4 @@ fn who_is_open(office: &OfficeState) -> Option<Role> {
         Panel::Person { role, .. } => Some(role),
         _ => None,
     }
-}
-
-/// Called in every frame before anybody is drawn. A permission request opens its person by itself, and a click that began
-/// before must not close it. One that began with an open menu only closes the menu.
-pub(super) fn remember_who_is_open_at_the_press(ui: &Ui, office: &OfficeState) {
-    if ui.input(|input| input.pointer.any_pressed()) {
-        let open = who_is_open(office).filter(|_| !Popup::is_any_open(ui.ctx()));
-        ui.data_mut(|data| data.insert_temp(open_at_the_press(), open));
-    }
-}
-
-fn who_was_open_at_the_press(response: &Response) -> Option<Role> {
-    let open = |data: &IdTypeMap| data.get_temp::<Option<Role>>(open_at_the_press());
-    response.ctx.data(open).flatten()
-}
-
-fn open_at_the_press() -> Id {
-    Id::new("who was open at the press")
 }
