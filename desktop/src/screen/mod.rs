@@ -17,6 +17,7 @@ mod drawn_screen;
 mod escape_key;
 mod folder_opening;
 mod frame_alarm;
+mod frames_until_drawn;
 mod living_office;
 mod long_text;
 mod mouse_after_zoom;
@@ -77,6 +78,7 @@ pub use theme::{ActualTheme, Tokens, tokens};
 pub use window_rules::UserAction;
 
 use self::folder_opening::FolderOpening;
+use self::frames_until_drawn::add_frames_until_drawn;
 use self::living_office::{LivingOffice, add_living_office};
 use self::pixel_scene::{OfficeView, add_pixel_scene};
 use self::settings_saving::open_office;
@@ -124,6 +126,7 @@ impl Plugin for ScreenPlugin {
         add_drawing(app);
         add_pixel_scene(app);
         let wake = wake_of(app);
+        add_frames_until_drawn(app, Arc::clone(&wake));
         let (office, keeper) = open_office(
             self.data_folder.clone(),
             self.settings.clone(),
