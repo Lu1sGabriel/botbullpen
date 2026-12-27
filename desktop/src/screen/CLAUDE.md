@@ -230,7 +230,8 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   - O Windows não avisa quando uma tela cheia começa ou termina, então a janela olha (`look_for_a_full_screen`), no máximo uma vez
     por segundo (`BETWEEN_LOOKS`), e só em um quadro que já ia ser desenhado. Coberta, só isso marca o despertador: nem a cena, nem a rua.
   - Uma decisão só para tudo o que se mexe: escritório, rua, céu, balões, o escritório da introdução e as transições do egui leem
-    `has_less_movement` depois de `live` o decidir (`LivingOffice::has_less_movement`). Nada além de `live` lê `reduce_motion`.
+    `has_less_movement` depois de `live` o decidir (`LivingOffice::has_less_movement`). Nada do que é desenhado lê `reduce_motion`
+    direto. As transições do egui (`choose_theme`) não têm teste: nenhuma janela de teste tem o egui com o tema.
   - Coberta, a cena recebe também `is_minimized`: a despedida espera alguém poder ver. E todos ficam no próprio lugar, porque o que
     está desenhado tem até um segundo quando a tela cheia acaba, e quem estivesse no caminho pularia na frente do usuário.
   - Nunca chame `size()` nem `name()` de um `MonitorHandle` do winit 0.30: se o monitor saiu entre duas chamadas, o programa cai.
@@ -239,17 +240,19 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   - Parado na frente do usuário é igual a "Menos movimento", e não uma cena congelada: a execução continua desenhando quadros, e
     quem parasse no meio de um andar pularia a cada mensagem.
   - Pedido, erro e fim acordam a janela pelo `Wake` da execução, que não passa por nada disso (`tests/when_nobody_looks.rs`).
-  - Medido em 27/12/2026, na demonstração em 1280x800 com alguém digitando (`--run --measure`). Processador: um núcleo é 100 %.
+  - Medido em 27/12/2026, na demonstração em 1280x800, com a equipe de 5+5 em repouso e a de 25+25 com todos trabalhando
+    (`--team 25x25 --everybody works`). Processador, com um núcleo igual a 100 %:
 
-    | Situação | Quadros em 60 s | Processador |
-    |---|---|---|
-    | Com o foco | 366 | 5,3 % |
-    | Sem o foco | 363 | 3,3 % |
-    | Atrás de uma janela maximizada | 364 | 3,0 % |
-    | Coberta por uma tela cheia | 74, com os 2 a 3 s de antes de cobrir | 0,7 % |
-    | Sem o foco, com a opção de parar | não contado | 0,3 % |
-    | Minimizada | não contado | 0,2 % |
+    | Situação | Vulkan, repouso | Vulkan, trabalho | DirectX 12, repouso | DirectX 12, trabalho | Quadros por segundo |
+    |---|---|---|---|---|---|
+    | Com o foco | 0,2 % | 4,1 % | 0,2 % | 3,4 % | 0,2 em repouso, 7 no trabalho |
+    | Sem o foco | 0,3 % | 4,4 % | 0,2 % | 3,4 % | os mesmos |
+    | Coberta por uma tela cheia | 0,6 % | 1,1 % | 0,4 % | 0,7 % | 1 |
+    | Sem o foco, com a opção de parar | 0,2 % | 0,2 % | 0,1 % | 0,1 % | nenhum em 15 s |
+    | Minimizada | 0,1 % | 0,2 % | 0,1 % | 0,1 % | nenhum em 15 s |
 
+  - Em repouso, a cena à vista desenha um quadro a cada 5 s. Por isso, coberta e em repouso, a janela gasta um pouco mais do que à
+    vista: é o preço de perceber em um segundo que a tela cheia acabou.
   - Para medir, não tire foto da janela com `PrintWindow`: cada foto manda uma mensagem que a acorda, e ela parece se mexer sob a
     tela cheia. Copie da tela.
   - Limites: só a janela da frente conta. Um filme em tela cheia em um monitor, com o usuário trabalhando no outro, não é
