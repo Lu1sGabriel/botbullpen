@@ -207,7 +207,7 @@ impl Balloons {
             }
         }
         small_talk(scene, facts, activities, &mut clock);
-        clock.next_change.map(|next| next - now)
+        clock.next_change.map(|next| next.saturating_sub(now))
     }
 }
 

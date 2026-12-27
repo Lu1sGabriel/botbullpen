@@ -212,7 +212,7 @@ fn the_time_of_the_next_frame_is_the_one_of_the_next_change() {
                 break;
             }
         }
-        assert!(last.spoken.is_empty());
+        assert_eq!(last.spoken, []);
         assert!((2_200..2_300).contains(&office.milliseconds));
     }
 }
@@ -243,7 +243,7 @@ fn nobody_has_a_balloon_when_the_user_does_not_want_them() {
     }
     // What was said meanwhile is not told later.
     office.state.change_show_balloons(true);
-    assert!(office.after(A_MOMENT).spoken.is_empty());
+    assert_eq!(office.after(A_MOMENT).spoken, []);
 }
 
 fn ask(office: &mut TalkingOffice, role: Role) -> std::sync::mpsc::Receiver<Decision> {
@@ -267,7 +267,7 @@ fn a_permission_request_silences_everybody() {
         office.use_tool(ORCHESTRATOR, "Read", "a.rs");
         office.say(IMPLEMENTER, "Ainda estou aqui.");
         let scene = office.after(200);
-        assert!(scene.spoken.is_empty());
+        assert_eq!(scene.spoken, []);
         for person in &scene.characters {
             let expected = (person.role == IMPLEMENTER).then_some(Balloon::Exclamation);
             assert_eq!(person.balloon, expected, "{}", person.role);
@@ -282,7 +282,7 @@ fn what_is_not_done_anymore_leaves() {
     office.use_tool(ORCHESTRATOR, "Read", "a.rs");
     office.draw();
     office.send(ORCHESTRATOR, AgentEvent::Finished);
-    assert!(office.after(A_MOMENT).spoken.is_empty());
+    assert_eq!(office.after(A_MOMENT).spoken, []);
 
     let mut office = TalkingOffice::with_a_working_orchestrator();
     office.say(ORCHESTRATOR, "Pronto.");
@@ -446,7 +446,7 @@ fn a_messenger_who_wrote_nothing_says_nothing() {
     let mut office = TalkingOffice::with_a_working_orchestrator();
     office.send(ORCHESTRATOR, AgentEvent::Finished);
     for _ in 0..300 {
-        assert!(office.after(A_MOMENT).spoken.is_empty());
+        assert_eq!(office.after(A_MOMENT).spoken, []);
     }
 }
 
@@ -467,10 +467,10 @@ fn a_new_run_does_not_tell_what_the_last_one_said() {
     "Outra página.".clone_into(office.state.request_mut().unwrap());
     assert!(office.state.start().is_ok());
     office.start(ORCHESTRATOR);
-    assert!(office.after(A_MOMENT).spoken.is_empty());
+    assert_eq!(office.after(A_MOMENT).spoken, []);
     office.send(ORCHESTRATOR, AgentEvent::Finished);
     for _ in 0..300 {
-        assert!(office.after(A_MOMENT).spoken.is_empty());
+        assert_eq!(office.after(A_MOMENT).spoken, []);
     }
 }
 
@@ -508,7 +508,7 @@ fn nobody_speaks_because_somebody_left_the_team() {
 
     assert!(office.state.remove_role(REVIEWER));
     office.draw();
-    assert!(office.after(A_MOMENT).spoken.is_empty());
+    assert_eq!(office.after(A_MOMENT).spoken, []);
 }
 
 #[test]

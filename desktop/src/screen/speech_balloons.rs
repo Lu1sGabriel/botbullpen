@@ -641,7 +641,7 @@ mod tests {
         office.receive(Role::Implementer(2), AgentEvent::Permission(request));
         office.draw();
         let places = office.places();
-        assert!(places.balloons.is_empty());
+        assert_eq!(places.balloons, []);
         assert_eq!(places.drawn.len(), 1);
     }
 
