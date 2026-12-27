@@ -227,6 +227,9 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   - Essa tabela é de antes dos blocos pequenos. O wgpu pede a memória da placa em blocos, e no `MemoryUsage` cada bloco novo
     tem o dobro do anterior, até 64 MB. Voltar de minimizada reservava um inteiro para uma textura de 8 MB. Com blocos de 4 MB,
     que é o mínimo do wgpu, isso não acontece. Uma textura maior que o bloco tem um só dela, que é devolvido com ela.
+  - O custo dos blocos pequenos é só enquanto a janela muda de tamanho: a mediana de um quadro sobe de 0,7 a 2,4 ms, porque as
+    texturas da tela são pedidas de novo à placa. Blocos fixos de 16 MB não têm esse custo, mas guardam cerca de 30 MB a mais
+    depois disso.
   - A memória reservada ainda sobe com o uso, em degraus que não vêm desses blocos: até cerca de 25 MB com muitos quadros
     seguidos. Em até 60 minutos a subida quase parou. Um dia inteiro não foi medido.
 - Minimizada, a janela tem tamanho zero, e o Bevy 0.20 deixa presas a imagem da janela e as texturas da tela inteira. No
