@@ -10,8 +10,8 @@ Para o usuário acompanhar e conferir os agentes com o mouse, sem depender de te
 de um agente.
 
 ## Situação
-O núcleo e a janela estão prontos. A parte do roteiro de teste com os agentes de verdade ainda não foi feita
-(`docs/testes/interface-roteiro.md`). São dois pacotes:
+O núcleo, a janela e o instalador estão prontos. As partes do roteiro com os agentes de verdade e com o instalador ainda não
+foram feitas (`docs/testes/interface-roteiro.md`). São dois pacotes:
 
 | Pacote | O que é | Desenho (`docs/superpowers/specs/`) | Plano (`docs/superpowers/plans/`) |
 |---|---|---|---|

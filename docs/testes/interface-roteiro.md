@@ -317,3 +317,9 @@ O que os testes automáticos já conferem desta parte, com agentes e arquivos de
 | 13.1 | `what_nobody_could_tell_stops_nothing`: só a conferência sem resposta, não a execução |
 | 13.2 | `a_broken_file_opens_with_the_defaults_and_a_change_makes_a_new_one` |
 | 13.4 | `closing_during_a_run_asks_and_then_waits_for_the_end` |
+
+### Parte 3
+
+| Passos | Resultado | Observação |
+|---|---|---|
+| 14.1 a 14.5 | Não feito | Precisa do outro computador e do programa instalado. Preencha aqui quando fizer |
