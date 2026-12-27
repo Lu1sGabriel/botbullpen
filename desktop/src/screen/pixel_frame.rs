@@ -181,6 +181,7 @@ pub(super) struct PixelButton<'a> {
     padding: Vec2,
     /// The whole place, and then the text goes to a second line where it has to.
     place: Option<Vec2>,
+    least_width: f32,
     is_selected: bool,
     /// Flat, and it never sinks.
     is_still: bool,
@@ -197,6 +198,7 @@ impl<'a> PixelButton<'a> {
             text_size: TEXT_SIZE,
             padding: vec2(12.0, 6.0),
             place: None,
+            least_width: 0.0,
             is_selected: false,
             is_still: false,
             sense: Sense::click(),
@@ -230,6 +232,14 @@ impl<'a> PixelButton<'a> {
     pub(super) fn fills(self, place: Vec2) -> Self {
         Self {
             place: Some(place),
+            ..self
+        }
+    }
+
+    /// So that another text does not move what is beside it.
+    pub(super) fn least_width(self, least_width: f32) -> Self {
+        Self {
+            least_width,
             ..self
         }
     }
@@ -279,7 +289,7 @@ impl Widget for PixelButton<'_> {
         let size = self.place.unwrap_or_else(|| {
             let least = ui.spacing().interact_size.y;
             let size = text.size() + 2.0 * self.padding;
-            vec2(size.x, size.y.max(least))
+            vec2(size.x.max(self.least_width), size.y.max(least))
         });
         let (area, response) = ui.allocate_exact_size(size, self.sense);
         response.widget_info(|| {

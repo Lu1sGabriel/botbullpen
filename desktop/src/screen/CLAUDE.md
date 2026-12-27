@@ -36,7 +36,11 @@ placas e todos os textos.
   campo e o botão que afunda (`PixelButton`).
 - `side_panel.rs`: o lugar do painel, ao lado do escritório ou no lugar dele (ampliado), com "Ampliar" e "Fechar". Cada
   tipo de painel desenha o próprio conteúdo.
-- `check_panel.rs`: a conferência: cada programa e a pasta, com o que foi achado e o que fazer.
+- `check_panel.rs`: a conferência: cada programa e a pasta, com o que foi achado e o que fazer. Instalar, atualizar e
+  entrar levam a "Preparar os programas", nunca a um terminal.
+- `introduction.rs`: a introdução, no lugar do escritório: prepara os programas em cinco passos. `introduction_jobs.rs` roda as
+  conferências, a instalação e o login em outras threads (`SetupSource` diz quem faz), e `introduction_scene.rs` desenha quem
+  coordena a equipe reagindo a cada passo.
 - `settings_panel.rs`: o que o usuário escolhe para o programa inteiro. `style_cards.rs`: a escolha do estilo do escritório,
   com a miniatura de cada um.
 - `panel_parts.rs`: as partes comuns dos painéis: a primeira linha, a rolagem, títulos, avisos, campos e botões.
@@ -246,9 +250,10 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 ### Conferência e configurações
 - `begin_what_is_not_checked` é o único lugar que começa uma conferência: tudo que o estado não sabe começa ali, e o que ele
   esqueceu é cancelado. Depois de um caminho novo há 1 segundo de pausa, para não conferir metade do que se digita.
-- Um comando (`claude update`, `agy login`) é só texto para copiar. A janela nunca executa um, nem abre a página oficial.
-- O painel abre sozinho só no primeiro uso: há pasta de dados, e o arquivo não existe nela. Depois, "Ver o motivo", abaixo do "Começar", leva a
-  ele. O botão tem o lugar reservado na largura da barra.
+- A conferência não instala, não atualiza e não entra em conta: o botão "Preparar os programas" leva à introdução, que faz
+  isso. O endereço de uma página é só texto para copiar, e só aparece para o que a introdução não faz. Nenhum texto manda rodar
+  um comando.
+- "Ver o motivo", abaixo do "Começar", leva a ela. O botão tem o lugar reservado na largura da barra.
 - Ligar os conectores só vale pela resposta do diálogo (`TurnConnectorsOn` com ele aberto). Desligar não pergunta.
 - Um caminho dentro da pasta do projeto é recusado pelo núcleo, e a tela mostra como programa que falta. Com um caminho
   configurado, o que fazer é corrigi-lo nas configurações, e não instalar (`WhatToDo::CorrectThePath`).
@@ -256,6 +261,28 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   recebe clique e não aparece enquanto um pedido de permissão espera. Com o painel ampliado ele fica na parte vazia da linha
   de "Reduzir" e "Fechar" (`take_empty_part_of_the_row`), porque um painel pode ter um botão em qualquer canto.
 - A faixa de avisos tem um `Id` por aviso: um clique que começou em um não fecha outro que tomou o lugar dele.
+
+### Introdução
+- Abre sozinha só no primeiro uso (há pasta de dados, e o arquivo não existe nela) ou quando o programa fechou no meio dela.
+  Depois, "Preparar os programas", nas configurações, leva a ela.
+- `UserAction::InstallPrograms`, `InstallAgain`, `UpdateProgram` e `ReplaceProgram` são as únicas ações que levam a uma
+  instalação. O botão da última sempre diz o nome do arquivo que apaga. `OpenOfficialPage` só aceita um
+  `OfficialAddress`, que só o núcleo cria: nenhum texto de fora vira endereço.
+- O botão que instala nunca começa com o foco: cada passo tem os próprios `Id`.
+- Nenhum botão do rodapé toma o lugar de outro quando uma conferência acaba. O que continua é sempre o da direita, o que
+  instala ou cancela é o último da esquerda, e cada um tem a largura do maior texto que pode ter (`least_width`).
+- "Conferir de novo" não se desliga durante a conferência, senão perderia o foco do teclado. O clique repetido não faz nada.
+- Nenhum texto daqui manda abrir um terminal. O comando do login só aparece depois que a janela não abriu duas vezes.
+- O escritório das figuras é outro `OfficeLife`, com fatos inventados (`facts_of`). O do usuário continua contando só a verdade.
+  A equipe já está nele e não vai embora: no do usuário ela só chega para trabalhar.
+  Ninguém nele tem balão com palavras, porque nenhum agente contou nada ali; os desenhados seguem a opção "Balões".
+  Ele fica na rua, no estilo escolhido. Ali ninguém passa: cada carro faria a figura toda ser refeita em cada quadro.
+- O Bevy desenha atrás do egui, e a figura fica dentro de um painel. Por isso ela é montada na memória e vira uma textura do
+  egui, refeita só quando algo nela muda.
+- `Esc` sai da introdução como de qualquer painel, e o foco vai para a engrenagem. Uma instalação continua.
+- Um Codex antigo aparece como "Pronto" aqui: a introdução só atualiza o Claude. Quem recusa a versão é a conferência.
+- O que o instalador escreveu só aparece em "Detalhes", com `agent_text`, e nunca vai para o registro.
+- A barra do pedido some enquanto ela está aberta, menos durante uma execução, que precisa dela travada à vista.
 
 ### Resultado e correção
 - O painel só lê `OutcomeView` e `ShownEvidence`. As duas listas ficam logo abaixo do resultado, sempre abertas, antes das

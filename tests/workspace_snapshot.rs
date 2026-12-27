@@ -2227,19 +2227,27 @@ mod tests {
         }
     }
 
-    /// Runs the test again with another program as `git` in the project, in the first folder of `PATH`.
+    /// Runs the test again with another program as `git` in the project: in the first folder of `PATH`, and in the
+    /// folders of the installer of Git, which are in the project too.
     fn run_with_a_git_in_the_project(test: &str, other_folders: &OsStr) {
         let repository = TemporaryRepository::new();
         let programs = repository.path().join("bin");
-        fs::create_dir(&programs).unwrap();
-        let planted = programs.join(format!("git{}", env::consts::EXE_SUFFIX));
-        fs::copy(env!("CARGO_BIN_EXE_fake_agent"), planted).unwrap();
+        for folder in ["bin", "Git/cmd", "Programs/Git/cmd"] {
+            let folder = repository.path().join(folder);
+            fs::create_dir_all(&folder).unwrap();
+            let planted = folder.join(format!("git{}", env::consts::EXE_SUFFIX));
+            fs::copy(env!("CARGO_BIN_EXE_fake_agent"), planted).unwrap();
+        }
         let folders = iter::once(programs).chain(env::split_paths(other_folders));
         let search_path = env::join_paths(folders).unwrap();
         run_in_child_process(
             test,
             &[
                 ("PATH", &search_path),
+                ("LOCALAPPDATA", repository.path().as_os_str()),
+                ("ProgramFiles", repository.path().as_os_str()),
+                // Windows writes this one over the one above when a process starts.
+                ("ProgramW6432", repository.path().as_os_str()),
                 (PROJECT_VARIABLE, repository.path().as_os_str()),
             ],
         );

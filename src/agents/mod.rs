@@ -24,9 +24,10 @@ pub use claude::{
 pub use codex::{CODEX_MINIMUM_VERSION, CodexAgent, CodexTrace};
 pub(crate) use gemini::read_gemini_usage;
 pub use gemini::{GeminiAgent, gemini_mode_id, parse_gemini_usage, permission_result};
-pub use locate::locate_program;
-pub(crate) use locate::{is_inside_the_project, locate_outside_project};
+pub use locate::{ProgramPlaces, SetupProgram, locate_program};
+pub(crate) use locate::{is_inside_the_project, is_program, locate_git};
 pub use process::JsonLinesProcess;
+pub(crate) use process::agent_command;
 pub(crate) use program_output::read_program_output;
 pub use types::{
     AgentAccess, AgentError, AgentEvent, AgentKind, AgentMode, BlockReason, Decision, Notice,

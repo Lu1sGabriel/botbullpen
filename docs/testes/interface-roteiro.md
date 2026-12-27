@@ -19,8 +19,9 @@ Os comandos são para o PowerShell, na pasta do BotBullpen. A primeira compilaç
 cargo run --release -p botbullpen-desktop --example demo
 ```
 
-- [ ] **1.1** Espere a janela. → Ela já aparece maximizada, sem uma janela pequena antes, com o escritório e quatro pessoas:
-  Orquestrador, Implementador 1, Revisor 1 e Revisor 2. Todas dizem "Esperando".
+- [ ] **1.1** Espere a janela. → Ela já aparece maximizada, sem uma janela pequena antes, com o escritório e quatro placas:
+  Orquestrador, Implementador 1, Revisor 1 e Revisor 2. Todas dizem "Esperando". Só o Orquestrador já chegou, e as outras
+  salas estão no escuro.
 - [ ] **1.2** Olhe a barra de cima e a de baixo. → Em cima: projeto, "Modo automático", limites "não informado", "Parar
   tudo" apagado e a engrenagem. Embaixo: o campo do pedido, "Começar" apagado e o motivo: "Escreva o pedido."
 - [ ] **1.3** Olhe o céu. → Combina com a hora do seu computador.
@@ -47,6 +48,16 @@ cargo run --release -p botbullpen-desktop --example demo
 - [ ] **2.5** Volte ao projeto da demonstração, pelo menu "Recentes". → O nome dele volta para a barra de cima.
 - [ ] **2.6** Clique na engrenagem e em "Ver a conferência". → Claude, Gemini, Codex, Git e a pasta do projeto, todos com
   "Pronto". Na demonstração, as versões são inventadas.
+
+- [ ] **2.7** Feche a demonstração e abra com `--introduction` (comando abaixo). Passe pelos cinco passos. → O Claude está
+  antigo e tem "Atualizar". O Antigravity para pela metade, e o botão que o conserta diz o nome do arquivo. O Codex perde a
+  conexão e funciona em "Tentar de novo"; a janela do login dele só abre na terceira vez. O primeiro login do Antigravity
+  fecha sem entrar.
+  Nada é instalado de verdade.
+
+  ```powershell
+  cargo run --release -p botbullpen-desktop --example demo -- --introduction
+  ```
 
 ### 3. Configurações e equipe
 
@@ -202,7 +213,7 @@ Solte o mouse. Tab avança, Shift+Tab volta, Enter ou Espaço aperta. O controle
 
 ## Parte 2: com os agentes de verdade
 
-Antes, tenha o Claude Code e o Gemini (`agy`) instalados e com login. Esta parte usa a pasta `botbullpen-teste`, ao lado
+Esta parte usa a pasta `botbullpen-teste`, ao lado
 da pasta do BotBullpen. Não use um projeto importante. Se ela ainda não existe, crie:
 
 ```powershell
@@ -217,8 +228,15 @@ cargo run --release -p botbullpen-desktop
 
 Não feche esse terminal: a janela fecha junto.
 
-- [ ] **11.1** Na primeira vez que o programa abre, olhe o painel ao lado. → A conferência abre sozinha. Claude, Gemini e
-  Git dizem "Pronto", com a versão de cada um. Se algum tiver problema, o painel diz o que fazer. O Codex pode dizer
+- [ ] **11.1** Abra o programa pela primeira vez neste computador. → A introdução abre sozinha. Em "Programas", o que já
+  existe diz "Pronto" ou "Sem sessão", e o que falta diz "Falta instalar". Nada é instalado antes do seu clique.
+- [ ] **11.1.1** Se faltar algum, clique em "Instalar tudo". → Uma linha por programa, um de cada vez. Um que falhar diz o
+  motivo e não para os outros. **Nenhum instalador de verdade foi rodado nos testes: este passo é a primeira vez.**
+- [ ] **11.1.2** Em "Entrar", clique no botão de um programa. → Abre uma janela do próprio programa, e o navegador. Termine por
+  lá e feche a janela. → A linha passa para "Com sessão" sozinha.
+- [ ] **11.1.3** Feche a introdução e volte por Configurações, "Preparar os programas". → Ela abre em "Programas", e não oferece
+  instalar o que já existe.
+- [ ] **11.1.4** Abra a conferência, em Configurações. → Claude, Gemini e Git dizem "Pronto", com a versão de cada um. Se algum tiver problema, o painel diz o que fazer. O Codex pode dizer
   que não foi encontrado: ele só é preciso se alguém da equipe usar. O teste dele é o
   [roteiro do Codex](codex-roteiro.md).
 - [ ] **11.2** Escolha a pasta `botbullpen-teste`. → O nome aparece na barra de cima, e a pasta do projeto fica "Pronto".

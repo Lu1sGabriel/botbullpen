@@ -26,6 +26,8 @@ enum ShownFolder {
     Record,
     /// Of the log of failures, with the settings.
     Data,
+    /// Of a program that does not work.
+    Program,
     /// Of the notices of the licenses.
     Licenses,
 }
@@ -91,6 +93,15 @@ impl FolderOpening {
         self.start(ShownFolder::Data, move || open(&folder));
     }
 
+    /// The folder is one where the introduction found a program. Its path is already on the screen.
+    pub(super) fn open_program_folder(&mut self, folder: Option<&Path>) {
+        let Some(folder) = folder.map(Path::to_owned) else {
+            return;
+        };
+        let open = Arc::clone(&self.open);
+        self.start(ShownFolder::Program, move || open(&folder));
+    }
+
     pub(super) fn open_licenses_folder(&mut self) {
         let Some(folder) = licenses_folder() else {
             self.failed = Some(ShownFolder::Licenses);
@@ -148,6 +159,7 @@ pub(super) fn tell_when_the_folder_did_not_open(
                 .0
                 .data_folder_did_not_open(opening.data_folder.as_deref());
         }
+        Some(ShownFolder::Program) => office.0.program_folder_did_not_open(),
         Some(ShownFolder::Licenses) => {
             let folder = licenses_folder();
             office.0.licenses_folder_did_not_open(folder.as_deref());

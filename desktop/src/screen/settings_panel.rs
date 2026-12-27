@@ -140,6 +140,10 @@ fn programs(ui: &mut Ui, office: &mut OfficeState, tokens: &Tokens, actions: &mu
         if add_button(ui, PixelButton::new(texts::SEE_THE_CHECK, tokens)).clicked() {
             actions.push(UserAction::OpenCheck);
         }
+        let prepare = PixelButton::new(texts::introduction::PREPARE_PROGRAMS, tokens);
+        if add_button(ui, prepare).clicked() {
+            actions.push(UserAction::PreparePrograms);
+        }
     });
 }
 

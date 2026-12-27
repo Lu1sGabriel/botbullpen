@@ -3,10 +3,11 @@
 use botbullpen::agents::AgentKind;
 use botbullpen::program_check::TESTED_GEMINI_VERSION;
 
+use super::introduction::click_the_button;
 use super::*;
 use crate::screen::drawn_screen::LEAST_WINDOW;
 
-const PAGE_OF_CLAUDE: &str = "https://code.claude.com/docs/en/setup";
+const NOT_INSTALLED: &str = "Não está instalado. O botão “Instalar tudo” fica em:";
 
 fn answer(kind: AgentKind, status: &CheckStatus) -> CheckSource {
     let status = status.clone();
@@ -64,25 +65,22 @@ fn what_is_ready_says_its_version() {
 }
 
 #[test]
-fn each_problem_says_what_to_do_and_the_command_is_only_copied() {
+fn the_address_of_what_the_introduction_does_not_do_is_only_copied() {
     let old = AgentError::UnsupportedVersion {
-        found: Some("2.0.0".to_owned()),
-        minimum: "2.1.295",
+        found: Some("0.1.0".to_owned()),
+        minimum: "0.180.0",
     };
-    for (kind, error, to_copy) in [
+    for (kind, error, page) in [
         (
-            AgentKind::Claude,
-            AgentError::ProgramNotFound,
-            PAGE_OF_CLAUDE,
+            AgentKind::Gemini,
+            old.clone(),
+            "https://antigravity.google/docs/cli/install",
         ),
-        (AgentKind::Claude, old, "claude update"),
         (
-            AgentKind::Claude,
-            AgentError::LoginRequired,
-            "claude auth login",
+            AgentKind::Codex,
+            old,
+            "https://learn.chatgpt.com/docs/codex/cli",
         ),
-        (AgentKind::Gemini, AgentError::LoginRequired, "agy login"),
-        (AgentKind::Codex, AgentError::LoginRequired, "codex login"),
         (
             AgentKind::Codex,
             AgentError::SandboxNotReady,
@@ -90,7 +88,7 @@ fn each_problem_says_what_to_do_and_the_command_is_only_copied() {
         ),
     ] {
         let mut window = panel_with(answer(kind, &CheckStatus::Problem(error)));
-        assert!(sees(&window, texts::HAS_PROBLEM) && sees(&window, to_copy));
+        assert!(sees(&window, texts::HAS_PROBLEM) && sees(&window, page));
         let place = window.place_of(texts::COPY);
         let mut copied = Vec::new();
         for event in [
@@ -101,10 +99,53 @@ fn each_problem_says_what_to_do_and_the_command_is_only_copied() {
             window.frame(vec![event]);
             copied.append(&mut window.drawn.copied);
         }
-        assert_eq!(copied, [to_copy]);
+        assert_eq!(copied, [page]);
         window.frame(Vec::new());
         window.frame(Vec::new());
         assert!(sees(&window, texts::COPIED));
+    }
+}
+
+/// The introduction does it with a click.
+#[test]
+fn what_the_introduction_does_leads_to_it_and_never_to_a_terminal() {
+    let old = AgentError::UnsupportedVersion {
+        found: Some("2.0.0".to_owned()),
+        minimum: "2.1.295",
+    };
+    let no_session = "Falta entrar na conta";
+    let missing = AgentError::ProgramNotFound;
+    let programs = [
+        (AgentKind::Claude, missing.clone(), NOT_INSTALLED),
+        (AgentKind::Gemini, missing.clone(), NOT_INSTALLED),
+        (AgentKind::Codex, missing.clone(), NOT_INSTALLED),
+        (AgentKind::Claude, old, "A versão é antiga"),
+        (AgentKind::Claude, AgentError::LoginRequired, no_session),
+        (AgentKind::Gemini, AgentError::LoginRequired, no_session),
+        (AgentKind::Codex, AgentError::LoginRequired, no_session),
+    ];
+    let without_git = CheckSource {
+        git: Arc::new(move |_, _| ProgramCheck {
+            version: None,
+            status: CheckStatus::Problem(missing.clone()),
+        }),
+        ..everything_ready()
+    };
+    let mut sources = vec![(without_git, NOT_INSTALLED)];
+    for (kind, error, what) in programs {
+        sources.push((answer(kind, &CheckStatus::Problem(error)), what));
+    }
+    for (source, what) in sources {
+        let mut window = panel_with(source);
+        assert!(sees(&window, texts::HAS_PROBLEM) && sees(&window, what));
+        let mut shown = window.drawn.texts.iter();
+        assert!(!shown.any(|(text, _)| text.contains("terminal")));
+        assert!(!sees(&window, texts::COPY));
+        // The rest of the panel may need the scroll.
+        let mut cut = window.drawn.cut_texts.iter();
+        assert!(!cut.any(|(text, _)| text.contains(what)));
+        click_the_button(&mut window, texts::introduction::PREPARE_PROGRAMS);
+        assert_eq!(window.window.office().panel(), Panel::Introduction);
     }
 }
 
@@ -116,7 +157,7 @@ fn a_path_without_a_program_leads_to_the_settings() {
     window.office().change_program_path(AgentKind::Claude, gone);
     let mut window = panel_of(window, answer(AgentKind::Claude, &missing));
     assert!(sees(&window, texts::CORRECT_THE_PATH));
-    assert!(!sees(&window, PAGE_OF_CLAUDE) && !sees(&window, texts::COPY));
+    assert!(!sees(&window, NOT_INSTALLED) && !sees(&window, texts::COPY));
 
     window.click(texts::OPEN_THE_SETTINGS);
     assert_eq!(window.window.office().panel(), Panel::Settings);
@@ -143,31 +184,7 @@ fn the_reason_that_stops_a_run_is_one_click_away() {
     window.frame(Vec::new());
     window.click(texts::SEE_THE_REASON);
     assert_eq!(window.window.office().panel(), Panel::Check);
-    assert!(sees(&window, PAGE_OF_CLAUDE));
-}
-
-#[test]
-fn only_the_first_use_ever_opens_with_the_check() {
-    let folder = TestFolder::new();
-    let wake: Wake = Arc::new(|| {});
-    let panel_of = |folder: Option<&TestFolder>, loaded| {
-        let folder = folder.map(|folder| folder.path().to_owned());
-        let (office, _) = open_office(folder, loaded, Arc::clone(&wake));
-        office.panel()
-    };
-    let first = panel_of(Some(&folder), LoadedSettings::Missing);
-    assert_eq!(first, Panel::Check);
-    for later in [
-        LoadedSettings::Found(UserSettings::default()),
-        LoadedSettings::Broken { copy: None },
-        LoadedSettings::NewerVersion,
-        LoadedSettings::Unreadable(std::io::ErrorKind::PermissionDenied),
-    ] {
-        assert_eq!(panel_of(Some(&folder), later), Panel::Closed);
-    }
-    // Nothing is ever kept there, so nobody knows which use this is.
-    let without_a_folder = panel_of(None, LoadedSettings::Missing);
-    assert_eq!(without_a_folder, Panel::Closed);
+    assert!(sees(&window, NOT_INSTALLED));
 }
 
 /// With the largest zoom there is no place for all of it, and the keyboard goes through it.

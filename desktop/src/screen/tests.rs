@@ -4,6 +4,7 @@
 mod check_panel;
 mod closing_the_panel;
 mod correction;
+mod introduction;
 mod mouse_after_zoom;
 mod permission_card;
 mod program_checks;
@@ -28,6 +29,7 @@ use bevy::render::settings::{Backends, RenderCreation, WgpuSettings};
 use bevy::window::{PrimaryWindow, RequestRedraw, WindowCloseRequested, WindowFocused};
 use bevy::winit::WinitPlugin;
 use bevy_egui::egui::{Area, Event, Id, Key, Modifiers, Order, PointerButton, Pos2, Rect};
+use botbullpen::agent_installation::{Account, SetupCheck};
 use botbullpen::agents::{
     Agent, AgentError, AgentEvent, AgentKind, AgentMode, AgentTask, CancelToken, Decision,
     PermissionId, PermissionRequest,
@@ -38,6 +40,7 @@ use jiff::civil::time;
 
 use super::drawn_screen::{Drawn, DrawnScreen};
 use super::frame_alarm::FrameAlarm;
+use super::introduction_jobs::IntroductionJobs;
 use super::living_office::{IsMinimized, LivingOffice};
 use super::program_checks::ProgramChecks;
 use super::toasts::Toasts;
@@ -161,7 +164,8 @@ impl TestWindow {
         let folders = FolderOpening::new(folder.clone(), Arc::clone(&wake));
         app.insert_non_send(folders);
         let (office, keeper) = open_office(folder, loaded, Arc::clone(&wake));
-        add_office(&mut app, office, agents, keeper, everything_ready(), wake);
+        let (checks, setup) = (everything_ready(), nothing_to_prepare());
+        add_office(&mut app, office, agents, keeper, checks, setup, wake);
         let window = Window {
             focused: true,
             ..Window::default()
@@ -268,6 +272,7 @@ impl TestWindow {
             let world = window.app.world();
             world.non_send::<SettingsKeeper>().is_at_rest()
                 && world.non_send::<ProgramChecks>().is_at_rest()
+                && world.non_send::<IntroductionJobs>().is_at_rest()
         });
     }
 
@@ -369,13 +374,10 @@ impl DrawnWindow {
 
     /// One frame with these inputs, and what they change.
     fn frame(&mut self, events: Vec<Event>) {
-        let scene = self
-            .window
-            .app
-            .world()
-            .resource::<LivingOffice>()
-            .scene
-            .clone();
+        let living = self.window.app.world().resource::<LivingOffice>();
+        let shown = living
+            .shown_office()
+            .map(|shown| (shown.scene.clone(), shown.street.clone(), shown.style));
         let over = OverTheScreen {
             dialog: self.window.dialog(),
             toast: self
@@ -391,10 +393,15 @@ impl DrawnWindow {
         let size = self.screen.window;
         self.drawn = self.screen.frame(events, |ui, tokens| {
             zoom_with_the_keyboard(ui.ctx(), size);
+            let shown = shown.as_ref().map(|(scene, street, style)| ShownOffice {
+                scene,
+                street,
+                style: *style,
+            });
             everything(
                 ui,
                 office,
-                scene.as_ref(),
+                shown,
                 over,
                 tokens,
                 &mut self.view,
@@ -465,6 +472,19 @@ fn everything_ready() -> CheckSource {
         }),
         git: Arc::new(move |_, _| ready()),
         folder: Arc::new(|_, _| Ok(())),
+    }
+}
+
+/// Everything is there. Whoever installs or signs in here fails the test.
+fn nothing_to_prepare() -> SetupSource {
+    SetupSource {
+        check: Arc::new(|_, _| SetupCheck::Installed {
+            version: "1.2.3".to_owned(),
+            account: Account::SignedIn,
+        }),
+        install: Arc::new(|_, _| panic!("nobody asked for it")),
+        sign_in: Arc::new(|_, _| panic!("nobody asked for it")),
+        open_page: Arc::new(|_| panic!("nobody asked for it")),
     }
 }
 
@@ -711,6 +731,29 @@ fn an_office_at_rest_sleeps_for_seconds() {
     let mut window = TestWindow::new(0);
     window.frame();
     assert!(window.next_frame().unwrap() > Duration::from_millis(500));
+}
+
+/// The invented office of the introduction has no agent, so nobody there says what the ones of the user told.
+#[test]
+fn the_words_of_an_agent_are_only_in_the_office_of_the_user() {
+    let mut window = TestWindow::new(0);
+    window.start();
+    window.run_until(|window| window.office().status_of(Role::Orchestrator) == DeskStatus::Working);
+    window.office().receive(BridgeEvent::Run(RunEvent::Agent {
+        role: Role::Orchestrator,
+        event: AgentEvent::Text("The plan is ready.".to_owned()),
+    }));
+    window.frame();
+    let has_words = |window: &TestWindow| {
+        let living = window.app.world().resource::<LivingOffice>();
+        !living.shown_office().unwrap().scene.spoken.is_empty()
+    };
+    assert!(has_words(&window));
+
+    window.act(UserAction::PreparePrograms);
+    window.frame();
+    assert_eq!(window.office().panel(), Panel::Introduction);
+    assert!(!has_words(&window));
 }
 
 #[test]

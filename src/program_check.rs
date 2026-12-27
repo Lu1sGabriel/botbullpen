@@ -13,7 +13,7 @@ use serde::Deserialize;
 
 use crate::agents::{
     AgentError, AgentKind, CLAUDE_MINIMUM_VERSION, CancelToken, CodexAgent, QuotaWindow,
-    is_claude_older_than_minimum, is_inside_the_project, locate_outside_project, locate_program,
+    is_claude_older_than_minimum, is_inside_the_project, locate_git, locate_program,
     read_claude_usage, read_gemini_usage, read_program_output,
 };
 
@@ -126,7 +126,7 @@ pub fn find_agent_program(
 /// check has no meaning: drop it.
 #[must_use]
 pub fn check_git(project: Option<&Path>, cancel: &CancelToken) -> ProgramCheck {
-    let version = locate_outside_project("git", None, project)
+    let version = locate_git(project)
         .ok_or_else(|| not_found(project))
         .and_then(|program| read_version(&program, cancel));
     match version {
@@ -201,21 +201,45 @@ fn check_codex(program: PathBuf, cancel: &CancelToken) -> Result<Vec<QuotaWindow
         })
 }
 
+/// What `--version` says.
 fn read_version(program: &Path, cancel: &CancelToken) -> Result<String, AgentError> {
-    let output = read_program_output(program, &["--version"], cancel)?;
-    String::from_utf8_lossy(&output)
-        .lines()
-        .find_map(version_in_line)
-        .map(str::to_owned)
-        .ok_or_else(|| AgentError::Protocol("the version cannot be read".to_owned()))
+    match ask_version(program, cancel)? {
+        VersionAnswer::Version(version) => Ok(version),
+        VersionAnswer::OtherWords | VersionAnswer::Nothing => Err(AgentError::Protocol(
+            "the version cannot be read".to_owned(),
+        )),
+    }
 }
 
-/// The version in `2.1.358 (Claude Code)`, `1.6.4`, `codex-cli 0.180.0` or `git version 2.56.1.windows.2`: alone
-/// in the line, or with a remark in parentheses. Any other line may have the version of something else.
+/// What a program wrote when it was asked for its version.
+pub(crate) enum VersionAnswer {
+    Version(String),
+    /// It works, and nobody knows this way to write a version.
+    OtherWords,
+    Nothing,
+}
+
+/// The same question as the check of a run, for who has to know whether the program opens at all.
+pub(crate) fn ask_version(
+    program: &Path,
+    cancel: &CancelToken,
+) -> Result<VersionAnswer, AgentError> {
+    let output = read_program_output(program, &["--version"], cancel)?;
+    let output = String::from_utf8_lossy(&output);
+    let version = output.lines().find_map(version_in_line);
+    Ok(match version {
+        Some(version) => VersionAnswer::Version(version.to_owned()),
+        None if output.trim().is_empty() => VersionAnswer::Nothing,
+        None => VersionAnswer::OtherWords,
+    })
+}
+
+/// The version in `2.1.358 (Claude Code)`, `1.6.4`, `codex-cli 0.180.0` or `git version 2.56.1.windows.2`: alone in the line, or
+/// with a remark in parentheses. Any other line may have the version of something else.
 fn version_in_line(line: &str) -> Option<&str> {
     let line = line.trim();
     let line = ["git version ", "codex-cli ", "codex "]
-        .iter()
+        .into_iter()
         .find_map(|name| line.strip_prefix(name))
         .unwrap_or(line);
     let (word, remark) = line.split_once(' ').unwrap_or((line, ""));

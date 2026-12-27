@@ -253,7 +253,7 @@ fn middle_and_half_of_a_column(role: Role) -> (i32, i32) {
 }
 
 /// How far the floor and the walls go, from the tile `(0, 0)`, in pixels of the art: left, top, right and bottom.
-fn floor_of(bounds: GridRect) -> [i32; 4] {
+pub(super) fn floor_of(bounds: GridRect) -> [i32; 4] {
     let (right, front) = (bounds.right(), bounds.front());
     [
         -front * TILE_WIDTH / 2 - OUTSIDE,

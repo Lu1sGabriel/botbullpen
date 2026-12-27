@@ -12,7 +12,9 @@ A camada que conversa com os agentes de IA (Claude Code, Antigravity/Gemini e Co
 - `json_text.rs`: lê o JSON dos agentes, também com um texto cortado no meio de um caractere.
 - `repository.rs`: acha a raiz do repositório mais externo que contém uma tarefa.
 - `cancel.rs`: o sinal de "Parar tudo" (`CancelToken`), um por execução, compartilhado por clones.
-- `locate.rs`: acha o programa de cada agente no computador.
+- `locate.rs`: acha o programa de cada agente, e o Git, no computador: no `PATH` e depois nas pastas que a documentação de cada
+  um diz (`installer_folders`), porque o que se instala com o BotBullpen aberto não entra no `PATH` dele. Só essas pastas,
+  constantes, contam.
 - `../program_check.rs`: `check_agent` e `check_git`, a conferência que a tela faz antes de qualquer execução.
   Fica fora deste módulo porque também confere o Git.
 - `adapter.rs`: o que a orquestração pede a um agente (`Agent` e `AgentTask`) e a entrega de eventos

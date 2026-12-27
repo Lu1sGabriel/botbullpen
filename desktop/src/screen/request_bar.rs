@@ -57,7 +57,7 @@ pub(super) fn request_bar(
                 let beside = if is_running {
                     WIDTH_OF_THE_LOCK
                 } else {
-                    width_of_the_buttons(ui, is_correcting, tokens)
+                    width_of_the_buttons(ui, is_correcting, office.is_installing(), tokens)
                 };
                 let width = ui.available_width() - beside - 2.0 * space;
                 let size = vec2(width, 0.0);
@@ -225,12 +225,15 @@ fn start(tokens: &Tokens) -> PixelButton<'_> {
 }
 
 /// The ones below "Começar" have their place also before they are there, so that the field keeps its width.
-fn width_of_the_buttons(ui: &Ui, is_correcting: bool, tokens: &Tokens) -> f32 {
+fn width_of_the_buttons(ui: &Ui, is_correcting: bool, is_installing: bool, tokens: &Tokens) -> f32 {
     let width_of = |text| PixelButton::new(text, tokens).small().width(ui);
     let mut width = [texts::SEE_RESULT, texts::SEE_THE_REASON]
         .map(width_of)
         .into_iter()
         .fold(start(tokens).width(ui), f32::max);
+    if is_installing {
+        width = width.max(width_of(texts::introduction::SEE_THE_INSTALLATION));
+    }
     if is_correcting {
         width = width.max(width_of(texts::GIVE_UP_CORRECTION));
     }
@@ -267,6 +270,10 @@ fn buttons(
         && ui.add(another(texts::SEE_THE_REASON)).clicked()
     {
         actions.push(UserAction::OpenCheck);
+    }
+    let see = texts::introduction::SEE_THE_INSTALLATION;
+    if office.is_installing() && ui.add(another(see)).clicked() {
+        actions.push(UserAction::PreparePrograms);
     }
     // The way back to the result after its panel was closed, or gave its place to a person.
     let result = office
