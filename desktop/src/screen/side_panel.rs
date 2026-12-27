@@ -50,7 +50,8 @@ fn place_with_its_content(
 ) {
     let frame = Frame::new().fill(tokens.panel).inner_margin(Margin {
         left: 16,
-        right: 12,
+        // The scroll bar is close to the end of a narrow one. A wide one ends where the bars end.
+        right: if is_the_whole_space(office) { 16 } else { 12 },
         top: 10,
         bottom: 10,
     });
