@@ -42,6 +42,7 @@ Para testar sem janela o que o usuário vê se mexer, e para a cena nunca contar
 - Pose, direção ou objeto novo pede imagem nova. `Pose::ALL`, `frames` e `directions` são a lista, e um teste confere que
   toda ela é usada. Quem pergunta se alguém está a caminho usa `Pose::is_walking`, que obriga a pose nova a responder.
 - Na rua passa um veículo por vez, e uma pessoa por vez a pé, em horas alternadas: ninguém está na faixa quando um carro
-  chega. Onde cada um está depende só do relógio e da planta.
+  chega. Onde cada um está depende só do relógio e da planta. O número que escolhe a aparência conta só as passagens do
+  mesmo tipo (`Traffic::look`): com o de todas, alguns nunca passariam.
 - A rua só pede quadros enquanto alguém aparece na janela. Com menos movimento ou minimizada, ninguém passa.
 - `Scene::next_frame` nunca é menor que `FRAME` (12 por segundo). Animação de quem pode ficar horas igual usa `REST_BEAT`.

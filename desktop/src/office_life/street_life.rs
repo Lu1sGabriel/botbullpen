@@ -7,6 +7,7 @@
 //! A frame is asked for only while somebody is inside of the part of the street that the window shows. Before that the
 //! program sleeps until they arrive.
 
+use std::mem::discriminant;
 use std::time::{Duration, Instant};
 
 use super::floor_plan::Direction;
@@ -23,7 +24,7 @@ struct Traffic {
     every: Duration,
     /// Between two frames, while somebody of it is seen. Who goes faster needs more of them.
     beat: Duration,
-    /// Every so many passages have a bit of everything, always with other looks and other ways.
+    /// Every so many passages have a bit of everything, always with the next look of its kind and on another way.
     kinds: &'static [fn(usize) -> PasserKind],
 }
 
@@ -232,9 +233,19 @@ impl Traffic {
         (usize::try_from(number).unwrap_or(0), middle)
     }
 
+    /// How many of the same kind passed before that passage. With the number of the passage itself some looks would never
+    /// be seen, because a kind always comes at the same places of the list.
+    fn look(&self, number: usize) -> usize {
+        let of_a_round = self.kinds.len();
+        let kind_at = |place: usize| discriminant(&self.kinds[place](0));
+        let own = kind_at(number % of_a_round);
+        let count_until = |end: usize| (0..end).filter(|place| kind_at(*place) == own).count();
+        number / of_a_round * count_until(of_a_round) + count_until(number % of_a_round)
+    }
+
     /// Who passes, and on which way.
     fn passage(&self, number: usize, plan: &StreetPlan) -> (PasserKind, Way) {
-        let kind = self.kinds[number % self.kinds.len()](number);
+        let kind = self.kinds[number % self.kinds.len()](self.look(number));
         let turn = number / 8 + number * 3;
         let way = match kind {
             PasserKind::Walker(_) | PasserKind::WalkerWithADog(_) => {

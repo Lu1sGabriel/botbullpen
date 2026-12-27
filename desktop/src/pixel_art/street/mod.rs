@@ -404,7 +404,7 @@ fn put_in_order(things: Vec<Standing>, new: Standing) -> Vec<Standing> {
     behind
 }
 
-/// Who walks with a dog is two things: the dog goes before.
+/// Who walks with a dog is two things: the dog goes before. Whoever has one is not who walked alone right before.
 fn things_of_a_passer(passer: &Passer) -> Vec<Thing> {
     let Passer {
         kind,
@@ -443,7 +443,8 @@ fn things_of_a_passer(passer: &Passer) -> Vec<Thing> {
             };
             let coat = coat_of(number);
             let dog = Kind::Dog { coat, to, frame };
-            vec![walker(number), thing(dog, ahead, SIZE_OF_THE_DOG)]
+            let owner = walker(number + LOOKS_OF_NEIGHBOURS / 2);
+            vec![owner, thing(dog, ahead, SIZE_OF_THE_DOG)]
         }
     }
 }

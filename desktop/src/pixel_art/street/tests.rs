@@ -1,7 +1,7 @@
 //! What the street must always respect, whatever the size of the office.
 
 use std::collections::{HashMap, HashSet};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use jiff::civil::{Time, time};
 
@@ -11,7 +11,7 @@ use super::painter::FULL_LIGHT;
 use super::plants::Tree;
 use super::*;
 use crate::office_life::{
-    LANE, Moment, OfficeFacts, OfficeLife, Situation, StreetArea, Way, building_outline,
+    LANE, Moment, OfficeFacts, OfficeLife, Situation, StreetArea, StreetLife, StreetMoment, Way, building_outline,
 };
 use crate::pixel_art::canvas::Canvas;
 use crate::pixel_art::palette::{Ink, Tone};
@@ -636,6 +636,50 @@ fn the_lead_goes_in_one_piece_from_the_collar_to_the_hand() {
                 assert_eq!(reached, of_the_lead, "{coat:?} to {to:?}, frame {frame}");
             }
         }
+    }
+}
+
+/// Every look that is drawn is there for somebody to see it.
+#[test]
+fn every_car_every_dog_and_every_neighbour_passes() {
+    const HALF_AN_HOUR: u64 = 30 * 60;
+    // The same look on another way is not another one.
+    let to = Direction::SouthEast;
+    let building = buildings().next().unwrap();
+    let start = Instant::now();
+    let mut life = StreetLife::default();
+    let mut seen = HashSet::new();
+    for second in 0..HALF_AN_HOUR {
+        let moment = StreetMoment {
+            now: start + Duration::from_secs(second),
+            is_still: false,
+            view: None,
+        };
+        for passer in &life.update(building, &moment).now.passers {
+            seen.extend(things_of_a_passer(passer).into_iter().map(|thing| {
+                let mut kind = StreetPicture(thing.kind).in_any_frame().0;
+                if let Kind::Car(_, way)
+                | Kind::Cyclist { to: way, .. }
+                | Kind::Neighbour { to: way, .. }
+                | Kind::Dog { to: way, .. } = &mut kind
+                {
+                    *way = to;
+                }
+                kind
+            }));
+        }
+    }
+    let cars = CARS.map(|car| Kind::Car(car, to));
+    let dogs = animals::COATS.map(|coat| Kind::Dog { coat, to, frame: 0 });
+    let neighbours = (0..LOOKS_OF_NEIGHBOURS).flat_map(|number| {
+        let frame = 0;
+        [
+            Kind::Neighbour { number, to, frame },
+            Kind::Cyclist { number, to, frame },
+        ]
+    });
+    for kind in cars.into_iter().chain(dogs).chain(neighbours) {
+        assert!(seen.contains(&kind), "{kind:?} never passes");
     }
 }
 

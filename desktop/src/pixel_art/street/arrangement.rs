@@ -444,7 +444,7 @@ fn is_part_of_the_court((x, y): (i32, i32), more: i32) -> bool {
     is_court || is_parking
 }
 
-/// Who walks with it has another coat than the one that passed before.
+/// Each dog has another coat than the one that passed before.
 pub(super) fn coat_of(number: usize) -> Material {
     COATS[number % COATS.len()]
 }
