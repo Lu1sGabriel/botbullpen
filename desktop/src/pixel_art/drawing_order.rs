@@ -128,6 +128,37 @@ impl Standing {
         pictures.push(chair(PartOfTheChair::Above));
         pictures
     }
+
+    /// Somebody who sits with the back to the screen at a table, which is over the legs: they and the seat, for before it.
+    pub(super) fn legs_on_the_chair(
+        kind: ObjectKind,
+        person: impl Fn(PartOfThePerson) -> Picture,
+    ) -> Vec<(Picture, Lighting)> {
+        let seat = Picture::Chair {
+            kind,
+            part: PartOfTheChair::Below,
+        };
+        vec![
+            (person(PartOfThePerson::BelowTheSeat), Lighting::OnPeople),
+            (seat, Lighting::OfTheHour),
+            (person(PartOfThePerson::Body), Lighting::OnPeople),
+        ]
+    }
+
+    /// The rest of them, for after the table.
+    pub(super) fn chair_after_a_table(
+        kind: ObjectKind,
+        person: impl Fn(PartOfThePerson) -> Picture,
+    ) -> Vec<(Picture, Lighting)> {
+        let back = Picture::Chair {
+            kind,
+            part: PartOfTheChair::Above,
+        };
+        vec![
+            (person(PartOfThePerson::OverATable), Lighting::OnPeople),
+            (back, Lighting::OfTheHour),
+        ]
+    }
 }
 
 /// From the farthest one to the closest one. It takes the square of how many there are, which is some hundreds of

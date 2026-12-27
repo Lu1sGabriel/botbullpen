@@ -7,7 +7,7 @@ use super::balloons::balloon;
 use super::desks::screen_light_on_desk;
 use super::floor_lights::{FloorLight, light_on_the_floor, shadow, sun_on_the_floor};
 use super::furniture::{object, seat};
-use super::people::{person, screen_light_on_person};
+use super::people::{over_a_table, person, screen_light_on_person};
 use super::shapes::Art;
 use super::shell::{
     Carpet, Ground, RoomLook, back_wall, carpet, door_front, door_leaf, doormat, entrance, floor,
@@ -144,6 +144,8 @@ pub enum PartOfThePerson {
     /// The legs that the seat covers.
     BelowTheSeat,
     Body,
+    /// The body without the legs, of who sits at a table with the back to the screen: the table is between the two.
+    OverATable,
 }
 
 impl Picture {
@@ -196,13 +198,11 @@ impl Picture {
                 facing,
                 frame,
                 part,
-            } => {
-                let picture = person(role, pose, facing, frame);
-                match part {
-                    PartOfThePerson::BelowTheSeat => picture.below_the_seat,
-                    PartOfThePerson::Body => picture.body,
-                }
-            }
+            } => match part {
+                PartOfThePerson::BelowTheSeat => person(role, pose, facing, frame).below_the_seat,
+                PartOfThePerson::Body => person(role, pose, facing, frame).body,
+                PartOfThePerson::OverATable => over_a_table(role, pose, facing, frame),
+            },
             Self::ScreenLightOnPerson {
                 role,
                 facing,

@@ -483,6 +483,11 @@ impl Composer<'_> {
         }
         things.push(entrance(scene));
         things.extend(self.furniture());
+        let at_a_table = scene
+            .characters
+            .iter()
+            .filter_map(|who| legs_below_a_table(scene, self.style, who));
+        things.extend(at_a_table);
         things.extend(padlocks_and_boxes(scene));
         // The others are on their chairs.
         let on_foot = scene
@@ -518,7 +523,11 @@ impl Composer<'_> {
                                 frame: who.frame,
                             };
                             let person = |part| person(who, part);
-                            Standing::chair_with(kind, person, is_lit.then_some(light))
+                            if table_of(scene, who).is_some() {
+                                Standing::chair_after_a_table(kind, person)
+                            } else {
+                                Standing::chair_with(kind, person, is_lit.then_some(light))
+                            }
                         }
                         None => pictures_of(thing_of(object)),
                     }
@@ -866,6 +875,42 @@ fn is_a_chair(kind: ObjectKind) -> bool {
 
 fn is_on_the_chair(character: &Character, chair: &Object) -> bool {
     character.pose.is_seated() && character.at == chair.tile.into()
+}
+
+/// The table before somebody who sits with the back to the screen. Before anybody else it is closer than the whole person.
+fn table_of<'a>(scene: &'a Scene, who: &Character) -> Option<&'a Object> {
+    let has_the_back = matches!(who.facing, Direction::NorthWest | Direction::NorthEast);
+    if !has_the_back || !who.pose.is_seated() {
+        return None;
+    }
+    let ahead = who.at.tile().next_to(who.facing);
+    scene.objects.iter().find(|object| {
+        let is_a_table = matches!(
+            object.kind,
+            ObjectKind::MeetingTable | ObjectKind::RoundTable | ObjectKind::ExecutiveDesk
+        );
+        is_a_table && object.kind.tiles_from(object.tile).contains(ahead)
+    })
+}
+
+/// The chair is closer than the table, and the legs of who sits there are below it. So they go before the table, right after
+/// what is on its other side.
+fn legs_below_a_table(scene: &Scene, style: OfficeStyle, who: &Character) -> Option<Standing> {
+    let table = table_of(scene, who)?;
+    let chair = scene
+        .objects
+        .iter()
+        .find(|object| is_a_chair(object.kind) && is_on_the_chair(who, object))?;
+    let Footprint { a, b } = Footprint::of(style, table.kind, table.tile);
+    Some(Standing {
+        footprint: Footprint {
+            a: (a.0, a.0),
+            b: (b.0, b.0),
+        },
+        at: place_on_the_screen(who.at),
+        pictures: Standing::legs_on_the_chair(chair.kind, |part| person(who, part)),
+        has_shadow: false,
+    })
 }
 
 fn has_a_chair(scene: &Scene, character: &Character) -> bool {
@@ -1565,6 +1610,105 @@ mod tests {
             }
         }
         assert!(places.len() > 25, "{}", places.len());
+    }
+
+    /// Somebody on every seat of the common area that has a table before it, from both sides of the table. The legs of who
+    /// has the back to the screen are the closest thing to it, and still they are below the wood.
+    #[test]
+    fn a_table_is_over_the_legs_of_everybody_who_sits_at_it() {
+        for style in OfficeStyle::ALL {
+            let mut painted = Painted::new(style);
+            let mut scene = scene(&team(3, 3), NOON);
+            let who = scene.characters[0];
+            let at_a_table: Vec<(Character, Object)> = scene
+                .objects
+                .iter()
+                .filter_map(|chair| {
+                    let ObjectKind::MeetingChair { facing, .. } = chair.kind else {
+                        return None;
+                    };
+                    let ahead = chair.tile.next_to(facing);
+                    let is_the_table = |object: &&Object| {
+                        let is_a_table = matches!(
+                            object.kind,
+                            ObjectKind::MeetingTable | ObjectKind::RoundTable
+                        );
+                        is_a_table && object.kind.tiles_from(object.tile).contains(ahead)
+                    };
+                    let table = scene.objects.iter().find(is_the_table)?;
+                    let who = Character {
+                        at: chair.tile.into(),
+                        facing,
+                        pose: Pose::Sitting,
+                        balloon: None,
+                        ..who
+                    };
+                    Some((who, *table))
+                })
+                .collect();
+            let from_behind =
+                |who: &Character| matches!(who.facing, Direction::NorthWest | Direction::NorthEast);
+            assert!(at_a_table.iter().any(|(who, _)| from_behind(who)));
+            for (who, table) in at_a_table {
+                scene.characters = vec![who];
+                let pictures = office_pictures(&scene, style);
+                let the_table = position(&pictures, |placed| {
+                    object_of(placed.picture) == Some(table.kind) && is_at(table.tile)(placed)
+                });
+                let legs = pictures.iter().rposition(|placed| {
+                    let part = match placed.picture {
+                        Picture::Person { part, .. } => part,
+                        _ => return false,
+                    };
+                    part != PartOfThePerson::OverATable
+                });
+                assert!(legs.unwrap() < the_table, "{style:?} {who:?}: legs over it");
+                assert_the_head_is_seen(&mut painted, &scene, &who);
+                if !from_behind(&who) {
+                    continue;
+                }
+                // And what comes back over it has no trousers and no shoes.
+                let over = pictures
+                    .iter()
+                    .position(|placed| {
+                        matches!(
+                            placed.picture,
+                            Picture::Person {
+                                part: PartOfThePerson::OverATable,
+                                ..
+                            }
+                        )
+                    })
+                    .expect("the body is over the table");
+                assert!(over > the_table);
+                let (x, y) = pictures[over].at;
+                let below_the_hands =
+                    (y - 6..y + 12).flat_map(|y| (x - 30..x + 30).map(move |x| (x, y)));
+                for at in below_the_hands {
+                    assert!(
+                        !painted.is_covered_by(&pictures[over], at),
+                        "{style:?} {at:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// Between two rows of chairs the feet need the tile before them.
+    #[test]
+    fn nobody_puts_the_feet_through_another_chair() {
+        let scene = scene(&team(7, 7), NOON);
+        let is_a_seat = |tile: Tile| {
+            scene
+                .objects
+                .iter()
+                .any(|object| is_a_chair(object.kind) && object.tile == tile)
+        };
+        for chair in &scene.objects {
+            if let ObjectKind::MeetingChair { facing, .. } = chair.kind {
+                assert!(!is_a_seat(chair.tile.next_to(facing)), "{chair:?}");
+            }
+        }
     }
 
     /// The low desk before the orchestrator may cover only what is below the hips.

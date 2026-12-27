@@ -2,7 +2,10 @@
 
 use std::time::{Duration, Instant};
 
-use botbullpen_desktop::office_life::{Moment, OfficeFacts, OfficeLife, Scene, Situation};
+use botbullpen::orchestration::Role;
+use botbullpen_desktop::office_life::{
+    Character, Direction, Moment, ObjectKind, OfficeFacts, OfficeLife, Pose, Scene, Situation,
+};
 use botbullpen_desktop::office_state::OutcomeKind;
 use botbullpen_desktop::office_style::OfficeStyle;
 use jiff::civil::{Time, time};
@@ -99,6 +102,32 @@ pub fn breaks(style: OfficeStyle) -> Stage {
         scene = office.after(1_000);
     }
     paint(&scene, style, (1010, 610))
+}
+
+/// Somebody on every seat of the common area and of who visits the orchestrator, each one with the table before it: that is
+/// where a leg may go through the wood.
+pub fn every_seat_taken(style: OfficeStyle) -> Stage {
+    let mut scene = Office::new(3, 3, time(10, 40, 0, 0)).scene();
+    let team = (1..=6).flat_map(|number| [Role::Implementer(number), Role::Reviewer(number)]);
+    let seats = scene.objects.iter().filter_map(|object| match object.kind {
+        ObjectKind::MeetingChair { facing, .. } | ObjectKind::Sofa { facing } => {
+            Some((object.tile, facing))
+        }
+        ObjectKind::SoftSeat(_) => Some((object.tile, Direction::SouthEast)),
+        _ => None,
+    });
+    let who = seats
+        .zip(team.cycle())
+        .map(|((tile, facing), role)| Character {
+            role,
+            at: tile.into(),
+            facing,
+            pose: Pose::Sitting,
+            frame: 0,
+            balloon: None,
+        });
+    scene.characters = who.collect();
+    paint(&scene, style, (790, 480))
 }
 
 /// The run is over, and who waits for nothing goes home.

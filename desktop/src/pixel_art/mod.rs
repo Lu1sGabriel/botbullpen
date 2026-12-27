@@ -38,7 +38,7 @@ pub use composition::{
     sky_pictures,
 };
 pub use floor_lights::FloorLight;
-pub use people::{PersonPicture, height_of_head, person, screen_light_on_person};
+pub use people::{PersonPicture, height_of_head, over_a_table, person, screen_light_on_person};
 pub use picture::{PartOfTheChair, PartOfThePerson, Picture, Thing};
 pub use shell::{Carpet, FOUNDATION_HEIGHT, Ground, RoomLook};
 pub use sky_view::{

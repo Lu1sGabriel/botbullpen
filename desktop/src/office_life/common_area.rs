@@ -247,7 +247,7 @@ fn cafe(cell: Cell) -> Vec<Object> {
     cafe
 }
 
-/// Two rows that look to a board, with a way between the chairs.
+/// Two rows that look to a board. Who sits in the second one looks, and has the feet, between the chairs of the first.
 fn talk(cell: Cell) -> Vec<Object> {
     let Cell { x, y, .. } = cell;
     let to_the_board = Direction::NorthEast;
@@ -255,8 +255,8 @@ fn talk(cell: Cell) -> Vec<Object> {
         at(x + 1, y, ObjectKind::StandingBoard),
         chair(x + 1, y + 2, to_the_board, 0),
         chair(x + 3, y + 2, to_the_board, 1),
-        chair(x + 1, y + 3, to_the_board, 2),
-        chair(x + 3, y + 3, to_the_board, 3),
+        chair(x + 2, y + 3, to_the_board, 2),
+        chair(x + 4, y + 3, to_the_board, 3),
     ]
 }
 

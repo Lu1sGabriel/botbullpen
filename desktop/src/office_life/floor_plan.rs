@@ -138,7 +138,7 @@ const REVIEW_DOORWAY: Doorway = Doorway {
 };
 
 impl Tile {
-    pub(super) fn next_to(self, side: Direction) -> Self {
+    pub(crate) fn next_to(self, side: Direction) -> Self {
         let Self { x, y } = self;
         match side {
             Direction::NorthWest => Self { x: x - 1, y },

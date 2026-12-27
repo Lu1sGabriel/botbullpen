@@ -64,6 +64,39 @@ pub fn person(role: Role, pose: Pose, facing: Direction, frame: u8) -> PersonPic
     }
 }
 
+/// The body without the legs, of who sits at a table with the back to who looks at the screen. Where the legs begin there is
+/// no line: the whole person is below it, and a line there cuts the body in two.
+#[must_use]
+pub fn over_a_table(role: Role, pose: Pose, facing: Direction, frame: u8) -> PixelImage {
+    let view = view_of(facing);
+    let stance = Stance::of(pose, view, frame);
+    let mut whole = Drawing::of(role, facing);
+    whole.person(view, &stance);
+    let mut without_legs = Drawing::of(role, facing);
+    without_legs.person(
+        view,
+        &Stance {
+            legs: Legs::Hidden,
+            ..stance
+        },
+    );
+    let mut body = whole.canvas;
+    for (x, y) in body.positions() {
+        let is_line = |ink: Ink| ink.tone == Tone::Line;
+        let is_body = without_legs
+            .canvas
+            .get(x, y)
+            .is_some_and(|ink| !is_line(ink));
+        let is_around_the_body = body
+            .get(x, y)
+            .is_some_and(|ink| is_line(ink) && ink.material != whole.look.pants);
+        if !is_body && !is_around_the_body {
+            body.clear(x, y);
+        }
+    }
+    body.into_image()
+}
+
 /// The light of the screen on who types, for when it is dark. It goes right over the image of the person, without the
 /// colors of the hour.
 #[must_use]
@@ -107,24 +140,21 @@ pub fn screen_light_on_person(role: Role, facing: Direction, frame: u8) -> Pixel
 }
 
 fn draw(role: Role, pose: Pose, facing: Direction, frame: u8) -> Drawing {
-    let empty = Canvas::new(64, 68, (32, 55));
-    let mut drawing = Drawing {
-        below: empty.another(),
-        canvas: empty,
-        look: PersonLook::of(role),
-        // The grids look to the south east, or to the north west.
-        is_mirrored: matches!(facing, Direction::SouthWest | Direction::NorthEast),
-    };
-    let view = match facing {
-        Direction::NorthWest | Direction::NorthEast => View::Back,
-        Direction::SouthEast | Direction::SouthWest => View::Front,
-    };
+    let mut drawing = Drawing::of(role, facing);
+    let view = view_of(facing);
     if pose == Pose::Sleeping && view == View::Back {
         drawing.sleeper(frame);
     } else {
         drawing.person(view, &Stance::of(pose, view, frame));
     }
     drawing
+}
+
+fn view_of(facing: Direction) -> View {
+    match facing {
+        Direction::NorthWest | Direction::NorthEast => View::Back,
+        Direction::SouthEast | Direction::SouthWest => View::Front,
+    }
 }
 
 struct Drawing {
@@ -136,6 +166,18 @@ struct Drawing {
 }
 
 impl Drawing {
+    /// Still empty.
+    fn of(role: Role, facing: Direction) -> Self {
+        let empty = Canvas::new(64, 68, (32, 55));
+        Self {
+            below: empty.another(),
+            canvas: empty,
+            look: PersonLook::of(role),
+            // The grids look to the south east, or to the north west.
+            is_mirrored: matches!(facing, Direction::SouthWest | Direction::NorthEast),
+        }
+    }
+
     fn person(&mut self, view: View, stance: &Stance) {
         if let Legs::OnFoot([near, far]) = stance.legs {
             self.leg(view, (1, -12 + stance.body.1), far);
