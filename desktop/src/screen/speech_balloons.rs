@@ -425,13 +425,30 @@ mod tests {
             actions
         }
 
+        fn map_of(&self, scene: &Scene) -> OfficeMap {
+            let map = OfficeMap::of(scene, self.view.pixel, |_| 60.0);
+            let by = self.view.origin - map.origin;
+            map.translate(by)
+        }
+
+        fn who_has_a_place(&mut self, scene: &Scene, map: &OfficeMap) -> Vec<(Role, Rect)> {
+            let pixel = self.view.pixel;
+            let mut found = Vec::new();
+            self.screen.frame(Vec::new(), |ui, tokens| {
+                let balloons = balloons_with_a_place(ui, scene, map, pixel, tokens);
+                found = balloons
+                    .iter()
+                    .map(|balloon| (balloon.spoken.role, balloon.area))
+                    .collect();
+            });
+            found
+        }
+
         /// Everything of the last frame that a balloon may not cover, and the balloons.
         fn places(&mut self) -> Places {
             let scene = self.scene();
             let pixel = self.view.pixel;
-            let map = OfficeMap::of(&scene, pixel, |_| 60.0);
-            let by = self.view.origin - map.origin;
-            let map = map.translate(by);
+            let map = self.map_of(&scene);
             let mut places = None;
             self.screen.frame(Vec::new(), |ui, tokens| {
                 let balloons = balloons_with_a_place(ui, &scene, &map, pixel, tokens);
@@ -501,6 +518,26 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Even if a change of the map puts a plate or another balloon where the words would be.
+    #[test]
+    fn a_balloon_without_a_free_place_is_not_drawn() {
+        let mut office = SpeakingOffice::new(1, 1, SPACES[1], 1.0);
+        office.everybody_says(LONG);
+        let mut scene = office.scene();
+        let mut map = office.map_of(&scene);
+        let everybody = office.who_has_a_place(&scene, &map);
+        assert_eq!(everybody.len(), 3);
+
+        scene.spoken.push(scene.spoken[0].clone());
+        assert_eq!(office.who_has_a_place(&scene, &map), everybody);
+        scene.spoken.pop();
+
+        let (covered, area) = everybody[0];
+        let mut people = map.people.iter_mut();
+        people.find(|person| person.role != covered).unwrap().plate = area;
+        assert_eq!(office.who_has_a_place(&scene, &map), everybody[1..]);
     }
 
     /// Two rows at most, each one whole, whatever the agent wrote.

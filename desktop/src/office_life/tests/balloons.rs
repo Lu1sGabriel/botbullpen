@@ -297,6 +297,19 @@ fn what_is_not_done_anymore_leaves() {
         },
     );
     assert_eq!(words(&office.after(A_MOMENT), IMPLEMENTER), None);
+
+    // Also when the balloon was already there.
+    office.use_tool(IMPLEMENTER, "Bash", "cargo test");
+    office.draw();
+    assert!(words(&office.after(A_MOMENT), IMPLEMENTER).is_some());
+    office.send(
+        IMPLEMENTER,
+        AgentEvent::Blocked {
+            tool: "Bash".to_owned(),
+            reason: BlockReason::ReadOnlyTask,
+        },
+    );
+    assert_eq!(words(&office.draw(), IMPLEMENTER), None);
 }
 
 #[test]
@@ -459,6 +472,41 @@ fn a_new_run_does_not_tell_what_the_last_one_said() {
     for _ in 0..300 {
         assert!(office.after(A_MOMENT).spoken.is_empty());
     }
+}
+
+/// The messages of who stays change of person then, and that is not something that somebody says.
+#[test]
+fn nobody_speaks_because_somebody_left_the_team() {
+    let mut office = TalkingOffice::new();
+    // The team only changes between two runs.
+    end(
+        &mut office.state,
+        RunOutcome::Approved(Unreviewed::default()),
+        &[Verdict::Approved],
+    );
+    assert!(office.state.add_reviewer());
+    "Outra página.".clone_into(office.state.request_mut().unwrap());
+    assert!(office.state.start().is_ok());
+    office.draw();
+    let last = Role::Reviewer(2);
+    for role in [REVIEWER, last] {
+        office.start(role);
+    }
+    office.say(last, "Está certo.");
+    for role in [REVIEWER, last] {
+        office.send(role, AgentEvent::Finished);
+    }
+    end(
+        &mut office.state,
+        RunOutcome::Approved(Unreviewed::default()),
+        &[Verdict::Approved, Verdict::Approved],
+    );
+    assert!(words(&office.draw(), last).is_some());
+    office.after(LONG_ENOUGH);
+
+    assert!(office.state.remove_role(REVIEWER));
+    office.draw();
+    assert!(office.after(A_MOMENT).spoken.is_empty());
 }
 
 #[test]
