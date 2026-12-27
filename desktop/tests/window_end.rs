@@ -30,7 +30,10 @@ fn end_of(
 #[test]
 fn the_text_for_the_user_promises_only_what_the_log_has() {
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("window end");
-    if folder.exists() {
+    // A run that failed in the middle leaves a file in the place of the folder.
+    if folder.is_file() {
+        fs::remove_file(&folder).unwrap();
+    } else if folder.exists() {
         fs::remove_dir_all(&folder).unwrap();
     }
     let log = Arc::new(FailureLog::new(&folder));
