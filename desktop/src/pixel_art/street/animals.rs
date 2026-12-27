@@ -1,5 +1,7 @@
 //! A dog on its lead, and a cat that sits.
 
+use std::ops::Range;
+
 use super::voxels::{from_the_middle, turned};
 use crate::office_life::Direction;
 use crate::pixel_art::canvas::Canvas;
@@ -8,14 +10,19 @@ use crate::pixel_art::palette::Material;
 /// Half of the length and half of the width, on the ground.
 pub(super) const SIZE_OF_THE_DOG: (i32, i32) = (9, 3);
 pub(super) const COATS: [Material; 3] = [Material::Copper, Material::Cream, Material::Chestnut];
+/// Where the neck is, before the middle of the dog.
+const NECK: Range<i32> = 3..6;
+const COLLAR: Range<i32> = 7..12;
+/// Of the collar and of the lead: no coat and no ground has it.
+pub(super) const COLOR_OF_THE_LEAD: Material = Material::Lagoon;
 /// How far the dog goes before who walks with it.
 pub(super) const LENGTH_OF_THE_LEAD: i32 = 30;
 
-/// With the lead, that goes to the hand of who walks behind it. Four frames.
+/// With the lead, that goes from its collar to the hand of who walks behind it. Four frames.
 pub(super) fn dog_on_a_lead(coat: Material, to: Direction, frame: u8) -> Canvas {
     const POINTS: i32 = 40;
-    let dog = dog(coat, to, frame);
     let mut canvas = Canvas::new(100, 90, (50, 60));
+    canvas.put(&dog(coat, to, frame), false);
     let place = |front: i32, right: i32, h: i32| {
         let (a, b) = match to {
             Direction::SouthEast => (front, right),
@@ -25,18 +32,22 @@ pub(super) fn dog_on_a_lead(coat: Material, to: Direction, frame: u8) -> Canvas 
         };
         (a - b, (a + b).div_euclid(2) - h)
     };
-    let from = place(5, 0, 13);
+    // The side of the neck that is seen.
+    let side = match to {
+        Direction::SouthEast | Direction::NorthEast => 2,
+        Direction::SouthWest | Direction::NorthWest => -2,
+    };
+    let from = place(NECK.start, side, COLLAR.end - 1);
     // The hand that is closer to the dog on the screen, so that the lead does not cross who holds it.
     let feet = place(-LENGTH_OF_THE_LEAD, 0, 0);
     let end = (feet.0 + 9 * (from.0 - feet.0).signum(), feet.1 - 16);
     for point in 0..=POINTS {
-        // It hangs a little.
-        let hang = point * (POINTS - point) * 5 / (POINTS * POINTS / 4);
+        // It hangs a little, and not down to the back of the dog.
+        let hang = point * (POINTS - point) * 2 / (POINTS * POINTS / 4);
         let x = from.0 + (end.0 - from.0) * point / POINTS;
         let y = from.1 + (end.1 - from.1) * point / POINTS;
-        canvas.set(x, y + hang, Material::Brick.deep());
+        canvas.set(x, y + hang, COLOR_OF_THE_LEAD.shade());
     }
-    canvas.put(&dog, false);
     canvas
 }
 
@@ -54,6 +65,9 @@ fn dog(coat: Material, to: Direction, frame: u8) -> Canvas {
         }
         if is_head && front == 9 && h == 12 && side == 1 {
             return Some(Material::Rubber.base());
+        }
+        if (is_body || is_head) && NECK.contains(&front) && COLLAR.contains(&h) {
+            return Some(COLOR_OF_THE_LEAD.base());
         }
         if is_ear {
             return Some(coat.shade());

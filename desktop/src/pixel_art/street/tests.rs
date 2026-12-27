@@ -609,6 +609,36 @@ fn the_street_of_before_stays_below_the_new_one_while_it_changes() {
     assert!(last_of_the_old.unwrap() < first_of_the_new.unwrap());
 }
 
+/// It starts at the collar, and the dog is never painted over it.
+#[test]
+fn the_lead_goes_in_one_piece_from_the_collar_to_the_hand() {
+    for coat in animals::COATS {
+        for to in ALL_DIRECTIONS {
+            for frame in 0..4 {
+                let dog = animals::dog_on_a_lead(coat, to, frame);
+                let of_the_lead: HashSet<(i32, i32)> = dog
+                    .positions()
+                    .filter(|(x, y)| {
+                        dog.get(*x, *y)
+                            .is_some_and(|ink| ink.material == animals::COLOR_OF_THE_LEAD)
+                    })
+                    .collect();
+                let first = *of_the_lead.iter().next().unwrap();
+                let mut reached = HashSet::from([first]);
+                let mut next = vec![first];
+                while let Some((x, y)) = next.pop() {
+                    for place in (-1..=1).flat_map(|b| (-1..=1).map(move |a| (x + a, y + b))) {
+                        if of_the_lead.contains(&place) && reached.insert(place) {
+                            next.push(place);
+                        }
+                    }
+                }
+                assert_eq!(reached, of_the_lead, "{coat:?} to {to:?}, frame {frame}");
+            }
+        }
+    }
+}
+
 #[test]
 fn every_picture_can_be_painted_and_shows_something() {
     let view = ViewOfTheStreet {
