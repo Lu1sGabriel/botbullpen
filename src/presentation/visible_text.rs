@@ -12,6 +12,8 @@
 //! Both read the whole text. A screen calls them once for each text and keeps the result, never at each
 //! frame.
 
+use std::fmt::Write;
+
 use serde_json::Value;
 
 /// A longer run of spaces is shown as a count.
@@ -54,12 +56,14 @@ pub fn strict_text(line: &str) -> String {
 fn push_strict_run(shown: &mut String, character: char, run: &str) {
     let count = run.chars().count();
     if character == ' ' && count > MAX_BLANK_RUN {
-        shown.push_str(&format!("{CUT_MARK}{count} espaços{CUT_MARK}"));
+        // Writing in a `String` never fails.
+        let _ = write!(shown, "{CUT_MARK}{count} espaços{CUT_MARK}");
     } else if character == ' ' || is_shown_as_is(character) {
         shown.push_str(run);
     } else if count > MAX_CODE_RUN {
         let code = character.escape_unicode();
-        shown.push_str(&format!("{code}{CUT_MARK}{count} vezes{CUT_MARK}"));
+        // As above.
+        let _ = write!(shown, "{code}{CUT_MARK}{count} vezes{CUT_MARK}");
     } else {
         shown.extend(run.chars().flat_map(char::escape_unicode));
     }
