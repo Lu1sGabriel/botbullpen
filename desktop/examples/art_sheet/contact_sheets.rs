@@ -234,6 +234,13 @@ pub fn objects(style: OfficeStyle) -> Stage {
             sheet.put_object(*kind, 0, (44 + index * step, y));
         }
     }
+    screens_and_chairs(&mut sheet);
+    doors_and_signs(&mut sheet);
+    walls(&mut sheet);
+    sheet.stage
+}
+
+fn screens_and_chairs(sheet: &mut Sheet) {
     let screens = [Screen::Off, Screen::On]
         .into_iter()
         .chain((0..Screen::LINES_FRAMES).map(|frame| Screen::Lines { frame }))
@@ -252,13 +259,17 @@ pub fn objects(style: OfficeStyle) -> Stage {
     for (index, facing) in (0..).zip(directions) {
         let chair = ObjectKind::Chair { facing };
         sheet.put_object(chair, 0, (34 + index * 40, 420));
+        let armchair = ObjectKind::Armchair { facing };
+        sheet.put_object(armchair, 0, (554 + index * 40, 420));
         for number in 0..2 {
             let chair = ObjectKind::MeetingChair { facing, number };
             let x = 214 + index * 40 + i32::from(number) * 170;
             sheet.put_object(chair, 0, (x, 420));
         }
     }
-    let review = RoomLook::from(RoomKind::Review);
+}
+
+fn doors_and_signs(sheet: &mut Sheet) {
     for (index, (side, is_locked)) in (0..).zip([
         (Direction::SouthWest, false),
         (Direction::SouthWest, true),
@@ -271,7 +282,7 @@ pub fn objects(style: OfficeStyle) -> Stage {
             sheet.put(Picture::DoorLeaf { side, is_fine }, at);
         }
         let door = Thing::DoorFront {
-            room: review,
+            room: RoomKind::Review.into(),
             side,
             is_locked,
         };
@@ -284,10 +295,13 @@ pub fn objects(style: OfficeStyle) -> Stage {
     for (index, kind) in (0..).zip(balloons) {
         sheet.put(Picture::Balloon(kind), (384 + index * 28, 482));
     }
+}
+
+fn walls(sheet: &mut Sheet) {
     let rooms = [RoomLook::Orchestrator]
         .into_iter()
         .chain((1..=4).map(|number| RoomKind::Implementer(number).into()))
-        .chain([review]);
+        .chain([RoomKind::Review.into()]);
     for (index, room) in (0..).zip(rooms) {
         let at = (60 + index * 112, 580);
         for (side, tiles, has_window) in [
@@ -309,7 +323,6 @@ pub fn objects(style: OfficeStyle) -> Stage {
         };
         sheet.put_thing(low, (at.0 - 10, at.1 + 50));
     }
-    sheet.stage
 }
 
 /// Both frames of who types, side by side.
