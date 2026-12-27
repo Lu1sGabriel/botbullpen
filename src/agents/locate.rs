@@ -82,7 +82,7 @@ impl ProgramPlaces {
 
     /// Where the documentation of each program says that its installer puts it. These are the only folders outside of
     /// `PATH` that are ever searched.
-    fn installer_folders(&self, program: SetupProgram) -> Vec<PathBuf> {
+    pub(crate) fn installer_folders(&self, program: SetupProgram) -> Vec<PathBuf> {
         let below = |folder: &Option<PathBuf>, names: &[&str]| {
             let folder = folder.as_ref()?;
             Some(folder.join(names.iter().collect::<PathBuf>()))

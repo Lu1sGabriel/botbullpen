@@ -6,7 +6,8 @@ oficial de cada um e abre o login da própria ferramenta. Sem Bevy nem tela.
 
 ## O que faz
 - `recipes.rs`: de onde vem cada programa, os termos e quem faz. Tudo constante, com o endereço da página de onde foi lido.
-- `installer.rs`: roda um instalador sem janela, explica como terminou e guarda o fim do que ele escreveu.
+- `installer.rs`: roda um instalador sem janela, explica como terminou e guarda o fim do que ele escreveu. Também roda
+  `claude update` e troca o arquivo que uma instalação deixou pela metade.
 - `powershell.rs`: o Windows PowerShell da pasta do sistema, sem perfil e sem perguntas.
 - `sign_in.rs`: abre o login em uma janela de console visível, pergunta se há sessão e abre uma página oficial.
 - `mod.rs`: `check_setup`, que olha um programa sem mudar nada.
@@ -21,7 +22,14 @@ Para o usuário não precisar de terminal. O desenho, com os endereços e os cam
 - `OfficialAddress` só nasce em `recipes.rs`. Nunca crie um a partir de configuração, projeto, resposta da rede ou texto.
 - Um script é constante. O caminho de um programa vai por variável de ambiente, nunca dentro do script.
 - Não passe `-ExecutionPolicy`, não desligue antivírus e não pule a conferência de um instalador.
-- Um programa que existe nunca é reinstalado, atualizado nem removido. Caminho errado nas configurações se corrige lá.
+- Um programa que existe nunca é reinstalado, atualizado nem removido por conta própria. Caminho errado nas configurações se
+  corrige lá.
+- `replace_what_was_left` é a única função que apaga algo: um arquivo só, na pasta do script do fabricante, que ainda não
+  responde, e que veio de `InstallationEnd::left`. Quem chama já mostrou o nome do arquivo à pessoa.
+- Achar o arquivo não basta: sem responder a versão, é `DoesNotAnswer`. Cancelar, demorar ou faltar memória é
+  `NoAnswerYet`, porque não diz nada sobre o programa. Nenhum dos dois conta como instalado.
+- Um script que chegou pela metade nunca roda. Por isso o tamanho recebido é comparado com o anunciado, e uma resposta sem
+  tamanho e sem blocos é recusada: ninguém saberia onde ela acaba.
 - O instalador roda em um `ProcessTree`: cancelar encerra tudo o que ele abriu. Fica fora o que o Windows abriu como
   administrador.
 - O login fica fora do `ProcessTree` de propósito: encerrar a árvore fecharia o navegador que ele abriu. Cancelar só para de

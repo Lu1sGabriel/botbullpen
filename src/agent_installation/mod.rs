@@ -15,13 +15,16 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use std::{io, thread};
 
-pub use self::installer::{InstallFailure, InstallationEnd, install_program};
+pub use self::installer::{
+    InstallFailure, InstallationEnd, install_program, replace_what_was_left, update_claude,
+};
 pub use self::recipes::{OfficialAddress, Recipe, Terms, recipe_of};
 pub use self::sign_in::{
     SignInFailure, open_official_page, sign_in_command_of, wait_for_the_sign_in,
 };
 pub use crate::agents::{ProgramPlaces, SetupProgram};
 
+use self::recipes::Method;
 use self::sign_in::account_of;
 use crate::agents::{
     AgentError, CLAUDE_MINIMUM_VERSION, CancelToken, is_claude_older_than_minimum,
@@ -59,9 +62,18 @@ pub enum SetupCheck {
     TooOld {
         version: String,
     },
+    /// There is a file, and it does not start or does not tell its version: only a part of it was written, or something
+    /// blocks it.
+    DoesNotAnswer {
+        path: PathBuf,
+        /// It is where the script of its maker puts it. Without this file, the program is only missing.
+        is_of_its_script: bool,
+    },
+    /// It is there, and the check was cancelled or took too long, as in a computer that is busy. Nobody knows whether it
+    /// works.
+    NoAnswerYet,
     Installed {
-        /// `None` when the program did not tell it.
-        version: Option<String>,
+        version: String,
         account: Account,
     },
 }
@@ -90,19 +102,44 @@ pub fn check_setup(
         Ok(path) => path,
         Err(missing) => return missing,
     };
-    let version = read_version(&path, cancel).ok();
-    if program == SetupProgram::Claude
-        && let Some(version) = &version
-        && is_claude_older_than_minimum(version) == Some(true)
-    {
-        return SetupCheck::TooOld {
-            version: version.clone(),
-        };
+    let version = match read_version(&path, cancel) {
+        Ok(version) => version,
+        Err(error) if says_nothing_about_the_program(&error) => return SetupCheck::NoAnswerYet,
+        Err(_) => {
+            let is_of_its_script = is_of_its_script(program, &path, places);
+            return SetupCheck::DoesNotAnswer {
+                path,
+                is_of_its_script,
+            };
+        }
+    };
+    if program == SetupProgram::Claude && is_claude_older_than_minimum(&version) == Some(true) {
+        return SetupCheck::TooOld { version };
     }
     SetupCheck::Installed {
         version,
         account: account_of(program, &path, cancel),
     }
+}
+
+/// Whether the question for the version failed because of the user or of a busy computer.
+fn says_nothing_about_the_program(error: &AgentError) -> bool {
+    matches!(
+        error,
+        AgentError::Cancelled
+            | AgentError::NotReadyInTime
+            | AgentError::Spawn(io::ErrorKind::OutOfMemory)
+    )
+}
+
+/// Whether this file is where the script of its maker puts it. A path that the user configured never is.
+fn is_of_its_script(program: SetupProgram, path: &Path, places: &SetupPlaces) -> bool {
+    let folders = places.programs.installer_folders(program);
+    places.configured.is_none()
+        && recipe_of(program).method == Method::Script
+        && folders
+            .iter()
+            .any(|folder| path.parent() == Some(folder.as_path()))
 }
 
 /// The oldest version of Claude that a run accepts, to tell the user.

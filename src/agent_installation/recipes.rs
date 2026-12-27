@@ -16,7 +16,9 @@ impl OfficialAddress {
     /// An address of the computer where the test runs.
     #[cfg(all(test, windows))]
     pub(super) fn for_a_test(address: String) -> Self {
-        assert!(address.starts_with("http://127.0.0.1:"));
+        let is_of_this_computer = |start: &&str| address.starts_with(*start);
+        let starts = ["http://127.0.0.1:", "https://127.0.0.1:"];
+        assert!(starts.iter().any(is_of_this_computer));
         Self(address.leak())
     }
 }

@@ -9,7 +9,8 @@ use std::{fs, thread};
 
 use botbullpen::agent_installation::{
     Account, InstallFailure, InstallationEnd, SetupCheck, SetupPlaces, SetupProgram, SignInFailure,
-    check_setup, install_program, open_official_page, recipe_of, wait_for_the_sign_in,
+    check_setup, install_program, open_official_page, recipe_of, replace_what_was_left,
+    update_claude, wait_for_the_sign_in,
 };
 use botbullpen::agents::{CancelToken, ProgramPlaces};
 use serde_json::{Value, json};
@@ -174,7 +175,7 @@ fn each_program_is_installed_and_then_found_with_its_version_and_without_a_sessi
             Account::SignedOut
         };
         let expected = SetupCheck::Installed {
-            version: Some(version.to_owned()),
+            version: version.to_owned(),
             account,
         };
         assert_eq!(computer.check(program), expected);
@@ -366,7 +367,7 @@ fn only_the_documented_codes_tell_about_the_session() {
             let computer = FakeComputer::new();
             computer.put(path, &answers(says, code));
             let expected = SetupCheck::Installed {
-                version: Some((*version).to_owned()),
+                version: (*version).to_owned(),
                 account,
             };
             assert_eq!(computer.check(*program), expected, "{program:?} {code}");
@@ -432,6 +433,209 @@ fn a_cancel_stops_waiting_for_the_login() {
 
     let end = end.recv_timeout(SOON).expect("the wait should end");
     assert_eq!(end, Err(SignInFailure::Cancelled));
+}
+
+/// As when the disk is full, or after a cancel, while an installer writes the program.
+#[test]
+fn half_of_a_program_is_not_an_installed_one() {
+    for (program, path, says, _) in INSTALLED {
+        let computer = FakeComputer::new();
+        let path = computer.put(path, &answers(says, 0));
+        break_it(&path);
+        let expected = SetupCheck::DoesNotAnswer {
+            path,
+            is_of_its_script: program != SetupProgram::Git,
+        };
+        assert_eq!(computer.check(program), expected);
+    }
+}
+
+fn break_it(program: &Path) {
+    let whole = fs::read(program).expect("the program");
+    fs::write(program, &whole[..whole.len() / 2]).expect("half of it");
+}
+
+#[test]
+fn a_program_that_fails_or_tells_no_version_does_not_answer() {
+    for steps in [json!([{ "exit_with": 3 }]), json!([{ "print_raw": "hi" }])] {
+        let computer = FakeComputer::new();
+        computer.put("Local/agy/bin/agy.exe", &json!({ "version": steps }));
+        let check = computer.check(SetupProgram::Antigravity);
+        assert!(
+            matches!(check, SetupCheck::DoesNotAnswer { .. }),
+            "{check:?}"
+        );
+    }
+}
+
+/// Nothing is wrong with the program then.
+#[test]
+fn a_check_that_was_cancelled_says_nothing_about_the_program() {
+    let computer = FakeComputer::new();
+    computer.put("Local/agy/bin/agy.exe", &answers("1.6.4", 0));
+    let cancel = CancelToken::new();
+    cancel.cancel();
+    let check = check_setup(SetupProgram::Antigravity, &computer.places(), &cancel);
+    assert_eq!(check, SetupCheck::NoAnswerYet);
+}
+
+/// Its script only writes a half of the program, and then this happens.
+fn computer_with_half_of_antigravity(then: &Value) -> (FakeComputer, PathBuf) {
+    let computer = FakeComputer::new();
+    let path = computer.path("Local/agy/bin/agy.exe");
+    let half = json!({ "path": path, "answers": answers("1.6.4", 1), "is_half": true });
+    let steps = json!({ "install": [{ "install": half }, then] });
+    computer.put(POWERSHELL, &steps);
+    (computer, path)
+}
+
+#[test]
+fn the_file_that_a_failed_installation_left_is_replaced_only_when_asked() {
+    let (computer, path) = computer_with_half_of_antigravity(&json!({ "exit_with": 1 }));
+    let program = SetupProgram::Antigravity;
+    let end = computer.install(program);
+    let failed = InstallFailure::EndedWithError(Some(1));
+    assert_eq!(end.result, Err(failed));
+    assert_eq!(end.left.as_ref(), Some(&path));
+
+    let whole = json!({ "path": path, "answers": answers("1.6.4", 1) });
+    computer.put(POWERSHELL, &json!({ "install": [{ "install": whole }] }));
+    assert_eq!(computer.install(program).result, Ok(()));
+    let check = computer.check(program);
+    assert!(
+        matches!(check, SetupCheck::DoesNotAnswer { .. }),
+        "nothing removes it by itself: {check:?}"
+    );
+
+    let cancel = CancelToken::new();
+    let end = replace_what_was_left(program, &path, &computer.places(), &cancel);
+    assert_eq!(end.result, Ok(()));
+    let check = computer.check(program);
+    assert!(matches!(check, SetupCheck::Installed { .. }), "{check:?}");
+}
+
+#[test]
+fn a_cancel_in_the_middle_of_the_file_tells_what_was_left() {
+    let lock_folder = TemporaryFolder::new();
+    let lock = lock_folder.path().join("lock");
+    let (computer, path) = computer_with_half_of_antigravity(&json!({ "hang_holding": lock }));
+    let cancel = CancelToken::new();
+    let (done, end) = sync_channel(1);
+    let (places, job_cancel) = (computer.places(), cancel.clone());
+    thread::spawn(move || {
+        done.send(install_program(
+            SetupProgram::Antigravity,
+            &places,
+            &job_cancel,
+        ))
+    });
+    wait_until("the installer did not start", || lock.exists());
+
+    cancel.cancel();
+
+    let end = end.recv_timeout(SOON).expect("the installation should end");
+    assert_eq!(end.result, Err(InstallFailure::Cancelled));
+    assert_eq!(end.left, Some(path));
+}
+
+/// One that works, one that is somewhere else, and one that the user configured.
+#[test]
+fn nothing_else_is_ever_removed() {
+    let program = SetupProgram::Antigravity;
+    let cancel = CancelToken::new();
+    let is_kept = |computer: &FakeComputer, places: &SetupPlaces, path: &Path| {
+        let _ = replace_what_was_left(program, path, places, &cancel);
+        assert!(path.is_file(), "{}", path.display());
+        assert_eq!(computer.starts_of(POWERSHELL), [""; 0]);
+    };
+
+    let computer = FakeComputer::with_installers(&json!([]));
+    let works = computer.put("Local/agy/bin/agy.exe", &answers("1.6.4", 0));
+    is_kept(&computer, &computer.places(), &works);
+
+    let computer = FakeComputer::with_installers(&json!([]));
+    let elsewhere = computer.put("tools/agy.exe", &answers("1.6.4", 0));
+    break_it(&elsewhere);
+    let mut places = computer.places();
+    places.programs.search_path = Some(computer.path("tools").into());
+    is_kept(&computer, &places, &elsewhere);
+
+    let computer = FakeComputer::with_installers(&json!([]));
+    let configured = computer.put("Local/agy/bin/agy.exe", &answers("1.6.4", 0));
+    break_it(&configured);
+    let places = SetupPlaces {
+        configured: Some(configured.clone()),
+        ..computer.places()
+    };
+    is_kept(&computer, &places, &configured);
+}
+
+#[test]
+fn a_file_that_cannot_be_removed_is_told() {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let (computer, path) = computer_with_half_of_antigravity(&json!({ "exit_with": 1 }));
+    let _ = computer.install(SetupProgram::Antigravity);
+    // Others may read it, and nobody may remove it.
+    let share_read = 1;
+    let held = fs::File::options()
+        .read(true)
+        .share_mode(share_read)
+        .open(&path)
+        .expect("the file");
+    let cancel = CancelToken::new();
+    let places = computer.places();
+    let end = replace_what_was_left(SetupProgram::Antigravity, &path, &places, &cancel);
+    drop(held);
+    assert!(
+        matches!(end.result, Err(InstallFailure::CouldNotRemove(_))),
+        "{:?}",
+        end.result
+    );
+    assert!(path.is_file());
+}
+
+#[test]
+fn an_old_claude_is_updated_by_its_own_command() {
+    let computer = FakeComputer::with_installers(&json!([]));
+    let path = "Home/.local/bin/claude.exe";
+    let mut old = answers("2.0.0 (Claude Code)", 0);
+    old["update"] = json!([{ "print_raw": "Checking for updates" }, { "exit_with": 5 }]);
+    computer.put(path, &old);
+
+    let end = update_claude(&computer.places(), &CancelToken::new());
+
+    assert_eq!(end.result, Err(InstallFailure::EndedWithError(Some(5))));
+    assert_eq!(end.details, "Checking for updates");
+    assert_eq!(end.left, None, "it was there before");
+    assert_eq!(computer.starts_of(path), ["update"]);
+    assert_eq!(computer.starts_of(POWERSHELL), [""; 0]);
+
+    let nowhere = FakeComputer::new();
+    let end = update_claude(&nowhere.places(), &CancelToken::new());
+    assert_eq!(end.result, Err(InstallFailure::PlacesAreWrong));
+}
+
+#[test]
+fn a_cancel_ends_the_update_too() {
+    let computer = FakeComputer::new();
+    let lock = computer.path("lock");
+    let mut old = answers("2.0.0 (Claude Code)", 0);
+    old["update"] = json!([{ "hang_holding": lock }]);
+    computer.put("Home/.local/bin/claude.exe", &old);
+    let cancel = CancelToken::new();
+    let (done, end) = sync_channel(1);
+    let (places, job_cancel) = (computer.places(), cancel.clone());
+    thread::spawn(move || done.send(update_claude(&places, &job_cancel)));
+    wait_until("the update did not start", || {
+        lock.exists() && !is_free(&lock)
+    });
+
+    cancel.cancel();
+
+    let end = end.recv_timeout(SOON).expect("the update should end");
+    assert_eq!(end.result, Err(InstallFailure::Cancelled));
+    assert!(is_free(&lock), "the update is still running");
 }
 
 #[test]

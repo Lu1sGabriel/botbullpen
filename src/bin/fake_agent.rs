@@ -89,6 +89,7 @@ fn answer_check(program: &Path, arguments: &[&str], answers: &Value) -> io::Resu
     let answer = match arguments {
         ["--version"] => "version",
         ["auth" | "login", "status"] | ["login", "--status"] => "auth",
+        ["update"] => "update",
         // `PowerShell` and `winget`, as the program starts them.
         ["-NoLogo" | "install", ..] => "install",
         ["hang", lock] => return hang(Path::new(lock)),
@@ -328,12 +329,17 @@ fn take_script_steps(arguments: &[&str], steps: &[Value]) -> io::Result<AfterSte
     Ok(AfterSteps::Wait)
 }
 
-/// Puts a copy of this program in `path`, which answers with `answers`.
+/// Puts a copy of this program in `path`, which answers with `answers`. With `is_half`, the copy stops in the middle, as
+/// when the disk is full.
 fn install_itself(installed: &Value) -> io::Result<()> {
     let path = Path::new(installed["path"].as_str().unwrap_or_default());
     let folder = path.parent().ok_or_else(|| io::Error::other("no folder"))?;
     fs::create_dir_all(folder)?;
     fs::write(folder.join("check.json"), installed["answers"].to_string())?;
+    if installed["is_half"] == true {
+        let whole = fs::read(env::current_exe()?)?;
+        return fs::write(path, &whole[..whole.len() / 2]);
+    }
     fs::copy(env::current_exe()?, path).map(drop)
 }
 
