@@ -22,9 +22,10 @@ imagens em memória (`PixelImage`, RGBA). Sem Bevy, sem arquivo e sem biblioteca
 - `picture.rs`: `Picture`, o nome de cada imagem, e `paint`, que a faz.
 - `drawing_order.rs`: o que fica atrás do quê.
 - `sky_view.rs`: o céu em camadas e a cidade.
-- `composition.rs`: de uma `Scene` à lista ordenada de imagens (`sky_pictures` e `office_pictures`): qual, onde, com que
+- `composition/`: de uma `Scene` à lista ordenada de imagens (`sky_pictures` e `office_pictures`): qual, onde, com que
   luz. Não pinta nada: quem desenha pinta cada `Picture` na primeira vez e guarda. `OfficeDrawing` guarda a última lista e só
-  a refaz quando algo muda. `building` diz o contorno do prédio, a entrada e a altura da base, para quem desenha a rua.
+  a refaz quando algo muda. `building` diz o contorno do prédio, a entrada e a altura da base, para quem desenha a rua. `floor_and_walls.rs` é
+  o que fica plano, `low_walls.rs` as paredes baixas e as portas, `furniture_and_people.rs` os móveis e as pessoas, `sky.rs` o céu.
 
 ## Por que existe
 Para o escritório ter arte própria, que se revisa no diff, e para trocar pele, cabelo e roupa sem desenhar de novo.
@@ -36,7 +37,7 @@ Para o escritório ter arte própria, que se revisa no diff, e para trocar pele,
 - Uma imagem que se repete é posta várias vezes, nunca esticada.
 - À noite, multiplique as imagens por `light_in_the_office()`, menos o que dá luz (`Picture::LightOf`, `LightOnTheFloor`), o céu, a
   cidade e os balões.
-- A ordem de desenho está só em `composition.rs` e `drawing_order.rs`. A janela e o exemplo `art_sheet` seguem a mesma lista.
+- A ordem de desenho está só em `composition/` e `drawing_order.rs`. A janela e o exemplo `art_sheet` seguem a mesma lista.
 
 ## Regras
 - Arte original: nada de personagem, móvel, paleta ou proporção de outro jogo. Nenhum texto na arte.

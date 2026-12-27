@@ -1,0 +1,897 @@
+use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
+
+use botbullpen::orchestration::Role;
+use jiff::civil::{Time, time};
+
+use super::furniture_and_people::is_a_chair;
+use super::*;
+use crate::office_life::{
+    Character, Direction, Moment, OfficeFacts, OfficeLife, Pose, Situation, Sky,
+};
+use crate::office_state::OutcomeKind;
+use crate::pixel_art::{PartOfTheChair, PartOfThePerson, PixelImage};
+
+const NOON: Time = time(12, 0, 0, 0);
+const NIGHT: Time = time(22, 0, 0, 0);
+const REVIEWER: Role = Role::Reviewer(1);
+const STYLE: OfficeStyle = OfficeStyle::Startup;
+
+fn team(implementers: usize, reviewers: usize) -> OfficeFacts {
+    OfficeFacts {
+        orchestrator: Situation::Waiting,
+        implementers: vec![Situation::Waiting; implementers],
+        reviewers: vec![Situation::Waiting; reviewers],
+        is_running: true,
+        outcome: None,
+        rejected_by: Vec::new(),
+        has_less_movement: false,
+    }
+}
+
+/// The least one, some in the middle, and the ones that are the longest to each side.
+fn teams() -> [OfficeFacts; 6] {
+    [(1, 1), (2, 3), (5, 4), (4, 5), (1, 8), (8, 1)]
+        .map(|(implementers, reviewers)| team(implementers, reviewers))
+}
+
+fn scene(facts: &OfficeFacts, time_of_day: Time) -> Scene {
+    let moment = Moment {
+        now: Instant::now(),
+        time_of_day,
+        is_minimized: false,
+    };
+    OfficeLife::default().update(facts.clone(), &moment)
+}
+
+fn pictures(facts: &OfficeFacts, time_of_day: Time) -> Vec<PlacedPicture> {
+    office_pictures(&scene(facts, time_of_day), STYLE)
+}
+
+/// Where the first one is in the list.
+fn position(pictures: &[PlacedPicture], is_it: impl Fn(&PlacedPicture) -> bool) -> usize {
+    pictures
+        .iter()
+        .position(is_it)
+        .expect("the picture is in the list")
+}
+
+fn is_at(tile: Tile) -> impl Fn(&PlacedPicture) -> bool {
+    let at = place_on_the_screen(tile.into());
+    move |placed| placed.at == at
+}
+
+fn object_of(picture: Picture) -> Option<ObjectKind> {
+    match picture {
+        Picture::Thing(Thing::Object { kind, .. }) => Some(kind),
+        _ => None,
+    }
+}
+
+/// The images of one style, each one painted once.
+struct Painted {
+    style: OfficeStyle,
+    images: HashMap<Picture, Option<PixelImage>>,
+}
+
+impl Painted {
+    fn new(style: OfficeStyle) -> Self {
+        Self {
+            style,
+            images: HashMap::new(),
+        }
+    }
+
+    fn get(&mut self, picture: Picture) -> Option<&PixelImage> {
+        let style = self.style;
+        self.images
+            .entry(picture)
+            .or_insert_with(|| picture.paint(style))
+            .as_ref()
+    }
+
+    /// Whether that pixel of the office is covered by the picture. What lets the light through does not count.
+    fn is_covered_by(&mut self, placed: &PlacedPicture, (x, y): (i32, i32)) -> bool {
+        self.get(placed.picture)
+            .is_some_and(|image| is_solid(image, (x - placed.at.0, y - placed.at.1)))
+    }
+}
+
+/// From its anchor.
+fn is_solid(image: &PixelImage, (x, y): (i32, i32)) -> bool {
+    let (column, row) = (x + image.anchor.0, y + image.anchor.1);
+    let (width, height) = (image.width.cast_signed(), image.height.cast_signed());
+    if !(0..width).contains(&column) || !(0..height).contains(&row) {
+        return false;
+    }
+    let index = usize::try_from((row * width + column) * 4 + 3).unwrap();
+    image.rgba[index] > 200
+}
+
+#[test]
+fn who_sits_is_between_the_two_parts_of_the_chair_and_before_the_desk() {
+    let mut facts = team(1, 1);
+    facts.reviewers = vec![Situation::Working];
+    let pictures = pictures(&facts, NOON);
+    let part_of_person = |wanted| {
+        position(
+            &pictures,
+            |placed| matches!(placed.picture, Picture::Person { role, part, .. } if role == REVIEWER && part == wanted),
+        )
+    };
+    let part_of_chair = |wanted| {
+        let is_here = is_at(Tile { x: 1, y: 5 });
+        position(&pictures, |placed| {
+            matches!(placed.picture, Picture::Chair { part, .. } if part == wanted)
+                && is_here(placed)
+        })
+    };
+    let desk = is_at(Tile { x: 0, y: 5 });
+    let order = [
+        position(&pictures, |placed| {
+            object_of(placed.picture) == Some(ObjectKind::Desk) && desk(placed)
+        }),
+        part_of_person(PartOfThePerson::BelowTheSeat),
+        part_of_chair(PartOfTheChair::Below),
+        part_of_person(PartOfThePerson::Body),
+        part_of_chair(PartOfTheChair::Above),
+    ];
+    assert!(order.is_sorted(), "{order:?}");
+}
+
+#[test]
+fn what_is_on_the_desk_is_over_it() {
+    for time in [NOON, NIGHT] {
+        let pictures = pictures(&team(2, 2), time);
+        for y in [5, 9] {
+            let is_here = is_at(Tile { x: 0, y });
+            let on = |is_it: fn(ObjectKind) -> bool| {
+                position(&pictures, |placed| {
+                    object_of(placed.picture).is_some_and(is_it) && is_here(placed)
+                })
+            };
+            let desk = on(|kind| kind == ObjectKind::Desk);
+            let computer = on(|kind| matches!(kind, ObjectKind::Computer(_)));
+            assert!(desk < computer, "{desk} {computer}");
+        }
+    }
+}
+
+#[test]
+fn the_low_wall_covers_the_room_behind_it_and_not_the_one_before_it() {
+    let scene = scene(&team(1, 1), NOON);
+    let pictures = office_pictures(&scene, STYLE);
+    // Between the orchestrator and the reviewer.
+    let wall = is_at(Tile { x: 0, y: 3 });
+    let wall = position(&pictures, |placed| {
+        matches!(placed.picture, Picture::Thing(Thing::Partition { .. })) && wall(placed)
+    });
+    let desk = |y| {
+        let is_here = is_at(Tile { x: 0, y });
+        position(&pictures, |placed| {
+            let kind = object_of(placed.picture);
+            matches!(kind, Some(ObjectKind::Desk | ObjectKind::Credenza)) && is_here(placed)
+        })
+    };
+    assert!(desk(1) < wall && wall < desk(5));
+}
+
+#[test]
+fn walls_and_floors_come_first_and_the_balloons_last() {
+    let mut facts = team(3, 3);
+    facts.implementers[1] = Situation::NeedsYou;
+    facts.reviewers[2] = Situation::Failed;
+    let stage_of = |picture| match picture {
+        Picture::Thing(
+            Thing::BackWall { .. }
+            | Thing::Object {
+                kind: ObjectKind::TaskBoard | ObjectKind::WallPiece(_) | ObjectKind::PieceOfHonour,
+                ..
+            },
+        )
+        | Picture::LightOf(
+            Thing::BackWall { .. }
+            | Thing::Object {
+                kind: ObjectKind::TaskBoard | ObjectKind::WallPiece(_) | ObjectKind::PieceOfHonour,
+                ..
+            },
+        )
+        | Picture::WallCorner => 0,
+        Picture::Floor { .. } => 1,
+        Picture::Carpet { .. } | Picture::Doormat => 2,
+        Picture::Foundation { .. } => 3,
+        Picture::HighlightedFloor { .. } => 4,
+        Picture::SunOnTheFloor { .. } => 5,
+        Picture::Shadow { .. } => 6,
+        Picture::LightOnTheFloor { .. } => 7,
+        Picture::Balloon(_) => 9,
+        _ => 8,
+    };
+    for style in OfficeStyle::ALL {
+        let mut seen = HashSet::new();
+        for time in [NOON, NIGHT] {
+            let pictures = office_pictures(&scene(&facts, time), style);
+            let stages: Vec<i32> = pictures
+                .iter()
+                .map(|placed| stage_of(placed.picture))
+                .collect();
+            assert!(stages.is_sorted(), "{stages:?}");
+            seen.extend(stages);
+        }
+        assert_eq!(seen.len(), 10, "{style:?}: something is never drawn");
+    }
+}
+
+#[test]
+fn only_the_part_of_who_needs_the_user_is_highlighted() {
+    let highlighted = |facts: &OfficeFacts| -> Vec<(i32, i32)> {
+        pictures(facts, NOON)
+            .iter()
+            .filter(|placed| matches!(placed.picture, Picture::HighlightedFloor { .. }))
+            .map(|placed| placed.at)
+            .collect()
+    };
+    assert_eq!(highlighted(&team(2, 2)), []);
+
+    let mut facts = team(2, 2);
+    facts.reviewers[1] = Situation::NeedsYou;
+    let tiles: Vec<(i32, i32)> = (8..12)
+        .flat_map(|y| (0..4).map(move |x| place_on_the_screen(Tile { x, y }.into())))
+        .collect();
+    assert_eq!(highlighted(&facts), tiles);
+}
+
+#[test]
+fn at_night_only_what_gives_light_keeps_its_colors() {
+    let mut facts = team(1, 1);
+    facts.orchestrator = Situation::Working;
+    facts.implementers = vec![Situation::Failed];
+    for style in OfficeStyle::ALL {
+        for (time, is_dark) in [(NOON, false), (NIGHT, true)] {
+            let pictures = office_pictures(&scene(&facts, time), style);
+            let has =
+                |is_it: fn(Picture) -> bool| pictures.iter().any(|placed| is_it(placed.picture));
+            assert_eq!(
+                has(|picture| picture == Picture::ScreenLightOnDesk),
+                is_dark
+            );
+            assert_eq!(
+                has(|picture| matches!(picture, Picture::ScreenLightOnPerson { .. })),
+                is_dark
+            );
+            assert_eq!(
+                has(|picture| matches!(picture, Picture::SunOnTheFloor { .. })),
+                !is_dark
+            );
+            // The tubes of a studio of games are always on.
+            assert_eq!(
+                has(|picture| matches!(picture, Picture::LightOnTheFloor { .. })),
+                is_dark || style == OfficeStyle::GamerStudio
+            );
+            for placed in pictures {
+                let keeps_its_colors = matches!(
+                    placed.picture,
+                    Picture::LightOf(_)
+                        | Picture::HighlightedFloor { .. }
+                        | Picture::LightOnTheFloor { .. }
+                        | Picture::Shadow { .. }
+                        | Picture::ScreenLightOnDesk
+                        | Picture::ScreenLightOnPerson { .. }
+                        | Picture::Balloon(_)
+                );
+                // The free rooms have no light on.
+                let by_day = [FULL_LIGHT, FULL_LIGHT.map(|part| part * IN_AN_EMPTY_ROOM)];
+                if keeps_its_colors {
+                    assert_eq!(placed.light, FULL_LIGHT);
+                } else if is_dark {
+                    assert_ne!(placed.light, FULL_LIGHT);
+                } else {
+                    assert!(by_day.contains(&placed.light), "{placed:?}");
+                }
+            }
+        }
+    }
+}
+
+/// By day too: that is how the user tells a room that is ready from one where somebody works.
+#[test]
+fn a_room_with_nobody_has_less_light() {
+    let light_of_the_chair = |facts: &OfficeFacts, time| {
+        let pictures = pictures(facts, time);
+        let is_the_chair = is_at(Tile { x: 7, y: 1 });
+        let chair = position(&pictures, |placed| {
+            let is_a_chair = matches!(placed.picture, Picture::Chair { .. })
+                || matches!(object_of(placed.picture), Some(ObjectKind::Chair { .. }));
+            is_a_chair && is_the_chair(placed)
+        });
+        pictures[chair].light
+    };
+    let nobody = team(1, 1);
+    let mut somebody = team(1, 1);
+    somebody.implementers = vec![Situation::Reading];
+    for time in [NOON, NIGHT] {
+        let full = light_of_the_chair(&somebody, time);
+        let less = light_of_the_chair(&nobody, time);
+        assert_eq!(less, full.map(|part| part * IN_AN_EMPTY_ROOM));
+        assert!(less[0] < full[0] && less[0] > full[0] / 2.0);
+    }
+}
+
+#[test]
+fn who_waits_for_the_week_has_a_padlock_on_the_door_or_on_the_desk() {
+    let count = |facts: &OfficeFacts, is_it: fn(Picture) -> bool| {
+        pictures(facts, NOON)
+            .iter()
+            .filter(|placed| is_it(placed.picture))
+            .count()
+    };
+    let doors = |picture| {
+        matches!(
+            picture,
+            Picture::Thing(Thing::DoorFront {
+                is_locked: true,
+                ..
+            })
+        )
+    };
+    let desks = |picture| picture == Picture::PadlockOfTheDesk;
+    let mut facts = team(2, 2);
+    facts.implementers[1] = Situation::OutOfWeeklyUsage;
+    assert_eq!((count(&facts, doors), count(&facts, desks)), (1, 0));
+    // The other reviewer still works, so the door stays open.
+    facts.reviewers[0] = Situation::OutOfWeeklyUsage;
+    assert_eq!((count(&facts, doors), count(&facts, desks)), (1, 1));
+    facts.reviewers[1] = Situation::OutOfWeeklyUsage;
+    assert_eq!((count(&facts, doors), count(&facts, desks)), (2, 2));
+    // Only an open door has a leaf inside of the room.
+    let leaves = |picture| matches!(picture, Picture::DoorLeaf { .. });
+    // The ones of the orchestrator, of the first implementer and of the free room.
+    assert_eq!(count(&facts, leaves), 3);
+}
+
+/// The scenes from when somebody is added to the least team until the room is ready, and until it is gone again.
+fn scenes_of_a_new_room() -> Vec<Scene> {
+    let mut life = OfficeLife::default();
+    let start = Instant::now();
+    let mut facts = team(2, 3);
+    facts.is_running = false;
+    let mut scenes = Vec::new();
+    for step in 0..160 {
+        match step {
+            1 => facts.implementers.push(Situation::Waiting),
+            40 => facts.reviewers.push(Situation::Waiting),
+            80 => drop(facts.implementers.pop()),
+            120 => drop(facts.reviewers.pop()),
+            _ => {}
+        }
+        let moment = Moment {
+            now: start + Duration::from_millis(step * 200),
+            time_of_day: NOON,
+            is_minimized: false,
+        };
+        scenes.push(life.update(facts.clone(), &moment));
+    }
+    scenes
+}
+
+#[test]
+fn there_are_boxes_while_a_room_is_built_and_the_street_knows_its_size() {
+    let scenes = scenes_of_a_new_room();
+    let has_boxes = |scene: &Scene| {
+        office_pictures(scene, STYLE)
+            .iter()
+            .any(|placed| placed.picture == Picture::BuildingSite)
+    };
+    assert!(!has_boxes(&scenes[0]) && !has_boxes(&scenes[39]));
+    assert!(scenes[1..39].iter().any(has_boxes));
+    // The whole building from the first frame, and never less than what has a floor.
+    for scene in &scenes[1..80] {
+        assert_eq!(building(scene).outline.width, 26);
+    }
+    assert_eq!(building(&scenes[0]).built.width, 21);
+    // The floor is the first piece of a room.
+    assert_eq!(building(&scenes[1]).built.width, 26);
+    for scene in &scenes {
+        let Building { outline, built, .. } = building(scene);
+        assert!(outline.right() >= built.right() && outline.front() >= built.front());
+    }
+}
+
+/// With the free room of each side. The report of this front has the same numbers.
+#[test]
+fn the_street_gets_the_outline_and_the_entrance_of_every_team() {
+    for (facts, width, depth) in [
+        (team(1, 1), 16, 12),
+        (team(1, 3), 16, 20),
+        (team(2, 1), 21, 12),
+        (team(5, 4), 36, 24),
+    ] {
+        let building = building(&scene(&facts, NOON));
+        let outline = GridRect {
+            x: 0,
+            y: 0,
+            width,
+            depth,
+        };
+        assert_eq!(building.outline, outline);
+        assert_eq!(building.built, outline);
+        assert_eq!(building.foundation_height, 5);
+        let tiles = GridRect {
+            x: width - 1,
+            y: 4,
+            width: 1,
+            depth: 2,
+        };
+        let side = Direction::SouthEast;
+        assert_eq!(building.entrance, Entrance { tiles, side });
+    }
+}
+
+/// The street is drawn right beside it.
+#[test]
+fn nothing_of_the_building_is_before_its_closer_edges() {
+    for style in OfficeStyle::ALL {
+        let mut painted = Painted::new(style);
+        for facts in teams() {
+            let scene = scene(&facts, NIGHT);
+            let outline = building(&scene).outline;
+            for placed in office_pictures(&scene, style) {
+                let Some(image) = painted.get(placed.picture) else {
+                    continue;
+                };
+                let left = placed.at.0 - image.anchor.0;
+                let top = placed.at.1 - image.anchor.1;
+                for (index, pixel) in (0..).zip(image.rgba.as_chunks::<4>().0) {
+                    let width = image.width.cast_signed();
+                    let (x, y) = (left + index % width, top + index / width);
+                    // The lower corner of the floor, and the two edges that go up from it.
+                    let corner = (outline.width - outline.depth) * TILE_WIDTH / 2;
+                    let lowest = (outline.width + outline.depth - 1) * TILE_HEIGHT / 2;
+                    let edge = lowest - (x - corner).abs() / 2 + FOUNDATION_HEIGHT;
+                    assert!(
+                        pixel[3] == 0 || y <= edge + 1,
+                        "{style:?}: {:?} at {x}, {y}",
+                        placed.picture
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Also while a room is built: an empty tile would show the street through the building.
+#[test]
+fn the_floor_has_no_holes() {
+    for style in OfficeStyle::ALL {
+        let mut painted = Painted::new(style);
+        let scenes = scenes_of_a_new_room();
+        let some = scenes.iter().step_by(7).chain(&scenes[1..4]);
+        let of_teams = teams().map(|facts| scene(&facts, NOON));
+        for scene in some.chain(&of_teams) {
+            let floors: Vec<_> = office_pictures(scene, style)
+                .into_iter()
+                .filter(|placed| matches!(placed.picture, Picture::Floor { .. }))
+                .collect();
+            for tile in tiles_of(scene.built) {
+                let (x, y) = place_on_the_screen(tile.into());
+                // The middle of the tile and close to its corners.
+                for (dx, dy) in [(0, 0), (0, -7), (0, 6), (-14, 0), (13, 0), (-7, 3), (6, -4)] {
+                    let at = (x + dx, y + dy);
+                    let is_there = floors.iter().any(|one| painted.is_covered_by(one, at));
+                    assert!(is_there, "{style:?}: a hole at {tile:?}, {dx}, {dy}");
+                }
+            }
+        }
+    }
+}
+
+/// Where somebody stands, sits or walks: the corridor, the rooms up to their doors and the hall. Nobody goes to the
+/// last tiles before the wall of the next room, where its computer is.
+fn places_of_people(scene: &Scene) -> Vec<Tile> {
+    let has_furniture = |tile: Tile| {
+        scene.objects.iter().any(|object| {
+            !object.kind.is_on_a_wall() && object.kind.tiles_from(object.tile).contains(tile)
+        })
+    };
+    let is_beside_a_computer = |tile: Tile| {
+        let next = Tile {
+            x: tile.x + 1,
+            y: tile.y,
+        };
+        scene.objects.iter().any(|object| {
+            matches!(object.kind, ObjectKind::Computer(_))
+                && object.kind.tiles_from(object.tile).contains(next)
+        })
+    };
+    scene
+        .corridor
+        .into_iter()
+        .chain(scene.stations.iter().map(|station| station.area))
+        .flat_map(tiles_of)
+        .filter(|tile| !has_furniture(*tile) && !is_beside_a_computer(*tile))
+        .collect()
+}
+
+/// The user looks for who is there, so furniture may cover the legs, and of the head only a sixth: a leaf beside the
+/// hair.
+fn assert_the_head_is_seen(painted: &mut Painted, scene: &Scene, who: &Character) {
+    const HEIGHT_OF_A_HEAD: i32 = 20;
+    let style = painted.style;
+    let pictures = office_pictures(scene, style);
+    let index = position(&pictures, |placed| {
+        matches!(
+            placed.picture,
+            Picture::Person {
+                role,
+                part: PartOfThePerson::Body,
+                ..
+            } if role == who.role
+        )
+    });
+    let (x, y) = pictures[index].at;
+    let top = y - height_of_head(who.pose);
+    let head: Vec<_> = (top..top + HEIGHT_OF_A_HEAD)
+        .flat_map(|y| (x - 8..x + 8).map(move |x| (x, y)))
+        .filter(|at| painted.is_covered_by(&pictures[index], *at))
+        .collect();
+    let near: Vec<_> = pictures[index + 1..]
+        .iter()
+        .filter(|placed| (placed.at.0 - x).abs() < 160 && (placed.at.1 - y).abs() < 160)
+        .filter(|placed| !matches!(placed.picture, Picture::Balloon(_)))
+        .collect();
+    let covers: Vec<_> = head
+        .iter()
+        .filter_map(|at| {
+            let cover = near
+                .iter()
+                .find(|placed| painted.is_covered_by(placed, *at))?;
+            Some(cover.picture)
+        })
+        .collect();
+    assert!(
+        covers.len() * 6 <= head.len(),
+        "{style:?}: {} of {} pixels of {who:?} are behind {:?}",
+        covers.len(),
+        head.len(),
+        covers.first()
+    );
+}
+
+#[test]
+fn no_furniture_hides_the_head_of_somebody() {
+    for style in OfficeStyle::ALL {
+        let mut painted = Painted::new(style);
+        for facts in teams() {
+            let mut scene = scene(&facts, NOON);
+            let mut who = scene.characters[0];
+            who.pose = Pose::Standing;
+            who.facing = Direction::SouthEast;
+            who.balloon = None;
+            for tile in places_of_people(&scene) {
+                who.at = tile.into();
+                scene.characters = vec![who];
+                assert_the_head_is_seen(&mut painted, &scene, &who);
+            }
+        }
+    }
+}
+
+/// Everybody who has a break in some hours of a long run.
+#[test]
+fn who_has_a_break_is_seen_at_every_place_for_it() {
+    let mut facts = team(5, 5);
+    facts.orchestrator = Situation::Finished;
+    facts.implementers = vec![Situation::Finished; 5];
+    facts.reviewers = vec![Situation::Finished; 5];
+    let mut life = OfficeLife::default();
+    let start = Instant::now();
+    let mut places = std::collections::HashSet::new();
+    let mut painted = OfficeStyle::ALL.map(Painted::new);
+    for step in 0..3_000 {
+        let moment = Moment {
+            now: start + Duration::from_secs(step * 7),
+            time_of_day: NOON,
+            is_minimized: false,
+        };
+        let scene = life.update(facts.clone(), &moment);
+        for who in &scene.characters {
+            let is_on_a_break = !who.pose.is_walking() && scene.common_area.contains(who.at.tile());
+            if is_on_a_break && places.insert((who.at.tile(), who.pose, who.facing)) {
+                for painted in &mut painted {
+                    assert_the_head_is_seen(painted, &scene, who);
+                }
+            }
+        }
+    }
+    assert!(places.len() > 25, "{}", places.len());
+}
+
+/// Somebody on every seat of the common area that has a table before it, from both sides of the table. The legs of who
+/// has the back to the screen are the closest thing to it, and still they are below the wood.
+#[test]
+fn a_table_is_over_the_legs_of_everybody_who_sits_at_it() {
+    for style in OfficeStyle::ALL {
+        let mut painted = Painted::new(style);
+        let mut scene = scene(&team(3, 3), NOON);
+        let who = scene.characters[0];
+        let at_a_table: Vec<(Character, Object)> = scene
+            .objects
+            .iter()
+            .filter_map(|chair| {
+                let ObjectKind::MeetingChair { facing, .. } = chair.kind else {
+                    return None;
+                };
+                let ahead = chair.tile.next_to(facing);
+                let is_the_table = |object: &&Object| {
+                    let is_a_table = matches!(
+                        object.kind,
+                        ObjectKind::MeetingTable | ObjectKind::RoundTable
+                    );
+                    is_a_table && object.kind.tiles_from(object.tile).contains(ahead)
+                };
+                let table = scene.objects.iter().find(is_the_table)?;
+                let who = Character {
+                    at: chair.tile.into(),
+                    facing,
+                    pose: Pose::Sitting,
+                    balloon: None,
+                    ..who
+                };
+                Some((who, *table))
+            })
+            .collect();
+        let from_behind =
+            |who: &Character| matches!(who.facing, Direction::NorthWest | Direction::NorthEast);
+        assert!(at_a_table.iter().any(|(who, _)| from_behind(who)));
+        for (who, table) in at_a_table {
+            scene.characters = vec![who];
+            let pictures = office_pictures(&scene, style);
+            let the_table = position(&pictures, |placed| {
+                object_of(placed.picture) == Some(table.kind) && is_at(table.tile)(placed)
+            });
+            let legs = pictures.iter().rposition(|placed| {
+ matches!(placed.picture, Picture::Person { part, .. } if part != PartOfThePerson::OverATable)
+ });
+            assert!(legs.unwrap() < the_table, "{style:?} {who:?}: legs over it");
+            assert_the_head_is_seen(&mut painted, &scene, &who);
+            if !from_behind(&who) {
+                continue;
+            }
+            // And what comes back over it has no trousers and no shoes.
+            let over = pictures
+                .iter()
+                .position(|placed| {
+                    matches!(
+                        placed.picture,
+                        Picture::Person {
+                            part: PartOfThePerson::OverATable,
+                            ..
+                        }
+                    )
+                })
+                .expect("the body is over the table");
+            assert!(over > the_table);
+            let (x, y) = pictures[over].at;
+            let below_the_hands =
+                (y - 6..y + 12).flat_map(|y| (x - 30..x + 30).map(move |x| (x, y)));
+            for at in below_the_hands {
+                assert!(
+                    !painted.is_covered_by(&pictures[over], at),
+                    "{style:?} {at:?}"
+                );
+            }
+        }
+    }
+}
+
+/// Between two rows of chairs the feet need the tile before them.
+#[test]
+fn nobody_puts_the_feet_through_another_chair() {
+    let scene = scene(&team(7, 7), NOON);
+    let is_a_seat = |tile: Tile| {
+        scene
+            .objects
+            .iter()
+            .any(|object| is_a_chair(object.kind) && object.tile == tile)
+    };
+    for chair in &scene.objects {
+        if let ObjectKind::MeetingChair { facing, .. } = chair.kind {
+            assert!(!is_a_seat(chair.tile.next_to(facing)), "{chair:?}");
+        }
+    }
+}
+
+/// The low desk before the orchestrator may cover only what is below the hips.
+#[test]
+fn the_desk_for_visitors_leaves_the_orchestrator_in_sight() {
+    for style in OfficeStyle::ALL {
+        let mut painted = Painted::new(style);
+        for situation in [
+            Situation::Working,
+            Situation::Reading,
+            Situation::Finished,
+            Situation::Failed,
+            Situation::Stopped,
+            Situation::OutOfUsage,
+        ] {
+            let mut facts = team(1, 1);
+            facts.orchestrator = situation;
+            let pictures = office_pictures(&scene(&facts, NOON), style);
+            let body = position(&pictures, |placed| {
+                matches!(
+                    placed.picture,
+                    Picture::Person {
+                        role: Role::Orchestrator,
+                        part: PartOfThePerson::Body,
+                        ..
+                    }
+                )
+            });
+            let after: Vec<_> = pictures[body + 1..]
+                .iter()
+                .filter(|placed| {
+                    !matches!(placed.picture, Picture::Chair { .. } | Picture::Balloon(_))
+                })
+                .collect();
+            let (x, y) = pictures[body].at;
+            for at in (y - 50..y - 12).flat_map(|y| (x - 24..x + 24).map(move |x| (x, y))) {
+                if painted.is_covered_by(&pictures[body], at) {
+                    let cover = after.iter().find(|one| painted.is_covered_by(one, at));
+                    assert!(cover.is_none(), "{style:?} {situation:?} {at:?}: {cover:?}");
+                }
+            }
+        }
+    }
+}
+
+/// The same image for each one of them, so that a large office does not need more memory than a small one.
+#[test]
+fn a_larger_office_repeats_its_images() {
+    let kinds = |implementers, reviewers| {
+        let pictures = pictures(&team(implementers, reviewers), NOON);
+        let floors = pictures.iter().map(|placed| placed.picture);
+        let floors = floors.filter(|picture| {
+            matches!(
+                picture,
+                Picture::Floor { .. }
+                    | Picture::Foundation { .. }
+                    | Picture::Carpet { .. }
+                    | Picture::Shadow { .. }
+            )
+        });
+        let floors: Vec<Picture> = floors.collect();
+        let different: HashSet<Picture> = floors.iter().copied().collect();
+        (floors.len(), different.len())
+    };
+    let (large, images) = kinds(12, 12);
+    let (larger, images_of_larger) = kinds(24, 24);
+    assert!(larger > large + 100);
+    // A few parts end at another tile.
+    assert!(
+        images_of_larger <= images + 12,
+        "{images} and {images_of_larger}"
+    );
+}
+
+#[test]
+fn every_picture_of_every_state_is_in_every_style() {
+    use Situation::{
+        Failed, Finished, NeedsYou, OutOfUsage, OutOfWeeklyUsage, Reading, Stopped, Waiting,
+        Working,
+    };
+    let mut facts = team(5, 4);
+    facts.orchestrator = Reading;
+    facts.implementers = vec![Working, NeedsYou, Failed, Stopped, Finished];
+    facts.reviewers = vec![OutOfUsage, OutOfWeeklyUsage, Waiting, Finished];
+    facts.is_running = false;
+    facts.outcome = Some(OutcomeKind::Approved);
+    for style in OfficeStyle::ALL {
+        let mut painted = Painted::new(style);
+        for time in [NOON, NIGHT] {
+            for placed in office_pictures(&scene(&facts, time), style) {
+                let may_be_empty = match placed.picture {
+                    // Most things give no light, and not every style has every carpet. Nothing of a chair is there
+                    // from that side, or nobody has the legs there.
+                    Picture::LightOf(_)
+                    | Picture::Carpet { .. }
+                    | Picture::Chair {
+                        part: PartOfTheChair::Above,
+                        ..
+                    }
+                    | Picture::Person {
+                        part: PartOfThePerson::BelowTheSeat,
+                        ..
+                    } => true,
+                    Picture::Thing(Thing::Object {
+                        kind: ObjectKind::Lamp { .. },
+                        ..
+                    }) => style == OfficeStyle::GamerStudio,
+                    _ => false,
+                };
+                // A tube of light has nothing else.
+                let is_seen = match placed.picture {
+                    Picture::Thing(thing) => {
+                        painted.get(placed.picture).is_some()
+                            || painted.get(Picture::LightOf(thing)).is_some()
+                    }
+                    picture => painted.get(picture).is_some(),
+                };
+                assert!(may_be_empty || is_seen, "{style:?}: {placed:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_drawing_is_made_again_only_when_something_of_it_changes() {
+    let mut drawing = OfficeDrawing::default();
+    let mut facts = team(2, 2);
+    let first = scene(&facts, NOON);
+    drawing.follow(&first, STYLE);
+    let place_of = |drawing: &OfficeDrawing| drawing.pictures.as_ptr();
+    let before = place_of(&drawing);
+    // The sun moved a little.
+    let later = scene(&facts, time(12, 20, 0, 0));
+    assert_ne!(later.sky, first.sky);
+    assert_eq!(
+        drawing.follow(&later, STYLE),
+        office_pictures(&later, STYLE)
+    );
+    assert_eq!(place_of(&drawing), before, "it was made again for nothing");
+
+    for style in OfficeStyle::ALL {
+        assert_eq!(
+            drawing.follow(&later, style),
+            office_pictures(&later, style)
+        );
+    }
+    facts.implementers[0] = Situation::Working;
+    for hour in [NOON, time(18, 0, 0, 0), NIGHT] {
+        let scene = scene(&facts, hour);
+        assert_eq!(
+            drawing.follow(&scene, STYLE),
+            office_pictures(&scene, STYLE)
+        );
+    }
+}
+
+#[test]
+fn the_sky_fills_its_space_without_stretching_anything() {
+    for (hour, light) in [(NOON, Picture::Sun), (NIGHT, Picture::Moon)] {
+        for (width, height) in [(1, 1), (512, 250), (1921, 1080)] {
+            let pictures = sky_pictures(&Sky::at(hour), (width, height));
+            let is_there = |picture| pictures.iter().any(|placed| placed.picture == picture);
+            assert!(is_there(light));
+            let row = |is_it: fn(Picture) -> bool| {
+                let mut end = 0;
+                for placed in pictures.iter().filter(|placed| is_it(placed.picture)) {
+                    let image = placed.picture.paint(STYLE).unwrap();
+                    assert_eq!(placed.at.0 - image.anchor.0, end, "a hole or an overlap");
+                    end += image.width.cast_signed();
+                }
+                assert!(end >= width.cast_signed());
+            };
+            row(|picture| matches!(picture, Picture::Sky { .. }));
+            row(|picture| matches!(picture, Picture::Skyline(_)));
+            // The sun and the moon go behind the city.
+            let light = position(&pictures, |placed| placed.picture == light);
+            let city = position(&pictures, |placed| {
+                matches!(placed.picture, Picture::Skyline(_))
+            });
+            assert!(light < city);
+        }
+    }
+}
+
+#[test]
+fn there_are_stars_only_at_night() {
+    let stars = |hour| {
+        sky_pictures(&Sky::at(hour), (400, 300))
+            .iter()
+            .filter(|placed| placed.picture == Picture::Stars)
+            .count()
+    };
+    assert_eq!(stars(NOON), 0);
+    // Three to the side and two below each other cover it.
+    assert_eq!(stars(NIGHT), 6);
+}
