@@ -19,12 +19,14 @@ Os comandos são para o PowerShell, na pasta do BotBullpen. A primeira compilaç
 cargo run --release -p botbullpen-desktop --example demo
 ```
 
-- [ ] **1.1** Espere a janela. → Aparece o escritório com quatro pessoas: Orquestrador, Implementador 1, Revisor 1 e
-  Revisor 2. Todas dizem "Esperando".
+- [ ] **1.1** Espere a janela. → Ela já aparece maximizada, sem uma janela pequena antes, com o escritório e quatro pessoas:
+  Orquestrador, Implementador 1, Revisor 1 e Revisor 2. Todas dizem "Esperando".
 - [ ] **1.2** Olhe a barra de cima e a de baixo. → Em cima: projeto, "Modo automático", limites "não informado", "Parar
   tudo" apagado e a engrenagem. Embaixo: o campo do pedido, "Começar" apagado e o motivo: "Escreva o pedido."
 - [ ] **1.3** Olhe o céu. → Combina com a hora do seu computador.
 - [ ] **1.4** Minimize a janela e abra de novo. → Volta igual.
+- [ ] **1.5** Clique em restaurar, ao lado do X, e depois em maximizar. → A janela diminui (1280x800 por dentro) e volta a
+  ocupar a tela.
 
 ### 2. Projeto e conferência
 
@@ -56,6 +58,15 @@ cargo run --release -p botbullpen-desktop --example demo
 - [ ] **3.6** Clique em "+ Mais um implementador". → Aparece mais uma sala, com o Implementador 2.
 - [ ] **3.7** Clique no Implementador 2, em "Ajustes" e em "Gemini". → A placa dele passa a dizer Gemini.
 - [ ] **3.8** Clique em "Remover o implementador 2". → A sala some.
+- [ ] **3.9** Na engrenagem, em "Tela cheia", clique em "Ligada" e depois em "Desligada". → O título da janela e a barra de
+  tarefas somem na hora. Na volta, a janela fica maximizada.
+- [ ] **3.10** Clique no Revisor 1 e clique nele de novo. Repita na placa com o nome. → O painel abre e fecha. Com ele aberto,
+  um clique em outra pessoa mostra a outra.
+- [ ] **3.11** Com o painel de uma pessoa aberto, arraste o céu para o lado e depois clique nele. → Arrastar não fecha. O clique
+  fecha.
+- [ ] **3.12** Abra os ajustes de uma pessoa, clique no campo das instruções e aperte Esc duas vezes. → A primeira só sai do
+  campo. A segunda fecha o painel.
+- [ ] **3.13** Abra as configurações e clique no céu. Depois aperte Esc. → O clique não fecha. Esc fecha.
 
 ### 4. Execução
 
@@ -95,6 +106,9 @@ A execução para no Implementador 1, que levanta a mão. Há dois pedidos segui
 - [ ] **6.9** Faça um pedido novo e espere ser reprovado. No lugar de corrigir, escreva outro pedido. → Embaixo aparece: "O
   trabalho reprovado antes não entra na revisão deste pedido."
 - [ ] **6.10** Comece uma execução e clique em "Parar tudo". → "Parado", com o aviso de que pode haver trabalho pela metade.
+- [ ] **6.11** Comece outra execução e espere o pedido de permissão. Feche o painel com Esc e abra de novo com um clique na
+  pessoa. Feche com um clique no céu e abra outra vez. → Nada é permitido nem negado. Com o painel fechado, a mesa diz
+  "Precisa de você", e o mesmo pedido volta com o clique. Termine com "Parar tudo".
 
 ### 7. Fechar
 
@@ -246,6 +260,24 @@ nome, e as configurações foram gravadas em um arquivo novo.
 Não deu para testar com mensagens simuladas: permitir depois de minimizar e voltar, porque a janela não recuperou o foco,
 e sem foco "Permitir" fica apagado, como deve. Confira você mesmo no passo 5.3: minimize a janela, volte e só então dê o
 clique duplo.
+
+### 26/12/2026: passos novos da Parte 1, feitos pelo Claude
+
+Depois da tabela acima, a janela passou a abrir maximizada, ganhou a tela cheia e outros jeitos de fechar o painel. Entraram os
+passos 1.5, 3.9 a 3.13 e 6.11, e o 1.1 mudou. Mesmo computador e mesmo jeito de testar: 100 %, `--release`, mensagens só para a
+janela da demonstração. Os outros passos não foram repetidos por inteiro.
+
+| Passos | Resultado | Observação |
+|---|---|---|
+| 1.1 | Passou | A janela nunca apareceu pequena. Já maximizada, ela aparece, some por uns 10 a 40 milésimos de segundo e volta: vem da biblioteca que abre a janela |
+| 1.4 e 1.5 | Passou | Restaurada, tem 1280x800 por dentro. Minimizada e aberta de novo, volta maximizada. Os botões foram trocados por ordens do Windows com o mesmo efeito |
+| 3.9 | Passou | Também abrindo já em tela cheia (`--full-screen`) e ligando com a janela pequena: ao desligar, fica maximizada |
+| 3.10 a 3.13 | Passou | Também com o painel ampliado, um menu e uma pergunta abertos |
+| 6.11 | Passou | Nenhum arquivo da pasta mudou. A janela estava sem o foco do Windows, então "Permitir" ficou apagado o tempo todo |
+
+Não deu para ver na janela: permitir com um clique depois de fechar e abrir o painel, porque a janela não recebeu o foco. Os
+testes `closing_never_answers_a_request_and_a_click_brings_it_back` e `after_closing_the_end_of_the_request_has_to_be_seen_again`
+conferem isso. Confira você mesmo no passo 6.11: abra o painel de novo e clique em "Permitir".
 
 ### Parte 2
 
