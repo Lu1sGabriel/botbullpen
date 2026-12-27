@@ -43,7 +43,7 @@ pub(super) struct PersonLook {
     under: Material,
     accent: Material,
     pub(super) pants: Material,
-    shoes: Material,
+    pub(super) shoes: Material,
 }
 
 /// Somebody without the clothes of the role.
@@ -119,7 +119,8 @@ const FACES: [[Face; 2]; 7] = [
 
 /// Cold colors for who implements and warm ones for who reviews: the top, what is under it, the accent, the pants
 /// and the shoes. Their numbers share nothing with the one of the faces, so that a face that comes back has other
-/// clothes. None is like the chairs, where most of them sit.
+/// clothes. None is like the chairs, where most of them sit, and no trousers or shoes are dark: they would be lost before
+/// the darker desks.
 const HOODIES: [[Material; 5]; 5] = [
     [
         Material::Ocean,
@@ -139,7 +140,7 @@ const HOODIES: [[Material; 5]; 5] = [
         Material::Lavender,
         Material::Linen,
         Material::Mustard,
-        Material::Charcoal,
+        Material::Slate,
         Material::Coral,
     ],
     [
@@ -153,7 +154,7 @@ const HOODIES: [[Material; 5]; 5] = [
         Material::Denim,
         Material::Mustard,
         Material::Mint,
-        Material::Charcoal,
+        Material::Slate,
         Material::Linen,
     ],
 ];
@@ -163,21 +164,21 @@ const CARDIGANS: [[Material; 5]; 4] = [
         Material::Linen,
         Material::Ocean,
         Material::Leather,
-        Material::Charcoal,
+        Material::Linen,
     ],
     [
         Material::Mustard,
         Material::Linen,
         Material::Coral,
-        Material::Charcoal,
+        Material::Slate,
         Material::Leather,
     ],
     [
         Material::Clay,
         Material::Linen,
         Material::Mustard,
-        Material::Charcoal,
-        Material::Linen,
+        Material::Birch,
+        Material::Leather,
     ],
     [
         Material::Berry,
@@ -227,7 +228,7 @@ impl PersonLook {
                     Material::Linen,
                     Material::Mustard,
                     Material::Stone,
-                    Material::Leather,
+                    Material::Berry,
                 ],
                 face(Material::Bronze, Material::Raven, HairStyle::Bun),
             ),

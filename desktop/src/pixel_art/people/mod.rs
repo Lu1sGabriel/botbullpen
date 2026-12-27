@@ -2,6 +2,8 @@
 //! head, the hair and the clothes are grids. So a pose is only a few points, and everybody can do all of them.
 
 mod grids;
+#[cfg(test)]
+mod legs_on_the_chair;
 mod looks;
 mod stances;
 
@@ -22,13 +24,16 @@ type Point = (i32, i32);
 const SIDE: i32 = 2;
 /// From the middle of the chair to the knee. The leg bends right after the edge of the seat.
 const KNEE: i32 = 8;
+/// The same for who has the back to who looks at the screen. There the seat is before the shin, so the knee is farther from
+/// it: otherwise nothing is seen between the seat and the shoe, and the leg looks cut.
+const KNEE_FROM_BEHIND: i32 = 12;
 /// How high the middle of a thigh is. Its lower side is on the seat.
 const THIGH: i32 = SEAT_HEIGHT + 2;
 /// The last row of the shirt, from the place of the body. The trousers start right below it.
 const HEM: i32 = -14;
 
 const BODY_OF_A_SLEEPER: Point = (2, 2);
-const FEET_OF_A_SLEEPER: [i32; 2] = [KNEE + 3; 2];
+const FEET_OF_A_SLEEPER: [i32; 2] = [KNEE_FROM_BEHIND + 2; 2];
 
 /// The two pictures of somebody. Who stands has nothing in the first one.
 #[derive(Debug, Clone)]
@@ -44,7 +49,7 @@ pub fn height_of_head(pose: Pose) -> i32 {
     match pose {
         Pose::Typing | Pose::Reading | Pose::Resting | Pose::Sitting => 38,
         Pose::HoldingHead => 35,
-        Pose::Sleeping => 31,
+        Pose::Sleeping => 34,
         _ => 41,
     }
 }
@@ -172,13 +177,15 @@ impl Drawing {
     /// than the back of a head.
     fn sleeper(&mut self, frame: u8) {
         self.bent_back(frame);
-        self.seated_legs(View::Back, BODY_OF_A_SLEEPER, FEET_OF_A_SLEEPER);
-        self.arm([(-9, -17), (-16, -14), (-20, -17)], (0, 0));
+        // The arms are above the thighs, or they would hide them.
+        self.arm([(-9, -20), (-16, -17), (-20, -20)], (0, 0));
         // The face is drawn in the mirror, so the place is too.
         self.is_mirrored = true;
-        self.head(View::Front, (9, 10), Mood::Asleep);
+        self.head(View::Front, (9, 7), Mood::Asleep);
         self.is_mirrored = false;
-        self.arm([(-4, -16), (-10, -13), (-16, -14)], (0, 0));
+        // After the head: the end of a head scarf would cut the thighs.
+        self.seated_legs(View::Back, BODY_OF_A_SLEEPER, FEET_OF_A_SLEEPER);
+        self.arm([(-4, -19), (-10, -16), (-16, -17)], (0, 0));
         self.outline();
     }
 
@@ -246,8 +253,17 @@ impl Drawing {
         for (side, foot, ink) in [(-SIDE, far, pants.shade()), (SIDE, near, pants.base())] {
             self.seated_leg((&mut thighs, &mut shins), view, (side, foot), ink);
         }
-        self.mirror_and_light(&mut thighs);
-        self.mirror_and_light(&mut shins);
+        let (mut over, mut below) = match view {
+            // One piece, for the light to leave no mark at the knee.
+            View::Front => {
+                shins.put(&thighs, false);
+                (shins, thighs.another())
+            }
+            View::Back => (thighs, shins),
+        };
+        close_holes(&mut over, pants.shade());
+        self.mirror_and_light(&mut over);
+        self.mirror_and_light(&mut below);
         for (x, y) in self.canvas.positions() {
             let is_over_the_shirt = self
                 .canvas
@@ -256,15 +272,11 @@ impl Drawing {
             // Who is seen from the back has the thighs before the body, and they rise on the screen.
             let is_above_the_hip = view == View::Front && y <= body.1 + HEM;
             if is_over_the_shirt && view == View::Back || is_above_the_hip {
-                thighs.clear(x, y);
+                over.clear(x, y);
             }
         }
-        if view == View::Front {
-            self.canvas.put(&shins, false);
-        } else {
-            self.below.put(&shins, false);
-        }
-        self.canvas.put(&thighs, false);
+        self.below.put(&below, false);
+        self.canvas.put(&over, false);
     }
 
     /// The foot is `foot` units before the middle of the chair, and `side` is from the middle to the lower left.
@@ -401,10 +413,25 @@ fn on_the_chair(view: View, side: i32, forward: i32, h: i32) -> Point {
     }
 }
 
+/// Where the two knees part, one pixel may be of none of them. The line around the person would make a dark spot of it.
+fn close_holes(layer: &mut Canvas, ink: Ink) {
+    let is_painted = |(x, y): Point| layer.get(x, y).is_some();
+    let is_hole = |(x, y): &Point| {
+        let around = [(x - 1, *y), (x + 1, *y), (*x, y - 1), (*x, y + 1)];
+        !is_painted((*x, *y)) && around.into_iter().all(is_painted)
+    };
+    let holes: Vec<Point> = layer.positions().filter(is_hole).collect();
+    for (x, y) in holes {
+        layer.set(x, y, ink);
+    }
+}
+
 /// The middle of a thigh, from the hip to the knee, and of its shin, from the knee to the floor.
 fn bones(view: View, side: i32, foot: i32) -> (Vec<Point>, Vec<Point>) {
-    // Who types has the knees below the desk.
-    let knee = if view == View::Back { KNEE + 2 } else { KNEE };
+    let knee = match view {
+        View::Front => KNEE,
+        View::Back => KNEE_FROM_BEHIND,
+    };
     let thigh = (-HALF_SEAT / 2..=knee).map(|forward| on_the_chair(view, side, forward, THIGH));
     let (bend, ground) = (
         on_the_chair(view, side, knee, THIGH),
@@ -518,10 +545,14 @@ mod tests {
         }
     }
 
+    /// Everybody who looks different.
+    pub(super) fn everybody() -> impl Iterator<Item = Role> {
+        std::iter::once(Role::Orchestrator)
+            .chain((1..=7).flat_map(|number| [Role::Implementer(number), Role::Reviewer(number)]))
+    }
+
     fn everybody_who_sits() -> impl Iterator<Item = (String, Seated)> {
-        let team = std::iter::once(Role::Orchestrator)
-            .chain((1..=7).flat_map(|number| [Role::Implementer(number), Role::Reviewer(number)]));
-        team.flat_map(|role| {
+        everybody().flat_map(|role| {
             let poses = Pose::ALL.into_iter().filter(|pose| pose.is_seated());
             poses.flat_map(move |pose| {
                 pose.directions().iter().flat_map(move |facing| {
@@ -563,13 +594,11 @@ mod tests {
                     Some(&pants),
                     "{name}, leg {side}: no shoe"
                 );
-                // One after the other, and never back. From the back, the body is before a part of the thigh.
-                let changes = materials.windows(2).filter(|pair| pair[0] != pair[1]);
-                let of_the_trousers = changes.filter(|pair| pair.contains(&pants)).count();
-                assert!(
-                    of_the_trousers == 2 || seated.view == View::Back,
-                    "{name}, leg {side}: {materials:?}"
-                );
+                // From the knee on nothing is before the leg: trousers, and then the shoe.
+                let from_the_knee = &materials[materials.len() - shin.len() - 1..];
+                let changes = from_the_knee.windows(2).filter(|pair| pair[0] != pair[1]);
+                assert_eq!(from_the_knee[0], pants, "{name}, leg {side}: no knee");
+                assert_eq!(changes.count(), 1, "{name}, leg {side}: {materials:?}");
             }
         }
     }

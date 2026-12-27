@@ -142,7 +142,13 @@ fn chair_on_wheels(look: &ChairLook, facing: Direction) -> Seat {
         chair.put_behind(back);
     }
     if look.kind != Back::Shell {
-        arms_of_the_chair(&mut chair, look.metal, turn);
+        // Of leather in the armchair: black ones would melt into the dark hair of who walks before it.
+        let pad = if look.kind == Back::Tufted {
+            look.fabric
+        } else {
+            Material::Ebony
+        };
+        arms_of_the_chair(&mut chair, (look.metal, pad), turn);
     }
     chair
 }
@@ -229,13 +235,14 @@ fn ink_of_the_back(look: &ChairLook, [side, from_bottom, from_top, rim]: [i32; 4
     }
 }
 
-fn arms_of_the_chair(chair: &mut Seat, metal: Material, turn: Turn) {
+/// Short, and beside the hips: longer ones cover the thighs of who has the back to who looks at the screen.
+fn arms_of_the_chair(chair: &mut Seat, (metal, pad): (Material, Material), turn: Turn) {
     for (is_near, side) in [(false, -9..-7), (true, 7..9)] {
         let mut arm = canvas();
-        turn.cuboid(-1..1, side.clone(), SEAT_HEIGHT - 2..SEAT_HEIGHT + 5)
+        turn.cuboid(-4..-2, side.clone(), SEAT_HEIGHT - 2..SEAT_HEIGHT + 5)
             .paint(&mut arm, metal);
-        turn.cuboid(-5..5, side, SEAT_HEIGHT + 5..SEAT_HEIGHT + 7)
-            .paint(&mut arm, Material::Ebony);
+        turn.cuboid(-7..-1, side, SEAT_HEIGHT + 5..SEAT_HEIGHT + 7)
+            .paint(&mut arm, pad);
         arm.outline();
         if is_near {
             chair.above.put(&arm, false);

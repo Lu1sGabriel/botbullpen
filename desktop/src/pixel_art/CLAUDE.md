@@ -48,7 +48,9 @@ Para o escritório ter arte própria, que se revisa no diff, e para trocar pele,
 - Móvel comprido declara o chão que ocupa (`Footprint`): um número só de profundidade não basta.
 - As janelas são vazias: o que está atrás é desenhado antes, por outro módulo. Nada do prédio passa da borda do piso.
 - A cor da parede diz de quem é a sala, em todo estilo. A do orquestrador é a única com ouro e madeira nobre.
-- Nenhuma roupa da cor da cadeira, e nenhum óculos escuro como os olhos: os dois já sumiram na tela.
+- O braço da cadeira é curto e fica ao lado do quadril: comprido, cobre a coxa de quem está de costas.
+- Nenhuma roupa da cor da cadeira (um teste mede a calça contra o assento), e nenhum óculos escuro como os
+  olhos: os dois já sumiram na tela.
 - Parede da frente e entre salas tem no máximo 24 px, ou esconde a mesa de trás.
 - O sol e a lua nascem e se põem abaixo da borda, atrás da cidade: assim um só aparece depois que o outro sumiu.
 - Só o céu e a cidade têm cor fora da paleta, porque elas se misturam com a hora.

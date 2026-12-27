@@ -145,7 +145,7 @@ impl Stance {
                 head: (0, breath),
                 near_arm: [(-7, -20), (-9, -15), (-12, -12)],
                 far_arm: [(3, -21), (1, -17), (-4, -14)],
-                legs: Legs::Seated { feet: [11, 10] },
+                legs: Legs::Seated { feet: [14, 14] },
                 ..STANDING
             },
             Pose::Sitting => Self {
@@ -165,9 +165,9 @@ fn typing(is_second: bool) -> Stance {
     let (left, right) = if is_second { (-3, 0) } else { (0, -3) };
     Stance {
         body: (1, 2),
-        near_arm: [(-7, -19), (-11, -16), (-17, -20 + left)],
+        near_arm: [(-7, -19), (-10, -18), (-17, -20 + left)],
         far_arm: [(-2, -20), (-7, -20), (-11, -24 + right)],
-        legs: Legs::Seated { feet: [11, 11] },
+        legs: Legs::Seated { feet: [14, 14] },
         ..STANDING
     }
 }
