@@ -217,6 +217,15 @@ impl PermissionQueue {
         }
     }
 
+    /// The panel with the current request closed, or shows something else. It goes on waiting, as in
+    /// [`hidden`](Self::hidden), and the end of its text has to be seen again: the user may come back much later.
+    pub fn put_away(&mut self) {
+        self.hidden();
+        if let Some(current) = self.waiting.front_mut() {
+            current.end_was_seen = false;
+        }
+    }
+
     /// The user can see the place of the requests, also for the first time. The time of the current one
     /// starts at the next [`shown`](Self::shown). It may be called in every frame: a request that is
     /// already visible keeps its time.

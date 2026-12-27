@@ -13,6 +13,7 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
 use super::UserAction;
+use super::escape_key::take_the_focus_after;
 use super::pixel_frame::{FrameColors, PixelButton, border_of_a_bar, cut_corners, pixel_frame};
 use super::project_menu::project_button;
 use super::theme::{SMALL_TEXT_SIZE, Tokens};
@@ -235,7 +236,12 @@ fn settings_button(
     actions: &mut Vec<UserAction>,
 ) {
     let button = settings(tokens, office.panel() == OpenPanel::Settings);
-    if ui.add(button).on_hover_text(texts::SETTINGS).clicked() {
+    let response = ui.add(button).on_hover_text(texts::SETTINGS);
+    // The check has no button that is always there, and the panel of the settings leads to it.
+    take_the_focus_after(&response, |panel| {
+        matches!(panel, OpenPanel::Settings | OpenPanel::Check)
+    });
+    if response.clicked() {
         actions.push(UserAction::OpenSettings);
     }
 }

@@ -2,6 +2,7 @@
 //! leads to it.
 
 mod check_panel;
+mod closing_the_panel;
 mod correction;
 mod mouse_after_zoom;
 mod permission_card;

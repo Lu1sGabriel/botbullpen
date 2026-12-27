@@ -8,6 +8,7 @@ textos.
 - `mod.rs`: `ScreenPlugin`, com os plugins do Bevy, o tema e a ordem de cada quadro.
 - `window_rules.rs`: o que não desenha: lê a execução, acompanha o foco, aplica o que o usuário fez (`UserAction`) e
   fecha o programa. Os testes (`tests.rs`) rodam estes sistemas sem janela.
+- `escape_key.rs`: o que Esc faz com o painel, e para onde o foco do teclado vai depois.
 - `theme.rs`: cores, espaços, durações e fontes dos dois temas.
 - `top_bar.rs`, `request_bar.rs`, `notice_strip.rs`: as barras e a faixa de avisos. A barra do pedido também é onde se
   prepara uma correção e onde fica "Ver resultado", a volta ao resultado que foi fechado.
@@ -16,7 +17,8 @@ textos.
 - `frame_alarm.rs`: o despertador: uma thread que dorme até a hora do próximo quadro e acorda a janela uma vez. A hora é a
   primeira entre a da cena e a de "Permitir" poder ser liberado (`set_the_alarm`).
 - `office_people.rs`: quem está no escritório e o que se mostra de cada um (`people`), e a área que recebe o clique, o
-  teclado, a dica e o leitor de tela (`person_area`). Não sabe como o escritório é desenhado.
+  teclado, a dica e o leitor de tela (`person_area`). Diz também o que um clique em alguém ou em ninguém faz com o painel
+  (`click_on_person`, `click_on_nobody`). Não sabe como o escritório é desenhado.
 - `office_map.rs`: só contas, testadas para todo tamanho de equipe: a ampliação (`PixelSize`), o lugar de cada placa, de
   cada pessoa e dos botões `+`.
 - `office_view.rs`: a parte do egui: a rolagem, as placas, os cliques, e trazer para a vista quem precisa do usuário.
@@ -74,6 +76,22 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   se estiver minimizada ou coberta.
 - Um evento nunca é impresso nem registrado. O `LogPlugin` só mostra erros, e só na compilação de desenvolvimento: os
   avisos do Bevy trazem as teclas digitadas. No programa final ele fica desligado.
+
+### Fechar o painel
+- Um clique em quem está aberto, na placa, na mesa ou andando, fecha. No escritório vazio, fecha só o painel de uma pessoa: o
+  usuário pode ler um resultado olhando o escritório. O nome de quem está aberto, nas abas do painel, não fecha.
+- `empty_part` é um widget do egui que vem antes de todos os outros do escritório: quem está por cima recebe o clique. Arrastar,
+  a roda e o zoom não são cliques para o egui. Um botão `+` desligado não recebe clique nenhum, por isso o lugar dele é
+  conferido à parte.
+- O segundo clique de um clique duplo não conta: o painel muda a largura do escritório, e ele cairia em outra coisa. Quando um
+  quadro demorado recebe os dois juntos, vale um. Uma tecla segurada também não conta.
+- Um clique só fecha quem já estava aberto quando o botão foi apertado: um pedido de permissão abre a pessoa sozinho, no meio de
+  um clique. Com um menu aberto, o clique fora só fecha o menu.
+- Esc faz uma coisa por vez: diálogo, menu, campo com o foco (só perde o foco) e, por último, o painel, de qualquer tipo. O
+  egui tira o foco antes de o quadro começar, então `remember_the_field` guarda no quadro anterior se havia um campo. Uma tecla
+  segurada só vale uma vez.
+- Depois de Esc, o foco vai para o que abre aquele painel: a pessoa, a engrenagem (configurações e conferência) ou "Ver
+  resultado". Nunca para algo que permite ou começa.
 
 ### Escritório
 - Cada pixel da arte é um número inteiro de pixels do monitor, e a origem também cai em um inteiro, com qualquer escala do
@@ -189,7 +207,7 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 
 ### Pedidos de permissão
 - `follow_visibility` é o único lugar que chama `requests_hidden` e `requests_visible_again`, pelo foco, pela janela
-  minimizada e pelos diálogos. Outro painel ou aba, o próprio estado percebe. O cartão só acrescenta `request_shown`,
+  minimizada e pelos diálogos. O painel fechado, outro painel ou aba, o próprio estado percebe. O cartão só acrescenta `request_shown`,
   `request_does_not_fit` e os eventos do ponteiro.
 - "Permitir" não é um botão para o egui: é um lugar (`Sense::hover`), sem foco e sem ação de clique para um programa de
   acessibilidade. `allow_inputs` lê só os eventos do botão principal do mouse, na ordem, e um toque na tela só cancela.

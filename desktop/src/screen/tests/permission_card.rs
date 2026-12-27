@@ -32,31 +32,31 @@ impl Asked {
     }
 
     #[track_caller]
-    fn assert_waits(&self) {
+    pub(super) fn assert_waits(&self) {
         assert_eq!(self.decision.try_recv(), Err(TryRecvError::Empty));
     }
 
     #[track_caller]
-    fn assert_received(&self, decision: Decision) {
+    pub(super) fn assert_received(&self, decision: Decision) {
         assert_eq!(self.decision.try_recv(), Ok(decision));
     }
 }
 
-fn running() -> DrawnWindow {
+pub(super) fn running() -> DrawnWindow {
     let mut window = TestWindow::new(0);
     window.office().change_reduce_motion(true);
     window.start();
     DrawnWindow::new(window)
 }
 
-fn long_details() -> String {
+pub(super) fn long_details() -> String {
     let lines: Vec<String> = (1..=200).map(|line| format!("line {line};")).collect();
     lines.join("\n")
 }
 
 impl DrawnWindow {
     /// The agent asks, and nothing is drawn yet.
-    fn ask(&mut self, role: Role, tool: &str, details: &str) -> Asked {
+    pub(super) fn ask(&mut self, role: Role, tool: &str, details: &str) -> Asked {
         let (request, asked) = Asked::with(tool, details);
         self.receive(role, AgentEvent::Permission(request));
         asked
@@ -74,13 +74,13 @@ impl DrawnWindow {
         }
     }
 
-    fn wait(&mut self) {
+    pub(super) fn wait(&mut self) {
         thread::sleep(LEAST_TIME_ON_SCREEN + Duration::from_millis(20));
         self.frame(Vec::new());
     }
 
     /// A request that the user could allow with one click now.
-    fn ask_and_wait(&mut self) -> Asked {
+    pub(super) fn ask_and_wait(&mut self) -> Asked {
         let asked = self.ask(WHO, "Bash", "rm a.txt");
         self.show();
         self.wait();
@@ -89,16 +89,16 @@ impl DrawnWindow {
     }
 
     /// What an accessibility tool, and so also the color, says about the button.
-    fn is_enabled(&self) -> bool {
+    pub(super) fn is_enabled(&self) -> bool {
         let (_, node) = self.drawn.node(texts::ALLOW).unwrap();
         !node.is_disabled()
     }
 
-    fn mouse(&mut self, place: Pos2, pressed: bool) {
+    pub(super) fn mouse(&mut self, place: Pos2, pressed: bool) {
         self.frame(vec![Event::PointerMoved(place), primary(place, pressed)]);
     }
 
-    fn click_at(&mut self, place: Pos2) {
+    pub(super) fn click_at(&mut self, place: Pos2) {
         self.mouse(place, true);
         self.mouse(place, false);
     }
@@ -117,7 +117,7 @@ impl DrawnWindow {
         self.wheel_at(self.place_of(words), points);
     }
 
-    fn wheel_at(&mut self, place: Pos2, points: f32) {
+    pub(super) fn wheel_at(&mut self, place: Pos2, points: f32) {
         self.frame(vec![
             Event::PointerMoved(place),
             Event::MouseWheel {

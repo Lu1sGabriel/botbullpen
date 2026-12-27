@@ -14,6 +14,7 @@ mod dialogs;
 mod diff_view;
 #[cfg(test)]
 mod drawn_screen;
+mod escape_key;
 mod folder_opening;
 mod frame_alarm;
 mod living_office;
@@ -312,6 +313,7 @@ fn everything(
     view: &mut OfficeView,
     actions: &mut Vec<UserAction>,
 ) {
+    escape_key::close_the_panel(ui, office, over.dialog.is_some(), actions);
     top_bar::top_bar(ui, office, tokens, actions);
     notice_strip::notice_strip(ui, office, tokens, actions);
     request_bar::request_bar(ui, office, tokens, actions);
@@ -337,4 +339,5 @@ fn everything(
         toasts::toast(ui.ctx(), place, toast, tokens);
     }
     dialogs::dialog(ui.ctx(), over.dialog, office, tokens, actions);
+    escape_key::remember_the_field(ui);
 }

@@ -48,16 +48,19 @@ O que ela mostra e faz:
 - **Conferência:** se o Claude, o Gemini e o Git estão instalados, com versão que serve e com login. Com problema certo,
   "Começar" não funciona e a tela diz o que fazer. O que não deu para conferir é só um aviso.
 - **Equipe:** o orquestrador, os implementadores e os revisores. Clique em uma pessoa para ver as mensagens dela e mudar
-  o agente, o modelo e as instruções. "+ Mais um" acrescenta alguém.
+  o agente, o modelo e as instruções. Clique nela de novo, ou no escritório vazio, para fechar o painel. "+ Mais um"
+  acrescenta alguém.
 - **Pedido:** escreva embaixo e clique em "Começar". No primeiro uso de cada projeto, a janela pergunta antes de enviar.
 - **Pedido de permissão:** a pessoa levanta a mão. Leia o texto até o fim: só então "Permitir" funciona, e só com o mouse.
-  "Negar" funciona sempre, também com o teclado.
+  "Negar" funciona sempre, também com o teclado. Fechar o painel não responde: o pedido continua esperando, e um clique na
+  pessoa o traz de volta.
 - **Parar tudo:** para os agentes e mostra o resultado.
 - **Resultado:** aprovado, reprovado ou sem revisão, com o que nenhum revisor viu, o que mudou no Git, o diff, o plano, as
   revisões e o resumo do implementador.
 - **Configurações** (a engrenagem): tema, menos movimento, o caminho do `claude` e do `agy`, e os conectores.
 
-O teclado faz tudo, menos permitir: Tab, Shift+Tab, Enter e Espaço. Ctrl e `+`, `-` ou `0` mudam o zoom.
+O teclado faz tudo, menos permitir: Tab, Shift+Tab, Enter e Espaço. Esc fecha o painel ao lado. Ctrl e `+`,
+`-` ou `0` mudam o zoom.
 
 ### Corrigir um trabalho reprovado
 

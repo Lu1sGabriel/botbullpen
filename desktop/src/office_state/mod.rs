@@ -613,7 +613,7 @@ impl OfficeState {
             self.is_panel_enlarged = false;
         }
         if !self.panel_shows_current_request() {
-            self.requests.hidden();
+            self.requests.put_away();
         }
     }
 }
