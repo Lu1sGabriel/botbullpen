@@ -301,7 +301,9 @@ impl Composer<'_> {
             if let Some(kind) = character.balloon {
                 let (x, y) = place_on_the_screen(character.at);
                 let at = (x, y - height_of_head(character.pose));
-                self.place(Picture::Balloon(kind), at, Lighting::Full);
+                if self.seen.may_have(at) {
+                    self.place(Picture::Balloon(kind), at, Lighting::Full);
+                }
             }
         }
     }

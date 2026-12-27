@@ -140,6 +140,10 @@ impl Composer<'_> {
             return;
         }
         for wall in walls_at_the_back(self.scene).filter(|wall| wall.has_window) {
+            let at = place_on_the_screen(wall.first.into());
+            if !self.seen.may_have(at) {
+                continue;
+            }
             let picture = Picture::SunOnTheFloor {
                 wall: wall.side,
                 tiles: wall.tiles,
@@ -147,7 +151,7 @@ impl Composer<'_> {
             let is_dim = self.lighting_of(wall.first) == Lighting::OfAnEmptyRoom;
             self.pictures.push(PlacedPicture {
                 picture,
-                at: place_on_the_screen(wall.first.into()),
+                at,
                 light: FULL_LIGHT,
                 opacity: if is_dim { opacity / 2.0 } else { opacity },
             });

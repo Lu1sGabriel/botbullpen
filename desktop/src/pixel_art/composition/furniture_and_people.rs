@@ -17,21 +17,21 @@ impl Composer<'_> {
             things.extend(front_of_the_room(room));
         }
         things.push(entrance(scene));
-        things.extend(self.furniture());
-        let at_a_table = scene
-            .characters
-            .iter()
-            .filter_map(|who| legs_below_a_table(scene, self.style, who));
-        things.extend(at_a_table);
         things.extend(padlocks_and_boxes(scene));
         things.retain(|thing| self.seen.may_have(thing.at));
-        // The others are on their chairs.
-        let on_foot = scene
+        things.extend(self.furniture());
+        // Each of them is looked for between all the objects, so first the ones who are seen.
+        let seen_people = scene
             .characters
             .iter()
-            .filter(|character| self.seen.may_have(place_on_the_screen(character.at)))
-            .filter(|character| !has_a_chair(scene, character));
-        things.extend(on_foot.map(who_is_on_foot));
+            .filter(|who| self.seen.may_have(place_on_the_screen(who.at)));
+        for who in seen_people {
+            things.extend(legs_below_a_table(scene, self.style, who));
+            // The others are on their chairs.
+            if !has_a_chair(scene, who) {
+                things.push(who_is_on_foot(who));
+            }
+        }
         things
     }
 
