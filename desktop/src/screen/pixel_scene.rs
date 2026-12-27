@@ -8,6 +8,7 @@
 //! a second away.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use bevy::asset::{AssetEventSystems, RenderAssetUsages};
 use bevy::camera::visibility::NoFrustumCulling;
@@ -116,6 +117,7 @@ pub(super) fn add_pixel_scene(app: &mut App) {
     app.init_resource::<OfficeView>()
         .init_resource::<PaintedPictures>()
         .init_resource::<PoolOfPieces>()
+        .init_resource::<KnownMaterials>()
         .add_systems(
             PostUpdate,
             show_pictures
@@ -240,6 +242,51 @@ impl FromWorld for PoolOfPieces {
     }
 }
 
+/// What makes one material different from another one. The numbers are the bits of the color and of the size.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct Look {
+    image: AssetId<Image>,
+    numbers: [u32; 6],
+}
+
+impl Look {
+    fn of(material: &SpriteMeshMaterial) -> Self {
+        let [red, green, blue, opacity] = material.color.to_srgba().to_f32_array();
+        let Vec2 { x, y } = material.custom_size.unwrap_or_default();
+        Self {
+            image: material.image.id(),
+            numbers: [red, green, blue, opacity, x, y].map(f32::to_bits),
+        }
+    }
+}
+
+/// The ones that are in use, one for each look, as Bevy does for its sprites.
+#[derive(Resource, Default)]
+struct KnownMaterials(HashMap<Look, Handle<SpriteMeshMaterial>>);
+
+impl KnownMaterials {
+    fn get(
+        &mut self,
+        look: Look,
+        material: SpriteMeshMaterial,
+        materials: &mut Assets<SpriteMeshMaterial>,
+    ) -> MeshMaterial2d<SpriteMeshMaterial> {
+        let handle = self
+            .0
+            .entry(look)
+            .or_insert_with(|| materials.add(material));
+        MeshMaterial2d(handle.clone())
+    }
+
+    /// Without this the images of these materials would stay in the memory.
+    fn forget_what_nobody_uses(&mut self) {
+        self.0.retain(|_, handle| match handle {
+            Handle::Strong(known) => Arc::strong_count(known) > 1,
+            Handle::Uuid(..) => true,
+        });
+    }
+}
+
 /// How one picture has to be on the screen, in the units of Bevy.
 struct Shown {
     material: SpriteMeshMaterial,
@@ -257,6 +304,7 @@ fn show_pictures(
     window: Single<&Window, With<PrimaryWindow>>,
     mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<SpriteMeshMaterial>>,
+    mut known_materials: ResMut<KnownMaterials>,
     mut painted: ResMut<PaintedPictures>,
     mut pool: ResMut<PoolOfPieces>,
     mut composer: Local<StreetComposer>,
@@ -293,12 +341,13 @@ fn show_pictures(
             corner_of_window,
             used,
         );
+        let look = Look::of(&shown.material);
         if let Some(entity) = pool.pieces.get(used) {
             // Every one of the pool has the three.
             if let Ok((mut material, mut transform, mut visibility)) = pieces.get_mut(*entity) {
-                let is_other = |old| !is_the_same(old, &shown.material);
+                let is_other = |old| Look::of(old) != look;
                 if materials.get(&material.0).is_none_or(is_other) {
-                    material.0 = materials.add(shown.material);
+                    *material = known_materials.get(look, shown.material, &mut materials);
                 }
                 transform.set_if_neq(shown.transform);
                 visibility.set_if_neq(Visibility::Inherited);
@@ -306,7 +355,7 @@ fn show_pictures(
         } else {
             let entity = commands.spawn((
                 Mesh2d(pool.form.clone()),
-                MeshMaterial2d(materials.add(shown.material)),
+                known_materials.get(look, shown.material, &mut materials),
                 shown.transform,
                 Visibility::Inherited,
                 // Asking for each one whether it is on the screen costs more than drawing it.
@@ -325,6 +374,7 @@ fn show_pictures(
             *visibility = Visibility::Hidden;
         }
     }
+    known_materials.forget_what_nobody_uses();
 }
 
 /// The sky, the street behind the office, the office and the rest of the street, each picture with the place from which
@@ -388,11 +438,6 @@ fn shown(
             order as f32 * 0.01,
         ),
     }
-}
-
-/// Only what [`shown`] fills in.
-fn is_the_same(one: &SpriteMeshMaterial, other: &SpriteMeshMaterial) -> bool {
-    one.image == other.image && one.color == other.color && one.custom_size == other.custom_size
 }
 
 #[cfg(test)]
@@ -745,6 +790,23 @@ mod tests {
                 "with {before} pieces, and then {}",
                 scene.pool().len()
             );
+        }
+    }
+
+    /// Each material takes memory of its own, and pictures of two materials are not drawn together.
+    #[test]
+    fn pictures_that_look_the_same_have_one_material_and_no_old_one_is_kept() {
+        let mut scene = TestScene::new();
+        for (implementers, time) in [(3, NOON), (3, DUSK), (1, NOON)] {
+            scene.show(implementers, time);
+            let seen = scene.count_of_seen();
+            let materials = scene.app.world().resource::<Assets<SpriteMeshMaterial>>();
+            let looks: HashSet<Look> = materials
+                .iter()
+                .map(|(_, material)| Look::of(material))
+                .collect();
+            assert_eq!(materials.len(), looks.len());
+            assert!(looks.len() < seen);
         }
     }
 
