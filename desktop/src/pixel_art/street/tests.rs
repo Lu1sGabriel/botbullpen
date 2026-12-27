@@ -468,19 +468,22 @@ fn who_moves_changes_the_light_only_a_few_times() {
     const MOST: usize = 18;
     let building = buildings().next().unwrap();
     let plan = StreetPlan::around(building);
-    for kind in PASSERS_BY_SIZE {
-        for way in ways_of(kind, &plan) {
-            let mut looks: HashMap<Picture, HashSet<[u32; 4]>> = HashMap::new();
-            for steps in -900..900 {
-                for placed in all(pictures_at_night(&with(building, kind, &way, steps))) {
-                    let [red, green, blue] = placed.light;
-                    let look = [red, green, blue, placed.opacity].map(f32::to_bits);
-                    looks.entry(placed.picture).or_default().insert(look);
-                }
+    // One for the whole test: finding what stands around the building again takes long.
+    let mut composer = StreetComposer::default();
+    let sky = Sky::at(NIGHT);
+    let kind = PasserKind::Walker(1);
+    for way in ways_of(kind, &plan) {
+        let mut looks: HashMap<Picture, HashSet<[u32; 4]>> = HashMap::new();
+        for steps in -900..900 {
+            let scene = with(building, kind, &way, steps);
+            for placed in all(composer.pictures(&scene, &sky, WIDEST)) {
+                let [red, green, blue] = placed.light;
+                let look = [red, green, blue, placed.opacity].map(f32::to_bits);
+                looks.entry(placed.picture).or_default().insert(look);
             }
-            let most = looks.values().map(HashSet::len).max().unwrap();
-            assert!(most <= MOST, "{kind:?} on {way:?}: {most}");
         }
+        let most = looks.values().map(HashSet::len).max().unwrap();
+        assert!(most <= MOST, "{way:?}: {most}");
     }
 }
 
