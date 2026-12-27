@@ -1,8 +1,6 @@
 //! The look of an old game for everything around the office: thick straight lines, a step instead of a round corner, and
 //! buttons that sink.
 
-use std::array;
-
 use bevy_egui::egui::emath::GuiRounding;
 use bevy_egui::egui::text::{LayoutJob, TextFormat};
 use bevy_egui::egui::{
@@ -18,12 +16,39 @@ const LINE: f32 = 2.0;
 /// a little more.
 pub(super) const FRAME_WIDTH: f32 = 2.0 * LINE;
 
-/// Half of the width of each step of a tail with everything, in lines.
-const STEPS_OF_A_TAIL: [f32; 4] = [4.0, 3.0, 2.0, 1.0];
-/// The shortest tail, in lines: each step is as high as a line.
+/// One step of a tail.
+struct Step {
+    /// Half of its width with everything, in lines.
+    half: f32,
+    /// In the shortest tail, in lines. The ones without a height are only for a longer one.
+    height: f32,
+    /// How much of what is longer than the shortest tail it gets.
+    share: f32,
+}
+
+/// The last two have no space for the color of the inside, so they are always short: longer, they would be a dark stick.
+const STEPS_OF_A_TAIL: [Step; 6] = [
+    Step::new(4.0, 1.0, 0.25),
+    Step::new(3.5, 0.0, 0.25),
+    Step::new(3.0, 1.0, 0.25),
+    Step::new(2.5, 0.0, 0.25),
+    Step::new(2.0, 1.0, 0.0),
+    Step::new(1.0, 1.0, 0.0),
+];
+/// The shortest tail, in lines.
 pub(super) const SHORTEST_TAIL: f32 = 4.0;
 /// How wide a frame with a tail is at least, in lines, for the tail to be between its corners.
-pub(super) const LEAST_WIDTH_WITH_A_TAIL: f32 = 2.0 * (2.0 + STEPS_OF_A_TAIL[0]);
+pub(super) const LEAST_WIDTH_WITH_A_TAIL: f32 = 2.0 * (2.0 + STEPS_OF_A_TAIL[0].half);
+
+impl Step {
+    const fn new(half: f32, height: f32, share: f32) -> Self {
+        Self {
+            half,
+            height,
+            share,
+        }
+    }
+}
 
 /// The colors of a frame, from the outside to the inside.
 #[derive(Debug, Clone, Copy)]
@@ -50,8 +75,6 @@ pub(super) fn tail_of_a_frame(
     point: Pos2,
     colors: FrameColors,
 ) -> Shape {
-    /// What each step gets of a tail that is longer than the shortest one: most of it is thin.
-    const SHARES: [f32; 4] = [0.1, 0.2, 0.3, 0.4];
     let line = line_of(painter);
     let pixels_per_point = painter.pixels_per_point();
     let farthest = LEAST_WIDTH_WITH_A_TAIL / 2.0 * line;
@@ -62,13 +85,13 @@ pub(super) fn tail_of_a_frame(
         .max(area.left() + farthest)
         .round_to_pixels(pixels_per_point);
     let longer = (point.y - area.bottom() - SHORTEST_TAIL * line).max(0.0);
-    let heights = SHARES.map(|share| (line + share * longer).round_to_pixels(pixels_per_point));
+    let in_pixels = |points: f32| points.round_to_pixels(pixels_per_point);
     let layer = |lines_around: f32, color| {
         let mut top = area.bottom() - lines_around.max(1.0) * line;
         let mut bottom = area.bottom();
-        array::from_fn::<_, 4, _>(|step| {
-            bottom += heights[step];
-            let half = (STEPS_OF_A_TAIL[step] - lines_around).max(0.0) * line;
+        STEPS_OF_A_TAIL.map(|step| {
+            bottom += in_pixels(step.height * line + step.share * longer);
+            let half = (in_pixels(step.half * line) - lines_around * line).max(0.0);
             let row = Rect::from_x_y_ranges(x - half..=x + half, top..=bottom);
             top = bottom;
             filled(row, color)
@@ -366,13 +389,17 @@ mod tests {
                         };
                         let rows: Vec<Rect> =
                             rows.iter().map(Shape::visual_bounding_rect).collect();
-                        let of_the_outline = &rows[..4];
-                        for pair in of_the_outline.windows(2) {
-                            assert!(pair[0].width() > pair[1].width());
-                            assert!(pair[1].height() > 0.0);
-                        }
+                        // The outline comes first, and the next color begins wide again.
+                        let steps = rows
+                            .windows(2)
+                            .take_while(|pair| pair[1].width() <= pair[0].width())
+                            .count();
+                        assert!(steps >= 3, "{steps}");
+                        let line = line_of(ui.painter());
+                        assert!((rows[steps].width() - 2.0 * line).abs() < 0.01);
+                        assert!(rows[steps].height() < 1.5 * line);
                         let all = rows.iter().copied().fold(Rect::NOTHING, Rect::union);
-                        if width >= LEAST_WIDTH_WITH_A_TAIL * line_of(ui.painter()) {
+                        if width >= LEAST_WIDTH_WITH_A_TAIL * line {
                             assert!(area.x_range().contains(all.left()), "{all} in {area}");
                             assert!(area.x_range().contains(all.right()), "{all} in {area}");
                         }
