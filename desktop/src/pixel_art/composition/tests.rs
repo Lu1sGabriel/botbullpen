@@ -44,6 +44,7 @@ fn scene(facts: &OfficeFacts, time_of_day: Time) -> Scene {
         now: Instant::now(),
         time_of_day,
         is_minimized: false,
+        is_stopped_for_now: false,
     };
     OfficeLife::default().update(facts.clone(), &moment)
 }
@@ -285,13 +286,63 @@ fn at_night_only_what_gives_light_keeps_its_colors() {
                 );
                 // The free rooms have no light on.
                 let by_day = [FULL_LIGHT, FULL_LIGHT.map(|part| part * IN_AN_EMPTY_ROOM)];
-                if keeps_its_colors {
+                let is_a_lamp = matches!(placed.picture, Picture::LightOf(_));
+                if is_a_lamp && placed.light != FULL_LIGHT {
+                    assert!(!is_dark || placed.light[0] < IN_AN_EMPTY_ROOM, "{placed:?}");
+                } else if keeps_its_colors {
                     assert_eq!(placed.light, FULL_LIGHT);
                 } else if is_dark {
                     assert_ne!(placed.light, FULL_LIGHT);
                 } else {
                     assert!(by_day.contains(&placed.light), "{placed:?}");
                 }
+            }
+        }
+    }
+}
+
+/// The lamp of the ceiling, the neon of the wall and the standing tube too.
+#[test]
+fn everything_that_gives_light_is_off_in_a_free_room() {
+    let mut facts = team(1, 1);
+    facts.orchestrator = Situation::Working;
+    facts.implementers = vec![Situation::Working];
+    facts.reviewers = vec![Situation::Working];
+    for style in OfficeStyle::ALL {
+        let mut painted = Painted::new(style);
+        for time in [NOON, NIGHT] {
+            let scene = scene(&facts, time);
+            let pictures = office_pictures(&scene, style);
+            let mut lamps_of = |is_free: bool| -> Vec<[f32; 3]> {
+                let places: HashSet<(i32, i32)> = scene
+                    .stations
+                    .iter()
+                    .filter(|station| (station.occupancy == Occupancy::Free) == is_free)
+                    .map(|station| station.area)
+                    .flat_map(|area| (area.x..area.right()).map(move |x| (x, area)))
+                    .flat_map(|(x, area)| (area.y..area.front()).map(move |y| Tile { x, y }))
+                    .map(|tile| place_on_the_screen(tile.into()))
+                    .collect();
+                pictures
+                    .iter()
+                    .filter(|placed| {
+                        matches!(placed.picture, Picture::LightOf(_)) && places.contains(&placed.at)
+                    })
+                    .filter(|placed| painted.get(placed.picture).is_some())
+                    .map(|placed| placed.light)
+                    .collect()
+            };
+            let (free, in_use) = (lamps_of(true), lamps_of(false));
+            // The rooms of a startup may have no lamp.
+            if style != OfficeStyle::Startup {
+                assert!(!free.is_empty() && !in_use.is_empty(), "{style:?} {time:?}");
+            }
+            assert!(in_use.iter().all(|light| *light == FULL_LIGHT));
+            for light in free {
+                assert!(
+                    light[0] <= IN_AN_EMPTY_ROOM,
+                    "{style:?} {time:?}: {light:?}"
+                );
             }
         }
     }
@@ -372,6 +423,7 @@ fn scenes_of_a_new_room() -> Vec<Scene> {
             now: start + Duration::from_millis(step * 200),
             time_of_day: NOON,
             is_minimized: false,
+            is_stopped_for_now: false,
         };
         scenes.push(life.update(facts.clone(), &moment));
     }
@@ -589,6 +641,7 @@ fn who_has_a_break_is_seen_at_every_place_for_it() {
             now: start + Duration::from_secs(step * 7),
             time_of_day: NOON,
             is_minimized: false,
+            is_stopped_for_now: false,
         };
         let scene = life.update(facts.clone(), &moment);
         for who in &scene.characters {

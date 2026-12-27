@@ -39,7 +39,7 @@ Para o escritório ter arte própria, que se revisa no diff, e para trocar pele,
 - As imagens não mudam: faça cada uma uma vez e guarde. Só as que recebem `SkyColors` mudam, e só quando ele muda
   (`Picture::sky_colors`). O nascer e o pôr do sol têm 60 passos: mais do que isso só gasta memória.
 - Uma imagem que se repete é posta várias vezes, nunca esticada.
-- À noite, multiplique as imagens por `light_in_the_office()`, menos o que dá luz (`Picture::LightOf`, `LightOnTheFloor`), o céu, a
+- À noite, multiplique as imagens por `light_in_the_office()`, menos o que dá luz (`Picture::LightOf`, `LightOnTheFloor`; o de uma sala vazia está apagado), o céu, a
   cidade e os balões.
 - A ordem de desenho está só em `composition/` e `drawing_order.rs`. A janela e o exemplo `art_sheet` seguem a mesma lista.
 
@@ -58,7 +58,8 @@ Para o escritório ter arte própria, que se revisa no diff, e para trocar pele,
 - O braço da cadeira é curto e fica ao lado do quadril: comprido, cobre a coxa de quem está de costas.
 - Nenhuma roupa da cor da cadeira (um teste mede a calça contra o assento), e nenhum óculos escuro como os
   olhos: os dois já sumiram na tela.
-- Sala sem ninguém recebe menos luz (`Lighting::OfAnEmptyRoom`), de dia também. O que dá luz própria não escurece.
+- Sala sem ninguém recebe menos luz (`Lighting::OfAnEmptyRoom`), de dia também. As lâmpadas, os tubos e
+  os letreiros dela (`Picture::LightOf`) ficam apagados: recebem a mesma luz que o resto da sala.
 - Parede da frente e entre salas tem no máximo 24 px, ou esconde a mesa de trás.
 - O sol e a lua ficam sempre acima do que é mais alto na rua. Eles surgem e somem na névoa (`opacity_of_light`): assim um só
   aparece depois que o outro sumiu.

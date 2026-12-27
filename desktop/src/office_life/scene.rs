@@ -133,7 +133,7 @@ pub enum Occupancy {
     Empty,
     /// Of nobody yet.
     Free,
-    /// Of nobody, and it is built or taken apart.
+    /// Of nobody, and it is built or taken apart. One that still waits for that, because somebody is leaving, is free.
     BuildingSite,
 }
 
@@ -243,7 +243,8 @@ impl RoomNow<'_> {
 
     /// Who comes in turns the light on, and who leaves turns it off. A role that left the team has no room, even while that
     /// person is still there.
-    fn occupancy(&self, place: &Place, who: Option<&Character>) -> Occupancy {
+    fn occupancy(&self, place: &Place, who: Option<&Character>, clock: Duration) -> Occupancy {
+        let has_begun = |work: RoomWork| !work.has_not_begun(clock);
         let is_here = who.is_some_and(|who| {
             let is_on_the_way = matches!(
                 self.activity,
@@ -257,7 +258,7 @@ impl RoomNow<'_> {
         match self.situation {
             Some(_) if is_here => Occupancy::InUse,
             Some(_) => Occupancy::Empty,
-            None if self.work.is_some() => Occupancy::BuildingSite,
+            None if self.work.is_some_and(has_begun) => Occupancy::BuildingSite,
             None => Occupancy::Free,
         }
     }
@@ -327,7 +328,7 @@ impl RoomNow<'_> {
         clock: Duration,
         is_dark: bool,
     ) -> Vec<Object> {
-        let is_in_use = self.occupancy(place, who) == Occupancy::InUse;
+        let is_in_use = self.occupancy(place, who, clock) == Occupancy::InUse;
         let facing = who
             .filter(|who| who.pose.is_seated() && who.at == place.chair.into())
             .map_or(place.desk_is_to_the, |who| who.facing);
@@ -471,7 +472,7 @@ pub(super) fn draw(all: &[RoomNow], clock: Duration, sky: Sky) -> Scene {
             area: place.area,
             is_highlighted: room.situation == Some(Situation::NeedsYou),
             is_locked: room.is_locked(),
-            occupancy: room.occupancy(&place, who.as_ref()),
+            occupancy: room.occupancy(&place, who.as_ref(), clock),
         });
         objects.extend(room.objects(&place, who.as_ref(), clock, sky.is_dark));
         characters.extend(who);

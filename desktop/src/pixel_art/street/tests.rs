@@ -61,6 +61,7 @@ fn buildings() -> impl Iterator<Item = BuildingOutline> {
                 now: Instant::now(),
                 time_of_day: NOON,
                 is_minimized: false,
+                is_stopped_for_now: false,
             };
             building_outline(&OfficeLife::default().update(facts, &moment))
         })
@@ -90,6 +91,7 @@ fn buildings_of_a_growing_team() -> Vec<BuildingOutline> {
             now: start + Duration::from_millis(tenth * 100),
             time_of_day: NOON,
             is_minimized: false,
+            is_stopped_for_now: false,
         };
         outlines.push(building_outline(&life.update(facts, &moment)));
     }
@@ -917,6 +919,7 @@ fn who_comes_and_leaves(implementers: usize, reviewers: usize) -> Vec<Scene> {
                 now: start + Duration::from_millis(frame * 60),
                 time_of_day: NIGHT,
                 is_minimized: false,
+                is_stopped_for_now: false,
             };
             life.update(facts, &moment)
         })

@@ -16,12 +16,14 @@ escritório mesmo sem trabalho, a sala nova aparece do nada, e ninguém usa a á
    e o botão "+ Mais um" no lugar da placa. Quando alguém a ocupa, outra é montada ao lado; quando um papel sai, a sobra é
    desmontada. Não há máximo: um dia o próprio orquestrador pode decidir quantos trabalham.
 3. **Chegar e ir embora.** O orquestrador está sempre lá. Os outros entram pela porta quando o trabalho deles começa, vão até a própria
-   sala e se sentam. Vários ao mesmo tempo entram um atrás do outro.
+   sala e se sentam. Vários ao mesmo tempo entram um atrás do outro, no mesmo passo e com distância, e saem do mesmo jeito.
    - Ficam enquanto esperam algo: uma permissão, outro agente, a revisão, a renovação do limite ou uma correção. Por isso o
      implementador fica até o fim da revisão. O revisor também, porque o programa só conhece os vereditos no fim da execução.
    - Depois do fim, e de o usuário ter podido ver a entrega, despedem-se e saem. Em um trabalho reprovado ficam os
      implementadores e quem reprovou, até a correção ou outro pedido. Se a correção falha ou é parada, todos ficam.
    - Com a janela minimizada, o tempo da despedida não conta.
+   - Uma parada que acaba (tela cheia sobre a janela, ou "Parar as animações" com outro programa na frente) não faz ninguém ir
+     embora: quem estava saindo volta para o lugar, e a despedida recomeça depois. Com "Menos movimento", a equipe some sem despedida.
 4. **A verdade vem antes do passo.** A placa, o painel e o resultado nunca esperam uma caminhada. Quem pede permissão, falha, para ou fica
    sem uso aparece na própria sala no mesmo quadro. Só quem começa a trabalhar vem andando, e apressado se já estava lá dentro.
 5. **Quem está fora ainda responde.** A placa e a sala de um ausente abrem o painel, com o mouse e com o teclado.

@@ -80,6 +80,13 @@ impl WindowWithAMouse {
         self.window.app.world_mut().get_mut(window).unwrap()
     }
 
+    /// With the plugin of the program that chooses the theme.
+    fn with_the_theme() -> Self {
+        let mut window = Self::new();
+        window.window.app.add_systems(Update, choose_theme);
+        window
+    }
+
     /// The logical size, as in the smallest window, and the scale of the monitor. On Windows both arrive together.
     fn resize(&mut self, width: f32, height: f32, scale: f32) {
         let mut window = self.of_bevy();
@@ -669,5 +676,42 @@ fn a_click_counts_where_the_mouse_is_after_the_window_was_minimized() {
         window.frames(5);
         window.click();
         assert_eq!(asked.answer(), Some(Decision::Deny), "{before}");
+    }
+}
+
+/// As the office does. It is here because only this window has the egui of the program.
+#[test]
+fn the_transitions_of_the_interface_stop_with_the_office() {
+    type Change = fn(&mut TestWindow);
+    let changes: [(&str, Change, bool); 4] = [
+        ("on the other monitor", |_| {}, true),
+        (
+            "covered",
+            |window| window.cover_with_a_full_screen(true),
+            false,
+        ),
+        (
+            "with the setting",
+            |window| {
+                window
+                    .office()
+                    .change_stop_animations_in_another_program(true);
+            },
+            false,
+        ),
+        (
+            "less movement",
+            |window| window.office().change_reduce_motion(true),
+            false,
+        ),
+    ];
+    for (name, change, moves) in changes {
+        let mut window = WindowWithAMouse::with_the_theme();
+        window.window.office().change_reduce_motion(false);
+        window.window.focus(false);
+        change(&mut window.window);
+        window.frames(3);
+        let transition = window.window.app.world().resource::<Tokens>().transition;
+        assert_eq!(!transition.is_zero(), moves, "{name}");
     }
 }

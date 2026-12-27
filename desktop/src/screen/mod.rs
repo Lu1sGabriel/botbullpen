@@ -60,7 +60,9 @@ mod tests;
 mod theme;
 mod toasts;
 mod top_bar;
+mod when_to_animate;
 mod window_icon;
+mod window_in_front;
 mod window_rules;
 mod window_size;
 mod wrapped_rows;
@@ -240,6 +242,7 @@ fn add_camera(mut commands: Commands) {
 fn choose_theme(
     mut contexts: EguiContexts,
     office: Res<Office>,
+    living: Res<LivingOffice>,
     window: Single<(Entity, &mut Window), With<PrimaryWindow>>,
     mut current: ResMut<Tokens>,
     // `None` only in the first frame.
@@ -259,7 +262,7 @@ fn choose_theme(
         Some(WindowTheme::Dark) => ActualTheme::Dark,
         None => system_theme(entity),
     };
-    let wanted = tokens(theme, settings.reduce_motion);
+    let wanted = tokens(theme, living.has_less_movement);
     let has_new_scale = lettering::has_a_new_scale(context);
     if is_first_frame {
         prepare(context);

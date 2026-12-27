@@ -75,8 +75,13 @@ pub(super) struct Walk {
 
 impl Walk {
     pub(super) fn new(route: Route, since: Duration) -> Self {
+        let step = route.step_within(LONGEST_WALK);
+        Self::at_the_pace(step, route, since)
+    }
+
+    fn at_the_pace(step: Duration, route: Route, since: Duration) -> Self {
         Self {
-            step: route.step_within(LONGEST_WALK),
+            step,
             route,
             since,
             already_walked: Duration::ZERO,
@@ -106,12 +111,41 @@ impl Walk {
         self.route.after(self.walked_until(clock), self.step)
     }
 
+    /// When who leaves goes through the door.
+    fn time_at_the_door(&self) -> Duration {
+        self.since + self.route.time_to_the_door(self.step)
+    }
+
+    /// Who is still in the building walks on through the new part of it. Outside, the street moves along with the
+    /// building, and everybody stays at the same place of the pavement.
+    fn with_a_longer_corridor(self, end_of_the_corridor: i32, clock: Duration) -> Self {
+        let before = self.route.time_to_the_door(self.step);
+        let is_outside = self.walked_until(clock) >= before;
+        let route = self.route.with_a_longer_corridor(end_of_the_corridor);
+        let longer = route.time_to_the_door(self.step).saturating_sub(before);
+        Self {
+            route,
+            already_walked: if is_outside {
+                self.already_walked + longer
+            } else {
+                self.already_walked
+            },
+            ..self
+        }
+    }
+
     fn hurry(&mut self, clock: Duration) {
         if self.hurry != HURRY {
             self.already_walked = self.walked_until(clock);
             self.since = clock;
             self.hurry = HURRY;
         }
+    }
+
+    /// From the beginning, and that much later.
+    fn put_off(&mut self, by: Duration) {
+        self.since += by;
+        self.already_walked = Duration::ZERO;
     }
 
     /// From the same point, on the way back.
@@ -126,13 +160,19 @@ impl Walk {
 }
 
 impl Activity {
-    /// Through the door at that moment, to the desk where the work already began.
-    pub(super) fn enter(role: Role, end_of_the_corridor: i32, since: Duration) -> Self {
+    /// From the street at that moment, to the desk where the work already began. `step` is the time for one tile of the
+    /// building, the same for everybody who comes in or leaves.
+    pub(super) fn enter(
+        role: Role,
+        end_of_the_corridor: i32,
+        step: Duration,
+        since: Duration,
+    ) -> Self {
         let own = place_of(role);
         let route = Route::to_the_street(&own, own.chair, end_of_the_corridor).reversed();
         Self::Walking {
             errand: Errand::Enter { then: None },
-            walk: Walk::new(route, since),
+            walk: Walk::at_the_pace(step, route, since),
         }
     }
 
@@ -154,10 +194,25 @@ impl Activity {
         }
     }
 
-    pub(super) fn leave(way: Route, since: Duration) -> Self {
+    /// The same `step` as for who comes in.
+    pub(super) fn leave(way: Route, step: Duration, since: Duration) -> Self {
         Self::Walking {
             errand: Errand::Leave,
-            walk: Walk::new(way, since),
+            walk: Walk::at_the_pace(step, way, since),
+        }
+    }
+
+    /// Does nothing to who is not on the way out.
+    pub(super) fn with_a_longer_corridor(self, end_of_the_corridor: i32, clock: Duration) -> Self {
+        match self {
+            Self::Walking {
+                errand: Errand::Leave,
+                walk,
+            } => Self::Walking {
+                errand: Errand::Leave,
+                walk: walk.with_a_longer_corridor(end_of_the_corridor, clock),
+            },
+            other => other,
         }
     }
 
@@ -366,13 +421,7 @@ impl Activity {
     }
 
     pub(super) fn is_leaving(&self) -> bool {
-        matches!(
-            self,
-            Self::Walking {
-                errand: Errand::Leave,
-                ..
-            }
-        )
+        self.walk_out().is_some()
     }
 
     /// Whether every frame is another one.
@@ -407,8 +456,8 @@ impl Activity {
         }
     }
 
-    /// When this person comes or came through the door.
-    pub(super) fn time_at_the_door(&self) -> Option<Duration> {
+    /// When this person comes or came from the street.
+    pub(super) fn time_of_coming(&self) -> Option<Duration> {
         match self {
             Self::Walking {
                 errand: Errand::Enter { .. },
@@ -418,15 +467,40 @@ impl Activity {
         }
     }
 
-    /// When this person gets up to leave.
-    pub(super) fn time_of_leaving(&self) -> Option<Duration> {
+    fn walk_out(&self) -> Option<&Walk> {
         match self {
             Self::Walking {
                 errand: Errand::Leave,
                 walk,
-            } => Some(walk.since),
+            } => Some(walk),
             _ => None,
         }
+    }
+
+    /// When this person gets up to go home.
+    pub(super) fn start_of_leaving(&self) -> Option<Duration> {
+        self.walk_out().map(|walk| walk.since)
+    }
+
+    /// Who already got up stands in the own room again. It does nothing to anybody else.
+    pub(super) fn leave_later(&mut self, by: Duration) {
+        if let Self::Walking {
+            errand: Errand::Leave,
+            walk,
+        } = self
+        {
+            walk.put_off(by);
+        }
+    }
+
+    /// When this person goes out through the door, on the way home.
+    pub(super) fn time_at_the_door(&self) -> Option<Duration> {
+        self.walk_out().map(Walk::time_at_the_door)
+    }
+
+    /// When nobody sees this person anymore, not even one who is called back at the last moment and hurries.
+    pub(super) fn end_of_leaving(&self) -> Option<Duration> {
+        self.walk_out().map(|walk| walk.end() + walk.time() / HURRY)
     }
 
     /// Makes a messenger who still has the sheet faster. It does nothing to anybody else.

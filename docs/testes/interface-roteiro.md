@@ -85,6 +85,15 @@ cargo run --release -p botbullpen-desktop --example demo
 - [ ] **3.13** Abra as configurações e clique no céu. Depois aperte Esc. → O clique não fecha. Esc fecha.
 - [ ] **3.14** Em "Escritório", escolha cada um dos três. → O escritório muda na hora, sem ninguém sair do lugar, e a
   miniatura parece com ele. Feche e abra o programa: o escolhido continua. Repita durante uma execução.
+- [ ] **3.15** Durante uma execução, deixe a janela em um monitor e trabalhe em outro programa, no outro monitor. → As pessoas
+  continuam se mexendo.
+- [ ] **3.16** Abra um jogo, um filme ou o navegador em tela cheia (F11) **no outro** monitor. → O escritório continua se mexendo.
+  Agora abra em tela cheia **no mesmo** monitor da janela e feche. → Em até 2 segundos o escritório está se mexendo de novo.
+- [ ] **3.17** Na engrenagem, em "Quando você estiver em outro programa", clique em "Parar as animações", e depois clique em outro
+  programa. → As pessoas e as nuvens param. Clique na janela: voltam a se mexer. Deixe em "Continuar as animações".
+- [ ] **3.18** Com "Parar as animações" ligada, espere o fim de uma execução aprovada. Quando alguém acenar ou sair andando (uns 15
+  segundos depois), clique em outro programa. → Quem ainda se via está na própria mesa, e ninguém some. Volte. → Em uns 15 segundos a
+  despedida recomeça. Repita com "Continuar as animações" e uma tela cheia sobre a janela no lugar do outro programa.
 
 ### 4. Execução
 
@@ -97,7 +106,7 @@ cargo run --release -p botbullpen-desktop --example demo
   ao Implementador 1, os dois se encontram na mesa, o começo do plano aparece no balão, e o outro responde com um desenho.
   De um comando aparece só o programa ("Rodando git diff"); o comando inteiro está no painel da pessoa.
 - [ ] **4.4** Espere o fim e olhe por meio minuto. → Quem terminou acena, sai pela porta e vai embora pela calçada, um de cada
-  vez. O Orquestrador fica. Durante a execução, quem espera às vezes senta, joga ou toma um café, e volta.
+  vez, com distância entre um e outro. O Orquestrador fica. Durante a execução, quem espera às vezes senta, joga ou toma um café, e volta.
   Depois de um "reprovado", ficam também os implementadores e quem reprovou, e todos ficam depois de uma correção parada. A
   sala vazia ainda abre com um clique.
 

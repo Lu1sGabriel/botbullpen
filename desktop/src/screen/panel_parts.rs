@@ -99,13 +99,27 @@ pub(super) fn one_of<T: Copy + PartialEq>(
     chosen: T,
     tokens: &Tokens,
 ) -> Option<T> {
+    let options = options.iter().map(|(option, text)| (*option, *text, *text));
+    one_of_named(ui, options, chosen, tokens)
+}
+
+/// As [`one_of`], where the text says little without the title above it: the last part of each option is what the screen
+/// reader says. It begins with the text, for who speaks to click.
+pub(super) fn one_of_named<'a, T: Copy + PartialEq>(
+    ui: &mut Ui,
+    options: impl IntoIterator<Item = (T, &'a str, &'a str)>,
+    chosen: T,
+    tokens: &Tokens,
+) -> Option<T> {
     let mut another = None;
     ui.horizontal_wrapped(|ui| {
-        for (option, text) in options {
-            let is_chosen = *option == chosen;
-            let button = PixelButton::new(text, tokens).selected(is_chosen);
+        for (option, text, name) in options {
+            let is_chosen = option == chosen;
+            let button = PixelButton::new(text, tokens)
+                .name(name)
+                .selected(is_chosen);
             if add_button(ui, button).clicked() && !is_chosen {
-                another = Some(*option);
+                another = Some(option);
             }
         }
     });

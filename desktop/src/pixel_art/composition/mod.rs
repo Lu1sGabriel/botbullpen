@@ -249,19 +249,20 @@ impl Composer<'_> {
     }
 
     fn place_thing(&mut self, tile: Tile, thing: Thing) {
-        self.place_on(tile, Picture::Thing(thing));
-        self.place_light(tile, Picture::LightOf(thing));
+        let at = place_on_the_screen(tile.into());
+        if self.seen.may_have(at) {
+            let of_the_room = self.lighting_of(tile);
+            for (picture, lighting) in pictures_of(thing) {
+                self.place(picture, at, lighting.in_a_room(of_the_room));
+            }
+        }
     }
 
     fn place_all(&mut self, things: Vec<Standing>) {
         for thing in things {
-            let of_the_hour = self.lighting_of(thing.footprint.tile());
+            let of_the_room = self.lighting_of(tile_at(thing.at));
             for (picture, lighting) in thing.pictures {
-                let lighting = match lighting {
-                    Lighting::OfTheHour => of_the_hour,
-                    other => other,
-                };
-                self.place(picture, thing.at, lighting);
+                self.place(picture, thing.at, lighting.in_a_room(of_the_room));
             }
         }
     }
@@ -351,6 +352,16 @@ pub fn place_on_the_screen(GridPoint { x, y }: GridPoint) -> (i32, i32) {
     let across = (x - y) * f64::from(TILE_WIDTH / 2);
     let down = (x + y) * f64::from(TILE_HEIGHT / 2);
     (rounded(across), rounded(down))
+}
+
+/// The one that has its middle there, or the closest one. A lamp of the ceiling hangs beside its own tile, so the part of the
+/// floor that it takes does not tell in which room it is.
+fn tile_at((across, down): (i32, i32)) -> Tile {
+    let closest = |twice: i32| (twice + TILE_WIDTH / 2).div_euclid(TILE_WIDTH);
+    Tile {
+        x: closest(2 * down + across),
+        y: closest(2 * down - across),
+    }
 }
 
 #[expect(

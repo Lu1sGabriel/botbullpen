@@ -373,17 +373,33 @@ impl Route {
     /// the closer lane of the corridor, and the others in the farther one.
     pub(super) fn to_the_street(place: &Place, from: Tile, end_of_the_corridor: i32) -> Self {
         let mut route = Self::to_the_corridor(place, from);
-        let at_the_door = Tile {
+        route.go_out_from(Tile {
             x: end_of_the_corridor - 1,
             y: place.doorway.inside.next_to(place.doorway.side).y,
-        };
-        route.0.push(at_the_door.into());
-        let outside = way_out_of_sight(end_of_the_corridor, at_the_door.y);
-        route.0.extend(outside.map(|at| Corner {
+        });
+        route
+    }
+
+    fn go_out_from(&mut self, at_the_door: Tile) {
+        self.0.push(at_the_door.into());
+        let outside = way_out_of_sight(at_the_door.x + 1, at_the_door.y);
+        self.0.extend(outside.map(|at| Corner {
             at,
             is_on_the_street: true,
         }));
-        route
+    }
+
+    /// The same way out of the building after rooms were added at the end of the corridor. The door never comes closer.
+    pub(super) fn with_a_longer_corridor(mut self, end_of_the_corridor: i32) -> Self {
+        self.0.retain(|corner| !corner.is_on_the_street);
+        if let Some(door) = self.0.pop() {
+            let Tile { x, y } = door.at.tile();
+            self.go_out_from(Tile {
+                x: x.max(end_of_the_corridor - 1),
+                y,
+            });
+        }
+        self
     }
 
     /// Always five corners, some of them maybe equal: the tile, the way to the lane, the lane, the door and the corridor.
@@ -442,8 +458,15 @@ impl Route {
         STEP_TIME.min(longest.div_f64(tiles.max(1.0)))
     }
 
-    /// `step` is the time for one tile of the building. On the street everybody has the same pace: they walk there one
-    /// after the other, and nobody catches up with the one before.
+    /// How long the way out takes up to the door.
+    pub(super) fn time_to_the_door(&self, step: Duration) -> Duration {
+        self.legs()
+            .take_while(|leg| !leg.is_on_the_street)
+            .map(|leg| leg.time(step))
+            .sum()
+    }
+
+    /// `step` is the time for one tile of the building. On the street everybody has the usual pace.
     pub(super) fn time(&self, step: Duration) -> Duration {
         self.legs().map(|leg| leg.time(step)).sum()
     }

@@ -308,6 +308,7 @@ mod tests {
             now: Instant::now(),
             time_of_day: time(12, 0, 0, 0),
             is_minimized: false,
+            is_stopped_for_now: false,
         };
         OfficeLife::default().update(facts, &moment)
     }
@@ -438,6 +439,7 @@ mod tests {
                     now: start + Duration::from_millis(milliseconds),
                     time_of_day: time(12, 0, 0, 0),
                     is_minimized: false,
+                    is_stopped_for_now: false,
                 },
             )
         };

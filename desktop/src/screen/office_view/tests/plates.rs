@@ -128,6 +128,7 @@ fn no_text_of_a_plate_is_ever_cut() {
                     now: Instant::now(),
                     time_of_day: time(12, 0, 0, 0),
                     is_minimized: false,
+                    is_stopped_for_now: false,
                 },
             );
             assert!((ui.pixels_per_point() - scale).abs() < f32::EPSILON);

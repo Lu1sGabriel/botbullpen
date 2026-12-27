@@ -105,6 +105,7 @@ fn life(implementers: usize, reviewers: usize) {
             now: first + FRAME * frame,
             time_of_day: NIGHT,
             is_minimized: false,
+            is_stopped_for_now: false,
         };
         let start = Instant::now();
         black_box(life.update(facts.clone(), &moment));
