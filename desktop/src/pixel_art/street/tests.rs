@@ -639,6 +639,44 @@ fn the_lead_goes_in_one_piece_from_the_collar_to_the_hand() {
     }
 }
 
+/// Or a hedge would stand on the new floor for half a second.
+#[test]
+fn nothing_of_the_street_of_before_is_on_the_floor_of_a_new_room() {
+    let all_buildings: Vec<BuildingOutline> = buildings().collect();
+    for pair in all_buildings.windows(2) {
+        for (old, new) in [(pair[0], pair[1]), (pair[1], pair[0])] {
+            let office = StreetPlan::around(new).office();
+            let mut free = Vec::new();
+            for building in [old, new] {
+                let plan = StreetPlan::around(building);
+                let things = things_in(&plan, building, WIDEST);
+                let is_free = |thing: &&Thing| !thing.ground.touches(&office);
+                free.extend(
+                    things
+                        .iter()
+                        .filter(is_free)
+                        .map(|thing| (thing.kind, thing.place())),
+                );
+            }
+            let mut scene = quiet(new);
+            scene.now.presence = 0.5;
+            scene.before = Some(Street {
+                presence: 0.5,
+                ..quiet(old).now
+            });
+            for placed in all(pictures(&scene, NOON, WIDEST)) {
+                let kind = of_the_street(&placed).0;
+                if matches!(kind, Kind::Hedge { .. } | Kind::Pot | Kind::Steps { .. }) {
+                    assert!(
+                        free.contains(&(kind, placed.at)),
+                        "{kind:?} is on the floor of {new:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
 /// Every look that is drawn is there for somebody to see it.
 #[test]
 fn every_car_every_dog_and_every_neighbour_passes() {

@@ -296,6 +296,8 @@ impl StreetComposer {
         self.known.retain(|known| {
             known.view == view && streets().any(|street| street.building == known.building)
         });
+        // The office on the screen is always the one of now.
+        let office = self.known(scene.now.building, view).plan.office();
         let mut pictures = StreetPictures::default();
         for street in streets() {
             // The ground of before stays whole under the new one, or the sky would be seen through both.
@@ -304,6 +306,7 @@ impl StreetComposer {
             let things = with_who_passes(known, street, scene.slow_frame);
             let mut scene = StreetPainter {
                 plan: &known.plan,
+                office,
                 building: street.building,
                 view,
                 light: &light,
@@ -318,7 +321,9 @@ impl StreetComposer {
             if light.are_lights_on {
                 scene.lights_on_the_ground(&things);
             }
-            for standing in &things {
+            // Where a new room is, what stood there before is gone at once.
+            let is_outside = |standing: &&Standing| !standing.thing.ground.touches(&office);
+            for standing in things.iter().filter(is_outside) {
                 scene.thing(standing);
             }
         }

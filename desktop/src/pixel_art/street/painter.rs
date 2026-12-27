@@ -89,6 +89,8 @@ fn steps_between(one: StreetArea, other: StreetArea) -> i32 {
 /// Puts the pictures of one street in the two lists.
 pub(super) struct StreetPainter<'a> {
     pub(super) plan: &'a StreetPlan,
+    /// The one that is on the screen, also for the street of before.
+    pub(super) office: StreetArea,
     pub(super) building: BuildingOutline,
     pub(super) view: ViewOfTheStreet,
     pub(super) light: &'a LightOfTheHour,
@@ -191,11 +193,10 @@ impl StreetPainter<'_> {
     }
 
     pub(super) fn thing(&mut self, Standing { thing, is_passing }: &Standing) {
-        let BuildingOutline { right, front, .. } = self.building;
-        let ground = thing.ground;
-        let is_before_the_office = ground.a.0 >= right || ground.b.0 >= front;
+        let (office, ground) = (self.office, thing.ground);
+        let is_before_the_office = ground.a.0 >= office.a.1 || ground.b.0 >= office.b.1;
         let light = if is_before_the_office {
-            self.light.at(steps_between(ground, self.plan.office()))
+            self.light.at(steps_between(ground, office))
         } else {
             self.light.light
         };
