@@ -197,9 +197,9 @@ fn a_team_that_changes_during_the_stop_loses_nobody() {
             let before = people(&office.after(wait));
             office.is_stopped_for_now = true;
             office.draw();
-            let changed = office.change(change);
-            assert_eq!(people(&changed), before, "after {wait}");
-            assert_everybody_is_at_their_own_place(&changed);
+            let another_team = office.change(change);
+            assert_eq!(people(&another_team), before, "after {wait}");
+            assert_everybody_is_at_their_own_place(&another_team);
             assert_eq!(people(&office.after(60_000)), before, "after {wait}");
 
             office.is_stopped_for_now = false;
