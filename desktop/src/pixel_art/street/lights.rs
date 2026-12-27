@@ -44,7 +44,7 @@ pub(super) fn headlights(to: Direction, nose: i32, apart: i32) -> Canvas {
         if !(0..=LONG).contains(&out) || from_the_beam > 3 + out / 4 {
             return None;
         }
-        let level = (out + from_the_beam * 2 + (a + b).rem_euclid(4) * 3) / 16;
+        let level = (out + from_the_beam * 2 + dots(a, b) * 3) / 16;
         match level {
             0 => Some(Material::Halo.shade()),
             1 => Some(Material::Halo.deep()),
@@ -72,7 +72,7 @@ impl LightOfTheOffice {
     pub(super) fn paint(self) -> Canvas {
         let (whole, tile) = (0..REACH_OF_THE_OFFICE, 0..16);
         let light = |far_a: i32, far_b: i32, a: i32, b: i32| {
-            let out = far_a.max(far_b) + far_a.min(far_b) / 2 + (a + b).rem_euclid(4) * 2;
+            let out = far_a.max(far_b) + far_a.min(far_b) / 2 + dots(a, b) * 2;
             match out / 15 {
                 0 => Some(Material::Halo.shade()),
                 1 => Some(Material::Halo.deep()),
@@ -94,6 +94,17 @@ impl LightOfTheOffice {
             }
             Self::Corner => on_the_ground(whole.clone(), whole, |a, b| light(a, b, a, b)),
         }
+    }
+}
+
+/// From 0 to 3, and never the same for two neighbours: two levels of light that meet get dots between them. With whole rows
+/// of the same number they would get lines.
+fn dots(a: i32, b: i32) -> i32 {
+    match (a.rem_euclid(2), b.rem_euclid(2)) {
+        (0, 0) => 0,
+        (1, 1) => 1,
+        (0, _) => 2,
+        _ => 3,
     }
 }
 
