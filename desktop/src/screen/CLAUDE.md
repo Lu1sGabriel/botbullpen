@@ -19,6 +19,7 @@ placas e todos os textos.
   para o próximo quadro. `TimeOfDay` é a hora do céu, que a demonstração troca.
 - `frame_alarm.rs`: o despertador: uma thread que dorme até a hora do próximo quadro e acorda a janela uma vez. A hora é a
   primeira entre a da cena e a de "Permitir" poder ser liberado (`set_the_alarm`).
+- `frames_until_drawn.rs`: pede outro quadro enquanto a placa de vídeo ainda não consegue desenhar tudo.
 - `office_people.rs`: quem está no escritório e o que se mostra de cada um (`people`), e a área que recebe o clique, o
   teclado, a dica e o leitor de tela (`person_area`). Diz também o que um clique em alguém ou em ninguém faz com o painel
   (`click_on_person`, `click_on_nobody`). Não sabe como o escritório é desenhado.
@@ -207,6 +208,10 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 
 - O `WinitSettings` fica fixo em `reactive_low_power(60 s)`. Mudar a espera a cada quadro faria o winit desenhar um quadro a
   mais por mudança, e o padrão de aplicativo desenha a cada 5 s e a cada movimento do mouse fora da janela.
+- O Bevy compila os shaders em outras threads, deixa fora do quadro o que não ficou pronto e não avisa ninguém. Ele só força
+  5 quadros ao abrir. Sem `frames_until_drawn`, a janela dormia preta, ou sem o escritório, até algo acontecer. Ele olha
+  `PipelineCache::waiting_pipelines` no fim de cada quadro e chama o `Wake`, então vale também para um material novo com a
+  janela aberta. Um shader que nunca carregasse manteria a janela desenhando: hoje todos vêm dentro do programa.
 - Um quadro lê até 128 eventos da execução. Se chegou ao limite, pede outro.
 - `request_repaint_after` do egui faz a janela desenhar sem parar até o tempo passar: só para esperas curtas.
 - Enquanto o programa espera para fechar, há um quadro por segundo, para a oferta de "Fechar mesmo assim" aparecer.
