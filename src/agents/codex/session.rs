@@ -500,10 +500,13 @@ impl Conversation<'_> {
                 .connection
                 .broken("a connector started, and they are off")),
             CodexMessage::SubagentStarted => Err(self.connection.subagent_started()),
-            CodexMessage::OfAnotherConversation(id) if self.is_of_a_subagent(&id) => {
-                Err(self.connection.subagent_started())
+            CodexMessage::OfAnotherConversation(id) => {
+                if self.is_of_a_subagent(&id) {
+                    Err(self.connection.subagent_started())
+                } else {
+                    Ok(())
+                }
             }
-            CodexMessage::OfAnotherConversation(_) => Ok(()),
             CodexMessage::RulesTold(thread) => self.check_rules(&thread),
             CodexMessage::Notice(notice) => self.tell(AgentEvent::Notice(notice)),
             CodexMessage::TurnCompleted(turn) => {
