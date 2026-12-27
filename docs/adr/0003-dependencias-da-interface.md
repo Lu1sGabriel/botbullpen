@@ -167,6 +167,13 @@ Medida em 25/12/2026, no Windows, com 28 threads, 32 GB de memória e os pacotes
 Em 26/12/2026, no Windows 11, com um Core i7-14700 (28 threads), 32 GB de memória e os pacotes já baixados. Cada
 compilação começou em uma pasta `target` vazia, apagada depois. Uma medição só de cada.
 
+"Pacotes compilados" é o número de linhas `Compiling` que o Cargo escreveu, com os nossos dois pacotes. Para contar de novo, no
+PowerShell e com a pasta `target` vazia (sem `--release`, a outra linha da tabela):
+
+```powershell
+(cargo build --release -p botbullpen-desktop --locked 2>&1 | Select-String '^\s*Compiling').Count
+```
+
 | | Pacotes compilados | Tempo | Pasta `target` | Programa |
 |---|---|---|---|---|
 | `cargo build --release -p botbullpen-desktop --locked` | 323 | 7 min 17 s | 1,5 GB | 48.321.536 bytes (46 MiB) |
