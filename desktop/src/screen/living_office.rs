@@ -83,12 +83,14 @@ pub(super) struct ShownOffice<'a> {
 struct OfficeOfTheIntroduction {
     life: OfficeLife,
     scene: Scene,
+    street_life: StreetLife,
     street: StreetScene,
 }
 
 impl OfficeOfTheIntroduction {
     fn follow(before: Option<Self>, facts: OfficeFacts, moment: &Moment) -> Self {
-        let mut life = before.map_or_default(|before| before.life);
+        let (mut life, mut street_life) =
+            before.map_or_default(|before| (before.life, before.street_life));
         let scene = life.update(facts, moment);
         // Its picture is put together by the CPU, so nobody passes: a car would have the whole of it made again in each frame.
         let still = StreetMoment {
@@ -96,10 +98,11 @@ impl OfficeOfTheIntroduction {
             is_still: true,
             view: None,
         };
-        let street = StreetLife::default().update(building_outline(&scene), &still);
+        let street = street_life.update(building_outline(&scene), &still);
         Self {
             life,
             scene,
+            street_life,
             street,
         }
     }
@@ -165,7 +168,7 @@ fn live(
         &StreetMoment {
             now,
             is_still: is_street_still,
-            view: view.of_the_street(),
+            view: view.seen_part(),
         },
     );
     let introduction = office

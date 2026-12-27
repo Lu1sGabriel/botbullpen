@@ -66,15 +66,53 @@ pub fn person(role: Role, pose: Pose, facing: Direction, frame: u8) -> PersonPic
     }
 }
 
+/// The body without the legs, of who sits at a table with the back to who looks at the screen. Where the legs begin there is
+/// no line: the whole person is below it, and a line there cuts the body in two.
+#[must_use]
+pub fn over_a_table(role: Role, pose: Pose, facing: Direction, frame: u8) -> PixelImage {
+    let view = view_of(facing);
+    let stance = Stance::of(pose, view, frame);
+    let mut whole = Drawing::of(role, facing);
+    whole.person(view, &stance);
+    let mut without_legs = Drawing::of(role, facing);
+    without_legs.person(
+        view,
+        &Stance {
+            legs: Legs::Hidden,
+            ..stance
+        },
+    );
+    let mut body = whole.canvas;
+    for (x, y) in body.positions() {
+        let is_line = |ink: Ink| ink.tone == Tone::Line;
+        let is_body = without_legs
+            .canvas
+            .get(x, y)
+            .is_some_and(|ink| !is_line(ink));
+        let is_around_the_body = body
+            .get(x, y)
+            .is_some_and(|ink| is_line(ink) && ink.material != whole.look.pants);
+        if !is_body && !is_around_the_body {
+            body.clear(x, y);
+        }
+    }
+    body.into_image()
+}
+
 /// The light of the screen on who types, for when it is dark. It goes right over the image of the person, without the
 /// colors of the hour.
 #[must_use]
-pub fn screen_light_on_person(role: Role, frame: u8) -> PixelImage {
+pub fn screen_light_on_person(role: Role, facing: Direction, frame: u8) -> PixelImage {
     let Drawing {
         canvas: person,
         look,
         ..
-    } = draw(role, Pose::Typing, Direction::NorthWest, frame);
+    } = draw(role, Pose::Typing, facing, frame);
+    // Where the screen is, from the person.
+    let side = match facing {
+        Direction::NorthWest | Direction::SouthWest => -1,
+        Direction::NorthEast | Direction::SouthEast => 1,
+    };
     let is_skin = |x: i32, y: i32| {
         person
             .get(x, y)
@@ -84,10 +122,12 @@ pub fn screen_light_on_person(role: Role, frame: u8) -> PixelImage {
     let is_part = |x: i32, y: i32| person.get(x, y).is_some_and(|ink| ink.tone != Tone::Line);
     for (x, y) in person.positions() {
         // Only the side that looks to the screen.
-        if !is_part(x, y) || x > 1 {
+        if !is_part(x, y) || x * side < -1 {
             continue;
         }
-        let from_edge = (1..4).take_while(|step| is_part(x - step, y)).count();
+        let from_edge = (1..4)
+            .take_while(|step| is_part(x + side * step, y))
+            .count();
         let ink = match from_edge {
             // A hand is so small that a strong light would leave nothing of its color, most of all of a dark one.
             0 if is_skin(x, y) => Material::ScreenLight.deep(),
@@ -102,24 +142,21 @@ pub fn screen_light_on_person(role: Role, frame: u8) -> PixelImage {
 }
 
 fn draw(role: Role, pose: Pose, facing: Direction, frame: u8) -> Drawing {
-    let empty = Canvas::new(64, 68, (32, 55));
-    let mut drawing = Drawing {
-        below: empty.another(),
-        canvas: empty,
-        look: PersonLook::of(role),
-        // The grids look to the south east, or to the north west.
-        is_mirrored: matches!(facing, Direction::SouthWest | Direction::NorthEast),
-    };
-    if pose == Pose::Sleeping {
+    let mut drawing = Drawing::of(role, facing);
+    let view = view_of(facing);
+    if pose == Pose::Sleeping && view == View::Back {
         drawing.sleeper(frame);
-        return drawing;
+    } else {
+        drawing.person(view, &Stance::of(pose, view, frame));
     }
-    let view = match facing {
+    drawing
+}
+
+fn view_of(facing: Direction) -> View {
+    match facing {
         Direction::NorthWest | Direction::NorthEast => View::Back,
         Direction::SouthEast | Direction::SouthWest => View::Front,
-    };
-    drawing.person(view, &Stance::of(pose, view, frame));
-    drawing
+    }
 }
 
 struct Drawing {
@@ -131,6 +168,18 @@ struct Drawing {
 }
 
 impl Drawing {
+    /// Still empty.
+    fn of(role: Role, facing: Direction) -> Self {
+        let empty = Canvas::new(64, 68, (32, 55));
+        Self {
+            below: empty.another(),
+            canvas: empty,
+            look: PersonLook::of(role),
+            // The grids look to the south east, or to the north west.
+            is_mirrored: matches!(facing, Direction::SouthWest | Direction::NorthEast),
+        }
+    }
+
     fn person(&mut self, view: View, stance: &Stance) {
         if let Legs::OnFoot([near, far]) = stance.legs {
             self.leg(view, (1, -12 + stance.body.1), far);
@@ -510,7 +559,7 @@ mod tests {
                 Direction::NorthWest | Direction::NorthEast => View::Back,
                 Direction::SouthEast | Direction::SouthWest => View::Front,
             };
-            let (body, feet) = if pose == Pose::Sleeping {
+            let (body, feet) = if pose == Pose::Sleeping && view == View::Back {
                 drawing.bent_back(frame);
                 (BODY_OF_A_SLEEPER, FEET_OF_A_SLEEPER)
             } else {
@@ -706,7 +755,7 @@ mod tests {
                 .canvas
                 .positions()
                 .map(|(x, y)| drawing.canvas.get(x, y));
-            let light = screen_light_on_person(role, 0);
+            let light = screen_light_on_person(role, Direction::NorthWest, 0);
             for (ink, light) in image.zip(light.rgba.as_chunks::<4>().0) {
                 if ink.is_some_and(|ink| ink.material == skin) {
                     assert!(light[3] <= 40, "{role:?}: {}", light[3]);

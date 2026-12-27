@@ -23,8 +23,12 @@ pub enum ObjectKind {
     Armchair {
         facing: Direction,
     },
-    /// Between the chair of the orchestrator and who comes to talk. The computer is not on it.
+    /// Between the chair of the orchestrator and who comes to talk.
     ExecutiveDesk,
+    /// The computer of the orchestrator, on that desk: low, for nothing to be before the face of who sits there.
+    Laptop(Screen),
+    /// A low cabinet along the left wall of the orchestrator.
+    Credenza,
     /// Something on the floor of the orchestrator, to smile about.
     Keepsake,
     /// On the right wall of the orchestrator, in a frame.
@@ -89,13 +93,15 @@ impl ObjectKind {
     #[must_use]
     pub fn front(self) -> Option<Direction> {
         match self {
-            Self::Desk | Self::Computer(_) | Self::TaskBoard => Some(Direction::SouthEast),
+            Self::Desk | Self::Computer(_) | Self::TaskBoard | Self::Credenza => {
+                Some(Direction::SouthEast)
+            }
             Self::WallPiece(_)
             | Self::PieceOfHonour
             | Self::WaterCooler
             | Self::Kitchenette
             | Self::StandingBoard => Some(Direction::SouthWest),
-            Self::LowTable | Self::ExecutiveDesk => Some(Direction::NorthWest),
+            Self::LowTable | Self::ExecutiveDesk | Self::Laptop(_) => Some(Direction::NorthWest),
             Self::Chair { facing }
             | Self::Armchair { facing }
             | Self::Storage { facing }
@@ -129,7 +135,11 @@ impl ObjectKind {
     #[must_use]
     pub fn tiles_from(self, Tile { x, y }: Tile) -> GridRect {
         let (width, depth) = match self {
-            Self::Desk | Self::Computer(_) | Self::ExecutiveDesk => (1, 2),
+            Self::Desk
+            | Self::Computer(_)
+            | Self::ExecutiveDesk
+            | Self::Laptop(_)
+            | Self::Credenza => (1, 2),
             Self::Kitchenette | Self::MeetingTable => (3, 1),
             Self::StandingBoard => (2, 1),
             Self::Sofa { facing } => match facing {

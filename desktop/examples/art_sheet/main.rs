@@ -42,17 +42,21 @@ fn main() -> Result<(), Box<dyn Error>> {
         (OfficeStyle::GamerStudio, "gamer"),
     ] {
         type Paint = fn(OfficeStyle) -> stage::Stage;
-        let pictures: [(&str, Paint, i32); 15] = [
+        let pictures: [(&str, Paint, i32); 19] = [
             ("equipe-1-1-1-dia", scenes::small_team_by_day, 3),
             ("equipe-1-1-1-noite", scenes::small_team_at_night, 3),
             ("equipe-1-3-3-noite", scenes::medium_team_at_night, 2),
             ("equipe-1-5-4-dia", scenes::large_team_by_day, 2),
             ("equipe-1-5-4-entardecer", scenes::large_team_at_dusk, 2),
+            ("equipe-1-5-4-pausas", scenes::breaks, 2),
+            ("equipe-1-3-3-saida", scenes::going_home, 2),
+            ("mesas-ocupadas", scenes::every_seat_taken, 4),
             ("rua-equipe-grande", street_scenes::large_office, 1),
             ("sala-nova-manha", scenes::new_room_in_the_morning, 3),
             ("sala-nova-revisor", scenes::new_reviewer, 3),
             ("sala-do-orquestrador", scenes::room_of_the_orchestrator, 6),
             ("folha-sentados", contact_sheets::seated, 8),
+            ("folha-pausas", contact_sheets::on_a_break, 4),
             ("folha-de-costas", contact_sheets::everybody_from_behind, 4),
             ("folha-poses", contact_sheets::poses, 3),
             ("folha-objetos", contact_sheets::objects, 3),

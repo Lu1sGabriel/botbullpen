@@ -161,7 +161,7 @@ impl Balloons {
         &mut self,
         scene: &mut Scene,
         facts: &OfficeFacts,
-        activities: &HashMap<Role, Activity>,
+        people: &HashMap<Role, Activity>,
         now: Duration,
     ) -> Option<Duration> {
         let needs_you = |role| facts.situation_of(role) == Some(Situation::NeedsYou);
@@ -176,15 +176,16 @@ impl Balloons {
             has_less_movement: facts.has_less_movement,
             next_change: None,
         };
+        let is_at_the_desk = |role| people.get(&role) == Some(&Activity::AtTheDesk);
         // Nobody talks to an empty chair.
-        let conversations: Vec<Conversation> = activities
+        let conversations: Vec<Conversation> = people
             .iter()
             .filter_map(|(from, activity)| Conversation::of(*from, activity))
-            .filter(|conversation| !activities.contains_key(&conversation.to))
+            .filter(|conversation| is_at_the_desk(conversation.to))
             .collect();
         for role in facts.roles() {
-            // Who walks, waits or stopped has nothing to say now.
-            let can_speak = !activities.contains_key(&role)
+            // Who is not in the office, walks, waits or stopped has nothing to say now.
+            let can_speak = is_at_the_desk(role)
                 && matches!(
                     facts.situation_of(role),
                     Some(Situation::Working | Situation::Reading | Situation::Finished)
@@ -199,7 +200,7 @@ impl Balloons {
         }
         // It is only decoration. The conversations are too, and without walks there is none.
         if !facts.has_less_movement {
-            small_talk(scene, facts, activities, &mut clock);
+            small_talk(scene, facts, people, &mut clock);
         }
         clock.next_change.map(|next| next.saturating_sub(now))
     }
@@ -383,11 +384,11 @@ impl Conversation {
 }
 
 /// Now and then somebody who waits has a drawn balloon. One at a time, and it is all decided by the time and the roles:
-/// the time is divided in parts, and in each one a single person has their turn, whether they wait or not.
+/// the time is divided in parts, and in each one a single person has their turn, whether they are there and wait or not.
 fn small_talk(
     scene: &mut Scene,
     facts: &OfficeFacts,
-    activities: &HashMap<Role, Activity>,
+    people: &HashMap<Role, Activity>,
     clock: &mut Clock,
 ) {
     let waits = |role| facts.situation_of(role) == Some(Situation::Waiting);
@@ -403,7 +404,8 @@ fn small_talk(
         return;
     };
     // Not in the moment when the program opens.
-    if part == 0 || !waits(role) || activities.contains_key(&role) {
+    let is_there = people.get(&role).is_some_and(Activity::is_at_rest);
+    if part == 0 || !waits(role) || !is_there {
         return;
     }
     let since = start_of_the_talk(part);

@@ -36,11 +36,10 @@ mod wall_decorations;
 pub use balloons::balloon;
 pub use canvas::PixelImage;
 pub use composition::{
-    Building, OfficeDrawing, PlacedPicture, building, office_pictures, place_on_the_screen,
-    sky_pictures,
+    OfficeDrawing, PlacedPicture, office_pictures, place_on_the_screen, sky_pictures,
 };
 pub use floor_lights::FloorLight;
-pub use people::{PersonPicture, height_of_head, person, screen_light_on_person};
+pub use people::{PersonPicture, height_of_head, over_a_table, person, screen_light_on_person};
 pub use picture::{PartOfTheChair, PartOfThePerson, Picture, Thing};
 pub use program_icon::{PROGRAM_ICON_SIZES, program_icon};
 pub use shell::{Carpet, FOUNDATION_HEIGHT, Ground, RoomLook};
@@ -48,7 +47,7 @@ pub use sky_view::{
     SkyColors, cloud, moon, opacity_of_light, place_of_cloud, place_of_light, sky_gradient,
     skyline, stars, sun,
 };
-pub use street::{StreetComposer, StreetPicture, StreetPictures};
+pub use street::{StreetComposer, StreetPicture, StreetPictures, place_of_somebody};
 pub use style_sample::style_sample;
 
 /// How wide a tile of the floor is on the screen. It is twice as wide as high.

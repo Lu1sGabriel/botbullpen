@@ -260,7 +260,10 @@ pub(super) fn meeting_chair(style: OfficeStyle, facing: Direction, number: i32) 
             [Material::Tangerine, Material::Lagoon, Material::Mustard],
             Material::Ebony,
         ),
-        OfficeStyle::Corporate => ([Material::Graphite; 3], Material::Steel),
+        OfficeStyle::Corporate => (
+            [Material::Navy, Material::Ocean, Material::Navy],
+            Material::Steel,
+        ),
         OfficeStyle::GamerStudio => (
             [Material::Pearl, Material::Magenta, Material::Cyan],
             Material::Ebony,

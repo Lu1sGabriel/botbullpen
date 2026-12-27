@@ -146,7 +146,12 @@ impl<'a> Ground<'a> {
         if a >= behind && b >= behind && a < right && b < front {
             return ink_below_the_office(a, b);
         }
-        if a >= behind - PATH_AROUND_THE_OFFICE && b >= behind - PATH_AROUND_THE_OFFICE {
+        let passage = self.plan.passage();
+        let is_the_passage =
+            (passage.a.0..passage.a.1).contains(&a) && (passage.b.0..passage.b.1).contains(&b);
+        let is_around =
+            a >= behind - PATH_AROUND_THE_OFFICE && b >= behind - PATH_AROUND_THE_OFFICE;
+        if is_the_passage || is_around {
             return small_stones(a, b);
         }
         lawn(a, b)

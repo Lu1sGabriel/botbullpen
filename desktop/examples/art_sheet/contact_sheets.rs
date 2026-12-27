@@ -10,8 +10,8 @@ use botbullpen_desktop::pixel_art::{
 
 use crate::stage::{FULL_LIGHT, Stage};
 
-/// The chair is one tile before the desk.
-const FROM_DESK_TO_CHAIR: (i32, i32) = (16, 8);
+/// A desk is one tile from its chair: before the wall behind everything, or before who looks at the screen.
+const FROM_CHAIR_TO_DESK: (i32, i32) = (16, 8);
 
 fn put_image(stage: &mut Stage, image: &PixelImage, at: (i32, i32)) {
     stage.draw(image, at, FULL_LIGHT, 1.0);
@@ -48,7 +48,11 @@ impl Sheet {
 
     /// With the desk, the computer and the chair that this pose has in the office.
     fn put_pose(&mut self, role: Role, pose: Pose, frame: u8, (x, y): (i32, i32)) {
-        let facing = pose.directions()[0];
+        let is_the_boss = role == Role::Orchestrator;
+        let facing = match pose {
+            Pose::Typing | Pose::Sleeping if is_the_boss => Direction::SouthEast,
+            _ => pose.directions()[0],
+        };
         let part = |part| Picture::Person {
             role,
             pose,
@@ -63,12 +67,14 @@ impl Sheet {
                 Pose::HoldingHead => Screen::Smoking { frame },
                 _ => Screen::Off,
             };
-            let desk = (x - FROM_DESK_TO_CHAIR.0, y - FROM_DESK_TO_CHAIR.1);
-            self.put_object(ObjectKind::Desk, 0, desk);
-            self.put_object(ObjectKind::Computer(screen), 0, desk);
-            let kind = match role {
-                Role::Orchestrator => ObjectKind::Armchair { facing },
-                _ => ObjectKind::Chair { facing },
+            let (right, down) = FROM_CHAIR_TO_DESK;
+            let kind = if is_the_boss {
+                ObjectKind::Armchair { facing }
+            } else {
+                let desk = (x - right, y - down);
+                self.put_object(ObjectKind::Desk, 0, desk);
+                self.put_object(ObjectKind::Computer(screen), 0, desk);
+                ObjectKind::Chair { facing }
             };
             let chair = |part| Picture::Chair { kind, part };
             for picture in [
@@ -78,6 +84,11 @@ impl Sheet {
                 chair(PartOfTheChair::Above),
             ] {
                 self.put(picture, (x, y));
+            }
+            if is_the_boss {
+                let desk = (x + right, y + down);
+                self.put_object(ObjectKind::ExecutiveDesk, 0, desk);
+                self.put_object(ObjectKind::Laptop(screen), 0, desk);
             }
         } else {
             self.put(part(PartOfThePerson::Body), (x, y));
@@ -119,8 +130,60 @@ pub fn seated(style: OfficeStyle) -> Stage {
     sheet.stage
 }
 
-/// Everybody of a large team from behind, in both frames of who types and asleep: there the seat, the arm of the chair and the desk may hide a
-/// leg, and the clothes may have the color of the chair.
+/// Some people on each seat of the common area, in every direction that it has there.
+pub fn on_a_break(style: OfficeStyle) -> Stage {
+    const CELL: (i32, i32) = (64, 74);
+    use Direction::{NorthEast, NorthWest, SouthEast, SouthWest};
+    let mut sheet = Sheet::new(style, CELL.0 * 6 + 20, CELL.1 * 7);
+    let chair = |facing| (ObjectKind::MeetingChair { facing, number: 0 }, facing);
+    let seats = [
+        chair(SouthEast),
+        chair(SouthWest),
+        chair(NorthWest),
+        chair(NorthEast),
+        (ObjectKind::Sofa { facing: SouthWest }, SouthWest),
+        (ObjectKind::SoftSeat(0), SouthEast),
+        (ObjectKind::SoftSeat(1), SouthWest),
+    ];
+    let people = [
+        Role::Orchestrator,
+        Role::Implementer(1),
+        Role::Implementer(2),
+        Role::Reviewer(1),
+        Role::Reviewer(2),
+        Role::Implementer(3),
+    ];
+    for (row, (kind, facing)) in (0..).zip(seats) {
+        for (column, role) in (0..).zip(people) {
+            let at = (column * CELL.0 + 32, row * CELL.1 + 56);
+            let part = |part| Picture::Person {
+                role,
+                pose: Pose::Sitting,
+                facing,
+                frame: 0,
+                part,
+            };
+            if matches!(kind, ObjectKind::MeetingChair { .. }) {
+                let chair = |part| Picture::Chair { kind, part };
+                for picture in [
+                    part(PartOfThePerson::BelowTheSeat),
+                    chair(PartOfTheChair::Below),
+                    part(PartOfThePerson::Body),
+                    chair(PartOfTheChair::Above),
+                ] {
+                    sheet.put(picture, at);
+                }
+            } else {
+                sheet.put_object(kind, 0, at);
+                sheet.put(part(PartOfThePerson::Body), at);
+            }
+        }
+    }
+    sheet.stage
+}
+
+/// Everybody of a large team from behind, in both frames of who types and asleep. There the seat, the arm of the chair and
+/// the desk may hide a leg, and the clothes may have the color of the chair.
 pub fn everybody_from_behind(style: OfficeStyle) -> Stage {
     const CELL: (i32, i32) = (76, 78);
     let mut sheet = Sheet::new(style, CELL.0 * 5, CELL.1 * 6);

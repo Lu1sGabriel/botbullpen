@@ -34,7 +34,9 @@ impl Footprint {
         let on = |a, b| Self::on(tile, a, b);
         match kind {
             // The computer goes with its desk.
-            ObjectKind::Desk | ObjectKind::Computer(_) => on(WHOLE, (-7, 23)),
+            ObjectKind::Desk | ObjectKind::Computer(_) | ObjectKind::Credenza => {
+                on(WHOLE, (-7, 23))
+            }
             ObjectKind::Kitchenette => on((-7, 40), (-6, 6)),
             ObjectKind::MeetingTable => on((-7, 38), (-8, 9)),
             ObjectKind::StandingBoard => on((-10, 26), (-4, 5)),
@@ -44,7 +46,7 @@ impl Footprint {
                 Direction::SouthWest | Direction::NorthEast => on((-7, 23), WHOLE),
                 Direction::SouthEast | Direction::NorthWest => on(WHOLE, (-7, 23)),
             },
-            ObjectKind::ExecutiveDesk => on((-6, 8), (-7, 22)),
+            ObjectKind::ExecutiveDesk | ObjectKind::Laptop(_) => on((-6, 8), (-7, 22)),
             ObjectKind::Chair { .. }
             | ObjectKind::Armchair { .. }
             | ObjectKind::MeetingChair { .. }
@@ -73,6 +75,14 @@ impl Footprint {
         (first && !other_second) || (second && !other_first)
     }
 
+    /// The farthest one of its tiles.
+    pub(super) fn tile(self) -> Tile {
+        Tile {
+            x: (self.a.0 + TILE / 2).div_euclid(TILE),
+            y: (self.b.0 + TILE / 2).div_euclid(TILE),
+        }
+    }
+
     fn distance(self) -> i32 {
         self.a.0 + self.a.1 + self.b.0 + self.b.1
     }
@@ -82,10 +92,23 @@ impl Footprint {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Lighting {
     OfTheHour,
+    /// The same, with the lamps off.
+    OfAnEmptyRoom,
     /// The one of the hour, but weaker: who the user looks for is seen at night too.
     OnPeople,
     /// It gives light.
     Full,
+}
+
+impl Lighting {
+    /// Where nobody is, the lamps are off too. `of_the_room` is the one of the things there that give no light.
+    pub(super) fn in_a_room(self, of_the_room: Self) -> Self {
+        match self {
+            Self::OfTheHour => of_the_room,
+            Self::Full if of_the_room == Self::OfAnEmptyRoom => of_the_room,
+            other => other,
+        }
+    }
 }
 
 /// Something that stands on the floor, with its pictures from the farthest to the closest one.
@@ -115,6 +138,37 @@ impl Standing {
         pictures.extend(light.map(|light| (light, Lighting::Full)));
         pictures.push(chair(PartOfTheChair::Above));
         pictures
+    }
+
+    /// Somebody who sits with the back to the screen at a table, which is over the legs: they and the seat, for before it.
+    pub(super) fn legs_on_the_chair(
+        kind: ObjectKind,
+        person: impl Fn(PartOfThePerson) -> Picture,
+    ) -> Vec<(Picture, Lighting)> {
+        let seat = Picture::Chair {
+            kind,
+            part: PartOfTheChair::Below,
+        };
+        vec![
+            (person(PartOfThePerson::BelowTheSeat), Lighting::OnPeople),
+            (seat, Lighting::OfTheHour),
+            (person(PartOfThePerson::Body), Lighting::OnPeople),
+        ]
+    }
+
+    /// The rest of them, for after the table.
+    pub(super) fn chair_after_a_table(
+        kind: ObjectKind,
+        person: impl Fn(PartOfThePerson) -> Picture,
+    ) -> Vec<(Picture, Lighting)> {
+        let back = Picture::Chair {
+            kind,
+            part: PartOfTheChair::Above,
+        };
+        vec![
+            (person(PartOfThePerson::OverATable), Lighting::OnPeople),
+            (back, Lighting::OfTheHour),
+        ]
     }
 }
 

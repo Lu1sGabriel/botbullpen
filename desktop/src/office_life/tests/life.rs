@@ -52,11 +52,21 @@ fn each_situation_has_its_look() {
 
 #[test]
 fn who_waits_stands_drinks_coffee_and_looks_outside() {
-    let mut office = TestOffice::new(waiting_team(1, 1));
+    // Before a correction, for everybody to be there. Who is on a break is not looked at.
+    let mut office = TestOffice::new(working_team(1, 1));
     let mut seen = std::collections::HashSet::new();
-    for _ in 0..200 {
+    office.change(|facts| {
+        *facts = OfficeFacts {
+            is_running: true,
+            ..waiting_team(1, 1)
+        }
+    });
+    for _ in 0..400 {
         let scene = office.after(20_000);
         for role in [IMPLEMENTER, Role::Reviewer(1)] {
+            if office.life.people[&role] != Activity::AtTheDesk {
+                continue;
+            }
             let person = character(&scene, role);
             assert_eq!(screen(&scene, role), Screen::On);
             seen.insert((role, person.pose, person.facing));
@@ -106,6 +116,7 @@ fn the_back_of_the_chair_is_in_front_of_who_faces_the_desk() {
 fn who_types_moves_the_hands_and_the_lines() {
     let mut office = TestOffice::running(1, 1);
     office.set(IMPLEMENTER, Situation::Working);
+    office.after(8_016);
     let scenes: Vec<Scene> = (0..8).map(|_| office.after(167)).collect();
 
     let hands: Vec<u8> = scenes
@@ -148,15 +159,18 @@ fn only_a_whole_room_without_weekly_usage_is_locked() {
     assert_eq!(locked, [RoomKind::Implementer(1)]);
 }
 
+/// The rooms of the orchestrator, of who works, of nobody, of who is not here and of nobody.
 #[test]
-fn the_lamps_are_on_only_while_it_is_dark() {
+fn the_lamps_are_on_only_while_it_is_dark_and_somebody_is_there() {
     let lamps_at = |hour| {
         let moment = Moment {
             now: Instant::now(),
             time_of_day: time(hour, 0, 0, 0),
             is_minimized: false,
         };
-        let scene = OfficeLife::default().update(waiting_team(1, 1), &moment);
+        let mut facts = waiting_team(1, 1);
+        set(&mut facts, IMPLEMENTER, Situation::Working);
+        let scene = OfficeLife::default().update(facts, &moment);
         let lamps: Vec<bool> = scene
             .objects
             .iter()
@@ -168,8 +182,8 @@ fn the_lamps_are_on_only_while_it_is_dark() {
         lamps
     };
 
-    assert_eq!(lamps_at(12), [false; 3]);
-    assert_eq!(lamps_at(22), [true; 3]);
+    assert_eq!(lamps_at(12), [false; 5]);
+    assert_eq!(lamps_at(22), [true, true, false, false, false]);
 }
 
 #[test]
@@ -181,8 +195,12 @@ fn an_office_at_rest_draws_once_in_five_seconds() {
             set(&mut facts, role, situation);
         }
         let mut office = TestOffice::new(facts);
+        // They say goodbye and leave.
+        for _ in 0..3 {
+            office.after(LONG_ENOUGH);
+        }
         let mut frames = 0;
-        while office.milliseconds < 3_600_000 {
+        while office.milliseconds < 3 * LONG_ENOUGH + 3_600_000 {
             let next = office.draw().next_frame.expect("the window can be seen");
             assert!(next >= FRAME);
             office.milliseconds += u64::try_from(next.as_millis()).unwrap();
@@ -256,9 +274,10 @@ fn less_movement_is_still_and_draws_once_in_a_minute() {
     });
     assert_eq!(character(&approved, ORCHESTRATOR).pose, Pose::Resting);
     let grown = office.change(|facts| facts.reviewers.push(Situation::Waiting));
-    assert_eq!(character(&grown, Role::Reviewer(2)).pose, Pose::Standing);
+    let never_moved = TestOffice::new(office.facts.clone()).draw();
+    assert_eq!(grown.objects, never_moved.objects);
     let smaller = office.change(|facts| facts.reviewers.truncate(1));
-    assert_eq!(smaller.stations.len(), 3);
+    assert_eq!(smaller.stations.len(), 5);
 }
 
 #[test]

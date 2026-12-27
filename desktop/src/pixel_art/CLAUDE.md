@@ -25,10 +25,11 @@ imagens em memória (`PixelImage`, RGBA). Sem Bevy, sem arquivo e sem biblioteca
   tamanho entre dois, o menor fica no meio.
 - `sky_view.rs`: o céu em camadas, a cidade, e a névoa e as árvores distantes onde o chão acaba.
 - `street/`: a rua em volta do prédio (tem o próprio `CLAUDE.md`).
-- `composition.rs`: de uma `Scene` à lista ordenada de imagens (`sky_pictures` e `office_pictures`; a da rua é do
-  `StreetComposer`): qual, onde, com que
-  luz. Não pinta nada: quem desenha pinta cada `Picture` na primeira vez e guarda. `OfficeDrawing` guarda a última lista e só
-  a refaz quando algo muda. `building` diz o contorno do prédio, a entrada e a altura da base, para quem desenha a rua.
+- `composition/`: de uma `Scene` à lista ordenada de imagens (`sky_pictures` e `office_pictures`; a da rua é do
+  `StreetComposer`, também com quem está na calçada): qual, onde, com que luz. Não pinta nada: quem desenha pinta cada
+  `Picture` na primeira vez e guarda. `OfficeDrawing` guarda a última lista e só a refaz quando algo muda. Ela só tem o que pode aparecer em `SeenPart`: ordenar o escritório inteiro de 50+50 pessoas levava
+  843 ms. O contorno do prédio e a entrada, para a rua, são do `building_outline` (`office_life`). `floor_and_walls.rs` é
+  o que fica plano, `low_walls.rs` as paredes baixas e as portas, `furniture_and_people.rs` os móveis e as pessoas, `sky.rs` o céu.
 
 ## Por que existe
 Para o escritório ter arte própria, que se revisa no diff, e para trocar pele, cabelo e roupa sem desenhar de novo.
@@ -38,9 +39,9 @@ Para o escritório ter arte própria, que se revisa no diff, e para trocar pele,
 - As imagens não mudam: faça cada uma uma vez e guarde. Só as que recebem `SkyColors` mudam, e só quando ele muda
   (`Picture::sky_colors`). O nascer e o pôr do sol têm 60 passos: mais do que isso só gasta memória.
 - Uma imagem que se repete é posta várias vezes, nunca esticada.
-- À noite, multiplique as imagens por `light_in_the_office()`, menos o que dá luz (`Picture::LightOf`, `LightOnTheFloor`), o céu, a
+- À noite, multiplique as imagens por `light_in_the_office()`, menos o que dá luz (`Picture::LightOf`, `LightOnTheFloor`; o de uma sala vazia está apagado), o céu, a
   cidade e os balões.
-- A ordem de desenho está só em `composition.rs` e `drawing_order.rs`. A janela e o exemplo `art_sheet` seguem a mesma lista.
+- A ordem de desenho está só em `composition/` e `drawing_order.rs`. A janela e o exemplo `art_sheet` seguem a mesma lista.
 
 ## Regras
 - Arte original: nada de personagem, móvel, paleta ou proporção de outro jogo. Nenhum texto na arte.
@@ -48,6 +49,8 @@ Para o escritório ter arte própria, que se revisa no diff, e para trocar pele,
   quente (revisor). Pessoas variadas, desenhadas com o mesmo cuidado, sem estereótipo.
 - Quem senta tem o quadril no assento, os dois pés no chão e as duas pernas ligadas ao corpo, abaixo da camisa. A cadeira vira
   com a pessoa. Os testes de `people` conferem cada pose, quadro e direção.
+- Quem senta de costas numa mesa tem as pernas debaixo dela: elas e o assento vêm antes da mesa, e o corpo sem as pernas depois
+  (`PartOfThePerson::OverATable`).
 - Móvel pode cobrir as pernas de quem está de pé, nunca a cabeça: um teste confere cada casa onde alguém fica.
 - Móvel comprido declara o chão que ocupa (`Footprint`): um número só de profundidade não basta.
 - As janelas são vazias: o que está atrás é desenhado antes, por outro módulo. Nada do prédio passa da borda do piso.
@@ -55,6 +58,8 @@ Para o escritório ter arte própria, que se revisa no diff, e para trocar pele,
 - O braço da cadeira é curto e fica ao lado do quadril: comprido, cobre a coxa de quem está de costas.
 - Nenhuma roupa da cor da cadeira (um teste mede a calça contra o assento), e nenhum óculos escuro como os
   olhos: os dois já sumiram na tela.
+- Sala sem ninguém recebe menos luz (`Lighting::OfAnEmptyRoom`), de dia também. As lâmpadas, os tubos e
+  os letreiros dela (`Picture::LightOf`) ficam apagados: recebem a mesma luz que o resto da sala.
 - Parede da frente e entre salas tem no máximo 24 px, ou esconde a mesa de trás.
 - O sol e a lua ficam sempre acima do que é mais alto na rua. Eles surgem e somem na névoa (`opacity_of_light`): assim um só
   aparece depois que o outro sumiu.
