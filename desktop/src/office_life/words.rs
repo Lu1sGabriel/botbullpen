@@ -7,6 +7,7 @@ use std::fmt;
 
 use botbullpen::agents::AgentKind;
 
+use super::code_in_a_text::{LEFT_OUT, LONGEST_ENDING, Line, LinesWithoutCode};
 use crate::clean_text::CleanText;
 use crate::texts;
 
@@ -93,9 +94,6 @@ const PROGRAMS: [(&str, &[&str]); 24] = [
     ("rg", &[]),
     ("curl", &[]),
 ];
-
-/// No ending of a file that people know is longer.
-const LONGEST_ENDING: usize = 5;
 
 impl Words {
     /// `None` when there is nothing to read in it.
@@ -286,10 +284,19 @@ fn is_a_title(line: &str) -> bool {
 
 fn first_sentence(text: &str, is_left_out: impl Fn(&str) -> bool) -> String {
     let mut short = FewWords::default();
-    for line in text.lines().map(str::trim) {
+    for line in LinesWithoutCode::of(text) {
         // Two points introduce what comes after them.
-        let goes_on = short.text.is_empty() || short.text.ends_with(':');
-        let (line, is_an_item) = without_the_mark_of_a_list(line);
+        let is_an_introduction = short.text.ends_with(':');
+        let goes_on = is_an_introduction || !short.can_be_read();
+        let line = match line {
+            Line::Text(line) => line,
+            Line::Block if goes_on => {
+                short = FewWords::default();
+                continue;
+            }
+            Line::Block => break,
+        };
+        let (line, is_an_item) = without_the_mark_of_a_list(line.trim());
         if !goes_on && (line.is_empty() || is_an_item) {
             break;
         }
@@ -297,15 +304,28 @@ fn first_sentence(text: &str, is_left_out: impl Fn(&str) -> bool) -> String {
             continue;
         }
         for word in line.split_whitespace() {
-            if !short.add(&without_marks(word)) {
+            if !short.add(&with_the_place_of_the_code(&without_marks(word))) {
                 return short.cut();
             }
             if ends_a_sentence(word) {
-                return short.text;
+                if short.can_be_read() {
+                    return short.text;
+                }
+                short = FewWords::default();
             }
         }
     }
-    short.text
+    if short.can_be_read() {
+        short.text
+    } else {
+        String::new()
+    }
+}
+
+/// Without it, "Use `cargo test --all` para testar" would say something else. It also ends a sentence without a point.
+fn with_the_place_of_the_code(word: &str) -> String {
+    word.replace(&format!("{LEFT_OUT}."), "…")
+        .replace(LEFT_OUT, "…")
 }
 
 /// A number stays, because it is also what the agent wrote.
@@ -325,35 +345,33 @@ fn is_the_number_of_an_item(word: &str) -> bool {
     })
 }
 
-/// The line around a piece of code, or between two parts of a text.
+/// The line between two parts of a text.
 fn is_only_a_drawing(line: &str) -> bool {
-    line.starts_with("```") || (line.len() > 2 && line.bytes().all(|byte| b"-*_=".contains(&byte)))
+    line.len() > 2 && line.bytes().all(|byte| b"-*_=".contains(&byte))
 }
 
-/// Without what Markdown puts around a word. Between grave accents everything counts, as in `**/*.rs`, and outside of them
-/// two asterisks beside a bar or between two letters are not a mark either.
+/// Without what Markdown puts around a word: two asterisks or more. Beside a bar, as in `**/*.rs`, or between two letters
+/// they are not a mark.
 fn without_marks(word: &str) -> String {
     const MARK: &str = "**";
-    if word.contains('`') {
-        return word.replace('`', "");
-    }
     if word.bytes().all(|byte| byte == b'#') {
         return String::new();
     }
     let mut text = String::with_capacity(word.len());
     let mut rest = word;
-    while let Some((before, after)) = rest.split_once(MARK) {
-        text.push_str(before);
+    while let Some(start) = rest.find(MARK) {
+        text.push_str(&rest[..start]);
+        let after = rest[start..].trim_start_matches('*');
         let sides = [text.chars().next_back(), after.chars().next()];
         let is_in_a_path = sides
             .iter()
             .flatten()
-            .any(|side| ['/', '\\', '*'].contains(side));
+            .any(|side| ['/', '\\'].contains(side));
         let is_between_letters = sides
             .iter()
             .all(|side| side.is_some_and(char::is_alphanumeric));
         if is_in_a_path || is_between_letters {
-            text.push_str(MARK);
+            text.push_str(&rest[start..rest.len() - after.len()]);
         }
         rest = after;
     }
@@ -362,7 +380,7 @@ fn without_marks(word: &str) -> String {
 }
 
 fn ends_a_sentence(word: &str) -> bool {
-    word.trim_end_matches(['"', '\'', '”', '»', ')', '*', '_', '`'])
+    word.trim_end_matches(['"', '\'', '”', '»', ')', '*', '_'])
         .ends_with(['.', '!', '?', '…'])
         && !is_the_number_of_an_item(word)
 }
@@ -395,6 +413,12 @@ impl FewWords {
             self.letters += space + letters;
         }
         true
+    }
+
+    /// Only the place of a code says nothing.
+    fn can_be_read(&self) -> bool {
+        !self.text.is_empty()
+            && (!self.text.contains('…') || self.text.contains(char::is_alphanumeric))
     }
 
     fn cut(mut self) -> String {
@@ -586,6 +610,28 @@ mod tests {
             doing(Gemini, &format!("run TOKEN={SECRET}"), ""),
             "Usando uma ferramenta "
         );
+        // Known limits: a file or a site whose own name is the secret, and a secret that the agent writes in the middle
+        // of its sentence, without any mark of code.
+        for code in &commands {
+            for text in [
+                format!("Rodei:\n```bash\n{code}\n```\nTudo passou."),
+                format!("Rodei:\n\n~~~\n{code}\n~~~\n\nTudo passou."),
+                format!("Rodei:\n```\n{code}"),
+                format!("```sh\n{code}\n```"),
+                format!("1. Rodei:\n   ```sh\n   {code}\n   ```"),
+                format!("- ```sh\n  {code}\n  ```"),
+                format!("> ```sh\n> {code}\n> ```"),
+                format!("Rodei: ```sh\n{code}\n\n{code}\n```"),
+                format!("Rodei:\n````md\n```\n{code}\n```\n{code}\n````"),
+                format!("Rodei:\n\n    {}", code.replace('\n', "\n    ")),
+                format!("Rodei `{code}` e passou."),
+                format!("Rodei `{code}"),
+                format!("Rodei ``{code}`` e passou."),
+                format!("**`{code}`**"),
+            ] {
+                assert!(!said(&text).contains("nventado"), "{text}: {}", said(&text));
+            }
+        }
     }
 
     /// What is not of the form that is expected says what is done, in words of the program.
@@ -649,9 +695,70 @@ mod tests {
             ("#123 está corrigido", "#123 está corrigido"),
             ("Corrigi o #123.", "Corrigi o #123."),
             ("Um # sozinho", "Um sozinho"),
-            ("---\n```rust\nfn main() {}\n```", "fn main() {}"),
+            ("***Pronto***, ***já*** foi", "Pronto, já foi"),
+            ("***Feito.*** Depois testo.", "Feito."),
             (" \n\t\n", ""),
             ("```", ""),
+        ] {
+            assert_eq!(said(text), expected, "{text}");
+        }
+    }
+
+    /// What introduces a block says nothing without it, so the next sentence of normal text comes.
+    #[test]
+    fn a_block_of_code_is_not_a_sentence() {
+        for (text, expected) in [
+            ("---\n```rust\nfn main() {}\n```", ""),
+            ("Rodei:\n```sh\ncargo test\n```", ""),
+            ("Rodei:\n```sh\ncargo test", ""),
+            (
+                "Rodei:\n```sh\ncargo test\n```\nTudo passou. Fim.",
+                "Tudo passou.",
+            ),
+            (
+                "Rodei:\n\n~~~\nls\n```\nls\n~~~\n\nTudo passou.",
+                "Tudo passou.",
+            ),
+            ("Vou mudar isto\n```\na\n```\ne aquilo.", "Vou mudar isto"),
+            ("Mudei a tela.\n```\na\n```", "Mudei a tela."),
+            ("- ```sh\n  ls\n  ```\n- Tudo passou.", "Tudo passou."),
+            ("Rodei:\n\n    ls -la\n\nTudo passou.", "Tudo passou."),
+            ("Uma linha\n    que continua.", "Uma linha que continua."),
+            ("# Plano\n```\na\n```", "Plano"),
+            ("````\n```\na\n```\nb.\n````\nFim.", "Fim."),
+        ] {
+            assert_eq!(said(text), expected, "{text}");
+        }
+    }
+
+    /// A name says what the sentence is about. Of the rest only the place stays, because without it the sentence could
+    /// say something else.
+    #[test]
+    fn a_piece_of_code_in_a_sentence_only_stays_when_it_is_a_name() {
+        for (text, expected) in [
+            ("Mudei `src/login.rs`.", "Mudei src/login.rs."),
+            ("Abri `C:\\site\\login.rs`", "Abri C:\\site\\login.rs"),
+            (
+                "O `2026-12-27-plano.md` está pronto.",
+                "O 2026-12-27-plano.md está pronto.",
+            ),
+            (
+                "Chamei `Office::update()` aqui.",
+                "Chamei Office::update() aqui.",
+            ),
+            ("Troquei `Vec<u8>` por `Vec2`.", "Troquei Vec<u8> por Vec2."),
+            ("O **`.gitignore`** falta", "O .gitignore falta"),
+            ("Use `cargo test --all` para testar.", "Use … para testar."),
+            ("Rodei `cargo test`. Passou.", "Rodei …"),
+            ("Rodei (`ls -la`), e passou", "Rodei (…), e passou"),
+            ("Abri `https://site.com/a` ontem", "Abri … ontem"),
+            ("Abri `site.com/a` ontem", "Abri … ontem"),
+            ("Pus `PORTA=80` lá", "Pus … lá"),
+            ("A chave é `abcDEF123456`", "A chave é …"),
+            ("Rodei `ls\n-la` e passou.", "Rodei … e passou."),
+            ("Rodei `ls -la", "Rodei …"),
+            ("`ls -la`. Tudo passou.", "Tudo passou."),
+            ("`ls -la`", ""),
         ] {
             assert_eq!(said(text), expected, "{text}");
         }

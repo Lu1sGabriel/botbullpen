@@ -15,6 +15,7 @@ resposta (`Scene`) diz tudo o que desenhar, em casas da grade, e quando o próxi
 - `balloons.rs`: quem tem balão agora, qual e por quanto tempo: palavras, conversa na entrega da folha e o assunto
   de quem espera. `OfficeLife::listen(&office)` lê as mensagens novas, antes de cada `update`.
 - `words.rs`: as palavras de um balão, tiradas de uma mensagem: "Lendo login.rs", ou a primeira frase do agente.
+- `code_in_a_text.rs`: tira o código do que o agente escreveu, antes de `words.rs` escolher a frase.
 - `scene.rs`: o que é entregue a quem desenha.
 - `sky.rs`: o céu, só a partir da hora do dia.
 - `rhythm.rs`: todas as velocidades, durações e horas, como constantes.
@@ -46,6 +47,8 @@ Para testar sem janela o que o usuário vê se mexer, e para a cena nunca contar
 - Quem olha a tela lê um balão, e um comando pode ter uma senha. Da parte livre de uma ferramenta só aparece o que tem forma
   conhecida: o nome do arquivo, `*.rs` de uma busca de arquivos, o programa e a segunda palavra que estão em `PROGRAMS`, e o
   site de um endereço. O resto vira palavras do programa: "Rodando um comando". O painel continua mostrando tudo.
+- Bloco de código nunca vai para o balão, nem aberto, nem a frase que só o apresenta ("Rodei:"). Entre crases, um nome (arquivo,
+  função, tipo) fica; o resto vira "…", porque sem a marca a frase diria outra coisa. Na dúvida, é código.
 - Ferramenta nova no núcleo entra em `known_tool`. A que falta lá aparece com o próprio nome.
 - Mudou a equipe, os balões esquecem as palavras: os papéis trocam de número, e ninguém diz o que outro agente disse.
 - Com menos movimento, o desenho que é só enfeite não aparece. `!`, `x` e sono ficam.

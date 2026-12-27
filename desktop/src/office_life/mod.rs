@@ -12,6 +12,7 @@
 
 mod activity;
 mod balloons;
+mod code_in_a_text;
 mod facts;
 mod floor_plan;
 mod look;
