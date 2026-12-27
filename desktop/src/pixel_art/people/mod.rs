@@ -599,6 +599,12 @@ mod tests {
                 let changes = from_the_knee.windows(2).filter(|pair| pair[0] != pair[1]);
                 assert_eq!(from_the_knee[0], pants, "{name}, leg {side}: no knee");
                 assert_eq!(changes.count(), 1, "{name}, leg {side}: {materials:?}");
+                // From behind the body is before the start of the thigh. From the front nothing is, from the hip on.
+                if seated.view == View::Front {
+                    let changes = materials.windows(2).filter(|pair| pair[0] != pair[1]);
+                    let of_the_trousers = changes.filter(|pair| pair.contains(&pants)).count();
+                    assert_eq!(of_the_trousers, 2, "{name}, leg {side}: {materials:?}");
+                }
             }
         }
     }

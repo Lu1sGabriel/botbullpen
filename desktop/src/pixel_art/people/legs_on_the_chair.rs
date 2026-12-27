@@ -88,6 +88,19 @@ impl OnTheChair {
                 .is_some_and(|ink| ink.material == material && ink.tone != Tone::Line)
     }
 
+    /// Every place where a shoe is seen. Above the feet the same color may be of the shirt or of the hair.
+    fn shoes(&self) -> Vec<Point> {
+        let [near, far] = self.feet;
+        let ground = [(SIDE, near), (-SIDE, far)]
+            .map(|(side, foot)| on_the_chair(self.view, side, foot, 0).1);
+        let top = ground[0].min(ground[1]) - 3;
+        self.is_person
+            .iter()
+            .copied()
+            .filter(|at| at.1 >= top && self.is_of(*at, self.look.shoes))
+            .collect()
+    }
+
     /// Everything of trousers and shoes that is joined to that place.
     fn joined_to(&self, start: Point) -> HashSet<Point> {
         let mut joined = HashSet::from([start]);
@@ -168,14 +181,8 @@ fn the_closer_leg_is_seen_whole_from_the_seat_to_the_shoe() {
 #[test]
 fn no_shoe_is_seen_without_its_leg() {
     for_everybody_on_a_chair(|seated| {
-        let shoes: Vec<Point> = seated
-            .is_person
-            .iter()
-            .copied()
-            .filter(|at| seated.is_of(*at, seated.look.shoes))
-            // The shirt of some has the color of the shoes.
-            .filter(|at| at.1 > THIGH - 16)
-            .collect();
+        let shoes = seated.shoes();
+        assert!(!shoes.is_empty(), "{}: no shoe is seen", seated.name);
         for shoe in shoes {
             let leg = seated.joined_to(shoe);
             let rows: HashSet<i32> = leg
@@ -201,18 +208,31 @@ fn no_dark_spot_is_in_the_trousers() {
     });
 }
 
-/// The sides of the desks and the chairs are dark in two styles.
+/// The line around a person is dark. It separates a shoe from what is light, but not from what is as dark as the shoe: there
+/// the leg would seem to end at the trousers.
 #[test]
-fn no_trousers_and_no_shoes_are_dark() {
-    const LEAST_LIGHT: i32 = 70;
-    for role in everybody() {
-        let look = PersonLook::of(role);
-        for material in [look.pants, look.shoes] {
-            let [red, green, blue, _] = material.base().rgba().map(i32::from);
-            let light = (red * 3 + green * 6 + blue) / 10;
-            assert!(light >= LEAST_LIGHT, "{role:?}: {material:?} is {light}");
+fn no_shoe_melts_into_a_dark_chair_or_desk() {
+    const DARK: i32 = 110;
+    const LEAST_DISTANCE: i32 = 50;
+    for_everybody_on_a_chair(|seated| {
+        let shoe = seated.look.shoes.base();
+        for (x, y) in seated.shoes() {
+            // The line is one pixel wide, so this reaches what is right behind it.
+            let around = (y - 2..=y + 2).flat_map(|y| (x - 2..=x + 2).map(move |x| (x, y)));
+            let behind = around
+                .filter(|at| !seated.is_person.contains(at))
+                .filter_map(|(x, y)| seated.picture.get(x, y))
+                .filter(|ink| ink.tone != Tone::Line && light_of(*ink) < DARK);
+            for ink in behind {
+                let distance = distance(shoe, ink);
+                assert!(
+                    distance >= LEAST_DISTANCE,
+                    "{}: only {distance} from {shoe:?} to {ink:?}",
+                    seated.name
+                );
+            }
         }
-    }
+    });
 }
 
 /// Trousers of the color of the seat are a leg that nobody sees.
@@ -248,4 +268,10 @@ fn distance(one: Ink, other: Ink) -> i32 {
         .map(|index| (i32::from(one[index]) - i32::from(other[index])).pow(2))
         .sum::<i32>()
         .isqrt()
+}
+
+/// From 0 to 255, as the eye sees it: green counts the most.
+fn light_of(ink: Ink) -> i32 {
+    let [red, green, blue, _] = ink.rgba().map(i32::from);
+    (red * 3 + green * 6 + blue) / 10
 }
