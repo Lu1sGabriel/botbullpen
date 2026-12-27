@@ -204,6 +204,19 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   - Parado na frente do usuário é igual a "Menos movimento", e não uma cena congelada: a execução continua desenhando quadros, e
     quem parasse no meio de um andar pularia a cada mensagem.
   - Pedido, erro e fim acordam a janela pelo `Wake` da execução, que não passa por nada disso (`tests/when_nobody_looks.rs`).
+  - Medido em 27/12/2026, na demonstração em 1280x800 com alguém digitando (`--run --measure`). Processador: um núcleo é 100 %.
+
+    | Situação | Quadros em 60 s | Processador |
+    |---|---|---|
+    | Com o foco | 366 | 5,3 % |
+    | Sem o foco | 363 | 3,3 % |
+    | Atrás de uma janela maximizada | 364 | 3,0 % |
+    | Coberta por uma tela cheia | 74, com os 2 a 3 s de antes de cobrir | 0,7 % |
+    | Sem o foco, com a opção de parar | não contado | 0,3 % |
+    | Minimizada | não contado | 0,2 % |
+
+  - Para medir, não tire foto da janela com `PrintWindow`: cada foto manda uma mensagem que a acorda, e ela parece se mexer sob a
+    tela cheia. Copie da tela.
   - Limites: só a janela da frente conta. Um filme em tela cheia em um monitor, com o usuário trabalhando no outro, não é
     percebido, e o escritório se mexe atrás dele. Com a janela entre dois monitores, vale o que tem a maior parte dela. O Explorer em
     tela cheia não conta.
