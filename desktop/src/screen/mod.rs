@@ -34,6 +34,7 @@ mod pixel_scene;
 mod program_checks;
 mod project_menu;
 mod project_picker;
+mod render_settings;
 mod request_bar;
 mod request_rows;
 mod result_panel;
@@ -75,6 +76,7 @@ pub use window_rules::UserAction;
 use self::folder_opening::FolderOpening;
 use self::living_office::{LivingOffice, add_living_office};
 use self::pixel_scene::{OfficeView, add_pixel_scene};
+use self::render_settings::light_on_memory;
 use self::settings_saving::open_office;
 use self::toasts::{ShownToast, ToastPlace, Toasts};
 use self::window_rules::{Dialog, OpenDialog, Wake, add_office};
@@ -159,8 +161,7 @@ fn bevy_plugins(theme: ThemeChoice) -> PluginGroupBuilder {
         window_theme: chosen_theme(theme),
         ..default()
     };
-    let plugins = DefaultPlugins
-        .build()
+    let plugins = light_on_memory(DefaultPlugins.build())
         // It would take the place of the hook that keeps the text of a panic out of the output.
         .disable::<PanicHandlerPlugin>()
         .set(WindowPlugin {
