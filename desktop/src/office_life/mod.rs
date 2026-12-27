@@ -164,8 +164,9 @@ impl OfficeLife {
         }
     }
 
-    /// Who begins to work comes to the own desk, and everybody else whose situation changed is there at once. One who just
-    /// finished takes the work to the next one. That is only while the run goes on: after it, nobody waits for a sheet.
+    /// Who begins to work comes to the own desk, and who has something to tell the user is there at once. One who just
+    /// finished takes the work to the next one, walking from wherever they are. That is only while the run goes on: after it,
+    /// nobody waits for a sheet.
     fn follow_situations(&mut self, before: &OfficeFacts, now: &OfficeFacts) {
         for role in now.roles() {
             let Some(new) = now.situation_of(role) else {
@@ -178,10 +179,11 @@ impl OfficeLife {
             match new {
                 // Another run: who is here waits for it, maybe on a break.
                 Situation::Waiting => {
+                    let clock = self.clock;
                     if let Some(activity) = self.people.get_mut(&role)
-                        && activity.is_a_delivery()
+                        && activity.receiver().is_some()
                     {
-                        *activity = Activity::AtTheDesk;
+                        *activity = activity.clone().called_to_work(role, clock);
                     }
                 }
                 Situation::Working | Situation::Reading => self.call_to_work(role, now),
@@ -190,14 +192,23 @@ impl OfficeLife {
                         && let Some(to) = now.next_after(role)
                         && now.situation_of(to).is_some_and(can_receive) =>
                 {
-                    self.people
-                        .insert(role, Activity::deliver(role, to, self.clock));
+                    self.send_with_the_sheet(role, to);
+                }
+                Situation::Finished if self.people.contains_key(&role) => {
+                    self.call_to_work(role, now);
                 }
                 _ => {
                     self.people.insert(role, Activity::AtTheDesk);
                 }
             }
         }
+    }
+
+    /// Who was not in the office did everything between two frames, and starts at the own desk.
+    fn send_with_the_sheet(&mut self, role: Role, to: Role) {
+        let activity = self.people.remove(&role).unwrap_or(Activity::AtTheDesk);
+        let activity = activity.with_the_sheet_for(to, role, self.clock);
+        self.people.insert(role, activity);
     }
 
     fn call_to_work(&mut self, role: Role, now: &OfficeFacts) {
@@ -241,27 +252,30 @@ impl OfficeLife {
             && let Some(reviewer) = now.rejected_by.first().copied().map(Role::Reviewer)
             && now.situation_of(reviewer) == Some(Situation::Finished)
         {
-            let work = Activity::deliver(reviewer, now.last_implementer(), self.clock);
-            self.people.insert(reviewer, work);
+            self.send_with_the_sheet(reviewer, now.last_implementer());
         }
     }
 
-    /// Who walks to somebody that is not there anymore, or into a locked room, is at the own desk again. A
-    /// messenger whose sheet is late hurries.
+    /// Who is with somebody that left the team, whose room goes away, is at the own desk again. Who walks to a locked room
+    /// turns around, and a messenger whose sheet is late hurries.
     fn correct_walks(&mut self, now: &OfficeFacts) {
         let clock = self.clock;
         for (role, activity) in &mut self.people {
-            let Some(other) = activity.visited() else {
+            let is_gone = |other| now.situation_of(other).is_none();
+            if activity.visited().is_some_and(is_gone) {
+                *activity = Activity::AtTheDesk;
+            }
+            let Some(to) = activity.receiver() else {
                 continue;
             };
-            let situation = now.situation_of(other);
+            let situation = now.situation_of(to);
             // The rejected work goes back after the end of the run, and nobody waits for it.
             let is_rejection = matches!(role, Role::Reviewer(_));
             if !is_rejection && (!now.is_running || situation != Some(Situation::Waiting)) {
                 activity.hurry(clock);
             }
-            if situation.is_none_or(|situation| situation == Situation::OutOfWeeklyUsage) {
-                *activity = Activity::AtTheDesk;
+            if situation == Some(Situation::OutOfWeeklyUsage) {
+                *activity = activity.clone().called_to_work(*role, clock);
             }
         }
     }
@@ -420,6 +434,13 @@ impl OfficeLife {
             .map(|character| character.pose.beat())
             .chain([REST_BEAT])
             .map(|beat| self.until_next(beat))
+            // Without it the first steps of the way back would be over before anybody sees them.
+            .chain(
+                self.people
+                    .values()
+                    .filter_map(Activity::end_of_the_break)
+                    .map(|end| end.saturating_sub(self.clock)),
+            )
             .min()
             .unwrap_or(REST_BEAT);
         Some(next.max(FRAME))

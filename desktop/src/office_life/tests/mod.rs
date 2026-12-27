@@ -221,6 +221,49 @@ fn whole(number: f64) -> i32 {
     number.round() as i32
 }
 
+/// Between two frames that follow each other. Only who has to be seen at once may be somewhere else in the next one, and a
+/// change of the rooms sends to their desks the ones whose way is not there anymore.
+fn assert_nobody_jumps(before: &Scene, now: &Scene, facts: &OfficeFacts) {
+    const LONGEST_STEP: f64 = 1.5;
+    let distance = |one: GridPoint, other: GridPoint| {
+        let (x, y) = ((one.x - other.x).abs(), (one.y - other.y).abs());
+        x + y
+    };
+    for who in &before.characters {
+        let has_to_be_seen = matches!(
+            facts.situation_of(who.role),
+            Some(
+                Situation::NeedsYou
+                    | Situation::Failed
+                    | Situation::Stopped
+                    | Situation::OutOfUsage
+                    | Situation::OutOfWeeklyUsage
+            )
+        );
+        let own = station(before, who.role);
+        match find(now, who.role) {
+            Some(later) => assert!(
+                has_to_be_seen
+                    || distance(who.at, later.at) <= LONGEST_STEP
+                    || (own.has(who.at) && own.has(later.at)),
+                "{who:?} jumps to {later:?}"
+            ),
+            None => assert!(
+                now.entrance().tiles.contains(who.at.tile()),
+                "{who:?} disappears"
+            ),
+        }
+    }
+    for who in &now.characters {
+        let is_new = find(before, who.role).is_none();
+        let is_at_the_door = now.entrance().tiles.contains(who.at.tile());
+        assert!(
+            !is_new || is_at_the_door || station(now, who.role).has(who.at),
+            "{who:?} comes from nowhere"
+        );
+    }
+}
+
 /// In the part of everybody, for a break. Another test looks at from where they sit down.
 fn is_a_seat(scene: &Scene, tile: Tile) -> bool {
     let is_it = |object: &Object| {

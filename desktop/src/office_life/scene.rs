@@ -205,7 +205,7 @@ impl RoomNow<'_> {
             let is_on_the_way = matches!(
                 self.activity,
                 Some(Activity::Walking {
-                    errand: Errand::Enter | Errand::Leave,
+                    errand: Errand::Enter { .. } | Errand::Leave,
                     ..
                 })
             );
@@ -228,7 +228,7 @@ impl RoomNow<'_> {
             Activity::AtTheDesk => at_the_desk(),
             Activity::Walking { errand, walk } if !walk.has_started(clock) => match errand {
                 // Still outside.
-                Errand::Enter => return None,
+                Errand::Enter { .. } => return None,
                 Errand::Leave if walk.has_started(clock + GOODBYE_TIME) => {
                     let pose = Pose::SayingGoodbye;
                     let (at, _) = walk.position(clock);
@@ -239,7 +239,7 @@ impl RoomNow<'_> {
             Activity::Walking { errand, walk } => {
                 let pose = match errand {
                     Errand::Deliver { .. } => Pose::WalkingWithSheet,
-                    Errand::Enter
+                    Errand::Enter { .. }
                     | Errand::Return { .. }
                     | Errand::TakeABreak { .. }
                     | Errand::Leave => Pose::Walking,

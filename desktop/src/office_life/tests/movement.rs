@@ -576,7 +576,6 @@ fn a_whole_run_in_one_frame_only_celebrates() {
 #[test]
 fn who_has_to_do_something_else_is_at_the_desk_at_once() {
     for situation in [
-        Situation::Waiting,
         Situation::NeedsYou,
         Situation::Failed,
         Situation::Stopped,
@@ -599,11 +598,123 @@ fn who_has_to_do_something_else_is_at_the_desk_at_once() {
 fn nobody_goes_into_a_locked_room() {
     let mut office = TestOffice::running(1, 1);
     office.set(ORCHESTRATOR, Situation::Finished);
-    office.after(1_000);
+    let mut before = office.after(1_000);
+    let locked = Role::Implementer(1);
 
-    let scene = office.set(Role::Implementer(1), Situation::OutOfWeeklyUsage);
+    office.facts.implementers[0] = Situation::OutOfWeeklyUsage;
+    for scene in office.frames_until_rest() {
+        assert_nobody_jumps(&before, &scene, &office.facts);
+        let messenger = character(&scene, ORCHESTRATOR);
+        assert!(!station(&scene, locked).has(messenger.at), "{messenger:?}");
+        assert_ne!(messenger.pose, Pose::WalkingWithSheet);
+        before = scene;
+    }
+    assert_eq!(character(&before, ORCHESTRATOR).pose, Pose::Resting);
+}
 
-    assert_eq!(character(&scene, ORCHESTRATOR).pose, Pose::Resting);
+/// The next frame is the one that the scene asks for, as in the window, also when nobody else moves.
+#[test]
+fn nobody_jumps_in_the_frames_of_the_window() {
+    let mut office = TestOffice::new(working_team(3, 3));
+    let mut before = office.draw();
+    let mut breaks = 0;
+    while office.milliseconds < 3_600_000 {
+        let wait = before.next_frame.unwrap();
+        let scene = office.after(u64::try_from(wait.as_millis()).unwrap() + 1);
+        assert_nobody_jumps(&before, &scene, &office.facts);
+        let sits = |scene: &Scene| {
+            let on_a_break = scene
+                .characters
+                .iter()
+                .filter(|who| !who.pose.is_walking() && scene.common_area.contains(who.at.tile()));
+            on_a_break.count()
+        };
+        breaks += usize::from(sits(&before) > sits(&scene));
+        before = scene;
+    }
+    assert!(breaks > 20, "{breaks}");
+}
+
+/// Every frame until nobody walks, from the one before the change.
+fn assert_all_walk(office: &mut TestOffice, mut before: Scene) -> Scene {
+    for scene in office.frames_until_rest() {
+        assert_nobody_jumps(&before, &scene, &office.facts);
+        assert_everybody_is_on_free_floor(&scene);
+        before = scene;
+    }
+    before
+}
+
+#[test]
+fn who_ends_before_arriving_still_walks_to_the_desk_and_then_takes_the_work() {
+    for (role, next) in [
+        (Role::Implementer(1), Some(Role::Implementer(2))),
+        (Role::Implementer(2), Some(Role::Reviewer(1))),
+        (Role::Reviewer(2), None),
+    ] {
+        let mut office = TestOffice::running(2, 2);
+        office.set(role, Situation::Working);
+        let before = office.after(1_000);
+        assert!(is_walking(&before, role));
+
+        office.facts = {
+            let mut facts = office.facts.clone();
+            set(&mut facts, role, Situation::Finished);
+            facts
+        };
+        let mut met = false;
+        let mut last = before;
+        for scene in office.frames_until_rest() {
+            assert_nobody_jumps(&last, &scene, &office.facts);
+            met |= next
+                .is_some_and(|next| character(&scene, role).at == place_of(next).visitor.into());
+            last = scene;
+        }
+        assert_eq!(met, next.is_some(), "{role}");
+        assert_eq!(character(&last, role).at, place_of(role).chair.into());
+    }
+}
+
+/// The reviewer who rejected may be on the sofa, and first gets the sheet at the own desk.
+#[test]
+fn who_rejected_walks_back_from_a_break_before_taking_the_work() {
+    let mut office = finished_run(2, 2);
+    let role = Role::Reviewer(1);
+    for _ in 0..5_000 {
+        office.after(1_000);
+        if matches!(office.life.people[&role], Activity::OnABreak { .. }) {
+            break;
+        }
+    }
+    let before = office.draw();
+    assert!(!station(&before, role).has(character(&before, role).at));
+
+    office.facts.is_running = false;
+    office.facts.outcome = Some(OutcomeKind::Rejected);
+    office.facts.rejected_by = vec![1];
+    let end = assert_all_walk(&mut office, before);
+
+    assert_eq!(character(&end, role).pose, Pose::Resting);
+    assert!(station(&end, role).has(character(&end, role).at));
+}
+
+/// The user asks for the correction while the sheet is still on its way.
+#[test]
+fn a_new_run_lets_the_messenger_walk_back() {
+    let mut office = finished_run(1, 1);
+    office.change(|facts| {
+        facts.is_running = false;
+        facts.outcome = Some(OutcomeKind::Rejected);
+        facts.rejected_by = vec![1];
+    });
+    let before = office.after(1_500);
+    assert!(is_walking(&before, Role::Reviewer(1)));
+
+    office.facts = OfficeFacts {
+        is_running: true,
+        ..waiting_team(1, 1)
+    };
+    assert_all_walk(&mut office, before);
 }
 
 #[test]
@@ -652,7 +763,7 @@ fn a_clock_that_goes_back_stops_nobody() {
     );
 
     office.after(LONG_ENOUGH);
-    assert!(!office.life.people[&ORCHESTRATOR].is_a_delivery());
+    assert_eq!(office.life.people[&ORCHESTRATOR].receiver(), None);
 }
 
 #[test]
