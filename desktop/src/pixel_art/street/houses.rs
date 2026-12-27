@@ -143,7 +143,7 @@ impl House {
             (0..AWNING).contains(&out) && (3..long - 3).contains(&along) && (is_cloth || is_edge);
         is_part.then(|| {
             let is_colored = (along - 3) / 6 % 2 == 0;
-            let material = if is_colored { color } else { Material::Plaster };
+            let material = if is_colored { color } else { Material::Chalk };
             lit(material.light(), face)
         })
     }
@@ -208,7 +208,7 @@ impl House {
     fn front_ink(&self, spot: &Spot, lit_step: u8) -> Option<Ink> {
         let (h, along) = (spot.h, spot.along);
         let look = self.look();
-        let frame = Material::Plaster.base();
+        let frame = Material::Chalk.base();
         let from_the_door = (2 * along + 1 - spot.long).abs() / 2;
         let is_shop = look.shop.is_some();
         if from_the_door < HALF_DOOR && h < DOOR_HEIGHT {
@@ -217,7 +217,7 @@ impl House {
             }
             if is_shop {
                 return Some(if from_the_door < 1 || h < 6 {
-                    Material::Iron.light()
+                    Material::Graphite.light()
                 } else {
                     glass(along + h, lit_step > 0)
                 });
@@ -238,9 +238,9 @@ impl House {
             // A small lamp on each side of the door.
             let is_lamp = (13..15).contains(&from_the_door) && (28..33).contains(&h);
             return is_lamp.then(|| match h {
-                32 => Material::Iron.base(),
+                32 => Material::Graphite.base(),
                 _ if lit_step > 0 => Material::Glow.light(),
-                _ => Material::Plaster.base(),
+                _ => Material::Chalk.base(),
             });
         }
         let is_window =
@@ -291,7 +291,7 @@ impl House {
         {
             return None;
         }
-        let frame = Material::Plaster.base();
+        let frame = Material::Chalk.base();
         let up = spot.h - SILL;
         let is_inside = (0..14).contains(&across);
         if up < 2 {
@@ -321,7 +321,7 @@ impl House {
         }
         let has_curtains = scatter(number, self.number) % 3 == 0;
         Some(if has_curtains && !(3..11).contains(&across) {
-            Material::Plaster.shade()
+            Material::Chalk.shade()
         } else {
             glass(across + up, false)
         })

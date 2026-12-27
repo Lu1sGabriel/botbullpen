@@ -1,5 +1,7 @@
 //! Where a picture is drawn, pixel by pixel, before it becomes an image.
 
+use std::ops::Range;
+
 use super::palette::{Ink, Material, Tone};
 
 /// A picture in memory, ready to become a texture.
@@ -23,6 +25,35 @@ pub(super) struct Canvas {
 }
 
 const NEIGHBORS: [(i32, i32); 4] = [(-1, 0), (0, -1), (1, 0), (0, 1)];
+
+impl PixelImage {
+    /// Without the empty rows and columns around what is seen. `None` when nothing is.
+    pub(super) fn cropped(self) -> Option<Self> {
+        let (width, height) = (self.width as usize, self.height as usize);
+        let is_seen = |x: usize, y: usize| self.rgba[(y * width + x) * 4 + 3] > 0;
+        let is_row_seen = |y: &usize| (0..width).any(|x| is_seen(x, *y));
+        let top = (0..height).find(is_row_seen)?;
+        let bottom = (0..height).rfind(is_row_seen)?;
+        let is_column_seen = |x: &usize| (top..=bottom).any(|y| is_seen(*x, y));
+        let left = (0..width).find(is_column_seen)?;
+        let right = (0..width).rfind(is_column_seen)?;
+        let rgba = (top..=bottom)
+            .flat_map(|y| &self.rgba[(y * width + left) * 4..=(y * width + right) * 4 + 3])
+            .copied()
+            .collect();
+        let whole = |size: usize| u32::try_from(size).unwrap_or(u32::MAX);
+        let (left_edge, top_edge) = (whole(left), whole(top));
+        Some(Self {
+            width: whole(right + 1 - left),
+            height: whole(bottom + 1 - top),
+            anchor: (
+                self.anchor.0 - left_edge.cast_signed(),
+                self.anchor.1 - top_edge.cast_signed(),
+            ),
+            rgba,
+        })
+    }
+}
 
 impl Canvas {
     pub(super) fn new(width: i32, height: i32, anchor: (i32, i32)) -> Self {
@@ -63,6 +94,18 @@ impl Canvas {
         let (left, top) = (-self.anchor.0, -self.anchor.1);
         let (width, height) = (self.width, self.height);
         (top..top + height).flat_map(move |y| (left..left + width).map(move |x| (x, y)))
+    }
+
+    /// The positions of a part of it: what is outside does not count.
+    pub(super) fn positions_in(
+        &self,
+        x: Range<i32>,
+        y: Range<i32>,
+    ) -> impl Iterator<Item = (i32, i32)> + use<> {
+        let (left, top) = (-self.anchor.0, -self.anchor.1);
+        let x = x.start.max(left)..x.end.min(left + self.width);
+        let y = y.start.max(top)..y.end.min(top + self.height);
+        y.flat_map(move |y| x.clone().map(move |x| (x, y)))
     }
 
     pub(super) fn fill(&mut self, x: i32, y: i32, width: i32, height: i32, ink: Ink) {
@@ -161,13 +204,18 @@ impl Canvas {
         }
     }
 
+    /// Nothing is there anymore.
+    pub(super) fn clear(&mut self, x: i32, y: i32) {
+        if let Some(index) = self.index(x, y) {
+            self.pixels[index] = None;
+        }
+    }
+
     /// Takes away what is behind another drawing.
     pub(super) fn cut_out(&mut self, other: &Self) {
         for (x, y) in other.positions() {
-            if other.get(x, y).is_some()
-                && let Some(index) = self.index(x, y)
-            {
-                self.pixels[index] = None;
+            if other.get(x, y).is_some() {
+                self.clear(x, y);
             }
         }
     }
@@ -189,21 +237,6 @@ impl Canvas {
             .into_iter()
             .filter_map(|(dx, dy)| self.get(x + dx, y + dy))
             .find(|ink| ink.is_solid())
-    }
-
-    /// The same picture without its empty edges, which would only take memory of the graphics card.
-    pub(super) fn trimmed(&self) -> Self {
-        let mut seen = self.positions().filter(|(x, y)| self.get(*x, *y).is_some());
-        let Some((x, y)) = seen.next() else {
-            return Self::new(1, 1, (0, 0));
-        };
-        let edges = (x, y, x, y);
-        let (left, top, right, bottom) = seen.fold(edges, |(left, top, right, bottom), (x, y)| {
-            (left.min(x), top.min(y), right.max(x), bottom.max(y))
-        });
-        let mut trimmed = Self::new(right - left + 1, bottom - top + 1, (-left, -top));
-        trimmed.put(self, false);
-        trimmed
     }
 
     pub(super) fn into_image(self) -> PixelImage {

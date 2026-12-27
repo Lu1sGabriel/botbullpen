@@ -126,6 +126,7 @@ impl fmt::Debug for StartRefusal {
             Self::ProjectWithProblem(_) => "ProjectWithProblem",
             Self::ProgramWithProblem(AgentKind::Claude) => "ProgramWithProblem(Claude)",
             Self::ProgramWithProblem(AgentKind::Gemini) => "ProgramWithProblem(Gemini)",
+            Self::ProgramWithProblem(AgentKind::Codex) => "ProgramWithProblem(Codex)",
             Self::GitWithProblem => "GitWithProblem",
             Self::NeedsNotice => "NeedsNotice",
         })
@@ -613,7 +614,7 @@ impl OfficeState {
             self.is_panel_enlarged = false;
         }
         if !self.panel_shows_current_request() {
-            self.requests.hidden();
+            self.requests.put_away();
         }
     }
 }

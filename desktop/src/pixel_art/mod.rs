@@ -9,35 +9,47 @@
 
 mod balloons;
 mod canvas;
+mod common_furniture;
 mod composition;
-mod computer;
+mod desks;
+mod drawing_order;
+mod executive_furniture;
+mod floor_lights;
 mod furniture;
 mod isometric;
-mod night_light;
+mod leisure_furniture;
 mod palette;
 mod people;
-mod rooms;
+mod picture;
+mod program_icon;
+mod seats;
+mod shapes;
+mod shell;
+mod signs;
 mod sky_view;
 mod street;
+mod style_sample;
 #[cfg(test)]
 mod tests;
+mod wall_decorations;
 
 pub use balloons::balloon;
 pub use canvas::PixelImage;
-pub use composition::{Picture, PlacedPicture, office_pictures, place_on_the_screen, sky_pictures};
-pub use furniture::{ObjectPicture, object};
-pub use night_light::{lamp_light_on_floor, lamp_light_on_wall, screen_light_on_desk};
-pub use people::{height_of_head, person, screen_light_on_person};
-pub use rooms::{
-    BackWallPart, DoorPicture, Ground, TILES_OF_THE_BOARDS, back_wall, building_site, door,
-    floor_edge, floor_tile, highlighted_floor, low_wall, low_wall_corner, padlock_of_the_desk, rug,
-    rug_tile, wall_corner,
+pub use composition::{
+    Building, OfficeDrawing, PlacedPicture, building, office_pictures, place_on_the_screen,
+    sky_pictures,
 };
+pub use floor_lights::FloorLight;
+pub use people::{PersonPicture, height_of_head, person, screen_light_on_person};
+pub use picture::{PartOfTheChair, PartOfThePerson, Picture, Thing};
+pub use program_icon::{PROGRAM_ICON_SIZES, program_icon};
+pub use shell::{Carpet, FOUNDATION_HEIGHT, Ground, RoomLook};
 pub use sky_view::{
     SkyColors, cloud, moon, opacity_of_light, place_of_cloud, place_of_light, sky_gradient,
     skyline, stars, sun,
 };
-pub use street::{FOUNDATION_HEIGHT, StreetComposer, StreetPicture, StreetPictures};
+pub use street::{StreetComposer, StreetPicture, StreetPictures};
+pub use style_sample::style_sample;
 
 /// How wide a tile of the floor is on the screen. It is twice as wide as high.
 pub const TILE_WIDTH: i32 = 32;

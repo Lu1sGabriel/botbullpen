@@ -3,6 +3,7 @@
 use botbullpen_desktop::office_life::{
     Passer, PasserKind, Scene, StreetPlan, Way, building_outline,
 };
+use botbullpen_desktop::office_style::OfficeStyle;
 use jiff::civil::time;
 
 use crate::scene_painter::paint_with;
@@ -20,12 +21,18 @@ pub fn small_office(hour: i8) -> Stage {
         passer(PasserKind::Car(0), &plan.lanes[0], -40),
         passer(PasserKind::WalkerWithADog(1), &plan.walkways[6], 90),
     ];
-    paint_with(&scene, (960, 500), (460, 130), passers)
+    paint_with(
+        &scene,
+        OfficeStyle::default(),
+        (960, 500),
+        (460, 130),
+        passers,
+    )
 }
 
-pub fn large_office() -> Stage {
+pub fn large_office(style: OfficeStyle) -> Stage {
     let scene = scene_at(5, 4, 9);
-    paint_with(&scene, (1920, 1000), (900, 200), Vec::new())
+    paint_with(&scene, style, (1920, 1000), (900, 200), Vec::new())
 }
 
 /// The corner, where both roads are seen.
@@ -67,7 +74,13 @@ pub fn everybody(hour: i8) -> Stage {
     );
     passers.push(passer(PasserKind::WalkerWithADog(2), &plan.walkways[5], 20));
     passers.push(passer(PasserKind::Cyclist(5), &plan.lanes[0], 200));
-    paint_with(&scene, (720, 470), (330, 110), passers)
+    paint_with(
+        &scene,
+        OfficeStyle::default(),
+        (720, 470),
+        (330, 110),
+        passers,
+    )
 }
 
 fn passer(kind: PasserKind, way: &Way, steps: i32) -> Passer {

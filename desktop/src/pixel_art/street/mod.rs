@@ -36,14 +36,13 @@ use super::canvas::PixelImage;
 use super::composition::PlacedPicture;
 use super::palette::Material;
 use super::people::{LOOKS_OF_NEIGHBOURS, cyclist, light_of_a_cyclist, neighbour};
+use super::shell::FOUNDATION_HEIGHT;
 use super::sky_view::{HIGHEST_OF_THE_STREET, SkyColors, mist, tree_line};
 use crate::office_life::{
     BuildingOutline, Direction, HORIZON, Passer, PasserKind, Sky, Street, StreetPlan, StreetScene,
     ViewOfTheStreet,
 };
 
-/// The floor of the office is that high over the sidewalk.
-pub const FOUNDATION_HEIGHT: i32 = 5;
 /// Nothing of the street is over this.
 const HIGHEST_PLACE: i32 = HORIZON - HIGHEST_OF_THE_STREET;
 /// The side of a piece of the ground.
@@ -177,7 +176,7 @@ impl StreetPicture {
             }
             Kind::Cat { frame } => animals::cat(frame),
         };
-        canvas.trimmed().into_image()
+        canvas.into_image()
     }
 
     /// The same for all the frames of somebody who moves. While one of them is on the screen the other ones are worth

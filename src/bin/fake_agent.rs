@@ -1,8 +1,8 @@
 //! Test helper, not part of the product: a small program that behaves like an agent process.
 //!
 //! The first argument chooses the behavior. `tests/agent_process.rs` starts it, and
-//! `tests/claude_session.rs`, `tests/gemini_session.rs` and `tests/sequence.rs` start it in the place of
-//! the real CLIs. `tests/program_check.rs` starts copies of it that only answer questions.
+//! `tests/claude_session.rs`, `tests/gemini_session.rs`, `tests/codex_session.rs` and `tests/sequence.rs` start it
+//! in the place of the real CLIs. `tests/program_check.rs` starts copies of it that only answer questions.
 
 use std::fs::{self, File};
 use std::io::{self, BufRead, Read, Write};
@@ -67,7 +67,11 @@ fn main() -> io::Result<()> {
         ["wait-for-closed-input"] => wait_for_closed_input(),
         ["-p", ..] if arguments.contains(&"--safe-mode") => play_claude_usage(&arguments),
         ["-p", ..] => follow_script(&arguments),
-        ["acp"] => AcpAgent::start()?.serve(),
+        ["acp"] => ScriptedAgent::start(Protocol::Acp)?.serve(),
+        [.., "app-server"] => {
+            fs::write("arguments.json", json!(arguments).to_string())?;
+            ScriptedAgent::start(Protocol::Codex)?.serve()
+        }
         ["usage", "--json"] => play_usage(),
         // What `orchestration` gives to every git.
         ["-c", "core.quotePath=false", ..] => hang(Path::new("git.lock")),
@@ -92,6 +96,11 @@ fn answer_check(program: &Path, arguments: &[&str], answers: &Value) -> io::Resu
         ["-p", ..] => {
             io::stdin().lock().read_line(&mut String::new())?;
             "usage"
+        }
+        [.., "app-server"] => {
+            let script = answers["app-server"].clone();
+            return ScriptedAgent::with_script(Protocol::Codex, script, &folder_of(program))?
+                .serve();
         }
         _ => return Err(io::Error::other("unknown question")),
     };
@@ -192,9 +201,14 @@ fn leave_hanging_child(lock: &str) -> io::Result<()> {
 fn own_an_agent(lock: &str) -> io::Result<()> {
     let arguments = ["hang".to_owned(), lock.to_owned()];
     let cancel = CancelToken::new();
-    let mut agent =
-        JsonLinesProcess::start(&env::current_exe()?, &arguments, &env::temp_dir(), &cancel)
-            .map_err(io::Error::other)?;
+    let mut agent = JsonLinesProcess::start(
+        &env::current_exe()?,
+        &arguments,
+        &env::temp_dir(),
+        &[],
+        &cancel,
+    )
+    .map_err(io::Error::other)?;
     agent.receive().map_err(io::Error::other)?;
     print_message(&json!({ "type": "ready" }))?;
     thread::sleep(LONGEST_HANG);
@@ -420,11 +434,25 @@ fn read_decision(mut connection: TcpStream) -> io::Result<String> {
         .to_owned())
 }
 
-/// Plays `agy acp`. The file `script.json`, in the current folder, may replace what it does with each
-/// method: a list of steps, and each step is an object with one field. `received.jsonl` gets every
+fn folder_of(program: &Path) -> PathBuf {
+    program.parent().unwrap_or(program).to_path_buf()
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Protocol {
+    /// The one of `agy acp`.
+    Acp,
+    /// The one of `codex app-server`, whose messages have no `jsonrpc`.
+    Codex,
+}
+
+/// Plays `agy acp` or `codex app-server`. The file `script.json`, in the current folder, may replace what it does
+/// with each method, or with `method/mode`: a list of steps, and each step is an object with one field. `received.jsonl` gets every
 /// message that it receives, and `"end of input"` when the other side closes the input. Then
 /// `last_silence.txt` gets the milliseconds between the last message and that end.
-struct AcpAgent {
+struct ScriptedAgent {
+    protocol: Protocol,
+    folder: PathBuf,
     script: Value,
     received: File,
     last_message_at: Instant,
@@ -432,11 +460,18 @@ struct AcpAgent {
     answers: Vec<Value>,
 }
 
-impl AcpAgent {
-    fn start() -> io::Result<Self> {
+impl ScriptedAgent {
+    fn start(protocol: Protocol) -> io::Result<Self> {
+        let script = serde_json::from_str(&fs::read_to_string("script.json")?)?;
+        Self::with_script(protocol, script, &env::current_dir()?)
+    }
+
+    fn with_script(protocol: Protocol, script: Value, folder: &Path) -> io::Result<Self> {
         Ok(Self {
-            script: serde_json::from_str(&fs::read_to_string("script.json")?)?,
-            received: File::create("received.jsonl")?,
+            protocol,
+            folder: folder.to_path_buf(),
+            script,
+            received: File::create(folder.join("received.jsonl"))?,
             last_message_at: Instant::now(),
             answers: Vec::new(),
         })
@@ -453,7 +488,7 @@ impl AcpAgent {
         let mut line = String::new();
         if io::stdin().lock().read_line(&mut line)? == 0 {
             let silence = self.last_message_at.elapsed().as_millis();
-            fs::write("last_silence.txt", silence.to_string())?;
+            fs::write(self.folder.join("last_silence.txt"), silence.to_string())?;
             writeln!(self.received, "{}", json!("end of input"))?;
             return Ok(None);
         }
@@ -468,22 +503,51 @@ impl AcpAgent {
             self.answers.push(message.clone());
             return Ok(());
         };
-        let mode = message["params"]["modeId"].as_str().unwrap_or_default();
+        let name_of_the_mode = match self.protocol {
+            Protocol::Acp => "modeId",
+            Protocol::Codex => "approvalsReviewer",
+        };
+        let mode = message["params"][name_of_the_mode]
+            .as_str()
+            .unwrap_or_default();
+        let usual_steps = match self.protocol {
+            Protocol::Acp => usual_steps(method, mode),
+            Protocol::Codex => usual_codex_steps(method, &message["params"])?,
+        };
         let steps = [format!("{method}/{mode}"), method.to_owned()]
             .iter()
             .find_map(|key| self.script.get(key).cloned())
-            .unwrap_or_else(|| usual_steps(method, mode));
+            .unwrap_or_else(|| usual_steps.clone());
         for step in steps.as_array().into_iter().flatten() {
-            self.take_step(step, &message["id"])?;
+            if let Some(fields) = step.get("usual_result_with") {
+                let mut result = usual_steps[0]["result"].clone();
+                for (field, value) in fields.as_object().into_iter().flatten() {
+                    result[field] = value.clone();
+                }
+                self.respond(&message["id"], "result", &result)?;
+            } else {
+                self.take_step(step, &message["id"])?;
+            }
         }
         Ok(())
     }
 
+    /// `field` is `result` or `error`.
+    fn respond(&self, request_id: &Value, field: &str, value: &Value) -> io::Result<()> {
+        let mut response = json!({ "id": request_id, field: value });
+        if self.protocol == Protocol::Acp {
+            response["jsonrpc"] = json!("2.0");
+        }
+        print_message(&response)
+    }
+
     fn take_step(&mut self, step: &Value, request_id: &Value) -> io::Result<()> {
         if let Some(result) = step.get("result") {
-            print_message(&json!({ "jsonrpc": "2.0", "id": request_id, "result": result }))
+            self.respond(request_id, "result", result)
         } else if let Some(error) = step.get("error") {
-            print_message(&json!({ "jsonrpc": "2.0", "id": request_id, "error": error }))
+            self.respond(request_id, "error", error)
+        } else if step.get("exit").is_some() {
+            process::exit(0)
         } else if let Some(message) = step.get("print") {
             print_message(message)
         } else if let Some(line) = step.get("print_raw") {
@@ -509,6 +573,16 @@ impl AcpAgent {
             let path = Path::new(path.as_str().unwrap_or_default());
             fs::create_dir_all(path.parent().unwrap_or(path))?;
             fs::write(path, "")
+        } else if let Some(message) = step.get("print_forever") {
+            let message = message.clone();
+            let pause = Duration::from_millis(step["pause_ms"].as_u64().unwrap_or_default());
+            // It ends with the process, or when nobody reads anymore.
+            thread::spawn(move || {
+                while print_message(&message).is_ok() {
+                    thread::sleep(pause);
+                }
+            });
+            Ok(())
         } else if step.get("hang").is_some() {
             thread::sleep(LONGEST_HANG);
             Ok(())
@@ -550,6 +624,86 @@ fn usual_steps(method: &str, mode: &str) -> Value {
         "session/set_config_option" | "session/close" => json!([{ "result": {} }]),
         _ => json!([]),
     }
+}
+
+/// What `codex app-server` of version 0.180.0 answers when nothing goes wrong, by its documentation. It repeats
+/// the rules that the other side asked for.
+fn usual_codex_steps(method: &str, params: &Value) -> io::Result<Value> {
+    let folder = env::current_dir()?;
+    let result = match method {
+        "initialize" => json!({
+            "userAgent": "botbullpen/0.180.0 (Windows 11; x86_64) unknown",
+            "codexHome": folder.join("codex home"),
+            "platformFamily": "windows",
+            "platformOs": "windows",
+        }),
+        "account/read" => json!({ "account": { "type": "apiKey" }, "requiresOpenaiAuth": true }),
+        "windowsSandbox/readiness" => json!({ "status": "ready" }),
+        "experimentalFeature/list" => json!({ "data": features(params), "nextCursor": null }),
+        "config/read" => json!({ "config": settings(), "origins": {} }),
+        "thread/start" => {
+            let sandbox = match params["sandbox"].as_str() {
+                Some("read-only") => json!({ "type": "readOnly", "networkAccess": false }),
+                _ => json!({
+                    "type": "workspaceWrite", "networkAccess": false, "writableRoots": [],
+                    "excludeTmpdirEnvVar": false, "excludeSlashTmp": false,
+                }),
+            };
+            let model = params["model"].as_str().unwrap_or("test-model");
+            json!({
+                "thread": {
+                    "id": "thr_123", "status": { "type": "idle" },
+                    "environments": [
+                        { "environmentId": "local", "cwd": folder, "runtimeWorkspaceRoots": [folder] },
+                    ],
+                },
+                "model": model,
+                "cwd": folder,
+                "approvalPolicy": params["approvalPolicy"],
+                "approvalsReviewer": params["approvalsReviewer"],
+                "sandbox": sandbox,
+            })
+        }
+        "turn/start" => {
+            json!({ "turn": { "id": "turn_456", "status": "inProgress", "items": [] } })
+        }
+        "thread/read" => json!({ "thread": { "id": "thr_123", "status": { "type": "active" } } }),
+        "turn/interrupt" => json!({}),
+        "thread/unsubscribe" => json!({ "status": "unsubscribed" }),
+        "account/rateLimits/read" => json!({ "rateLimits": {} }),
+        _ => return Ok(json!([])),
+    };
+    Ok(json!([{ "result": result }]))
+}
+
+/// What the user has in his settings, with what the command line changed.
+fn settings() -> Value {
+    let is_given = |setting: &str| env::args().any(|argument| argument == setting);
+    let mut settings = json!({
+        "mcp_servers": { "files": {} },
+        "agents": { "enabled": !is_given("agents.enabled=false") },
+        "notify": ["a-program-of-the-user"],
+    });
+    if is_given("notify=[]") {
+        settings["notify"] = json!([]);
+    }
+    settings
+}
+
+/// The features that were asked about. One is off only when the command line turned it off.
+fn features(params: &Value) -> Vec<Value> {
+    let arguments: Vec<String> = env::args().collect();
+    let names = params["names"].as_array().into_iter().flatten();
+    names
+        .filter_map(Value::as_str)
+        .map(|name| {
+            let is_off = arguments.contains(&format!("features.{name}=false"));
+            json!({
+                "name": name, "stage": "stable", "displayName": null, "description": null, "announcement": null,
+                "enabled": !is_off, "defaultEnabled": true,
+            })
+        })
+        .collect()
 }
 
 fn print_acp_update(update: &Value) -> io::Result<()> {

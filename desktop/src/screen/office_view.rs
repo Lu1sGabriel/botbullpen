@@ -18,7 +18,7 @@ use botbullpen::orchestration::Role;
 use super::UserAction;
 use super::agent_text::drawable;
 use super::office_map::{OfficeMap, PixelSize};
-use super::office_people::{Person, people, person_area};
+use super::office_people::{Person, click_on_nobody, click_on_person, people, person_area};
 use super::pixel_frame::{FRAME_WIDTH, FrameColors, PixelButton, pixel_frame};
 use super::pixel_scene::OfficeView;
 use super::theme::{TEXT_SIZE, Tokens};
@@ -94,6 +94,8 @@ pub(super) fn office(
                 start_at_the_orchestrator(ui, &map);
                 show_who_is_new(ui, &plates, &map);
                 show_who_matters_now(ui, &plates, &map);
+                // Before everybody and the buttons, which are over it.
+                empty_part(ui, office, &map, actions);
                 for plate in &plates {
                     plate_and_desk(ui, plate, &map, pixel, tokens, actions);
                 }
@@ -499,8 +501,20 @@ fn walking_person(
     let response = ui
         .interact(area, plate.person.id().with("walking"), Sense::CLICK)
         .on_hover_cursor(CursorIcon::PointingHand);
-    if response.clicked() {
-        actions.push(UserAction::OpenPerson(character.role));
+    actions.extend(click_on_person(&response, &plate.person));
+}
+
+/// The sky, the floor and the city. It has no focus and nothing for a screen reader: Esc and "Fechar" do the same.
+fn empty_part(ui: &Ui, office: &OfficeState, map: &OfficeMap, actions: &mut Vec<UserAction>) {
+    let response = ui.interact(ui.clip_rect(), Id::new("empty office"), Sense::CLICK);
+    // A button that is off takes no click, and it is still a button for who clicks on it.
+    let is_on_a_button = response.interact_pointer_pos().is_some_and(|place| {
+        [map.add_implementer, map.add_reviewer]
+            .iter()
+            .any(|button| button.contains(place))
+    });
+    if !is_on_a_button {
+        actions.extend(click_on_nobody(&response, office));
     }
 }
 
@@ -545,16 +559,28 @@ mod tests {
     use crate::office_life::{
         Moment, OfficeFacts, OfficeLife, Pose, SIDEWALK, StreetPlan, building_outline,
     };
-    use crate::office_state::BridgeEvent;
+    use crate::office_state::{BridgeEvent, Panel, PersonTab};
     use crate::screen::drawn_screen::{Drawn, DrawnScreen};
+    use crate::screen::prepare;
     use crate::screen::request_bar::request_bar;
-    use crate::screen::theme::{ActualTheme, fonts, tokens};
+    use crate::screen::seen_panel::remember_what_is_seen;
+    use crate::screen::theme::{ActualTheme, tokens};
     use crate::screen::top_bar::top_bar;
     use crate::user_settings::UserSettings;
 
     /// What the bars leave in the smallest window, and half of it, beside an open panel.
     const SPACES: [Vec2; 2] = [vec2(1024.0, 480.0), vec2(512.0, 480.0)];
     const IN_THE_SMALLEST_WINDOW: Vec2 = vec2(1024.0, 492.0);
+
+    fn key_event(key: Key, pressed: bool) -> Event {
+        Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        }
+    }
 
     /// The office alone, without Bevy: each call is a frame with these events.
     struct TestOffice {
@@ -567,6 +593,7 @@ mod tests {
         heights: HashMap<Role, f32>,
         drawn: Drawn,
         seconds: f64,
+        between_frames: f64,
         /// Of who walks. It stays still while a test clicks.
         now: Instant,
     }
@@ -583,7 +610,7 @@ mod tests {
 
         fn with(implementers: usize, reviewers: usize, size: Vec2, reduce_motion: bool) -> Self {
             let context = Context::default();
-            context.set_fonts(fonts());
+            prepare(&context);
             context.all_styles_mut(|style| *style = tokens(ActualTheme::Light, true).style());
             let project = PathBuf::from("C:/projects/site");
             let mut state = OfficeState::new(UserSettings {
@@ -608,6 +635,8 @@ mod tests {
                 heights: HashMap::new(),
                 drawn: Drawn::default(),
                 seconds: 0.0,
+                // Slow enough for the office not to go on after a drag, and a click still is one.
+                between_frames: 0.3,
                 now: Instant::now(),
             };
             office.frame(Vec::new());
@@ -626,8 +655,7 @@ mod tests {
         }
 
         fn frame(&mut self, events: Vec<Event>) -> Vec<UserAction> {
-            // Slow enough for the office not to go on after a drag, and a click still is one.
-            self.seconds += 0.3;
+            self.seconds += self.between_frames;
             let input = RawInput {
                 screen_rect: Some(self.space()),
                 time: Some(self.seconds),
@@ -639,6 +667,7 @@ mod tests {
             let tokens = tokens(ActualTheme::Light, true);
             let mut heights = HashMap::new();
             let output = self.context.run_ui(input, |ui| {
+                remember_what_is_seen(ui, &self.state);
                 for person in people(&self.state) {
                     let plate = Plate::of(ui, person, &tokens);
                     heights.insert(plate.person.role, plate.height);
@@ -684,26 +713,60 @@ mod tests {
         }
 
         fn press(&mut self, key: Key) -> Vec<UserAction> {
-            self.frame(vec![Event::Key {
-                key,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers: Modifiers::NONE,
-            }])
+            self.frame(vec![key_event(key, true), key_event(key, false)])
         }
 
-        fn drag(&mut self, from: Pos2, to: Pos2) {
+        fn drag(&mut self, from: Pos2, to: Pos2) -> Vec<UserAction> {
             let button = |pos, pressed| Event::PointerButton {
                 pos,
                 button: PointerButton::Primary,
                 pressed,
                 modifiers: Modifiers::NONE,
             };
-            self.frame(vec![Event::PointerMoved(from)]);
-            self.frame(vec![button(from, true)]);
-            self.frame(vec![Event::PointerMoved(to)]);
-            self.frame(vec![button(to, false)]);
+            let frames = [
+                Event::PointerMoved(from),
+                button(from, true),
+                Event::PointerMoved(to),
+                button(to, false),
+            ];
+            let actions = frames.map(|event| self.frame(vec![event]));
+            actions.concat()
+        }
+
+        fn open(&mut self, panel: Panel) {
+            self.state.show_panel(panel);
+            assert_eq!(self.state.panel(), panel);
+            // Two for the office to be where it stays.
+            self.frame(Vec::new());
+            self.frame(Vec::new());
+        }
+
+        fn open_person(&mut self, role: Role) {
+            let tab = PersonTab::Adjustments;
+            self.open(Panel::Person { role, tab });
+        }
+
+        /// Far from everybody and from the buttons: in the sky, over the floor and below it.
+        fn empty_places(&mut self) -> Vec<Pos2> {
+            let map = self.map();
+            let columns = map.people.iter().map(|person| person.column);
+            let taken: Vec<Rect> = columns
+                .chain([map.add_implementer, map.add_reviewer])
+                .map(|place| place.expand(8.0))
+                .collect();
+            let space = self.space().shrink(16.0);
+            let mut places = Vec::new();
+            for row in 0..12_u8 {
+                for column in 0..12_u8 {
+                    let part = vec2(f32::from(column), f32::from(row)) / 11.0;
+                    let place = space.min + part * space.size();
+                    if !taken.iter().any(|taken| taken.contains(place)) {
+                        places.push(place);
+                    }
+                }
+            }
+            assert!(places.len() > 20, "{}", places.len());
+            places
         }
 
         fn start(&mut self) {
@@ -823,6 +886,9 @@ mod tests {
                 [UserAction::OpenPerson(role)],
                 "{character:?}"
             );
+            office.open_person(role);
+            assert_eq!(office.click(place), [UserAction::ClosePanel]);
+            office.state.close_panel();
             match (character.pose, desk.contains(place)) {
                 (Pose::Walking, _) => on_the_way_back += 1,
                 (_, true) => beside_the_desk += 1,
@@ -863,6 +929,215 @@ mod tests {
         office.start();
         assert_eq!(office.click(map.add_implementer.center()), []);
         assert_eq!(office.click(map.add_reviewer.center()), []);
+    }
+
+    #[test]
+    fn a_click_on_who_is_open_closes_and_on_somebody_else_changes() {
+        let (open, other) = (Role::Implementer(1), Role::Reviewer(1));
+        let mut office = TestOffice::new(1, 1, vec2(1300.0, 700.0));
+        office.open_person(open);
+        let place = *office.map().place_of(open).unwrap();
+        for point in [place.plate.center(), place.column.center_bottom()] {
+            let point = point - vec2(0.0, 12.0);
+            assert_eq!(office.click(point), [UserAction::ClosePanel]);
+        }
+        let another = office.map().place_of(other).unwrap().plate.center();
+        assert_eq!(office.click(another), [UserAction::OpenPerson(other)]);
+
+        office.state.close_panel();
+        office.frame(Vec::new());
+        let same = office.map().place_of(open).unwrap().plate.center();
+        assert_eq!(office.click(same), [UserAction::OpenPerson(open)]);
+    }
+
+    /// The first click may move the office, and then the second one is over something else. Windows waits 500 ms for it.
+    #[test]
+    fn the_second_click_of_a_double_one_does_nothing() {
+        let role = Role::Implementer(1);
+        // Three frames from one click to the next one.
+        for (between_clicks, is_double) in [(0.12, true), (0.30, true), (0.45, true), (0.52, false)]
+        {
+            let second = |action| if is_double { Vec::new() } else { vec![action] };
+            let mut office = TestOffice::new(1, 1, vec2(1300.0, 700.0));
+            office.between_frames = between_clicks / 3.0;
+            let place = office.map().place_of(role).unwrap().plate.center();
+            assert_eq!(office.click(place), [UserAction::OpenPerson(role)]);
+            office.state.open_person(role);
+            let actions = office.click(place);
+            assert_eq!(actions, second(UserAction::ClosePanel), "{between_clicks}");
+
+            office.size.x = 640.0;
+            let place = office.empty_places()[0];
+            for _ in 0..40 {
+                office.frame(Vec::new());
+            }
+            assert_eq!(office.click(place), [UserAction::ClosePanel]);
+            let actions = office.click(place);
+            assert_eq!(actions, second(UserAction::ClosePanel), "{between_clicks}");
+        }
+    }
+
+    /// For egui it is the third one of a triple click, whose time is twice as long.
+    #[test]
+    fn a_click_some_time_after_a_double_one_counts() {
+        let role = Role::Implementer(1);
+        let mut office = TestOffice::new(1, 1, vec2(1300.0, 700.0));
+        office.between_frames = 0.04;
+        let place = office.map().place_of(role).unwrap().plate.center();
+        assert_eq!(office.click(place), [UserAction::OpenPerson(role)]);
+        office.state.open_person(role);
+        assert_eq!(office.click(place), []);
+        for _ in 0..10 {
+            office.frame(Vec::new());
+        }
+        assert_eq!(office.click(place), [UserAction::ClosePanel]);
+    }
+
+    /// A slow frame receives both clicks. The first one still counts.
+    #[test]
+    fn a_double_click_in_a_single_frame_is_one_click() {
+        let role = Role::Implementer(1);
+        let mut office = TestOffice::new(1, 1, vec2(1300.0, 700.0));
+        let place = office.map().place_of(role).unwrap().plate.center();
+        let button = |pressed| Event::PointerButton {
+            pos: place,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        let both = || vec![button(true), button(false), button(true), button(false)];
+        office.frame(vec![Event::PointerMoved(place)]);
+        assert_eq!(office.frame(both()), [UserAction::OpenPerson(role)]);
+        office.open_person(role);
+        for _ in 0..5 {
+            office.frame(Vec::new());
+        }
+        assert_eq!(office.frame(both()), [UserAction::ClosePanel]);
+    }
+
+    #[test]
+    fn a_click_where_nobody_is_closes_only_the_panel_of_a_person() {
+        let mut office = TestOffice::new(1, 2, vec2(1300.0, 800.0));
+        let places = office.empty_places();
+        office.open_person(Role::Reviewer(2));
+        for place in &places {
+            assert_eq!(office.click(*place), [UserAction::ClosePanel], "{place}");
+        }
+        for panel in [Panel::Closed, Panel::Settings, Panel::Check] {
+            office.open(panel);
+            for place in places.iter().step_by(7) {
+                assert_eq!(office.click(*place), [], "{panel:?} at {place}");
+            }
+        }
+    }
+
+    /// In a large office, where they really move it.
+    #[test]
+    fn moving_the_office_never_closes_the_panel() {
+        let mut office = TestOffice::new(6, 6, SPACES[0]);
+        office.open_person(Role::Orchestrator);
+        let places = office.empty_places();
+        let start = office.view.origin;
+        for place in places.iter().step_by(5) {
+            for by in [vec2(40.0, 0.0), vec2(-8.0, 3.0)] {
+                assert_eq!(office.drag(*place, *place + by), [], "{place} by {by}");
+            }
+            // It comes back to where it began.
+            let way = [vec2(30.0, 0.0), Vec2::ZERO].map(|by| Event::PointerMoved(*place + by));
+            let button = |pressed| Event::PointerButton {
+                pos: *place,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            };
+            let mut events = vec![button(true)];
+            events.extend(way);
+            events.push(button(false));
+            for event in events {
+                assert_eq!(office.frame(vec![event]), [], "{place}");
+            }
+        }
+        assert_ne!(office.view.origin, start);
+
+        let place = places[0];
+        let wheel = |modifiers| Event::MouseWheel {
+            unit: MouseWheelUnit::Line,
+            delta: vec2(0.0, -1.0),
+            phase: bevy_egui::egui::TouchPhase::Move,
+            modifiers,
+        };
+        let turn = Event::PointerMoved(place);
+        for event in [
+            wheel(Modifiers::NONE),
+            wheel(Modifiers::CTRL),
+            Event::Zoom(1.2),
+        ] {
+            assert_eq!(office.frame(vec![turn.clone(), event]), []);
+            assert_eq!(office.frame(Vec::new()), []);
+        }
+    }
+
+    /// Also one that is off: it still looks like a button.
+    #[test]
+    fn a_button_over_the_office_does_not_close_the_panel() {
+        let role = Role::Implementer(1);
+        let mut office = TestOffice::new(1, 1, vec2(1300.0, 700.0));
+        office.open_person(role);
+        let map = office.map();
+        let add = map.add_implementer.center();
+        assert_eq!(office.click(add), [UserAction::AddImplementer]);
+        office.start();
+        office.open_person(role);
+        for place in [map.add_implementer, map.add_reviewer] {
+            assert_eq!(office.click(place.center()), []);
+        }
+
+        reach_the_limit(&mut office, role, None);
+        let change = office.drawn.place_of(texts::CHANGE).unwrap().center();
+        let choose = UserAction::ChooseAnotherAgent(role);
+        assert_eq!(office.click(change), [choose]);
+    }
+
+    /// A permission request opens its person by itself, and the user may be in the middle of a click.
+    #[test]
+    fn what_opens_during_a_click_is_not_closed_by_it() {
+        let role = Role::Implementer(1);
+        for on_the_person in [true, false] {
+            let mut office = TestOffice::new(1, 1, vec2(1300.0, 700.0));
+            office.start();
+            office.open_person(Role::Reviewer(1));
+            let place = if on_the_person {
+                office.map().place_of(role).unwrap().plate.center()
+            } else {
+                office.empty_places()[0]
+            };
+            let button = |pressed| Event::PointerButton {
+                pos: place,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            };
+            office.frame(vec![Event::PointerMoved(place)]);
+            office.frame(vec![button(true)]);
+            office.ask_for_permission(role);
+            let actions = office.frame(vec![button(false)]);
+            assert!(!actions.contains(&UserAction::ClosePanel), "{actions:?}");
+        }
+    }
+
+    #[test]
+    fn enter_on_who_is_open_closes_once() {
+        let role = Role::Orchestrator;
+        let mut office = TestOffice::new(1, 1, vec2(1300.0, 700.0));
+        office.press(Key::Tab);
+        assert_eq!(office.press(Key::Enter), [UserAction::OpenPerson(role)]);
+        office.open_person(role);
+        assert_eq!(office.press(Key::Enter), [UserAction::ClosePanel]);
+        // The system repeats a key that stays down.
+        let enter = || vec![key_event(Key::Enter, true)];
+        assert_eq!(office.frame(enter()), [UserAction::ClosePanel]);
+        assert_eq!(office.frame(enter()), []);
+        assert_eq!(office.frame(enter()), []);
     }
 
     /// A person at work whose usage ends, with the time of the renewal.
@@ -918,8 +1193,13 @@ mod tests {
     #[test]
     fn the_team_of_a_new_user_fits_in_the_smallest_window() {
         let mut office = TestOffice::new(1, 2, IN_THE_SMALLEST_WINDOW);
-        let (size, space) = (office.map().size, office.size);
-        assert!(size.x <= space.x && size.y <= space.y, "{size} in {space}");
+        let (map, space) = (office.map(), office.size);
+        // Only the common area, where nobody works, may need the wheel of the mouse.
+        assert!(map.size.x <= space.x, "{} in {space}", map.size);
+        let of_people = map.people.iter().map(|person| person.column);
+        for place in of_people.chain([map.add_implementer, map.add_reviewer]) {
+            assert!(place.bottom() <= space.y, "{place} in {space}");
+        }
 
         let screen = DrawnScreen::new();
         screen.drawn(|ui: &mut Ui, tokens: &Tokens| {
@@ -1014,7 +1294,7 @@ mod tests {
                     let status = small_line(&status_text(&status), tokens.plate.ink);
                     assert!(!one_line(ui, &status, width).elided, "at {scale}");
                     let beside_the_button = width - SPACE_BESIDE_CHANGE - change_button_width(ui);
-                    for agent in ["Claude", "Gemini"] {
+                    for agent in ["Claude", "Gemini", "Codex"] {
                         let agent = small_line(agent, tokens.plate.ink);
                         let galley = one_line(ui, &agent, beside_the_button);
                         assert!(!galley.elided, "{} at {scale}", agent.text);
@@ -1132,7 +1412,7 @@ mod tests {
 
     #[test]
     fn an_office_that_fits_does_not_scroll() {
-        let mut office = TestOffice::new(3, 3, vec2(1600.0, 752.0));
+        let mut office = TestOffice::new(3, 3, vec2(1600.0, 900.0));
         let before = office.view.origin;
         for key in [Key::ArrowDown, Key::ArrowRight] {
             office.press(key);

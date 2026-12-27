@@ -31,7 +31,7 @@ const fn car_of(paint: Material, body: Body) -> Car {
 /// The ones that pass.
 pub(super) const CARS: [Car; 7] = [
     car_of(Material::CarRed, Body::Hatch),
-    car_of(Material::Plaster, Body::Van),
+    car_of(Material::Chalk, Body::Van),
     car_of(Material::RoadYellow, Body::Taxi),
     car_of(Material::CarBlue, Body::Hatch),
     car_of(Material::Sage, Body::Hatch),
@@ -84,7 +84,7 @@ fn wheel_at(
                 if is_within(radius / 3) && side == edge {
                     Material::Steel.light()
                 } else {
-                    Material::Rubber.shade()
+                    Material::Ebony.shade()
                 },
             ))
         } else {
@@ -138,14 +138,14 @@ fn lower_part_of_a_car(car: Car, front: i32, side: i32, h: i32) -> Option<Ink> {
         return Some(Material::TailLight.base());
     }
     if h < 5 {
-        return Some(Material::Iron.light());
+        return Some(Material::Graphite.light());
     }
     // A plate without any letter.
     if (is_nose || is_back) && (5..7).contains(&h) && side < 3 {
-        return Some(Material::Plaster.light());
+        return Some(Material::Chalk.light());
     }
     if is_nose && (8..10).contains(&h) {
-        return Some(Material::Iron.base());
+        return Some(Material::Graphite.base());
     }
     let is_handle = h == 11 && side == 10 && (front == -4 || front == 6);
     Some(if is_handle {
@@ -221,7 +221,7 @@ fn shape_of_the_bus(to: Direction, is_lit_inside: bool) -> Canvas {
         if h > ROOF {
             // The machine for the cold air.
             let is_machine = (-22..-6).contains(&front) && side < 7 && h < ROOF + 3;
-            return is_machine.then(|| Material::Plaster.base());
+            return is_machine.then(|| Material::Chalk.base());
         }
         let is_end = from_the_middle(front) >= long - 2;
         let corner = i32::from(is_end) + i32::from(h == ROOF);
@@ -229,7 +229,7 @@ fn shape_of_the_bus(to: Direction, is_lit_inside: bool) -> Canvas {
             return None;
         }
         if h < 6 {
-            return Some(Material::Iron.light());
+            return Some(Material::Graphite.light());
         }
         let color = Material::Lagoon.light();
         if front == long - 1 {
@@ -245,7 +245,7 @@ fn shape_of_the_bus(to: Direction, is_lit_inside: bool) -> Canvas {
             return Some(match h {
                 9..=13 if side >= 8 => Material::TailLight.base(),
                 22..=34 if side < 9 => window(right, h),
-                11..=17 if side < 6 && h % 2 == 0 => Material::Iron.light(),
+                11..=17 if side < 6 && h % 2 == 0 => Material::Graphite.light(),
                 _ => color,
             });
         }
@@ -256,7 +256,7 @@ fn shape_of_the_bus(to: Direction, is_lit_inside: bool) -> Canvas {
                 let middle = if front > 20 { 37 } else { 0 };
                 let is_frame = h < 8 || front == middle || front == middle + 1;
                 return Some(if is_frame {
-                    Material::Iron.light()
+                    Material::Graphite.light()
                 } else {
                     window(front, h)
                 });
@@ -267,7 +267,7 @@ fn shape_of_the_bus(to: Direction, is_lit_inside: bool) -> Canvas {
             }
         }
         Some(match h {
-            14..=16 | ROOF => Material::Plaster.light(),
+            14..=16 | ROOF => Material::Chalk.light(),
             _ => color,
         })
     })
@@ -296,11 +296,11 @@ pub(in crate::pixel_art) fn bicycle(to: Direction, frame: u8) -> Canvas {
     turned(to, [long + 2, wide, 26], |front, right, h| {
         let side = from_the_middle(right);
         if h == handlebar.1 && side <= 3 && (handlebar.0 - 1..=handlebar.0).contains(&front) {
-            return Some(Material::Rubber.light());
+            return Some(Material::Ebony.light());
         }
         let is_seat = (seat.0 - 3..seat.0 + 3).contains(&front) && h == seat.1 && side <= 1;
         if is_seat {
-            return Some(Material::Rubber.light());
+            return Some(Material::Ebony.light());
         }
         if right != 0 {
             return None;
@@ -326,7 +326,7 @@ pub(in crate::pixel_art) fn bicycle(to: Direction, frame: u8) -> Canvas {
                 x == y || x == -y
             };
             if (38..=56).contains(&square) {
-                Some(Material::Rubber.base())
+                Some(Material::Ebony.base())
             } else {
                 (square < 38 && is_spoke).then(|| Material::Steel.shade())
             }

@@ -141,22 +141,23 @@ fn screen(scene: &Scene, role: Role) -> Screen {
 }
 
 fn tiles_of(object: &Object) -> Vec<Tile> {
-    let Tile { x, y } = object.tile;
-    if object.kind == ObjectKind::Desk {
-        vec![object.tile, Tile { x, y: y + 1 }]
-    } else {
-        vec![object.tile]
-    }
+    let tiles = object.kind.tiles_from(object.tile);
+    (tiles.y..tiles.front())
+        .flat_map(|y| (tiles.x..tiles.right()).map(move |x| Tile { x, y }))
+        .collect()
 }
 
-/// Which floor a tile is on: the number of its room, or the corridor.
+/// Which floor a tile is on: the number of its room, or the one of everybody, which has no walls inside.
 fn floor_of(scene: &Scene, tile: Tile) -> Option<usize> {
-    let is_in_the_corridor = scene.corridor.iter().any(|arm| arm.contains(tile));
+    let open_floors = scene.corridor.into_iter().chain([scene.common_area]);
+    let is_of_everybody = open_floors
+        .chain(scene.hall)
+        .any(|floor| floor.contains(tile));
     scene
         .rooms
         .iter()
         .position(|room| room.floor.contains(tile))
-        .or_else(|| is_in_the_corridor.then_some(scene.rooms.len()))
+        .or_else(|| is_of_everybody.then_some(scene.rooms.len()))
 }
 
 /// Whether nothing is between two tiles that touch each other: they are on the same floor, or at a door.
@@ -171,9 +172,14 @@ fn is_open_between(scene: &Scene, one: Tile, other: Tile) -> bool {
     from == to || scene.rooms.iter().any(is_a_door)
 }
 
+/// Something that nobody can walk through. A chair of a desk is for who works there.
 fn has_furniture(scene: &Scene, tile: Tile) -> bool {
     scene.objects.iter().any(|object| {
-        !matches!(object.kind, ObjectKind::Chair { .. }) && tiles_of(object).contains(&tile)
+        !matches!(
+            object.kind,
+            ObjectKind::Chair { .. } | ObjectKind::Armchair { .. }
+        ) && !object.kind.is_on_a_wall()
+            && tiles_of(object).contains(&tile)
     })
 }
 
@@ -213,8 +219,9 @@ fn assert_everybody_is_on_free_floor(scene: &Scene) {
     }
 }
 
-/// `O` orchestrator, `I` implementer and `R` review room, `.` corridor, `d` desk, `h` chair, `o` decoration, `w`
-/// where who waits stands, `v` where a messenger stops, `D` the tile inside of a door.
+/// `O` orchestrator, `I` implementer and `R` review room, `.` the floor of everybody, `d` desk, `h` chair, `t` table,
+/// `s` sofa or soft seat, `g` table of a game, `a` tree, `b` phone booth, `o` any other furniture, `w` where who waits
+/// stands, `v` where a messenger stops, `D` the tile inside of a door.
 fn plan_in_text(scene: &Scene) -> String {
     let places: Vec<_> = scene
         .stations
@@ -225,11 +232,23 @@ fn plan_in_text(scene: &Scene) -> String {
         let object = scene
             .objects
             .iter()
-            .find(|object| tiles_of(object).contains(&tile));
+            .find(|object| !object.kind.is_on_a_wall() && tiles_of(object).contains(&tile));
         let room = scene.rooms.iter().find(|room| room.floor.contains(tile));
         match (object.map(|object| object.kind), room) {
-            (Some(ObjectKind::Desk), _) => 'd',
-            (Some(ObjectKind::Chair { .. }), _) => 'h',
+            (Some(ObjectKind::Desk | ObjectKind::ExecutiveDesk), _) => 'd',
+            (
+                Some(
+                    ObjectKind::Chair { .. }
+                    | ObjectKind::Armchair { .. }
+                    | ObjectKind::MeetingChair { .. },
+                ),
+                _,
+            ) => 'h',
+            (Some(ObjectKind::MeetingTable | ObjectKind::RoundTable), _) => 't',
+            (Some(ObjectKind::GameTable), _) => 'g',
+            (Some(ObjectKind::Tree), _) => 'a',
+            (Some(ObjectKind::PhoneBooth { .. }), _) => 'b',
+            (Some(ObjectKind::Sofa { .. } | ObjectKind::SoftSeat(_)), _) => 's',
             (Some(_), _) => 'o',
             (None, Some(room)) if room.door.inside == tile => 'D',
             (None, Some(_)) if places.iter().any(|place| place.by_the_window == tile) => 'w',

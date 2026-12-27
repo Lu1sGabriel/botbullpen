@@ -14,6 +14,7 @@ mod dialogs;
 mod diff_view;
 #[cfg(test)]
 mod drawn_screen;
+mod escape_key;
 mod folder_opening;
 mod frame_alarm;
 mod living_office;
@@ -34,19 +35,24 @@ mod pixel_scene;
 mod program_checks;
 mod project_menu;
 mod project_picker;
+mod render_settings;
 mod request_bar;
 mod request_rows;
 mod result_panel;
 mod scroll_keys;
+mod seen_panel;
 mod settings_panel;
 mod settings_saving;
 mod side_panel;
+mod style_cards;
 #[cfg(test)]
 mod tests;
 mod theme;
 mod toasts;
 mod top_bar;
+mod window_icon;
 mod window_rules;
+mod window_size;
 mod wrapped_rows;
 mod zoom_that_fits_the_window;
 
@@ -58,7 +64,7 @@ use bevy::app::{PanicHandlerPlugin, PluginGroupBuilder};
 use bevy::ecs::system::NonSendMarker;
 use bevy::log::{Level, LogPlugin};
 use bevy::prelude::*;
-use bevy::window::{PrimaryWindow, WindowResizeConstraints, WindowTheme};
+use bevy::window::{PrimaryWindow, WindowTheme};
 use bevy::winit::converters::convert_winit_theme;
 use bevy::winit::{
     EventLoopProxyWrapper, UpdateMode, WINIT_WINDOWS, WinitSettings, WinitUserEvent,
@@ -75,17 +81,16 @@ pub use window_rules::UserAction;
 use self::folder_opening::FolderOpening;
 use self::living_office::{LivingOffice, add_living_office};
 use self::pixel_scene::{OfficeView, add_pixel_scene};
+use self::render_settings::light_on_memory;
 use self::settings_saving::open_office;
 use self::toasts::{ShownToast, ToastPlace, Toasts};
 use self::window_rules::{Dialog, OpenDialog, Wake, add_office};
+use self::window_size::{add_window_size, first_window};
 use crate::agent_factory::AgentFactory;
 use crate::office_life::Scene;
 use crate::office_state::OfficeState;
+use crate::permission_queue::LEAST_TIME_ON_SCREEN;
 use crate::user_settings::{LoadedSettings, ThemeChoice};
-
-const TITLE: &str = "BotBullpen";
-const FIRST_SIZE: (u32, u32) = (1280, 800);
-const LEAST_SIZE: Vec2 = Vec2::new(1024.0, 640.0);
 
 /// Which agents the runs of the window use.
 #[derive(Clone)]
@@ -116,7 +121,9 @@ impl Plugin for ScreenPlugin {
         app.add_plugins((bevy_plugins(settings.theme), EguiPlugin::default()))
             .insert_resource(only_when_something_happens())
             .insert_resource(tokens(ActualTheme::Light, settings.reduce_motion))
-            .add_systems(Startup, add_camera);
+            .add_systems(Startup, add_camera)
+            .add_systems(Update, window_icon::follow_the_scale);
+        add_window_size(app);
         add_drawing(app);
         add_pixel_scene(app);
         let wake = wake_of(app);
@@ -148,23 +155,11 @@ fn add_drawing(app: &mut App) {
 }
 
 fn bevy_plugins(theme: ThemeChoice) -> PluginGroupBuilder {
-    let window = Window {
-        title: TITLE.to_owned(),
-        resolution: FIRST_SIZE.into(),
-        resize_constraints: WindowResizeConstraints {
-            min_width: LEAST_SIZE.x,
-            min_height: LEAST_SIZE.y,
-            ..default()
-        },
-        window_theme: chosen_theme(theme),
-        ..default()
-    };
-    let plugins = DefaultPlugins
-        .build()
+    let plugins = light_on_memory(DefaultPlugins.build())
         // It would take the place of the hook that keeps the text of a panic out of the output.
         .disable::<PanicHandlerPlugin>()
         .set(WindowPlugin {
-            primary_window: Some(window),
+            primary_window: Some(first_window(chosen_theme(theme))),
             // During a run the program has to ask first, and then wait for the agents.
             close_when_requested: false,
             ..default()
@@ -240,7 +235,7 @@ fn choose_theme(
     };
     let wanted = tokens(theme, settings.reduce_motion);
     if is_first_frame {
-        context.set_fonts(theme::fonts());
+        prepare(context);
     } else if *current == wanted {
         return Ok(());
     }
@@ -252,6 +247,15 @@ fn choose_theme(
     context.set_style_of(egui_theme, wanted.style());
     *current = wanted;
     Ok(())
+}
+
+/// Once, before the first text is drawn.
+fn prepare(context: &egui::Context) {
+    context.set_fonts(theme::fonts());
+    // The 0.3 s of egui is less than what Windows waits, and a slower double click would open a person and close it.
+    context.options_mut(|options| {
+        options.input_options.max_double_click_delay = LEAST_TIME_ON_SCREEN.as_secs_f64();
+    });
 }
 
 /// Bevy only keeps the one of when the window opened.
@@ -312,6 +316,8 @@ fn everything(
     view: &mut OfficeView,
     actions: &mut Vec<UserAction>,
 ) {
+    seen_panel::remember_what_is_seen(ui, office);
+    escape_key::close_the_panel(ui, office, over.dialog.is_some(), actions);
     top_bar::top_bar(ui, office, tokens, actions);
     notice_strip::notice_strip(ui, office, tokens, actions);
     request_bar::request_bar(ui, office, tokens, actions);
@@ -337,4 +343,5 @@ fn everything(
         toasts::toast(ui.ctx(), place, toast, tokens);
     }
     dialogs::dialog(ui.ctx(), over.dialog, office, tokens, actions);
+    escape_key::remember_the_field(ui);
 }

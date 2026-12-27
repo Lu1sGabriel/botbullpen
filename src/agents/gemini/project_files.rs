@@ -6,11 +6,11 @@
 //!
 //! Reference: <https://antigravity.google/docs/ide/extensions/acp>.
 
+use std::fs;
 use std::path::{Path, PathBuf};
-use std::{fs, io};
 
 use crate::agents::AgentError;
-use crate::agents::repository::project_folders;
+use crate::agents::project_items::{check_each_level, is_missing, items_of, unsafe_file};
 
 /// The folders where `agy` looks for the customizations of a project.
 const CUSTOMIZATION_FOLDERS: [&str; 4] = [".agents", ".agent", "_agents", "_agent"];
@@ -52,12 +52,7 @@ const SETTINGS_FILE: &str = ".gemini/config.json";
 /// - [`AgentError::ProjectFolderNotReadable`] when nobody can tell what a folder has.
 /// - [`AgentError::FolderNotFound`] when `folder` does not exist.
 pub(super) fn check_project_files(folder: &Path) -> Result<(), AgentError> {
-    let resolved = folder
-        .canonicalize()
-        .map_err(|_| AgentError::FolderNotFound)?;
-    project_folders(&resolved)
-        .chain(project_folders(folder))
-        .try_for_each(check_level)
+    check_each_level(folder, check_level)
 }
 
 fn check_level(folder: &Path) -> Result<(), AgentError> {
@@ -98,40 +93,10 @@ fn check_workflows(folder: &Path) -> Result<(), AgentError> {
     }
 }
 
-/// A folder that does not exist has no items.
-fn items_of(folder: &Path) -> Result<Vec<PathBuf>, AgentError> {
-    let items = fs::read_dir(folder).and_then(|items| {
-        items
-            .map(|item| item.map(|item| item.path()))
-            .collect::<io::Result<Vec<_>>>()
-    });
-    if is_missing(&items) {
-        return Ok(Vec::new());
-    }
-    items.map_err(|_| AgentError::ProjectFolderNotReadable {
-        path: shown(folder),
-    })
-}
-
-fn unsafe_file(path: &Path) -> AgentError {
-    AgentError::UnsafeProjectFile { path: shown(path) }
-}
-
-fn is_missing<T>(result: &io::Result<T>) -> bool {
-    matches!(result, Err(error) if error.kind() == io::ErrorKind::NotFound)
-}
-
-/// Without the prefix that Windows puts in a canonical path of a drive.
-fn shown(path: &Path) -> PathBuf {
-    path.to_str()
-        .and_then(|text| text.strip_prefix(r"\\?\"))
-        .filter(|text| !text.starts_with("UNC"))
-        .map_or_else(|| path.to_path_buf(), PathBuf::from)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agents::project_items::shown;
     use crate::agents::repository::tests::{ProjectFolder, link_folder};
 
     fn project() -> ProjectFolder {

@@ -8,6 +8,7 @@ use super::check_panel::check_panel;
 use super::person_panel::person_panel;
 use super::pixel_frame::{PixelButton, border_of_a_panel};
 use super::result_panel::{forget_result, result_panel};
+use super::seen_panel::was_seen_by_the_click;
 use super::settings_panel::settings_panel;
 use super::theme::Tokens;
 use crate::office_state::{OfficeState, Panel as OpenPanel};
@@ -119,7 +120,8 @@ pub(super) fn size_and_close(
     if size.clicked() {
         actions.push(UserAction::EnlargePanel(!is_enlarged));
     }
-    if ui.add(close).clicked() {
+    let close = ui.add(close);
+    if close.clicked() && was_seen_by_the_click(&close) {
         actions.push(UserAction::ClosePanel);
     }
 }

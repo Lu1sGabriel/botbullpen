@@ -207,7 +207,7 @@ pub(super) fn pot() -> Canvas {
     let mut canvas = voxels(-6..6, -6..6, 0..22, |a, b, h, face| {
         if h < POT_HEIGHT {
             let is_pot = from_the_middle(a) < 4 && from_the_middle(b) < 4;
-            return is_pot.then(|| lit(Material::Iron.light(), face));
+            return is_pot.then(|| lit(Material::Graphite.light(), face));
         }
         let half = |step: i32| step.div_euclid(2);
         let wobble = scatter_in_space(half(a), half(b), half(h)) % 5;

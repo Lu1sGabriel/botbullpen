@@ -14,9 +14,10 @@ use crate::office_life::{
     LANE, Moment, OfficeFacts, OfficeLife, Situation, StreetArea, StreetLife, StreetMoment, Way,
     building_outline,
 };
+use crate::office_style::OfficeStyle;
 use crate::pixel_art::canvas::Canvas;
-use crate::pixel_art::composition::Picture;
 use crate::pixel_art::palette::{Ink, Tone};
+use crate::pixel_art::picture::Picture;
 
 const NOON: Time = time(12, 0, 0, 0);
 const DUSK: Time = time(18, 0, 0, 0);
@@ -35,9 +36,11 @@ const WIDEST: ViewOfTheStreet = ViewOfTheStreet {
     bottom: 1000,
 };
 
-/// The one of every team from the smallest to ten people, as the office really builds it. The smallest is the first.
+/// Every one that a team has, from the smallest to ten people, as the office really builds it. The smallest is the first.
+/// Two teams may have the same.
 fn buildings() -> impl Iterator<Item = BuildingOutline> {
-    (1..=8).flat_map(|implementers| {
+    let mut known = HashSet::new();
+    let all = (1..=8).flat_map(|implementers| {
         (1..=9 - implementers).map(move |reviewers| {
             let facts = OfficeFacts {
                 orchestrator: Situation::Waiting,
@@ -55,7 +58,12 @@ fn buildings() -> impl Iterator<Item = BuildingOutline> {
             };
             building_outline(&OfficeLife::default().update(facts, &moment))
         })
-    })
+    });
+    all.filter(move |building| known.insert(*building))
+}
+
+fn painted(picture: StreetPicture) -> Option<PixelImage> {
+    Picture::Street(picture).paint(OfficeStyle::default())
 }
 
 fn quiet(building: BuildingOutline) -> StreetScene {
@@ -325,7 +333,7 @@ fn nothing_is_higher_than_the_street_may_get() {
             let highest = if is_light { HORIZON } else { HIGHEST_PLACE };
             let anchor = *anchors
                 .entry(picture)
-                .or_insert_with(|| picture.paint().anchor);
+                .or_insert_with(|| painted(picture).unwrap().anchor);
             let top = placed.at.1 - anchor.1;
             assert!(top >= highest - 1, "{placed:?} starts at {top}");
         }
@@ -345,7 +353,10 @@ fn a_tree_is_never_higher_than_it_says() {
         Tree::Small,
     ] {
         for number in 0..TREES_OF_A_KIND {
-            let height = StreetPicture(Kind::Tree { kind, number }).paint().anchor.1;
+            let height = painted(StreetPicture(Kind::Tree { kind, number }))
+                .unwrap()
+                .anchor
+                .1;
             let known = highest.entry(kind).or_default();
             *known = height.max(*known);
         }
@@ -780,7 +791,11 @@ fn every_picture_can_be_painted_and_shows_something() {
     // The ground is slow to paint, and has a test of its own.
     seen.retain(|picture| !picture.is_ground());
     for picture in seen {
-        let image = picture.paint();
+        let Some(image) = painted(picture) else {
+            // A house where nobody is home yet has no light.
+            assert!(matches!(picture.0, Kind::LightsOfAHouse(..)), "{picture:?}");
+            continue;
+        };
         let pixels = image.width as usize * image.height as usize;
         assert_eq!(image.rgba.len(), pixels * 4);
         let is_seen = image
@@ -789,18 +804,15 @@ fn every_picture_can_be_painted_and_shows_something() {
             .0
             .iter()
             .any(|pixel| pixel[3] > 0);
-        // A house where nobody is home yet has no light.
-        let may_be_empty = matches!(picture.0, Kind::LightsOfAHouse(..));
-        assert!(is_seen || may_be_empty, "{picture:?}");
+        assert!(is_seen, "{picture:?}");
         let first_row = &image.rgba[..image.width as usize * 4];
         let has_an_empty_edge = first_row
             .as_chunks::<4>()
             .0
             .iter()
             .all(|pixel| pixel[3] == 0);
-        let is_a_layer = picture.is_flat();
         assert!(
-            !has_an_empty_edge || is_a_layer || may_be_empty,
+            !has_an_empty_edge,
             "{picture:?} takes more memory than it needs"
         );
     }

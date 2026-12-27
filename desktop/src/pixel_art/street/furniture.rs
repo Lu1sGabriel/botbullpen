@@ -31,12 +31,12 @@ fn shape_of_the_street_lamp(to: Direction) -> Canvas {
         let is_arm = right == 0 && h == TOP && (0..18).contains(&front);
         let is_lamp = side < 2 && (TOP - 4..TOP).contains(&h) && (11..20).contains(&front);
         if is_foot || is_pole || is_arm {
-            Some(Material::Iron.light())
+            Some(Material::Graphite.light())
         } else if is_lamp {
             Some(if h < TOP - 2 {
                 Material::Glow.light()
             } else {
-                Material::Iron.light()
+                Material::Graphite.light()
             })
         } else {
             None
@@ -53,7 +53,7 @@ pub(super) fn bench(looks_to: Direction) -> Canvas {
         if is_seat || is_back {
             Some(Material::Walnut.light())
         } else {
-            is_leg.then(|| Material::Iron.base())
+            is_leg.then(|| Material::Graphite.base())
         }
     });
     canvas.outline();
@@ -64,7 +64,7 @@ pub(super) fn bin() -> Canvas {
     let mut canvas = voxels(-3..3, -3..3, 0..12, |a, b, h, face| {
         let is_corner = from_the_middle(a) == 2 && from_the_middle(b) == 2;
         let material = if h > 9 {
-            Material::Iron
+            Material::Graphite
         } else {
             Material::Pine
         };
@@ -98,12 +98,12 @@ pub(super) fn bus_stop(looks_to: Direction) -> Canvas {
         let is_post = h < ROOF && front == -6 && (side == 22 || side == 8);
         let is_front_post = h < ROOF && front == 5 && side == 22;
         if is_roof || is_post || is_front_post {
-            return Some(Material::Iron.light());
+            return Some(Material::Graphite.light());
         }
         if (8..10).contains(&h) && (-5..0).contains(&front) && side < 17 {
             return Some(Material::Oak.light());
         }
-        (h < 8 && front == -3 && side == 13).then(|| Material::Iron.base())
+        (h < 8 && front == -3 && side == 13).then(|| Material::Graphite.base())
     });
     canvas.outline();
     canvas
@@ -120,7 +120,7 @@ pub(super) fn fence(long: i32, is_along_a: bool) -> Canvas {
     voxels(a, b, 0..HEIGHT, |a, b, h, _| {
         let along = if is_along_a { a } else { b };
         if h == HEIGHT - 1 || along % 24 == 0 || along == long - 1 {
-            return Some(Material::Iron.light());
+            return Some(Material::Graphite.light());
         }
         let is_wire = (along + h) % 6 == 0 || (along - h).rem_euclid(6) == 0;
         is_wire.then(|| Material::Glass.light())
@@ -133,7 +133,7 @@ pub(super) fn goal(looks_to: Direction) -> Canvas {
         let side = from_the_middle(right);
         let is_post = (14..16).contains(&side) && h < 18;
         let is_bar = (16..18).contains(&h) && side < 16;
-        (front >= 4 && (is_post || is_bar)).then(|| Material::Plaster.light())
+        (front >= 4 && (is_post || is_bar)).then(|| Material::Chalk.light())
     });
     frame.outline();
     let net = turned(looks_to, SIZE, |front, right, h| {

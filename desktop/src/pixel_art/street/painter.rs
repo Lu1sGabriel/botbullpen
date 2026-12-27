@@ -9,7 +9,8 @@ use super::{Kind, PIECE, Standing, StreetPicture, StreetPictures};
 use crate::office_life::{
     BuildingOutline, Direction, HORIZON, Sky, StreetArea, StreetPlan, ViewOfTheStreet,
 };
-use crate::pixel_art::composition::{Picture, PlacedPicture};
+use crate::pixel_art::composition::PlacedPicture;
+use crate::pixel_art::picture::Picture;
 use crate::pixel_art::sky_view::{MIST_WIDTH, SkyColors, TREE_LINE_WIDTH, TREE_LINES};
 
 /// With less daylight than this the lights are on.

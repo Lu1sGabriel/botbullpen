@@ -1,47 +1,55 @@
-//! What all the art costs: how long it takes to make, and how much memory it holds. Only a release build tells it.
+//! What the art of one style costs: how long it takes to make, and how much memory it holds. Only a release build tells it.
 
+use std::collections::HashSet;
 use std::hint::black_box;
 use std::time::Instant;
 
 use botbullpen::orchestration::Role;
-use botbullpen_desktop::office_life::{
-    Balloon, Direction, ObjectKind, Pose, RoomKind, Screen, Sky, Tile,
-};
+use botbullpen_desktop::office_life::{OfficeFacts, Pose, Scene, Situation, Sky};
+use botbullpen_desktop::office_style::OfficeStyle;
 use botbullpen_desktop::pixel_art::{
-    BackWallPart, Ground, PixelImage, SkyColors, TILES_OF_THE_BOARDS, back_wall, balloon,
-    building_site, cloud, door, floor_edge, floor_tile, lamp_light_on_floor, lamp_light_on_wall,
-    low_wall, low_wall_corner, moon, object, padlock_of_the_desk, person, rug,
-    screen_light_on_desk, screen_light_on_person, sky_gradient, skyline, stars, sun, wall_corner,
+    PartOfThePerson, Picture, PixelImage, SkyColors, office_pictures,
 };
-use jiff::civil::time;
+use jiff::civil::{Time, time};
+
+use crate::scenes::scene_of;
 
 const TIMES: u32 = 20;
 /// Of a large screen at twice the size of the art.
 const HEIGHT_OF_THE_SKY: u32 = 720;
+const NOON: Time = time(12, 0, 0, 0);
+const NIGHT: Time = time(22, 0, 0, 0);
 
 pub fn print() {
     if cfg!(debug_assertions) {
         println!("this is not a release build, so the times mean nothing");
     }
-    measure("people of a team of 1+1+1", || people(1, 1));
-    measure("people of a team of 1+5+4", || people(5, 4));
-    measure("furniture, balloons and doors", furniture);
-    measure("walls, floors, rugs and lights", rooms);
-    measure("sun, moon and stars", || vec![sun(), moon(), stars()]);
-    measure("layers that change with the colors", || {
-        layers_with_colors(&Sky::at(time(17, 50, 0, 0)))
-    });
-    measure("everything, for 1+5+4", || {
-        let mut all = people(5, 4);
-        all.extend(furniture());
-        all.extend(rooms());
-        all.extend([sun(), moon(), stars()]);
-        all.extend(layers_with_colors(&Sky::at(time(17, 50, 0, 0))));
-        all
-    });
+    let sky = of_the_sky(&Sky::at(time(17, 50, 0, 0)));
+    for style in OfficeStyle::ALL {
+        println!("{style:?}");
+        measure("  people of a team of 1+1+1", &of_people(1, 1), style);
+        measure("  people of a team of 1+5+4", &of_people(5, 4), style);
+        for (implementers, reviewers) in [(1, 1), (5, 4)] {
+            let office = of_the_office(style, implementers, reviewers);
+            let name = format!("  the office of 1+{implementers}+{reviewers}, by day and at night");
+            measure(&name, &office, style);
+        }
+        let mut all = of_people(5, 4);
+        all.extend(of_the_office(style, 5, 4));
+        all.extend(&sky);
+        measure("  everything, for 1+5+4", &all, style);
+    }
+    measure("the sky of one hour", &sky, OfficeStyle::default());
+    for (implementers, reviewers) in [(1, 1), (3, 3), (5, 4)] {
+        order(implementers, reviewers);
+    }
 }
 
-fn measure(name: &str, make: impl Fn() -> Vec<PixelImage>) {
+fn measure(name: &str, pictures: &HashSet<Picture>, style: OfficeStyle) {
+    let make = || -> Vec<PixelImage> {
+        let images = pictures.iter().filter_map(|picture| picture.paint(style));
+        images.collect()
+    };
     let images = make();
     let start = Instant::now();
     for _ in 0..TIMES {
@@ -55,97 +63,97 @@ fn measure(name: &str, make: impl Fn() -> Vec<PixelImage>) {
     );
 }
 
-fn people(implementers: usize, reviewers: usize) -> Vec<PixelImage> {
+/// How long the list of what to draw takes. The window keeps it while nothing changes.
+fn order(implementers: usize, reviewers: usize) {
+    let scene = scene_with(implementers, reviewers, Situation::Working, NIGHT);
+    let make = || office_pictures(&scene, OfficeStyle::GamerStudio);
+    let count = make().len();
+    let start = Instant::now();
+    for _ in 0..TIMES {
+        black_box(make());
+    }
+    let milliseconds = start.elapsed().as_secs_f64() * 1000.0 / f64::from(TIMES);
+    println!("the list for 1+{implementers}+{reviewers}: {count} pictures, {milliseconds:.3} ms");
+}
+
+fn of_people(implementers: usize, reviewers: usize) -> HashSet<Picture> {
     let team = std::iter::once(Role::Orchestrator)
         .chain((1..=implementers).map(Role::Implementer))
         .chain((1..=reviewers).map(Role::Reviewer));
-    let mut images = Vec::new();
+    let mut pictures = HashSet::new();
     for role in team {
         for pose in Pose::ALL {
             for facing in pose.directions() {
-                images.extend((0..pose.frames()).map(|frame| person(role, pose, *facing, frame)));
+                for frame in 0..pose.frames() {
+                    let parts = [PartOfThePerson::BelowTheSeat, PartOfThePerson::Body];
+                    pictures.extend(parts.map(|part| Picture::Person {
+                        role,
+                        pose,
+                        facing: *facing,
+                        frame,
+                        part,
+                    }));
+                }
             }
         }
-        images.extend((0..Pose::Typing.frames()).map(|frame| screen_light_on_person(role, frame)));
+        let lights = 0..Pose::Typing.frames();
+        pictures.extend(lights.map(|frame| Picture::ScreenLightOnPerson { role, frame }));
     }
-    images
+    pictures
 }
 
-fn furniture() -> Vec<PixelImage> {
-    let screens = [Screen::Off, Screen::On]
-        .into_iter()
-        .chain((0..Screen::LINES_FRAMES).map(|frame| Screen::Lines { frame }))
-        .chain((0..Screen::SMOKE_FRAMES).map(|frame| Screen::Smoking { frame }))
-        .map(ObjectKind::Computer);
-    let chairs =
-        [Direction::NorthWest, Direction::SouthEast].map(|facing| ObjectKind::Chair { facing });
-    let others = [
-        ObjectKind::Desk,
-        ObjectKind::Lamp { is_on: false },
-        ObjectKind::Lamp { is_on: true },
-        ObjectKind::Plant,
-        ObjectKind::Bookshelf,
-        ObjectKind::Board,
-        ObjectKind::CoffeeMachine,
-    ];
-    let mut images = Vec::new();
-    for kind in screens.chain(chairs).chain(others) {
-        let picture = object(kind);
-        images.push(picture.image);
-        images.extend(picture.glow);
-    }
-    images.extend([Balloon::Exclamation, Balloon::Cross, Balloon::Sleep].map(balloon));
-    for side in [Direction::SouthWest, Direction::SouthEast] {
-        for is_locked in [false, true] {
-            let picture = door(side, is_locked);
-            images.push(picture.front);
-            images.extend(picture.behind);
+/// Everything that is not a person, in all the states.
+fn of_the_office(style: OfficeStyle, implementers: usize, reviewers: usize) -> HashSet<Picture> {
+    use Situation::{Failed, NeedsYou, OutOfUsage, OutOfWeeklyUsage, Waiting, Working};
+    let mut pictures = HashSet::new();
+    for situation in [
+        Waiting,
+        Working,
+        NeedsYou,
+        Failed,
+        OutOfUsage,
+        OutOfWeeklyUsage,
+    ] {
+        for hour in [NOON, NIGHT] {
+            let scene = scene_with(implementers, reviewers, situation, hour);
+            let all = office_pictures(&scene, style).into_iter();
+            let all = all.map(|placed| placed.picture);
+            pictures.extend(all.filter(|picture| {
+                !matches!(
+                    picture,
+                    Picture::Person { .. } | Picture::ScreenLightOnPerson { .. }
+                )
+            }));
         }
     }
-    images.extend([padlock_of_the_desk(), building_site()]);
-    images
+    pictures
 }
 
-fn rooms() -> Vec<PixelImage> {
-    let kinds = std::iter::once(RoomKind::Orchestrator)
-        .chain((1..=4).map(RoomKind::Implementer))
-        .chain([RoomKind::Review]);
-    let window = |is_first, is_last| BackWallPart::Window { is_first, is_last };
-    let parts = [
-        BackWallPart::Plain,
-        window(true, false),
-        window(false, false),
-        window(false, true),
-    ];
-    let mut images = vec![wall_corner(), lamp_light_on_floor(), screen_light_on_desk()];
-    for kind in kinds {
-        for part in parts {
-            for side in [Direction::NorthWest, Direction::NorthEast] {
-                images.push(back_wall(kind, side, part));
-            }
-        }
-        for side in [Direction::SouthWest, Direction::SouthEast] {
-            images.push(low_wall(kind, side));
-        }
-        images.extend([low_wall_corner(kind), rug(kind)]);
-    }
-    for part in parts {
-        images.extend((-2..=1).map(|from_lamp| lamp_light_on_wall(part, from_lamp)));
-    }
-    for side in [Direction::SouthWest, Direction::SouthEast] {
-        images.push(floor_edge(side));
-    }
-    let (along_x, along_y) = TILES_OF_THE_BOARDS;
-    for x in 0..along_x {
-        images.extend((0..along_y).map(|y| floor_tile(Ground::Room, Tile { x, y })));
-    }
-    images.extend([0, 1].map(|x| floor_tile(Ground::Corridor, Tile { x, y: 0 })));
-    images
+fn scene_with(implementers: usize, reviewers: usize, situation: Situation, hour: Time) -> Scene {
+    let facts = OfficeFacts {
+        orchestrator: situation,
+        implementers: vec![situation; implementers],
+        reviewers: vec![situation; reviewers],
+        is_running: true,
+        outcome: None,
+        rejected_by: None,
+        has_less_movement: false,
+    };
+    scene_of(facts, hour)
 }
 
-fn layers_with_colors(sky: &Sky) -> Vec<PixelImage> {
+fn of_the_sky(sky: &Sky) -> HashSet<Picture> {
     let colors = SkyColors::of(sky);
-    let mut images = vec![sky_gradient(HEIGHT_OF_THE_SKY, colors), skyline(colors)];
-    images.extend((0..sky.clouds.len()).map(|number| cloud(number, colors)));
-    images
+    let height = HEIGHT_OF_THE_SKY;
+    let clouds = (0..sky.clouds.len()).map(|number| Picture::Cloud { number, colors });
+    [
+        Picture::Sky { height, colors },
+        Picture::Skyline(colors),
+        Picture::Sun,
+        Picture::Moon,
+        Picture::Stars,
+    ]
+    .into_iter()
+    .chain(clouds)
+    .collect()
 }

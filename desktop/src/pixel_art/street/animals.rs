@@ -65,10 +65,10 @@ pub(super) fn dog(coat: Material, to: Direction, frame: u8) -> Canvas {
         let is_ear = (11..16).contains(&h) && (5..7).contains(&front) && side == 2;
         let is_tail = side == 0 && (9..16).contains(&h) && front == -7 - (h - 9) / 2;
         if is_snout && h == 11 && front == 11 {
-            return Some(Material::Rubber.base());
+            return Some(Material::Ebony.base());
         }
         if is_head && front == 9 && h == 12 && side == 1 {
-            return Some(Material::Rubber.base());
+            return Some(Material::Ebony.base());
         }
         if (is_body || is_head) && NECK.contains(&front) && COLLAR.contains(&h) {
             return Some(COLOR_OF_THE_LEAD.base());
@@ -122,9 +122,9 @@ pub(super) fn cat(frame: u8) -> Canvas {
                     'o' => Material::Copper.light(),
                     'O' => Material::Copper.base(),
                     'd' => Material::Copper.shade(),
-                    'w' => Material::Plaster.light(),
+                    'w' => Material::Chalk.light(),
                     'p' => Material::Rose.base(),
-                    'e' => Material::Rubber.shade(),
+                    'e' => Material::Ebony.shade(),
                     _ => continue,
                 };
                 canvas.set(x, 1 - y, ink);

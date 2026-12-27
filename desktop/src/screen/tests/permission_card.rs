@@ -26,37 +26,41 @@ impl Asked {
         (request, Self { id, decision })
     }
 
+    pub(super) fn id(&self) -> PermissionId {
+        self.id
+    }
+
     /// `None` while the agent waits.
     pub(super) fn answer(&self) -> Option<Decision> {
         self.decision.try_recv().ok()
     }
 
     #[track_caller]
-    fn assert_waits(&self) {
+    pub(super) fn assert_waits(&self) {
         assert_eq!(self.decision.try_recv(), Err(TryRecvError::Empty));
     }
 
     #[track_caller]
-    fn assert_received(&self, decision: Decision) {
+    pub(super) fn assert_received(&self, decision: Decision) {
         assert_eq!(self.decision.try_recv(), Ok(decision));
     }
 }
 
-fn running() -> DrawnWindow {
+pub(super) fn running() -> DrawnWindow {
     let mut window = TestWindow::new(0);
     window.office().change_reduce_motion(true);
     window.start();
     DrawnWindow::new(window)
 }
 
-fn long_details() -> String {
+pub(super) fn long_details() -> String {
     let lines: Vec<String> = (1..=200).map(|line| format!("line {line};")).collect();
     lines.join("\n")
 }
 
 impl DrawnWindow {
     /// The agent asks, and nothing is drawn yet.
-    fn ask(&mut self, role: Role, tool: &str, details: &str) -> Asked {
+    pub(super) fn ask(&mut self, role: Role, tool: &str, details: &str) -> Asked {
         let (request, asked) = Asked::with(tool, details);
         self.receive(role, AgentEvent::Permission(request));
         asked
@@ -74,13 +78,13 @@ impl DrawnWindow {
         }
     }
 
-    fn wait(&mut self) {
+    pub(super) fn wait(&mut self) {
         thread::sleep(LEAST_TIME_ON_SCREEN + Duration::from_millis(20));
         self.frame(Vec::new());
     }
 
     /// A request that the user could allow with one click now.
-    fn ask_and_wait(&mut self) -> Asked {
+    pub(super) fn ask_and_wait(&mut self) -> Asked {
         let asked = self.ask(WHO, "Bash", "rm a.txt");
         self.show();
         self.wait();
@@ -89,16 +93,16 @@ impl DrawnWindow {
     }
 
     /// What an accessibility tool, and so also the color, says about the button.
-    fn is_enabled(&self) -> bool {
+    pub(super) fn is_enabled(&self) -> bool {
         let (_, node) = self.drawn.node(texts::ALLOW).unwrap();
         !node.is_disabled()
     }
 
-    fn mouse(&mut self, place: Pos2, pressed: bool) {
+    pub(super) fn mouse(&mut self, place: Pos2, pressed: bool) {
         self.frame(vec![Event::PointerMoved(place), primary(place, pressed)]);
     }
 
-    fn click_at(&mut self, place: Pos2) {
+    pub(super) fn click_at(&mut self, place: Pos2) {
         self.mouse(place, true);
         self.mouse(place, false);
     }
@@ -117,7 +121,7 @@ impl DrawnWindow {
         self.wheel_at(self.place_of(words), points);
     }
 
-    fn wheel_at(&mut self, place: Pos2, points: f32) {
+    pub(super) fn wheel_at(&mut self, place: Pos2, points: f32) {
         self.frame(vec![
             Event::PointerMoved(place),
             Event::MouseWheel {
@@ -795,6 +799,37 @@ fn every_card_is_whole_in_the_smallest_window_without_zoom() {
         }
     }
     assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// The words of the agent do not tell it, so the program has to, and the buttons still have their place.
+#[test]
+fn a_command_that_may_run_unprotected_tells_it_before_the_click() {
+    let who = Role::Implementer(1);
+    let mut window = window_with(8);
+    assert!(window.office().change_agent(who, AgentKind::Codex));
+    window.start();
+    let mut window = DrawnWindow::new(window);
+    window.screen.window.y = LEAST_WINDOW.y - LEAST_SLACK;
+    window.end_a_request_of_another_agent(&"tool_of_the_notice_".repeat(60));
+    for may_run_unprotected in [true, false] {
+        let details = format!("echo \u{202e}{}", "\nline".repeat(60));
+        let (request, asked) = Asked::with("commandExecution", &details);
+        let request = request.with_unprotected_run(may_run_unprotected);
+        window.receive(who, AgentEvent::Permission(request));
+        window.show();
+
+        let is_told = window.sees(texts::MAY_RUN_UNPROTECTED);
+        assert_eq!(is_told, may_run_unprotected);
+        let mut parts = vec![
+            "Implementador 1 pede permissão",
+            texts::REQUEST_HAS_CODES,
+            texts::ALLOW,
+            texts::DENY,
+        ];
+        parts.extend(may_run_unprotected.then_some(texts::MAY_RUN_UNPROTECTED));
+        assert_eq!(window.cut_part_of(&parts), None);
+        window.receive(who, AgentEvent::PermissionEnded(asked.id));
+    }
 }
 
 /// The bar at the bottom gives its height to the card for the whole run, so nothing moves when an agent asks.

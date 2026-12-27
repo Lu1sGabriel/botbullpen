@@ -8,7 +8,7 @@ use std::sync::mpsc::SyncSender;
 use super::hook_server::{HookServer, untold_reason};
 use super::limits::read_claude_usage;
 use super::protocol::{
-    AUTOMATIC_MODE, ClaudeSignal, MANUAL_MODE, MINIMUM_VERSION, claude_arguments,
+    AUTOMATIC_MODE, ClaudeSignal, MANUAL_MODE, MESSAGE_STARTS, MINIMUM_VERSION, claude_arguments,
     error_of_category, is_supported_version, parse_claude_message, requested_mode, user_message,
 };
 use crate::agents::adapter::{may_tell_quota, tell, tell_quota, tell_the_end, tool_failed};
@@ -97,8 +97,13 @@ impl Turn<'_> {
             .map_err(|error| AgentError::Spawn(error.kind()))?;
         let arguments = claude_arguments(self.task, &hook.settings(self.task.access));
         // Declared after the hook, so it ends first: no request can come when the hook is gone.
-        let mut process =
-            JsonLinesProcess::start(program, &arguments, &self.task.cwd, self.cancel)?;
+        let mut process = JsonLinesProcess::start(
+            program,
+            &arguments,
+            &self.task.cwd,
+            MESSAGE_STARTS,
+            self.cancel,
+        )?;
         let result = self.follow(&hook, &mut process);
         // The process ends next, and the connections that it closes are not requests that it gave up on.
         hook.stop();

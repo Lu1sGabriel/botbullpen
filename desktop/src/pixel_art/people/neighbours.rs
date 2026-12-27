@@ -403,7 +403,7 @@ const NEIGHBOURS: [PersonLook; 10] = [
             Material::Oak,
             Material::Linen,
             Material::Walnut,
-            Material::Iron,
+            Material::Graphite,
             Material::Leather,
         ],
     ),
@@ -411,11 +411,11 @@ const NEIGHBOURS: [PersonLook; 10] = [
         (Material::Honey, Material::Chestnut, CAP),
         TEE,
         [
-            Material::Plaster,
+            Material::Chalk,
             Material::Linen,
             Material::CarBlue,
             Material::Denim,
-            Material::Plaster,
+            Material::Chalk,
         ],
     )),
     look(
@@ -424,7 +424,7 @@ const NEIGHBOURS: [PersonLook; 10] = [
         [
             Material::PaleBlue,
             Material::Linen,
-            Material::Plaster,
+            Material::Chalk,
             Material::Porcelain,
             Material::Brick,
         ],
@@ -433,10 +433,10 @@ const NEIGHBOURS: [PersonLook; 10] = [
         (Material::Umber, Material::Charcoal, HairStyle::Cropped),
         STRIPES,
         [
-            Material::Plaster,
+            Material::Chalk,
             Material::Linen,
             Material::CarBlue,
-            Material::Iron,
+            Material::Graphite,
             Material::Leather,
         ],
     ),
@@ -459,7 +459,7 @@ const NEIGHBOURS: [PersonLook; 10] = [
             Material::Linen,
             Material::Denim,
             Material::Amber,
-            Material::Plaster,
+            Material::Chalk,
         ],
     ),
 ];
@@ -477,8 +477,10 @@ fn drawing_of(number: usize, facing: Direction) -> (Drawing, View) {
         Direction::NorthWest | Direction::NorthEast => View::Back,
         Direction::SouthEast | Direction::SouthWest => View::Front,
     };
+    let empty = Canvas::new(80, 88, (40, 66));
     let drawing = Drawing {
-        canvas: Canvas::new(80, 88, (40, 66)),
+        below: empty.another(),
+        canvas: empty,
         look: NEIGHBOURS[number % NEIGHBOURS.len()],
         is_mirrored: matches!(facing, Direction::SouthWest | Direction::NorthEast),
     };
@@ -548,7 +550,7 @@ pub(in crate::pixel_art) fn cyclist(number: usize, facing: Direction, frame: u8)
         near_arm: bent((-7, -20), handle(true)),
         far_arm: bent((5, -21), handle(false)),
         arms: Arms::Usual,
-        legs: Legs::Hidden,
+        legs: Legs::OnThePedals,
         held: None,
         mood: Mood::Calm,
         confetti: None,

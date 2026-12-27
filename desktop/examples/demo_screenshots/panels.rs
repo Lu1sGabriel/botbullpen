@@ -46,6 +46,16 @@ fn steps_until_the_requests() -> Vec<Step> {
             is_ready: |_| true,
         },
         Step {
+            name: "painel-ajustes-com-codex",
+            begin: |world| {
+                act(
+                    world,
+                    UserAction::ChangeAgent(IMPLEMENTER, AgentKind::Codex),
+                );
+            },
+            is_ready: |_| true,
+        },
+        Step {
             name: "permissao-dois-na-fila",
             begin: |world| {
                 act(

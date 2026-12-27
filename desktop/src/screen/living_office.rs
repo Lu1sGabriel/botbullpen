@@ -22,6 +22,7 @@ use super::window_rules::{Wake, follow_visibility};
 use crate::office_life::{
     Moment, OfficeFacts, OfficeLife, Scene, StreetLife, StreetMoment, StreetScene, building_outline,
 };
+use crate::office_style::OfficeStyle;
 use crate::permission_queue::WhenToAllow;
 use crate::settings_keeper::SettingsKeeper;
 
@@ -45,6 +46,8 @@ pub(super) struct LivingOffice {
     street_life: StreetLife,
     /// Around the building of the scene.
     pub(super) street: Option<StreetScene>,
+    /// The one of the settings in this frame.
+    pub(super) style: OfficeStyle,
     next_frame: Option<Instant>,
     /// When the office of this frame was updated, before anything of it was drawn.
     updated_at: Option<Instant>,
@@ -119,6 +122,7 @@ fn live(
     living.street = Some(street);
     living.updated_at = Some(now);
     living.scene = Some(scene);
+    living.style = office.0.settings().office_style;
 }
 
 /// The first of the things that change only because of the time: the scene, a permission request that was on the screen

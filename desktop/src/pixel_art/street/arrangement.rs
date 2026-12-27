@@ -10,12 +10,13 @@ use super::houses::{HIGHEST_ROOF, House};
 use super::plants::{HEDGE_WIDTH, Tree};
 use super::vehicles::{Body, Car, SIZE_OF_A_CAR, ground_of};
 use super::voxels::scatter;
-use super::{FOUNDATION_HEIGHT, HIGHEST_PLACE, HORIZON, Kind};
+use super::{HIGHEST_PLACE, HORIZON, Kind};
 use crate::office_life::{
     Block, BuildingOutline, Direction, ROAD, SIDEWALK, StreetArea, StreetPlan, Tenant,
     ViewOfTheStreet,
 };
 use crate::pixel_art::palette::Material;
+use crate::pixel_art::shell::FOUNDATION_HEIGHT;
 
 /// Something that stands on the ground.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -334,7 +335,7 @@ fn at_the_court(plan: &StreetPlan) -> Vec<Thing> {
     }
     for (place, paint, body, to) in [
         (0, Material::CarBlue, Body::Hatch, Direction::NorthWest),
-        (1, Material::Plaster, Body::Van, Direction::SouthEast),
+        (1, Material::Chalk, Body::Van, Direction::SouthEast),
         (3, Material::Sage, Body::Hatch, Direction::NorthWest),
     ] {
         let y = PARKING + PARKING_PLACE / 2 + 1 + PARKING_PLACE * place;

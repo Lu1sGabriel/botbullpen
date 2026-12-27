@@ -9,14 +9,17 @@ conferência dos programas e muda as configurações, e o que ele escolhe é gua
 - `user_settings.rs`: lê e grava as escolhas do usuário em `settings.json`, e diz onde fica a pasta de dados dele
   (`%APPDATA%\BotBullpen` no Windows).
 - `settings_keeper.rs`: quando e em que thread as escolhas são gravadas, e o que acontece quando não dá. Sem Bevy nem egui.
-- `failure_log.rs`: o registro de falhas, `botbullpen.log`, na mesma pasta. Por enquanto só tem o começo de cada
-  uso e os panics.
+- `failure_log.rs`: o registro de falhas, `botbullpen.log`, na mesma pasta: o começo de cada uso, os panics e as
+  outras falhas da janela.
+- `window_end.rs`: o fim da janela. Põe no registro a falha que não é um panic, como um erro do vídeo, e faz o texto que o
+  usuário lê.
 - `permission_queue.rs`: a fila dos pedidos de permissão. Decide o que um clique permite ou nega, sem Bevy, egui
   nem relógio (quem chama passa a hora).
 - `office_state/`: o estado que a janela desenha: execução, mesas, painel, resultado, correção e verificações (tem
   o próprio `CLAUDE.md`).
 - `office_life/`: as regras do escritório vivo: salas, caminhos, poses, quem anda, a rua e o céu. Só diz o que desenhar
   (tem o próprio `CLAUDE.md`).
+- `office_style.rs`: os três estilos do escritório. A lista é fixa no código; qual deles é uma configuração do usuário.
 - `pixel_art/`: a arte do escritório, desenhada no código, como imagens em memória, e a ordem de pôr
   cada uma na tela (tem o próprio `CLAUDE.md`).
 - `run_bridge.rs`: a ponte entre a janela e as outras threads: uma execução (`RunHandle`) e trabalhos curtos, como
@@ -29,13 +32,19 @@ conferência dos programas e muda as configurações, e o que ele escolhe é gua
 - `texts.rs`: os textos em português que são só da janela. Os do que o núcleo conta ficam em
   `src/presentation`.
 - `screen/`: a janela. O único lugar com Bevy e egui (tem o próprio `CLAUDE.md`).
-- `main.rs`: inicia o registro de falhas, lê as configurações e abre a janela. É o único lugar que liga as conferências de
+- `main.rs`: inicia o registro de falhas, lê as configurações e abre a janela. O programa final não tem terminal
+  (`windows_subsystem`), então uma falha que fecha a janela é contada em uma mensagem do sistema (`window_end.rs`). É o único lugar que liga as conferências de
   verdade (`CheckSource::real`): testes e demonstração têm as deles.
 - `examples/demo.rs`: a janela com os agentes de demonstração, sem tocar nas configurações do usuário.
   `examples/demo_screenshots/` tira as fotos das telas (`--settings` tem o projeto, a conferência e as configurações, com respostas inventadas), e `examples/demo_film/` as de uma execução inteira em movimento.
-  As opções estão no começo do `demo.rs`: a hora do céu (`--hour`, `--day-in`), a equipe, o tamanho, a medida.
+  As opções estão no começo do `demo.rs`: a hora do céu (`--hour`, `--day-in`), a equipe (`--team 5x4`), o estilo (`--style`), o tamanho, a medida.
 - `examples/art_sheet/`: grava a arte em PNG, com cenas de verdade do `office_life`, para conferir sem a janela. Nada
   disso entra no programa (tem o próprio `CLAUDE.md`).
+- `build.rs` e `build/windows_resources.rs`: põem o ícone, o nome e a versão no `.exe` do Windows, com um arquivo `.res` escrito por nós.
+  Fora do Windows não fazem nada (ADR 0004).
+- `icon/botbullpen.ico`: o ícone, desenhado por `pixel_art/program_icon.rs`. Não edite: rode
+  `cargo run -p botbullpen-desktop --example package_files -- --icon`. Um teste compara os dois.
+- `examples/package_files/`: faz o ícone, as imagens do instalador e os avisos de licença (tem o próprio `CLAUDE.md`).
 - `examples/demo_agents/`: projeto e agentes de demonstração, para experimentar a janela sem gastar a cota (tem o
   próprio `CLAUDE.md`).
 - `docs/testes/interface-roteiro.md`, na raiz: o roteiro para conferir a janela à mão, com o que já foi testado. Quem muda
@@ -49,7 +58,7 @@ Separado do núcleo para os testes dele não compilarem o Bevy (ADR 0003).
 - O núcleo nunca depende deste pacote, nem do Bevy, egui, `rfd` ou `jiff`.
 - `cargo test`, `cargo clippy` e `cargo deny check` na raiz deixam este pacote de fora, sem avisar. Para
   incluí-lo: `cargo test --workspace`, `cargo clippy --workspace` e `cargo deny --workspace check`.
-- As quatro bibliotecas e as features são as do ADR 0003. Outra, só com aprovação do usuário.
+- As cinco bibliotecas e as features são as do ADR 0003. O `winit` tem sempre a versão que o Bevy usa. Outra, só com aprovação do usuário.
 
 ### Configurações
 - O arquivo é entrada de fora. O que não serve nunca dá a um agente mais do que o modo padrão, com os conectores
@@ -58,6 +67,8 @@ Separado do núcleo para os testes dele não compilarem o Bevy (ADR 0003).
 - `load` não confere se a equipe pode rodar nem se um caminho existe: o núcleo confere antes de cada execução.
 - Arquivo estragado (JSON inválido, valor que não existe, mais de 1 MiB) é renomeado para
   `settings.broken.json`, ou `settings.broken.2.json` e assim por diante: um antigo nunca é substituído.
+- Exceção: um estilo de escritório desconhecido vale o primeiro, e o resto do arquivo fica. É só aparência, e não justifica
+  perder a equipe e os projetos.
 - Arquivo de versão mais nova (`NewerVersion`) fica onde está, e `save` se recusa a substituí-lo. O aviso deve dizer
   que nada será guardado.
 - Arquivo que não dá para ler (`Unreadable`) pode estar bom, só em uso por um antivírus ou backup. Depois disso,
@@ -67,7 +78,8 @@ Separado do núcleo para os testes dele não compilarem o Bevy (ADR 0003).
   Unicode: ele impediria toda gravação. Quem pergunta pelo aviso guarda a resposta também em memória, ou esse
   projeto perguntaria sem parar.
 - Ao mudar o formato de um jeito que a versão anterior perderia dados, aumente `CURRENT_VERSION`. Um campo novo já
-  é um desses casos: a versão anterior o ignora ao ler e o apaga ao gravar.
+  é um desses casos: a versão anterior o ignora ao ler e o apaga ao gravar. A versão 2 tem `full_screen`. Um programa da
+  versão 1 trata um arquivo da 2 como de versão mais nova: abre com o padrão e não grava nada.
 - Em toda versão futura, `version` continua um número inteiro no primeiro nível, e o arquivo continua com até
   1 MiB. Sem isso, uma versão antiga trata um arquivo bom como estragado.
 - Nada de pedido, texto de agente, senha ou token no arquivo.
@@ -124,8 +136,12 @@ Separado do núcleo para os testes dele não compilarem o Bevy (ADR 0003).
 - `when_to_allow` diz o que falta para "Permitir": a tela usa para a dica do botão e para acordar na hora certa.
 - `does_not_fit` é para o pedido que não aparece inteiro. O tempo e o aperto se perdem, mesmo que o fim já tenha sido
   visto, e recomeçam quando ele volta a caber.
+- `put_away` é para o painel que fechou ou mostra outra coisa. O pedido continua esperando, o tempo e o aperto se perdem, e o
+  fim do texto tem de ser visto de novo: o usuário pode voltar muito depois. Só o foco, a janela minimizada e os diálogos
+  (`hidden`) guardam que o fim já foi visto.
 - `moved` é para o pedido que mudou de lugar sem o usuário mexer nele: outro zoom ou outra escala do monitor. O tempo e o
   aperto se perdem, porque "Permitir" pode ter parado debaixo do mouse.
+- O que um "Permitir" libera e o texto do agente não conta é dito pelo programa, acima dos botões (`may_run_unprotected`).
 - O que a janela precisa cumprir, porque a fila não tem como conferir (cumprido em `screen/permission_card.rs` e
   `screen/mouse_clicks_on_allow.rs`):
   - `hidden` quando a janela perde o foco ou é minimizada, quando há um diálogo aberto e quando o pedido deixa de
@@ -144,6 +160,9 @@ Separado do núcleo para os testes dele não compilarem o Bevy (ADR 0003).
 - Em inglês, uma linha por falha. Nunca tem o texto de um panic, pedido, texto de agente, conteúdo de arquivo ou
   dado de conta. De um panic, só a hora, a thread e o lugar no código. Por isso, nome de thread é fixo no código,
   nunca um texto do usuário.
+- Um erro que fecha a janela sem panic (driver de vídeo que reiniciou, memória de vídeo que acabou) também tem uma linha, e o
+  do vídeo tem mais uma, com o tipo. A descrição dele fica de fora: é texto do driver.
+- A mensagem ao usuário só fala do arquivo quando a linha daquela falha foi escrita.
 - Acima de 1 MiB, o arquivo vira `botbullpen.old.log`, no lugar do anterior, e começa outro. Se não der para
   renomear (o antigo está em uso), continua no mesmo até 2 MiB.
 - O texto do panic só vai para a saída de erro na compilação de desenvolvimento (`debug_assertions`). No programa
