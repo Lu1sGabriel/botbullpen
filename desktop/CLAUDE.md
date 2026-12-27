@@ -59,6 +59,8 @@ Separado do núcleo para os testes dele não compilarem o Bevy (ADR 0003).
 - `load` não confere se a equipe pode rodar nem se um caminho existe: o núcleo confere antes de cada execução.
 - Arquivo estragado (JSON inválido, valor que não existe, mais de 1 MiB) é renomeado para
   `settings.broken.json`, ou `settings.broken.2.json` e assim por diante: um antigo nunca é substituído.
+- Exceção: um estilo de escritório desconhecido vale o primeiro, e o resto do arquivo fica. É só aparência, e não justifica
+  perder a equipe e os projetos.
 - Arquivo de versão mais nova (`NewerVersion`) fica onde está, e `save` se recusa a substituí-lo. O aviso deve dizer
   que nada será guardado.
 - Arquivo que não dá para ler (`Unreadable`) pode estar bom, só em uso por um antivírus ou backup. Depois disso,

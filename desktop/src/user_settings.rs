@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::{env, fs, mem, process};
 
 use botbullpen::orchestration::RunSettings;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::office_style::OfficeStyle;
 
@@ -47,6 +47,8 @@ pub struct UserSettings {
     pub version: u32,
     pub theme: ThemeChoice,
     pub reduce_motion: bool,
+    /// A style that this program does not know is only a look: it never costs the user the other choices.
+    #[serde(deserialize_with = "known_style_or_default")]
     pub office_style: OfficeStyle,
     /// The agent of each role, and also the mode and the connectors.
     pub team: RunSettings,
@@ -103,6 +105,11 @@ impl UserSettings {
             self.informed_projects.push(project);
         }
     }
+}
+
+fn known_style_or_default<'de, D: Deserializer<'de>>(stored: D) -> Result<OfficeStyle, D::Error> {
+    let stored = serde_json::Value::deserialize(stored)?;
+    Ok(serde_json::from_value(stored).unwrap_or_default())
 }
 
 /// What [`load`] found. When the program opens, the defaults apply to everything that is not [`Found`](Self::Found).
@@ -548,6 +555,31 @@ mod tests {
             ..UserSettings::default()
         };
         assert_eq!(load_json(&old), LoadedSettings::Found(expected));
+    }
+
+    #[test]
+    fn an_unknown_style_is_the_first_one_and_the_other_choices_stay() {
+        for style in [json!("Castle"), json!("startup"), json!(3), json!(null)] {
+            let stored = json!({
+                "version": 2,
+                "theme": "Dark",
+                "office_style": style,
+                "team": {"mode": "Manual"},
+                "recent_projects": ["C:/projects/site"],
+            });
+            let mut expected = UserSettings {
+                theme: ThemeChoice::Dark,
+                office_style: OfficeStyle::Startup,
+                recent_projects: vec![PathBuf::from("C:/projects/site")],
+                ..UserSettings::default()
+            };
+            expected.team.mode = AgentMode::Manual;
+            assert_eq!(
+                load_json(&stored),
+                LoadedSettings::Found(expected),
+                "{style}"
+            );
+        }
     }
 
     #[test]
