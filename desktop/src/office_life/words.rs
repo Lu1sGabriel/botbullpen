@@ -9,8 +9,8 @@ use botbullpen::agents::AgentKind;
 
 use super::code_in_a_text::{LineStart, lines_without_code};
 use super::ordinary_words::{
-    UserNames, is_a_file, is_a_part_of_a_name, is_an_ending, is_only_marks, last_name,
-    ordinary_part, site_of,
+    UserNames, are_words, is_a_file, is_an_ending, is_only_marks, last_name, ordinary_parts,
+    site_of,
 };
 use crate::clean_text::CleanText;
 use crate::texts;
@@ -207,11 +207,11 @@ fn known_tool(agent: AgentKind, name: &str) -> Option<KnownTool> {
 
 /// A server of tools gives the names, and it may put anything there.
 fn is_the_name_of_a_tool(name: &str) -> bool {
-    let mut parts = name
+    let parts: Vec<&str> = name
         .split(['_', '-', '.', ':', '/'])
         .filter(|part| !part.is_empty())
-        .peekable();
-    parts.peek().is_some() && parts.all(is_a_part_of_a_name)
+        .collect();
+    !parts.is_empty() && are_words(&parts)
 }
 
 /// Of a search such as `**/*.rs`. The core may tell the folder after it, inside of parentheses.
@@ -259,22 +259,22 @@ fn title_of(line: &str) -> Option<&str> {
 }
 
 fn first_sentence(lines: &[Option<String>], has_titles: bool, user: &UserNames) -> String {
-    let mut short = FewWords::default();
+    let mut words: Vec<&str> = Vec::new();
     for line in lines {
         // Two points introduce what comes after them, and say nothing without it.
-        let is_an_introduction = short.text.ends_with(':');
-        let is_a_sentence = !is_an_introduction && short.can_be_read();
+        let is_an_introduction = words.last().is_some_and(|word| ends_with(word, &[':']));
         let line = line.as_deref().map(LineStart::of);
         let begins_another = line
             .as_ref()
             .is_none_or(|line| line.text.is_empty() || line.is_an_item);
-        if begins_another && is_a_sentence {
-            break;
-        }
-        if line.is_none() || (begins_another && !is_an_introduction) {
-            short = FewWords::default();
+        if begins_another && !is_an_introduction {
+            if let Some(sentence) = sentence_of(&words, user) {
+                return sentence;
+            }
+            words.clear();
         }
         let Some(LineStart { text, .. }) = line else {
+            words.clear();
             continue;
         };
         let title = title_of(text);
@@ -282,24 +282,40 @@ fn first_sentence(lines: &[Option<String>], has_titles: bool, user: &UserNames) 
             continue;
         }
         for word in title.unwrap_or(text).split_whitespace() {
-            if !short.add_what_is_ordinary(word, user) {
-                short.cut();
-                return short.text_that_can_be_read();
-            }
-            if ends_a_sentence(word) {
-                if short.can_be_read() {
-                    return short.text;
+            words.push(word);
+            if ends_with(word, &['.', '!', '?', '…']) {
+                if let Some(sentence) = sentence_of(&words, user) {
+                    return sentence;
                 }
-                short = FewWords::default();
+                words.clear();
             }
         }
     }
-    short.text_that_can_be_read()
+    sentence_of(&words, user).unwrap_or_default()
 }
 
-fn ends_a_sentence(word: &str) -> bool {
+/// Before the marks that close what is around it.
+fn ends_with(word: &str, points: &[char]) -> bool {
     word.trim_end_matches(['"', '\'', '”', '»', ')', ']', '>', '*', '_', '`'])
-        .ends_with(['.', '!', '?', '…'])
+        .ends_with(points)
+}
+
+/// `None` when too little of it can be shown: "Rodei …" says nothing.
+fn sentence_of(words: &[&str], user: &UserNames) -> Option<String> {
+    let mut short = FewWords::default();
+    let (mut ordinary, mut left_out) = (0, 0);
+    for (word, shown) in words.iter().zip(ordinary_parts(words, user)) {
+        if shown.is_none() && short.text.ends_with(LEFT_OUT) {
+            continue;
+        }
+        left_out += usize::from(shown.is_none());
+        ordinary += usize::from(shown.is_some() && !is_only_marks(word));
+        if !short.add(shown.as_deref().unwrap_or(LEFT_OUT)) {
+            short.cut();
+            break;
+        }
+    }
+    (ordinary > left_out).then_some(short.text)
 }
 
 /// Whole words, as many as a balloon may need.
@@ -307,24 +323,9 @@ fn ends_a_sentence(word: &str) -> bool {
 struct FewWords {
     text: String,
     letters: usize,
-    ordinary: usize,
-    left_out: usize,
 }
 
 impl FewWords {
-    /// `false` when there is no space for it.
-    fn add_what_is_ordinary(&mut self, word: &str, user: &UserNames) -> bool {
-        if let Some(shown) = ordinary_part(word, user) {
-            self.ordinary += usize::from(!is_only_marks(word));
-            return self.add(&shown);
-        }
-        if self.text.ends_with(LEFT_OUT) {
-            return true;
-        }
-        self.left_out += 1;
-        self.add(LEFT_OUT)
-    }
-
     /// `false` when there is no space for it.
     fn add(&mut self, word: &str) -> bool {
         let space = usize::from(self.letters > 0);
@@ -345,19 +346,6 @@ impl FewWords {
             self.letters += space + letters;
         }
         true
-    }
-
-    /// "Rodei …" says nothing.
-    fn can_be_read(&self) -> bool {
-        self.ordinary > self.left_out
-    }
-
-    fn text_that_can_be_read(self) -> String {
-        if self.can_be_read() {
-            self.text
-        } else {
-            String::new()
-        }
     }
 
     fn cut(&mut self) {
@@ -564,7 +552,7 @@ mod tests {
             doing(Gemini, &format!("run TOKEN={SECRET}"), ""),
             "Usando uma ferramenta "
         );
-        // Known limit: a secret that is itself an ordinary word, in a normal sentence.
+        // Known limits: a secret that is itself an ordinary word, and a command made of them, in a normal sentence.
         for code in &commands {
             for text in [
                 format!("Rodei:\n```bash\n{code}\n```\nTudo passou."),
@@ -687,7 +675,7 @@ mod tests {
             "A rota /api/users/list agora responde certo.",
             "A rota … agora responde certo.",
         ),
-        ("2 ** 8 dá 256.", "2 ** 8 dá 256."),
+        ("2 ** 4 dá 16.", "2 ** 4 dá 16."),
         // As agents write.
         (
             "I'll start by reading the project structure.",
@@ -805,7 +793,7 @@ mod tests {
             "`docker login senha`",
             "``docker login senha``",
             "[o_plano](/home/joao/x)",
-            "&&&&",
+            "%%%%",
             "senha;;;;",
         ] {
             assert_eq!(
@@ -822,6 +810,121 @@ mod tests {
             ("Com A=1 e B=2 e C=3, x9.\n\nTudo certo.", "Tudo certo."),
             ("- Rodei `ls -la`\n- Tudo certo", "Tudo certo"),
         ]);
+    }
+
+    /// They are one secret, whatever stands between them.
+    #[test]
+    fn numbers_side_by_side_count_as_one() {
+        for hidden in [
+            "4111 1111 1111 1111",
+            "4111, 1111 e 1111 - 1111",
+            "**4111** `1111`\n(1111) 1111.md",
+            "482 913",
+            "(11) 98765 4321",
+            "123 456 789 01",
+            "482.913",
+            "482-913",
+            "482913.md",
+            "12345.12345.12345",
+            "12/12/4111 11/11/1111",
+            "+55 11 98",
+            "https://10.0.0.1/a",
+            "http://1.2.3.4:80/a",
+        ] {
+            assert_eq!(
+                said(&format!("Testei agora {hidden} aqui mesmo")),
+                "Testei agora … aqui mesmo",
+                "{hidden}"
+            );
+        }
+        for shown in [
+            "Hoje é 27/12/2026 mesmo",
+            "Rodou até 10:30:15 hoje",
+            "Desde 2026-12-27 passa",
+            "São 12 de 340 testes",
+            "Now 12 of 340 tests pass",
+            "Leva 2x mais e 30MB, ou 3-4 vezes",
+            "Mudei 12 arquivos e 340 linhas",
+            "Grava UTF-8 por HTTP/2 em arquivo(s)",
+        ] {
+            assert_eq!(said(shown), shown);
+        }
+    }
+
+    #[test]
+    fn a_key_made_only_of_letters_is_not_shown() {
+        for hidden in [
+            "xkcdqwrtyplmnbvz",
+            "xkcd qwrt yplm nbvz",
+            "abcd, efgh; ijkl\nmnop",
+            "abcd-efgh-ijkl",
+            "abcd_efgh_ijkl.md",
+            "`abcd_efgh_ijkl`",
+            "QWERTYUIOPASDFGHJKLZ",
+            "INTERNACIONALIZAR",
+            "QWERTYUIOPASDFGHJKLz",
+            "mcvbnrtlpoiuw",
+        ] {
+            assert_eq!(
+                said(&format!("Usei depois {hidden} sem medo")),
+                "Usei depois … sem medo",
+                "{hidden}"
+            );
+        }
+        for shown in [
+            "abstrair transcrição perspectiva tungstênio feldspato felizmente",
+            "substituição subjetivo objetivo inequívoco adjacente advérbio",
+            "obsolescência qualquer azteca pizzaria excêntrico transversal",
+            "downstream fullscreen lightspeed strengths nightshift puzzles",
+            "workspace blockquote timestamp breakpoints benchmarks subqueries",
+            "PostgreSQL TypeScript JavaScript HashMap OfficeFacts WebSocket",
+            "kubectl nginx rustfmt https sqlite npmrc stdlib jQuery ListView",
+            "o que não tem fim deve dar erro logo",
+        ] {
+            assert_eq!(said(shown), shown);
+        }
+        let mut dice = Dice(5);
+        let tries = 100_000;
+        let hidden = (0..tries).filter(|_| {
+            let key: String = (0..16)
+                .map(|_| char::from(b"abcdefghijklmnopqrstuvwxyz"[dice.throw(26)]))
+                .collect();
+            said(&key).is_empty()
+        });
+        let hidden = hidden.count();
+        println!("{hidden} of {tries} keys were hidden");
+        assert!(hidden * 100 >= tries * 95, "{hidden}");
+    }
+
+    /// Nobody put it between grave accents, but it is typed as code is.
+    #[test]
+    fn a_line_with_a_sign_of_code_is_not_shown() {
+        for code in [
+            "$ docker login fulano",
+            "PS docker login fulano",
+            "> $ docker login fulano",
+            "- $ docker login fulano",
+            "export docker login",
+            "set senha fulano",
+            "{\"senha\": \"casa\"}",
+            "{'senha': 'casa'}",
+            "[\"senha\", \"casa\"]",
+            "  \"senha\": \"casa\",",
+            "O login deu {\"senha\":\"casa\"} agora.",
+            "O login deu {'senha': 'casa'} agora.",
+            "eu@pc:~$ docker login fulano",
+            "C:\\> docker login fulano",
+            "senha = casa",
+            "senha := casa",
+            "senha => casa",
+            "docker login && casa",
+            "docker login || casa",
+            "echo casa | docker login",
+        ] {
+            assert_eq!(said(code), "", "{code}");
+            assert_eq!(said(&format!("Rodei:\n{code}\nTudo certo.")), "Tudo certo.");
+            assert_eq!(said(&format!("Rodei agora\n{code}")), "Rodei agora");
+        }
     }
 
     /// What introduces a block says nothing without it, so the next sentence of normal text comes.
@@ -881,6 +984,19 @@ mod tests {
             ("/home/luis", "Li `luis_app` e saí.", "Li … e saí."),
             ("/home/luis", "Vi https://luis.dev/a e saí.", "Vi … e saí."),
             ("/home/ana/", "Ana comeu uma banana.", "… comeu uma banana."),
+            ("/home/jose", "Oi, José, está pronto.", "Oi, … está pronto."),
+            ("/home/José", "Oi, jose, está pronto.", "Oi, … está pronto."),
+            ("/home/José", "Li jose\u{301}.md e saí.", "Li … e saí."),
+            (
+                "/home/Joa\u{303}o",
+                "Oi, João, está pronto.",
+                "Oi, … está pronto.",
+            ),
+            (
+                "/home/Li Wei",
+                "O Li leu e o Wei não.",
+                "O … leu e o … não.",
+            ),
             (
                 "/home/Maria de Souza",
                 "A tela de Maria e a de Souza.",
@@ -905,6 +1021,9 @@ mod tests {
                 "Buscando uma página ",
             ),
             (Claude, "mcp__luis__run", "", "Usando uma ferramenta "),
+            (Claude, "mcp__a1b2c3__run", "", "Usando uma ferramenta "),
+            (Claude, "xkcdqwrtyplm", "", "Usando uma ferramenta "),
+            (Claude, "abcd_efgh_ijkl", "", "Usando uma ferramenta "),
         ] {
             assert_eq!(doing(agent, tool, summary), expected);
         }
@@ -917,7 +1036,9 @@ mod tests {
 
     #[test]
     fn the_name_of_the_user_comes_from_the_system() {
-        let folders = ["USERPROFILE", "HOME"].into_iter().filter_map(env::var_os);
+        let folders = ["USERPROFILE", "HOME", "USERNAME"]
+            .into_iter()
+            .filter_map(env::var_os);
         for folder in folders {
             let Some(name) = Path::new(&folder).file_name() else {
                 continue;
@@ -959,16 +1080,36 @@ mod tests {
         const SPACES: [&str; 12] = [
             " ", " ", " ", "\n", "\n\n", "\t", "    ", "\n- ", "\n> ", "\n    ", "\n```\n", "\n1. ",
         ];
-        const SECRETS: [&str; 6] = [
+        const SECRETS: [&str; 16] = [
             "sk-Inventado123456",
             "hunter2hunter2",
             "aB3dE5fG7hJ9kL1m",
             "f81d4fae7dec11d0",
-            "9876543210",
             "wJalrXUtnFEMIbPxRfiCYzEXAMPLE",
+            "xkcdqwrtyplmnbvz",
+            "QWERTYUIOPASDFGHJKLZ",
+            "xkcd qwrt yplm nbvz",
+            "XKCD QWRT YPLM NBVZ",
+            "9876543210",
+            "4111 1111 1111 1111",
+            "482 913",
+            "482.913",
+            "123.456.789-01",
+            "98765-4321",
+            "(11) 98765 4321",
         ];
-        const NAMES: [&str; 5] = [
+        // Each one in a line of its own, as somebody types it.
+        const LINES_OF_CODE: [&str; 5] = [
+            "$ docker login casaverde",
+            "PS C:\\> docker login casaverde",
+            "export SENHA=casaverde",
+            "{\"login\": \"casaverde\"}",
+            "docker login casaverde && docker push",
+        ];
+        const NAMES: [&str; 7] = [
             "Joana",
+            "JOÁNA",
+            "Joa\u{303}na",
             "joana",
             r"C:\Users\Joana\site",
             "C--Users-Joana-site",
@@ -988,21 +1129,44 @@ mod tests {
                     _ => dice.one_of(&WORDS),
                 };
                 let (mut before, mut after) = (dice.one_of(&MARKS), dice.one_of(&MARKS));
-                // A letter beside the name would make another word of it.
-                if what == name && before.ends_with(char::is_alphanumeric) {
+                // A letter beside the name would make another word of it, and another size of a group. The strange
+                // character is shown with letters.
+                let has_letters = |mark: &str| {
+                    mark.contains(|sign: char| sign.is_alphanumeric() || sign == '\u{202e}')
+                };
+                let is_changed_by_a_letter = what == name || what.contains(' ');
+                if is_changed_by_a_letter && has_letters(before) {
                     before = "";
                 }
-                if what == name && after.starts_with(char::is_alphanumeric) {
+                if is_changed_by_a_letter && has_letters(after) {
                     after = "";
                 }
                 text.extend([before, what, after, dice.one_of(&SPACES)]);
+            }
+            if dice.throw(4) == 0 {
+                let start = dice.one_of(&["\n", "\n> ", "\n- ", "\n  ", "\n1. "]);
+                text.extend([
+                    start,
+                    dice.one_of(&LINES_OF_CODE),
+                    "\n",
+                    dice.one_of(&WORDS),
+                ]);
             }
             let tool = dice.one_of(&["Read", "Bash", "Glob", "Grep", "WebFetch", "fetch", "read"]);
             let agent = [AgentKind::Claude, AgentKind::Gemini][dice.throw(2)];
             let said = said_with(&user, &text);
             shown_texts += usize::from(!said.is_empty());
             for shown in [said, doing_with(&user, agent, tool, &text)] {
-                let is_safe = !shown.contains(secret) && !shown.to_lowercase().contains("joana");
+                let pieces = secret
+                    .split(|letter: char| !letter.is_alphanumeric())
+                    .filter(|piece| piece.len() > 2 && shown.contains(piece))
+                    .count();
+                let small = shown
+                    .to_lowercase()
+                    .replace('á', "a")
+                    .replace('\u{303}', "");
+                let is_safe =
+                    pieces == 0 && !small.contains("joana") && !small.contains("casaverde");
                 assert!(is_safe, "{text:?}: {shown:?}");
             }
         }

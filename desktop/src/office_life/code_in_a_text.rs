@@ -14,6 +14,12 @@ const MARKS_OF_A_BLOCK: [&str; 2] = ["```", "~~~"];
 /// After one of them, outside of a block that is clear, nothing is shown.
 const MARKS_IN_DOUBT: [&str; 4] = ["```", "~~~", "<pre", "<code"];
 
+/// The beginning of a command that somebody typed.
+const BEGINNINGS_OF_CODE: [&str; 4] = ["$ ", "PS ", "export ", "set "];
+const SIGNS_OF_CODE: [&str; 10] = [
+    " = ", ":=", "=>", "&&", "||", " | ", "\":", "':", "~$ ", "\\> ",
+];
+
 /// What comes after the marks of lists and quotes.
 pub(super) struct LineStart<'a> {
     pub(super) text: &'a str,
@@ -45,7 +51,9 @@ pub(super) fn lines_without_code(text: &str) -> Vec<Option<String>> {
             Ok(shown) => (shown, true),
             Err(beginning) => (beginning, false),
         };
-        lines.push((!LineStart::of(line).is_code).then_some(shown));
+        let start = LineStart::of(&shown);
+        let is_code = start.is_code || has_a_sign_of_code(start.text);
+        lines.push((!is_code).then_some(shown));
         if !is_clear {
             break;
         }
@@ -71,6 +79,16 @@ impl<'a> LineStart<'a> {
             rest = inside;
         }
     }
+}
+
+/// Without any mark of Markdown. A sentence that has one of them is lost too.
+fn has_a_sign_of_code(line: &str) -> bool {
+    let is_data = line.starts_with(['{', '[']) && line.contains(['"', '\'']);
+    is_data
+        || BEGINNINGS_OF_CODE
+            .iter()
+            .any(|beginning| line.starts_with(beginning))
+        || SIGNS_OF_CODE.iter().any(|sign| line.contains(sign))
 }
 
 /// The space after the mark stays, because it may be the one of a block.

@@ -50,15 +50,26 @@ Para testar sem janela o que o usuário vê se mexer, e para a cena nunca contar
   site de um endereço. O resto vira palavras do programa: "Rodando um comando". O painel continua mostrando tudo.
 - Da fala de um agente só aparece a palavra que com certeza é comum; qualquer outra vira "…". Nunca faça o contrário, uma lista
   do que é perigoso: ela não tem fim, e duas correções falharam assim. Comum é: palavra só de letras (com hífen ou apóstrofo),
-  número curto, `entrada/saída`, nome de arquivo com final conhecido (`ENDINGS`) e, entre crases, nome com `_`. De um caminho
-  fica só o arquivo, e de um endereço, só o site. Forma nova só entra se um segredo não puder ter a mesma forma.
+  número de até quatro algarismos (ou data e hora exatas), `entrada/saída`, `UTF-8`, nome de arquivo com final
+  conhecido (`ENDINGS`) e, entre crases, nome com `_`. De um caminho fica só o arquivo, e de um endereço, só o site.
+  Forma nova só entra se um segredo não puder ter a mesma forma.
+- Palavras vizinhas podem ser um segredo só. Os algarismos de números lado a lado são somados, com qualquer marca ou palavra
+  de até duas letras no meio: só `12 de 340` passa. Três palavras do mesmo tamanho (de 3 a 8 letras), uma delas impossível de
+  falar, são uma chave em grupos.
+- Chave só de letras: consoantes demais em seguida, um par que não existe em português nem em inglês
+  (`PAIRS_WITH_A_RARE_ONE`) ou maiúsculas demais. O teste exige que 95% dos textos sorteados de 16 letras sumam. Se uma
+  palavra de verdade sumir, o par dela entra na lista, e o teste diz se ainda sobra o bastante.
 - Um comando pode ter só palavras comuns, então as marcas de código também contam: bloco, linha que começa com quatro espaços ou
-  tabulação e trecho entre crases com espaço nunca aparecem. Na dúvida, o texto acaba antes da primeira marca.
+  tabulação, trecho entre crases com espaço e linha com sinal de código (`SIGNS_OF_CODE`: `$ `, ` = `, `&&`, `|`, JSON)
+  nunca aparecem. Na dúvida, o texto acaba antes da primeira marca.
 - Frase com tantos "…" quanto palavras não diz nada: vale a próxima. Sem outra, não há balão de palavras.
-- O nome da pasta do usuário (`USERPROFILE` e `HOME`, lidos uma vez) nunca aparece, nem no balão de uma ferramenta. Vale como
-  palavra inteira ou parte de uma com hífen. Se ele é uma palavra comum, ela some de todos os balões.
-- Limites: segredo que é uma palavra comum em uma frase normal; comando de palavras comuns sem marca de código; nome do usuário
-  colado em outra palavra (`LuisApp`) ou com outro acento.
+- O nome do usuário (`USERNAME` e a pasta de `USERPROFILE` e `HOME`, lidos uma vez) nunca aparece, nem no balão de uma
+  ferramenta. Vale como palavra inteira ou parte de uma com hífen, com ou sem acento. Se ele é uma palavra comum, ela some de
+  todos os balões.
+- Limites aceitos: segredo que é uma palavra comum; comando de palavras comuns no meio de uma frase, sem nenhuma marca
+  ("Rodei docker login fulano"); chave só de letras que se consegue falar, curta, ou em grupos de tamanhos diferentes; nome
+  do usuário colado em outra palavra (`LuisApp`). E o contrário: some a frase que começa com "set " ou tem ` = `, e o nome de
+  arquivo com data.
 - Ferramenta nova no núcleo entra em `known_tool`. A que falta lá aparece com o próprio nome.
 - Mudou a equipe, os balões esquecem as palavras: os papéis trocam de número, e ninguém diz o que outro agente disse.
 - Com menos movimento, o desenho que é só enfeite não aparece. `!`, `x` e sono ficam.

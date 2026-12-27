@@ -533,9 +533,10 @@ mod tests {
         Rect::from_min_size(top - vec2(size.x / 2.0, 0.0), size)
     }
 
-    /// No longer one gets to a balloon.
-    fn longest_word(letter: &str) -> String {
-        [letter.repeat(20), letter.repeat(20), letter.repeat(20)].join("-")
+    /// No longer one gets to a balloon. The first letters are the capital ones, as many as may be there.
+    fn longest_word(capital: &str, small: &str) -> String {
+        let part = capital.repeat(12) + &small.repeat(8);
+        [part.as_str(), &part, &part].join("-")
     }
 
     struct Places {
@@ -621,7 +622,7 @@ mod tests {
         let mut texts: Vec<String> = [1, 9, 15, 18, 21, 23, 75]
             .map(|letters| LONG.chars().take(letters).collect())
             .into();
-        texts.extend(["W".repeat(9), longest_word("W"), "i".repeat(20)]);
+        texts.extend(["W".repeat(9), longest_word("W", "w"), "i".repeat(20)]);
         for scale in [1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 3.0] {
             for zoom in [0.2, 0.5, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4, 2.4] {
                 for space in SPACES {
@@ -682,7 +683,7 @@ mod tests {
         for text in [
             LONG,
             &"palavra ".repeat(3_000),
-            &longest_word("á"),
+            &longest_word("Á", "á"),
             "\u{5e9}\u{5dc}\u{5d5}\u{5dd} \u{5e2}\u{5d5}\u{5dc}\u{5dd} \u{202e}abc",
             "Pronto \u{1f9d1}\u{200d}\u{1f4bb} 漢字 \u{7}\u{1b}[31m fim",
             "a\tb e c\rd\u{2028}e",
