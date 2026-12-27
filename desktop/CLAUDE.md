@@ -20,6 +20,8 @@ conferência dos programas e muda as configurações, e o que ele escolhe é gua
 - `office_style.rs`: os três estilos do escritório. A lista é fixa no código; qual deles é uma configuração do usuário.
 - `pixel_art/`: a arte do escritório, desenhada no código, como imagens em memória, e a ordem de pôr
   cada uma na tela (tem o próprio `CLAUDE.md`).
+- `project_technologies.rs`: as tecnologias do projeto, só pelos nomes dos arquivos. Vai escolher a decoração do escritório;
+  ainda nada a usa.
 - `run_bridge.rs`: a ponte entre a janela e as outras threads: uma execução (`RunHandle`) e trabalhos curtos, como
   uma verificação (`Background`).
 - `open_folder.rs`: abre uma pasta no programa de arquivos do sistema, pelo caminho completo do programa e sem shell. Recusa
