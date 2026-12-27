@@ -12,7 +12,6 @@ pub mod office_style;
 pub mod open_folder;
 pub mod permission_queue;
 pub mod pixel_art;
-pub mod project_technologies;
 pub mod run_bridge;
 pub mod screen;
 pub mod settings_keeper;
