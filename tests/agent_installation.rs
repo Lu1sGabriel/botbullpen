@@ -25,7 +25,9 @@ use common::TemporaryFolder;
 
 /// Only stops a test that would hang.
 const DEADLINE: Duration = Duration::from_secs(60);
-const SOON: Duration = Duration::from_secs(8);
+/// Half of the life of a program that hangs, so it proves that something interrupted it, and a busy computer also gets
+/// there.
+const SOON: Duration = Duration::from_secs(30);
 
 const POWERSHELL: &str = "Windows/System32/WindowsPowerShell/v1.0/powershell.exe";
 const WINGET: &str = "Local/Microsoft/WindowsApps/winget.exe";

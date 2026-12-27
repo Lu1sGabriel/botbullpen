@@ -8,7 +8,7 @@ A camada que conversa com os agentes de IA (Claude Code, Antigravity/Gemini e Co
   pode editar), o pedido de permissão, os eventos, os limites de uso e os erros.
 - `process.rs`: inicia o programa do agente e troca linhas JSON com ele (`send` e `receive`).
 - `program_output.rs`: faz uma pergunta a um programa (`--version`, `auth status`) e lê a saída inteira, de até
-  64 KiB, em até 10 segundos. Serve para o que não vem em uma linha JSON.
+  64 KiB, em até um minuto (`LONGEST_ANSWER`). Serve para o que não vem em uma linha JSON.
 - `json_text.rs`: lê o JSON dos agentes, também com um texto cortado no meio de um caractere.
 - `repository.rs`: acha a raiz do repositório mais externo que contém uma tarefa.
 - `cancel.rs`: o sinal de "Parar tudo" (`CancelToken`), um por execução, compartilhado por clones.
@@ -47,10 +47,14 @@ Cada protocolo tem um adaptador que traduz as próprias mensagens para os evento
 - A versão só vale sozinha na linha, ou com uma observação entre parênteses: um aviso pode ter outros números.
   Uma versão do Claude que não são três números é `Unknown` aqui, e a execução a recusa.
 - O resultado de uma conferência cancelada não quer dizer nada, nem `Ready`: a tela o descarta.
-- Limite: se o programa responde e sai, mas deixa outro processo com a saída aberta, a conferência espera os 10
-  segundos e só avisa (`NotReadyInTime`).
-- Bloqueia por até 10 segundos em cada pergunta, no máximo três: nunca na thread da tela. O cancelamento
-  encerra na hora.
+- Limite: se o programa responde e sai, mas deixa outro processo com a saída aberta, a conferência espera um minuto
+  e só avisa (`NotReadyInTime`).
+- Um programa que responde não espera nada a mais. Um que trava é esperado por até um minuto em cada pergunta, o mesmo prazo
+  que uma execução dá ao agente para ficar pronto: com 10 segundos, um computador ocupado fazia a tela dizer que o programa não
+  responde. Os limites de uso do Claude e do Codex, que são só informação, continuam com 10.
+- Por isso nunca na thread da tela. Enquanto espera, a tela diz "Conferindo...", e dá para iniciar uma execução ou, na introdução,
+  "Deixar para depois". O cancelamento encerra na hora.
+- Não há segunda tentativa: "Conferir de novo" já existe, e repetir sozinho só dobraria a espera por um programa travado.
 - Os dados da conta não saem dela: do `claude auth status` só se lê `loggedIn`, e nenhum texto de um programa,
   nem o erro do leitor de JSON, entra no resultado.
 - As perguntas de versão e de login rodam na pasta do próprio programa, porque um `.claude/settings.json` plantado

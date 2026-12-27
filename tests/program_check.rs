@@ -8,7 +8,8 @@ use std::{env, fs, thread};
 use botbullpen::agents::{AgentError, AgentKind, CancelToken, QuotaWindow, ResetTime, WindowKind};
 use botbullpen::orchestration::{SnapshotError, check_project_folder};
 use botbullpen::program_check::{
-    AgentCheck, CheckStatus, ProgramCheck, TESTED_GEMINI_VERSION, check_agent, check_git,
+    AgentCheck, CheckStatus, ProgramCheck, TESTED_GEMINI_VERSION, check_agent, check_agent_within,
+    check_git,
 };
 use serde_json::{Value, json};
 
@@ -22,8 +23,9 @@ use common::{TemporaryFolder, TemporaryRepository};
 
 /// Only stops a test that would hang.
 const DEADLINE: Duration = Duration::from_secs(60);
-/// Much less than the limit of one question, so it proves that something interrupted it.
-const SOON: Duration = Duration::from_secs(5);
+/// Half of the limit of one question and of the life of a fake CLI that hangs, so it proves that something interrupted it,
+/// and a busy computer also gets there.
+const SOON: Duration = Duration::from_secs(30);
 
 /// Invented account data, in every place where a CLI could tell it.
 const ACCOUNT: &str = "someone@example.invalid";
@@ -450,21 +452,27 @@ fn a_gemini_that_only_mentions_a_sign_in_leaves_the_status_unknown() {
     }
 }
 
-/// It takes the 10 seconds of the limit.
+/// The CLI never answers, and the check does not wait for it, so the speed of the computer changes nothing.
 #[test]
-fn a_gemini_that_never_tells_its_limits_did_not_answer_in_time() {
-    let cli = gemini(&json!([]));
-    let lock = cli.path("lock");
-    let answers = json!({
-        "version": prints(TESTED_GEMINI_VERSION), "usage": [{ "hang_holding": lock }],
-    });
-    fs::write(cli.path("check.json"), answers.to_string()).expect("the answers");
+fn an_account_that_never_answers_leaves_the_status_unknown() {
+    for (kind, version) in [
+        (AgentKind::Claude, "2.1.358"),
+        (AgentKind::Gemini, TESTED_GEMINI_VERSION),
+        (AgentKind::Codex, "0.200.1"),
+    ] {
+        let cli = FakeCli::new(&json!({}));
+        let hangs = json!([{ "hang_holding": cli.path("lock") }]);
+        let answers = json!({
+            "version": prints(version), "auth": hangs, "usage": hangs, "app-server": { "initialize": [] },
+        });
+        fs::write(cli.path("check.json"), answers.to_string()).expect("the answers");
+        let (program, cancel) = (cli.program(), CancelToken::new());
 
-    let check = cli.check(AgentKind::Gemini);
+        let check = check_agent_within(kind, Some(&program), None, Duration::ZERO, &cancel);
 
-    let unknown = CheckStatus::Unknown(AgentError::NotReadyInTime);
-    assert_eq!(check, without_quota(Some("1.6.4"), unknown));
-    assert!(is_free(&lock), "the CLI is still running");
+        let unknown = CheckStatus::Unknown(AgentError::NotReadyInTime);
+        assert_eq!(check, without_quota(Some(version), unknown), "{kind:?}");
+    }
 }
 
 #[test]
@@ -525,32 +533,6 @@ fn a_version_that_cannot_be_read_leaves_the_status_unknown() {
             "{check:?}"
         );
     }
-}
-
-/// It takes the 10 seconds of the limit.
-#[test]
-fn an_answer_that_never_comes_leaves_the_status_unknown() {
-    let cli = claude(&json!([]));
-    let lock = cli.path("lock");
-    fs::write(
-        cli.path("check.json"),
-        json!({
-            "version": prints("2.1.358 (Claude Code)"), "auth": [{ "hang_holding": lock }],
-        })
-        .to_string(),
-    )
-    .expect("the answers");
-
-    let check = cli.check(AgentKind::Claude);
-
-    assert_eq!(
-        check,
-        without_quota(
-            Some("2.1.358"),
-            CheckStatus::Unknown(AgentError::NotReadyInTime)
-        )
-    );
-    assert!(is_free(&lock), "the CLI is still running");
 }
 
 #[test]

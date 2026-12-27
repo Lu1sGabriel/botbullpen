@@ -3,13 +3,12 @@
 //! Observed in version 1.6.4: one line with `command.data.groups[].buckets[]`.
 
 use std::path::Path;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
 use super::project_files::check_project_files;
 use super::protocol::MESSAGE_STARTS;
-use crate::agents::adapter::USAGE_LIMIT;
 use crate::agents::types::whole_percent;
 use crate::agents::{
     AgentError, CancelToken, JsonLinesProcess, QuotaWindow, ResetTime, WindowKind,
@@ -27,7 +26,7 @@ const NOT_SIGNED_IN: &str = "authentication required";
 /// The date that means that there is no date.
 const EPOCH_YEAR_PREFIX: &str = "1970-";
 
-/// Runs `agy usage --json` and waits at most [`USAGE_LIMIT`] for its answer and its exit. The
+/// Runs `agy usage --json` and waits at most `limit` for its answer and its exit. The
 /// process is ended when this returns.
 ///
 /// After a task, the folder is the one of the task, and the agent may have changed it, so its files are
@@ -42,14 +41,15 @@ const EPOCH_YEAR_PREFIX: &str = "1970-";
 pub(crate) fn read_gemini_usage(
     program: &Path,
     folder: &Path,
+    limit: Duration,
     cancel: &CancelToken,
 ) -> Result<Vec<QuotaWindow>, AgentError> {
     check_project_files(folder)?;
     let arguments = ["usage", "--json"].map(str::to_owned);
     let mut process = JsonLinesProcess::start(program, &arguments, folder, MESSAGE_STARTS, cancel)?;
-    let deadline = Instant::now() + USAGE_LIMIT;
+    let deadline = Instant::now() + limit;
     let output = process
-        .receive_within(USAGE_LIMIT)
+        .receive_within(limit)
         .map_err(|error| match error {
             AgentError::ExitedWithError(text) if tells_no_sign_in(&text) => {
                 AgentError::LoginRequired
