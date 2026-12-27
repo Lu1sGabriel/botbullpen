@@ -99,6 +99,7 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - Um pedido de permissão abre a pessoa sozinho, e nada fecha um pedido que o usuário ainda não viu. `seen_panel` guarda o painel
   e o pedido do quadro anterior e os de quando o botão do mouse foi apertado. "Fechar", Esc, a pessoa e o escritório vazio
   só fecham se nada novo apareceu desde então. Um jeito novo de fechar também precisa perguntar a ele.
+- Com o pedido de uma pessoa fora da vista (em "Ajustes", por exemplo), o clique nela traz o pedido, em vez de fechar.
 - Com um menu aberto, o clique fora só fecha o menu.
 - Esc faz uma coisa por vez: diálogo, menu, campo com o foco (só perde o foco) e, por último, o painel, de qualquer tipo. O
   egui tira o foco antes de o quadro começar, então `remember_the_field` guarda no quadro anterior se havia um campo. Uma tecla

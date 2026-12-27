@@ -365,6 +365,27 @@ fn a_request_that_ends_at_the_same_time_does_not_keep_the_panel_open() {
     }
 }
 
+/// The desk says "Precisa de você", and the click is to see why.
+#[test]
+fn a_click_on_who_asks_brings_the_request_from_another_tab() {
+    let mut window = with_a_run();
+    let asked = window.ask_and_wait();
+    window
+        .window
+        .act(UserAction::OpenTab(WHO, PersonTab::Adjustments));
+    window.show();
+    assert!(!window.sees_text(texts::ALLOW));
+    window.click_at(window.plate_of(WHO));
+    assert_eq!(window.panel(), messages(WHO));
+    window.rest();
+    assert!(window.sees_text(texts::ALLOW));
+    asked.assert_waits();
+
+    window.click_at(window.plate_of(WHO));
+    assert_eq!(window.panel(), Panel::Closed);
+    asked.assert_waits();
+}
+
 /// Also when it had been seen before: the user may come back much later.
 #[test]
 fn after_closing_the_end_of_the_request_has_to_be_seen_again() {

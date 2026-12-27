@@ -34,6 +34,8 @@ pub(super) struct Person {
     pub(super) renewal_lines: Option<Vec<String>>,
     /// The panel shows this person.
     pub(super) is_open: bool,
+    /// The current permission request is of this person, and the panel is closed or shows something else.
+    has_a_request_out_of_sight: bool,
 }
 
 /// Everybody, in the order in which they work.
@@ -70,6 +72,10 @@ impl Person {
             renewal,
             renewal_lines,
             is_open: who_is_open(office) == Some(role),
+            has_a_request_out_of_sight: !office.panel_shows_current_request()
+                && office
+                    .current_request()
+                    .is_some_and(|request| request.role == role),
         }
     }
 
@@ -137,12 +143,16 @@ pub(super) fn person_area(
     response
 }
 
-/// What a click on the desk, or on the person who is walking, does.
+/// What a click on the desk, or on the person who is walking, does. While somebody waits for an answer, it first brings
+/// the request into sight.
 pub(super) fn click_on_person(response: &Response, person: &Person) -> Option<UserAction> {
     if !is_a_new_click(response) {
         return None;
     }
-    let closes = person.is_open && was_seen_by_the_click(response) && !began_with_a_menu(response);
+    let closes = person.is_open
+        && !person.has_a_request_out_of_sight
+        && was_seen_by_the_click(response)
+        && !began_with_a_menu(response);
     Some(if closes {
         UserAction::ClosePanel
     } else {
