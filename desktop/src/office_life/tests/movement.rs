@@ -311,6 +311,27 @@ fn who_begins_to_work_comes_in_from_the_street() {
 }
 
 /// One after the other, and the last one still gets there soon.
+/// The door goes to its place with the end of the corridor.
+#[test]
+fn nobody_comes_in_before_the_door_has_its_place() {
+    let role = Role::Implementer(1);
+    let mut office = TestOffice::new(waiting_team(3, 1));
+    office.change(|facts| facts.implementers.truncate(1));
+    let mut scene = office.change(|facts| {
+        facts.is_running = true;
+        facts.implementers[0] = Situation::Working;
+    });
+    let mut frames = 0;
+    while find(&scene, role).is_none() {
+        scene = office.after(84);
+        frames += 1;
+        assert!(frames < 60, "nobody comes");
+    }
+    let place = character(&scene, role).at;
+    let entrance = scene.entrance();
+    assert!(entrance.tiles.contains(place.tile()), "{place:?}");
+}
+
 #[test]
 fn many_who_begin_together_come_in_one_after_the_other() {
     let mut office = TestOffice::running(1, 10);

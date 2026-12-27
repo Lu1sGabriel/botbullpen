@@ -32,9 +32,9 @@ pub(super) enum RoomWork {
 }
 
 impl RoomWork {
-    pub(super) fn has_ended(self, clock: Duration) -> bool {
+    pub(super) fn end(self) -> Duration {
         let (Self::Building { since } | Self::TakingApart { since }) = self;
-        since + PIECE_TIME * Piece::COUNT <= clock
+        since + PIECE_TIME * Piece::COUNT
     }
 
     /// How many pieces of the room can be seen.

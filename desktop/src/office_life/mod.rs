@@ -129,7 +129,7 @@ impl OfficeLife {
             .into_iter()
             .filter_map(|(role, activity)| Some((role, activity.at(role, clock)?)))
             .collect();
-        self.works.retain(|_, work| !work.has_ended(clock));
+        self.works.retain(|_, work| work.end() > clock);
     }
 
     fn end_every_movement(&mut self) {
@@ -227,7 +227,13 @@ impl OfficeLife {
                 .values()
                 .filter_map(Activity::time_at_the_door)
                 .max();
-            let since = last_one.map_or(clock, |last| clock.max(last + GAP_AT_THE_DOOR));
+            // The door has its place only when no room is built or taken apart anymore.
+            let since = self
+                .works
+                .values()
+                .map(|work| work.end())
+                .chain(last_one.map(|last| last + GAP_AT_THE_DOOR))
+                .fold(clock, Duration::max);
             Activity::enter(role, now.end_of_the_corridor(), since)
         };
         self.people.insert(role, activity);
