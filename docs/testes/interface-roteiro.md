@@ -163,6 +163,11 @@ A execução para no Implementador 1, que levanta a mão. Há dois pedidos segui
 
   Este passo é necessário porque nenhum teste automático desenha na placa de vídeo. O Bevy 0.20 usa o wgpu 30, que tem um
   defeito no DirectX 12: as imagens trocam de lugar. O programa desvia dele, e a correção (do naga) está no wgpu 31.
+- [ ] **8.9** Abra com "Menos movimento" ligado (comando abaixo) e não mexa no mouse. → O escritório inteiro aparece sozinho.
+
+  ```powershell
+  cargo run --release -p botbullpen-desktop --example demo -- --less-movement
+  ```
 
 ### 9. Só com o teclado
 
