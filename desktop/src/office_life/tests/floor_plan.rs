@@ -59,7 +59,7 @@ fn the_plan_of_a_larger_team_has_no_empty_middle() {
         "oRwR.............oo..",
         "dhvR....ooohth.s.....",
         "dRRR.............h.h.",
-        "RRRR...sos...hth.h.h.",
+        "RRRR...sos...hthh.h..",
         "oRwR.................",
         "dhvR..o..a..o.bb.hhh.",
         "dRRR..o..........ttt.",
@@ -67,6 +67,43 @@ fn the_plan_of_a_larger_team_has_no_empty_middle() {
     ];
 
     assert_eq!(plan_in_text(&scene_of(2, 3)), plan.join("\n"));
+}
+
+/// Or the furniture of everybody would grow with the square of the team.
+#[test]
+fn far_from_the_corridor_of_a_very_large_office_the_floor_is_free() {
+    let count = |size| scene_of(size, size).objects.len();
+    assert!(
+        count(100) < count(50) * 21 / 10,
+        "{} {}",
+        count(100),
+        count(50)
+    );
+
+    let scene = scene_of(50, 50);
+    let last = scene.common_area;
+    let far = Tile {
+        x: last.right() - 1,
+        y: last.front() - 1,
+    };
+    assert!(!scene.objects.iter().any(|object| {
+        (far.x - object.tile.x).abs() < 20 && (far.y - object.tile.y).abs() < 20
+    }));
+    // And everybody still has some of it close to the own door.
+    let is_close =
+        |area: &GridRect, tile: Tile| (area.x - tile.x).abs() + (area.y - tile.y).abs() < 20;
+    for station in &scene.stations {
+        let is_there = |part: &Area| {
+            is_close(
+                &station.area,
+                Tile {
+                    x: part.tiles.x,
+                    y: part.tiles.y,
+                },
+            )
+        };
+        assert!(scene.areas.iter().any(is_there), "{station:?}");
+    }
 }
 
 #[test]

@@ -138,6 +138,11 @@ const REVIEW_DOORWAY: Doorway = Doorway {
 };
 
 impl Tile {
+    /// Without anything between the two.
+    pub(super) fn steps_from(self, other: Self) -> u32 {
+        self.x.abs_diff(other.x) + self.y.abs_diff(other.y)
+    }
+
     pub(crate) fn next_to(self, side: Direction) -> Self {
         let Self { x, y } = self;
         match side {

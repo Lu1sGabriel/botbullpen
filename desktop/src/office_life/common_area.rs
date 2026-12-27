@@ -2,8 +2,9 @@
 //! to sit, to play and to read.
 //!
 //! It is made of cells of the same size, one for each implementer to the right and one for each reviewer to the front, so
-//! a larger office has more of them and never an empty middle. A smaller floor is not possible: each desk needs its part
-//! of the walls at the back, for its window and for the plate over it.
+//! a larger office has more of them. A smaller floor is not possible: each desk needs its part of the walls at the back,
+//! for its window and for the plate over it. A very large team does not need a part for each one times each one, so far from
+//! both arms of the corridor the floor is free.
 //!
 //! Nobody has to walk through it: the paths between two desks only use the corridor.
 
@@ -15,6 +16,8 @@ const CELL_WIDTH: i32 = 5;
 const CELL_DEPTH: i32 = 4;
 /// Before the first cells there is a row of furniture that is used from the front, and a free one.
 const FIRST_CELLS: i32 = END_OF_THE_CORNER + 2;
+/// How many cells are between the corridor and the free floor.
+const CELLS_FROM_THE_CORRIDOR: i32 = 6;
 /// The office is never smaller than the corridor and one cell.
 pub(super) const LEAST_WIDTH: i32 = END_OF_THE_CORNER + CELL_WIDTH;
 pub(super) const LEAST_DEPTH: i32 = FIRST_CELLS + CELL_DEPTH;
@@ -118,7 +121,12 @@ fn cells(floor: GridRect) -> impl Iterator<Item = Cell> {
     let columns = floor.width / CELL_WIDTH;
     let rows = (floor.front() - FIRST_CELLS) / CELL_DEPTH;
     (0..columns).flat_map(move |column| {
-        (0..rows).map(move |row| Cell {
+        let last = if column < CELLS_FROM_THE_CORRIDOR {
+            rows
+        } else {
+            rows.min(CELLS_FROM_THE_CORRIDOR)
+        };
+        (0..last).map(move |row| Cell {
             column,
             row,
             x: floor.x + CELL_WIDTH * column,
@@ -255,8 +263,8 @@ fn talk(cell: Cell) -> Vec<Object> {
         at(x + 1, y, ObjectKind::StandingBoard),
         chair(x + 1, y + 2, to_the_board, 0),
         chair(x + 3, y + 2, to_the_board, 1),
-        chair(x + 2, y + 3, to_the_board, 2),
-        chair(x + 4, y + 3, to_the_board, 3),
+        chair(x, y + 3, to_the_board, 2),
+        chair(x + 2, y + 3, to_the_board, 3),
     ]
 }
 

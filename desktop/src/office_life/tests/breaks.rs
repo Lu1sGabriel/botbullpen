@@ -197,6 +197,28 @@ fn a_change_of_the_team_ends_every_break() {
 }
 
 /// A break is a small part of the time. The user has to find most people at their desks.
+/// There is a sofa closer to everybody than the one of the other end.
+#[test]
+fn nobody_crosses_a_very_large_office_for_a_break() {
+    let mut office = TestOffice::new(working_team(30, 30));
+    office.draw();
+    let mut breaks = 0;
+    for _ in 0..120 {
+        office.after(5_000);
+        for (role, activity) in &office.life.people {
+            let Some(at) = activity.spot() else {
+                continue;
+            };
+            breaks += 1;
+            // The reviewers share one, so it is where the way of all of them starts.
+            let door = place_of(*role).doorway.inside;
+            let distance = (door.x - at.x).abs() + (door.y - at.y).abs();
+            assert!(distance < 45, "{role}: {distance}");
+        }
+    }
+    assert!(breaks > 100, "{breaks}");
+}
+
 #[test]
 fn most_of_the_time_everybody_is_at_the_own_desk() {
     let mut office = TestOffice::new(working_team(5, 5));

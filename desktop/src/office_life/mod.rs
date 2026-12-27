@@ -24,7 +24,7 @@ mod sky;
 #[cfg(test)]
 mod tests;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::mem;
 use std::time::{Duration, Instant};
@@ -52,6 +52,9 @@ use self::rhythm::{
 use self::room_work::RoomWork;
 use self::scene::{RoomNow, draw};
 use crate::office_state::OutcomeKind;
+
+/// In tiles from the door of who has it. Nobody crosses a large office for a coffee: there is one closer.
+const FARTHEST_BREAK: u32 = 40;
 
 /// When a frame is drawn.
 #[derive(Debug, Clone, Copy)]
@@ -343,20 +346,24 @@ impl OfficeLife {
         let furniture = furniture(common_area, false);
         let floor = OpenFloor::of(corridor(width, depth), common_area, &furniture);
         let mut spots = floor.spots(&furniture);
-        spots.retain(|spot| self.people.values().all(|one| one.spot() != Some(spot.at)));
+        let taken: HashSet<Tile> = self.people.values().filter_map(Activity::spot).collect();
+        spots.retain(|spot| !taken.contains(&spot.at));
         for (role, chance) in who {
-            if spots.is_empty() {
-                return;
-            }
-            let spot = spots.swap_remove(chance / 4 % spots.len());
             let own = place_of(role);
             let situation = now.situation_of(role).unwrap_or(Situation::Waiting);
             let from = Look::of(situation, &own, Habit::usual(role), false).at;
             let to_the_corridor = Route::to_the_corridor(&own, from);
-            let way = to_the_corridor
-                .last()
-                .and_then(|corridor| floor.way_to(corridor, &spot));
-            let Some(way) = way else {
+            let Some(door) = to_the_corridor.last() else {
+                continue;
+            };
+            let near: Vec<usize> = (0..spots.len())
+                .filter(|index| spots[*index].at.steps_from(door) <= FARTHEST_BREAK)
+                .collect();
+            if near.is_empty() {
+                continue;
+            }
+            let spot = spots.swap_remove(near[chance / 4 % near.len()]);
+            let Some(way) = floor.way_to(door, &spot) else {
                 continue;
             };
             let time = SHORTEST_BREAK + REST_BEAT * u32::try_from(chance % 7).unwrap_or_default();
