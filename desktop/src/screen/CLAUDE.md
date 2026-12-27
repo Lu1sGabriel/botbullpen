@@ -148,6 +148,8 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   Bevy, o wgpu ou o desenho da cena, faça o passo 8.8 do roteiro (`docs/testes/interface-roteiro.md`): nenhum teste
   automático desenha na placa.
 - Uma imagem nova tem de entrar antes de `AssetEventSystems`, ou só aparece no quadro seguinte, que pode demorar segundos.
+- A imagem fica pronta antes do material (`ImagesBeforeMaterials`). O Bevy não garante isso, e um material que vem antes
+  espera o quadro seguinte: a peça some até lá. Outro tipo de material na cena precisa da mesma ordem.
 - A cena só mostra. O cartão de um pedido de permissão nunca depende dela, e nada se mexe em volta dele.
 
 ### Cara de jogo
