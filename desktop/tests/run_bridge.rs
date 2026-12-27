@@ -853,6 +853,12 @@ fn the_attributes_of_the_user_do_not_reach_the_demonstration() {
     run_the_demonstration_with("XDG_CONFIG_HOME", folder.path());
 }
 
+/// The clock may tell the same time twice.
+#[test]
+fn two_demonstrations_at_the_same_time_have_their_own_folders() {
+    assert_ne!(DemoProject::folder_name(1), DemoProject::folder_name(1));
+}
+
 /// Windows ignores the case of the names of the variables.
 #[test]
 fn no_variable_leads_the_demonstration_to_another_repository() {
