@@ -91,6 +91,9 @@ cargo run --release -p botbullpen-desktop --example demo
   Agora abra em tela cheia **no mesmo** monitor da janela e feche. → Em até 2 segundos o escritório está se mexendo de novo.
 - [ ] **3.17** Na engrenagem, em "Quando você estiver em outro programa", clique em "Parar as animações", e depois clique em outro
   programa. → As pessoas e as nuvens param. Clique na janela: voltam a se mexer. Deixe em "Continuar as animações".
+- [ ] **3.18** Com "Parar as animações" ligada, espere o fim de uma execução aprovada. Quando alguém acenar ou sair andando (uns 15
+  segundos depois), clique em outro programa. → Quem ainda se via está na própria mesa, e ninguém some. Volte. → Em uns 15 segundos a
+  despedida recomeça. Repita com "Continuar as animações" e uma tela cheia sobre a janela no lugar do outro programa.
 
 ### 4. Execução
 

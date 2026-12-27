@@ -223,8 +223,9 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   | Situação | O que acontece | O que acorda a janela |
   |---|---|---|
   | Minimizada | Nada se mexe | O Windows avisa a volta |
-  | "Menos movimento", ou em outro programa com a opção de parar ligada | Tudo parado, e o céu muda por minuto | O foco que volta, ou o minuto |
-  | Uma tela cheia de outro programa cobre o monitor | Tudo parado, e um quadro por segundo para olhar se ela acabou | O despertador |
+  | "Menos movimento" | Tudo parado, e o céu muda por minuto. Depois do fim, a equipe some sem despedida | O minuto |
+  | Em outro programa, com a opção de parar ligada | O mesmo, mas ninguém vai embora | O foco que volta, ou o minuto |
+  | Uma tela cheia de outro programa cobre o monitor | Tudo parado, ninguém vai embora, e um quadro por segundo para olhar se ela acabou | O despertador |
   | Todo o resto, também atrás de uma janela maximizada | Se mexe | A cena |
 
   - O Windows não avisa quando uma tela cheia começa ou termina, então a janela olha (`look_for_a_full_screen`), no máximo uma vez
@@ -232,8 +233,11 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   - Uma decisão só para tudo o que se mexe: escritório, rua, céu, balões, o escritório da introdução e as transições do egui leem
     `has_less_movement` depois de `live` o decidir (`LivingOffice::has_less_movement`). Nada do que é desenhado lê `reduce_motion`
     direto. As transições do egui (`choose_theme`) não têm teste: nenhuma janela de teste tem o egui com o tema.
-  - Coberta, a cena recebe também `is_minimized`: a despedida espera alguém poder ver. E todos ficam no próprio lugar, porque o que
-    está desenhado tem até um segundo quando a tela cheia acaba, e quem estivesse no caminho pularia na frente do usuário.
+  - Coberta, a cena recebe também `is_minimized`, para não pedir quadro. E todos ficam no próprio lugar, porque o que está desenhado
+    tem até um segundo quando a tela cheia acaba, e quem estivesse no caminho pularia na frente do usuário.
+  - Uma parada que acaba (`Animation::is_stopped_for_now`: a tela cheia, ou a opção com outro programa na frente) nunca faz alguém
+    sumir. Quem estava indo embora volta para o próprio lugar, e a despedida recomeça, com os 15 s dela, quando o escritório volta a
+    se mexer. "Menos movimento" não acaba, então vale mais que as duas: com ele, também sob uma tela cheia, a equipe some sem despedida.
   - Nunca chame `size()` nem `name()` de um `MonitorHandle` do winit 0.30: se o monitor saiu entre duas chamadas, o programa cai.
     Use `place_of_monitor`, que nesse caso devolve `None`. Sem resposta do Windows, nada está coberto e as animações seguem.
   - O tempo entre os olhares e o que é uma tela cheia são fixos no código: são mecanismo. A opção é do usuário.
