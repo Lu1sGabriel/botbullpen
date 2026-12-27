@@ -335,6 +335,7 @@ impl Screen<'_> {
             SetupState::DoesNotAnswer { .. } => self.about_the_broken_file(ui, row),
             SetupState::UnknownVersion(_) => paragraph(ui, words::UNKNOWN_VERSION_EXPLAINED),
             SetupState::NoAnswerYet => paragraph(ui, words::NO_ANSWER_YET_EXPLAINED),
+            SetupState::CheckCancelled => paragraph(ui, words::CHECK_CANCELLED_EXPLAINED),
             SetupState::WrongPath => {
                 paragraph(ui, texts::CORRECT_THE_PATH);
                 self.open_the_settings(ui);
@@ -440,6 +441,9 @@ impl Screen<'_> {
                         self.after_a_failure(ui, row);
                     }
                 }
+                if row.install == InstallProgress::NotChecked {
+                    paragraph(ui, words::INSTALLED_AND_NOT_CHECKED);
+                }
                 if matches!(row.state, SetupState::UnknownVersion(_)) {
                     paragraph(ui, words::UNKNOWN_VERSION_EXPLAINED);
                 }
@@ -486,7 +490,7 @@ impl Screen<'_> {
         }
         for row in self.introduction.rows() {
             let has_account = sign_in_command_of(row.program).is_some();
-            let is_there = row.account().is_some() || row.state == SetupState::NoAnswerYet;
+            let is_there = row.account().is_some() || row.has_no_answer();
             if !has_account || !(is_there || row.is_being_checked()) {
                 continue;
             }
@@ -514,9 +518,9 @@ impl Screen<'_> {
             }
             SignInProgress::NotAsked | SignInProgress::Checking | SignInProgress::Skipped => {}
         }
-        let has_no_answer = row.state == SetupState::NoAnswerYet;
+        let has_no_answer = row.has_no_answer();
         if has_no_answer {
-            paragraph(ui, words::NO_ANSWER_YET_EXPLAINED);
+            self.about_the_state(ui, row);
         }
         if !row.needs_sign_in() && !has_no_answer {
             return;
@@ -736,6 +740,7 @@ impl Mark {
             SetupState::TooOld(_) => ('✖', words::TOO_OLD, tokens.bad),
             SetupState::DoesNotAnswer { .. } => ('✖', words::DOES_NOT_ANSWER, tokens.bad),
             SetupState::NoAnswerYet => ('⚠', words::NO_ANSWER_YET, tokens.ink),
+            SetupState::CheckCancelled => ('◻', words::NOT_CHECKED, tokens.ink),
             SetupState::Installed { account, .. } => {
                 return Self::of_account(*account, texts::READY, tokens);
             }
@@ -757,10 +762,13 @@ impl Mark {
         let (icon, words, color) = match row.install {
             InstallProgress::NotAsked => ('◻', words::MISSING, tokens.ink_muted),
             InstallProgress::Waiting => ('◻', words::WAITS_ITS_TURN, tokens.ink_muted),
-            InstallProgress::Installing if is_cancelling => ('⌛', words::CANCELLING, tokens.ink),
+            InstallProgress::Installing | InstallProgress::Checking if is_cancelling => {
+                ('⌛', words::CANCELLING, tokens.ink)
+            }
             InstallProgress::Installing if is_update => ('⌛', words::UPDATING, tokens.ink),
             InstallProgress::Installing => ('⌛', words::INSTALLING, tokens.ink),
             InstallProgress::Checking => ('⌛', texts::CHECKING, tokens.ink),
+            InstallProgress::NotChecked => ('◻', words::NOT_CHECKED, tokens.ink),
             InstallProgress::Installed if is_update => ('✔', words::UPDATED, tokens.good),
             InstallProgress::Installed => ('✔', words::INSTALLED, tokens.good),
             InstallProgress::Failed(WhyNotInstalled::Installer(InstallFailure::Cancelled)) => {

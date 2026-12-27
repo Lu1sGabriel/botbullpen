@@ -411,10 +411,12 @@ fn print_garbage() -> io::Result<()> {
     stdout.flush()
 }
 
-/// Says nothing while it holds a lock on the file, so the test can see whether it is alive.
+/// Says nothing while it holds a lock on the file, so the test can see whether it is alive. The file is only written after
+/// the lock, so the test can also see that this one got here.
 fn hang_holding(lock: &Value) -> io::Result<()> {
-    let file = File::create(lock.as_str().unwrap_or_default())?;
+    let mut file = File::create(lock.as_str().unwrap_or_default())?;
     file.lock()?;
+    file.write_all(b"held")?;
     thread::sleep(LONGEST_HANG);
     Ok(())
 }
@@ -609,6 +611,8 @@ impl ScriptedAgent {
         } else if step.get("hang").is_some() {
             thread::sleep(LONGEST_HANG);
             Ok(())
+        } else if let Some(lock) = step.get("hang_holding") {
+            hang_holding(lock)
         } else {
             Err(io::Error::other("unknown step"))
         }

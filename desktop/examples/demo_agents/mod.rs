@@ -3,6 +3,7 @@
 //! The agents follow the script of [`script`]. They run no program, use no network, and work only in the
 //! temporary folder of their [`DemoProject`]: they refuse any other project.
 
+pub mod abandoned_folders;
 mod conversation;
 mod script;
 
@@ -23,6 +24,7 @@ use botbullpen_desktop::agent_factory::AgentFactory;
 use botbullpen_desktop::screen::CheckSource;
 use botbullpen_desktop::user_settings::UserSettings;
 
+use self::abandoned_folders::{DATA_SUFFIX, NAME_PREFIX};
 use self::conversation::Conversation;
 pub use self::conversation::Pace;
 
@@ -44,7 +46,7 @@ impl DemoProject {
             .as_nanos();
         let name = Self::folder_name(time);
         let folder = env::temp_dir().join(&name);
-        let data = env::temp_dir().join(format!("{name} dados"));
+        let data = env::temp_dir().join(format!("{name}{DATA_SUFFIX}"));
         fs::create_dir(&folder)?;
         // From here on, a failure also deletes the folders.
         let project = Self { folder, data };
@@ -62,7 +64,7 @@ impl DemoProject {
         // The clock alone may tell the same time to two of them.
         static CREATED: AtomicU64 = AtomicU64::new(0);
         let number = CREATED.fetch_add(1, Ordering::Relaxed);
-        format!("botbullpen demonstração {}-{time}-{number}", process::id())
+        format!("{NAME_PREFIX}{}-{time}-{number}", process::id())
     }
 
     /// The default settings, with this project already chosen and a second reviewer, whose account has no

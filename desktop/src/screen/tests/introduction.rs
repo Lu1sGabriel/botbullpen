@@ -1,7 +1,7 @@
 //! The introduction as the user goes through it, with an invented computer: nothing is installed, no login opens and no
 //! page either.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io;
 
 use botbullpen::agent_installation::{
@@ -43,7 +43,9 @@ struct Computer {
     asked: Mutex<Vec<String>>,
     /// Without one, an installation works.
     failures: Mutex<VecDeque<InstallFailure>>,
-    /// An installation, or a login, only ends when it is cancelled.
+    /// The check of these does not end, unless it is cancelled.
+    held_checks: Mutex<HashSet<SetupProgram>>,
+    /// An installation, or a login, only ends when it is cancelled, or when it fails.
     is_slow: bool,
     /// An installation writes only a part of the program.
     leaves_half: bool,
@@ -84,7 +86,8 @@ impl Computer {
             InstallTask::Update => format!("update {program:?}"),
             InstallTask::Replace(file) => format!("replace {}", file.path.display()),
         });
-        while self.is_slow && !cancel.is_cancelled() {
+        let failure = self.failures.lock().unwrap().pop_front();
+        while self.is_slow && failure.is_none() && !cancel.is_cancelled() {
             thread::sleep(Duration::from_millis(1));
         }
         if self.leaves_half && order.task == InstallTask::Install {
@@ -99,7 +102,6 @@ impl Computer {
                 left: Some(half()),
             };
         }
-        let failure = self.failures.lock().unwrap().pop_front();
         let result = if cancel.is_cancelled() {
             Err(InstallFailure::Cancelled)
         } else if let Some(failure) = failure {
@@ -120,10 +122,28 @@ impl Computer {
         }
     }
 
+    fn holds(&self, program: SetupProgram) -> bool {
+        self.held_checks.lock().unwrap().contains(&program)
+    }
+
+    fn check(&self, program: SetupProgram, cancel: &CancelToken) -> SetupCheck {
+        if self.holds(program) {
+            self.note(format!("check {program:?}"));
+        }
+        while self.holds(program) {
+            if cancel.is_cancelled() {
+                self.note(format!("give up on {program:?}"));
+                return SetupCheck::NoAnswerYet;
+            }
+            thread::sleep(Duration::from_millis(1));
+        }
+        self.found.lock().unwrap()[&program].clone()
+    }
+
     fn source(self: &Arc<Self>) -> SetupSource {
         let [to_check, to_install, to_sign_in, to_open] = [(); 4].map(|()| Arc::clone(self));
         SetupSource {
-            check: Arc::new(move |order, _| to_check.found.lock().unwrap()[&order.program].clone()),
+            check: Arc::new(move |order, cancel| to_check.check(order.program, cancel)),
             install: Arc::new(move |order, cancel| to_install.install(order, cancel)),
             sign_in: Arc::new(move |order, cancel| {
                 to_sign_in.note(format!("sign in {:?}", order.program));
@@ -637,6 +657,97 @@ fn closing_during_an_installation_asks_and_then_ends_it() {
     window.click(words::CANCEL_AND_CLOSE);
     window.window.run_until(|window| window.exits());
     assert_eq!(computer.asked().len(), 1, "the others did not begin");
+}
+
+/// Claude was installed, nothing else will be, and its check does not end.
+fn at_the_check_after_an_installation(computer: &Arc<Computer>) -> DrawnWindow {
+    let mut window = at_the_programs(computer);
+    computer
+        .held_checks
+        .lock()
+        .unwrap()
+        .insert(SetupProgram::Claude);
+    window.click(words::INSTALL_ALL);
+    let begun = ["install Claude", "check Claude"];
+    window.window.run_until(|_| computer.asked() == begun);
+    window.frame(Vec::new());
+    assert!(window.window.office().is_installing());
+    window
+}
+
+/// The program is in the computer, so it is neither a failure nor a success: nobody looked.
+#[test]
+fn a_cancel_ends_the_check_after_an_installation() {
+    let computer = Arc::new(Computer::empty());
+    let mut window = at_the_check_after_an_installation(&computer);
+    window.click(texts::CANCEL);
+    settle(&mut window);
+    let asked = ["install Claude", "check Claude", "give up on Claude"];
+    assert_eq!(computer.asked(), asked, "and it does not begin again");
+    assert!(!window.window.office().is_installing());
+    assert!(sees_part(&window, words::NOT_CHECKED));
+    assert!(!sees_part(&window, words::NOT_INSTALLED));
+    assert!(sees(&window, words::speech::CANCELLED));
+    assert_eq!(window.drawn.cut_texts, []);
+
+    computer.held_checks.lock().unwrap().clear();
+    window.click(words::CONTINUE);
+    settle(&mut window);
+    assert_eq!(step(&mut window), IntroductionStep::SignIn);
+    assert!(sees_part(&window, words::NOT_CHECKED));
+    assert!(sees(&window, words::CHECK_CANCELLED_EXPLAINED));
+    window.click(texts::CHECK_AGAIN);
+    settle(&mut window);
+    let rows = window.window.office().introduction().unwrap().rows();
+    assert!(is_installed(&rows[0]));
+    assert!(sees(&window, words::SIGN_IN));
+}
+
+#[test]
+fn closing_ends_the_check_after_an_installation() {
+    let computer = Arc::new(Computer::empty());
+    let mut window = at_the_check_after_an_installation(&computer);
+    window.window.click_on_the_x();
+    window.frame(Vec::new());
+    window.frame(Vec::new());
+    assert!(sees(&window, words::CLOSE_TITLE));
+    window.click(words::CANCEL_AND_CLOSE);
+    window.window.run_until(|window| window.exits());
+    let asked = ["install Claude", "check Claude", "give up on Claude"];
+    assert_eq!(computer.asked(), asked);
+}
+
+/// It holds nobody, and what it finds is still of use.
+#[test]
+fn a_cancel_does_not_end_a_check_that_is_of_no_installation() {
+    let computer = Arc::new(Computer {
+        is_slow: true,
+        ..Computer::empty()
+    });
+    let mut window = at_the_programs(&computer);
+    let failure = InstallFailure::NoInternet;
+    computer.failures.lock().unwrap().push_back(failure);
+    computer
+        .held_checks
+        .lock()
+        .unwrap()
+        .insert(SetupProgram::Claude);
+    window.click(words::INSTALL_ALL);
+    window.window.run_until(|_| computer.asked().len() == 3);
+    let asked = computer.asked();
+    assert!(asked.contains(&"check Claude".to_owned()));
+    assert!(asked.contains(&"install Antigravity".to_owned()));
+    window.frame(Vec::new());
+
+    window.click(texts::CANCEL);
+    let is_free = |window: &mut TestWindow| !window.office().is_installing();
+    window.window.run_until(is_free);
+    window.frame(Vec::new());
+    let rows = window.window.office().introduction().unwrap().rows();
+    assert!(rows[0].is_being_checked());
+    computer.held_checks.lock().unwrap().clear();
+    settle(&mut window);
+    assert_eq!(computer.asked(), asked, "nobody gave up on it");
 }
 
 #[test]

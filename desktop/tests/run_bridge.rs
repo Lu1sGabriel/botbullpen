@@ -42,6 +42,7 @@ mod common;
 mod demo_agents;
 
 use common::{TemporaryFolder, TemporaryRepository};
+use demo_agents::abandoned_folders::delete_abandoned_folders;
 use demo_agents::{DemoProject, Pace};
 
 /// Only stops a test that would hang.
@@ -869,4 +870,69 @@ fn no_variable_leads_the_demonstration_to_another_repository() {
     run_the_demonstration_with("git_dir", &other_repository);
 
     assert!(!other_repository.exists());
+}
+
+/// All of it happens in a folder of the test, never in the one of the system.
+#[cfg(windows)]
+#[test]
+fn only_the_folders_of_the_demonstrations_that_ended_are_deleted() {
+    let temp = TemporaryFolder::new();
+    let in_temp = |name: &str| temp.path().join(name);
+    let make = |name: &str| {
+        let folder = in_temp(name);
+        fs::create_dir_all(folder.join("inside")).unwrap();
+        fs::write(folder.join("inside/file.txt"), "content").unwrap();
+        folder
+    };
+    // Windows gives the number of a process to no other one while somebody still has the process.
+    let mut ended = Command::new("git").arg("--version").spawn().unwrap();
+    ended.wait().unwrap();
+    let ended = ended.id();
+
+    let precious = make("precious");
+    let abandoned = make(&format!(
+        "botbullpen demonstração {ended}-1782570000000000000-0"
+    ));
+    link_folder(&abandoned.join("link"), &precious);
+    let its_data = make(&format!(
+        "botbullpen demonstração {ended}-1782570000000000000-0 dados"
+    ));
+    let link = in_temp(&format!("botbullpen demonstração {ended}-5-0"));
+    link_folder(&link, &precious);
+    let kept = [
+        make(&DemoProject::folder_name(1)),
+        make(&format!("{} dados", DemoProject::folder_name(1))),
+        make(&format!("botbullpen demonstração {ended}-1")),
+        make(&format!("botbullpen demonstração {ended}-1-0 cópia")),
+        make(&format!("botbullpen demonstração {ended}-1-0-2")),
+        make(&format!("botbullpen demonstração {ended}--0")),
+        make(&format!("Meu botbullpen demonstração {ended}-1-0")),
+        make(&format!("botbullpen test ação {ended}-1-0")),
+        make(&format!("inside/botbullpen demonstração {ended}-1-0")),
+        precious,
+        link,
+    ];
+
+    delete_abandoned_folders(temp.path());
+
+    assert!(!abandoned.exists());
+    assert!(!its_data.exists());
+    for folder in kept {
+        assert!(
+            folder.join("inside/file.txt").is_file(),
+            "{}",
+            folder.display()
+        );
+    }
+}
+
+/// A junction, which needs no special permission.
+#[cfg(windows)]
+fn link_folder(link: &Path, target: &Path) {
+    let output = Command::new("cmd")
+        .args(["/c", "mklink", "/J"])
+        .args([link, target])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
 }

@@ -50,6 +50,8 @@ pub enum SetupState {
     UnknownVersion(Account),
     /// It is there, and took too long to answer.
     NoAnswerYet,
+    /// The user cancelled before the check of an installation ended. Nothing is known about the program.
+    CheckCancelled,
     Installed {
         version: CleanText,
         account: Account,
@@ -74,6 +76,8 @@ pub enum InstallProgress {
     Installing,
     /// The installer said that it worked, and now the program is looked for.
     Checking,
+    /// The same, and the user cancelled before anybody knew whether the program works. It is no failure.
+    NotChecked,
     Installed,
     Failed(WhyNotInstalled),
 }
@@ -174,10 +178,19 @@ impl SetupRow {
         matches!(self.account(), Some(Account::SignedIn | Account::NotNeeded))
     }
 
-    /// The user gave up on it, which is not a problem.
+    /// The user gave up on it, or on its check, which is not a problem.
     #[must_use]
     pub fn was_cancelled(&self) -> bool {
-        self.install == cancelled()
+        self.install == cancelled() || self.install == InstallProgress::NotChecked
+    }
+
+    /// Nobody knows yet whether it works: it took too long, or the user did not want to wait.
+    #[must_use]
+    pub fn has_no_answer(&self) -> bool {
+        matches!(
+            self.state,
+            SetupState::NoAnswerYet | SetupState::CheckCancelled
+        )
     }
 
     /// The installation had a problem.
@@ -218,8 +231,8 @@ impl SetupRow {
     }
 
     fn waits_for_the_sign_in(&self) -> bool {
-        let may_need_it = self.needs_sign_in()
-            || (self.state == SetupState::NoAnswerYet && self.program != SetupProgram::Git);
+        let may_need_it =
+            self.needs_sign_in() || (self.has_no_answer() && self.program != SetupProgram::Git);
         may_need_it && self.sign_in != SignInProgress::Skipped
     }
 
@@ -236,23 +249,23 @@ impl SetupRow {
 
     /// How an installation that ended without an error really was, when it is known what is there now.
     fn result_of_the_installation(&self) -> InstallProgress {
-        let why = match (self.install, &self.state) {
-            (
-                InstallProgress::Checking | InstallProgress::Failed(_),
-                SetupState::Installed { .. },
-            )
-            | (InstallProgress::Checking, SetupState::UnknownVersion(_)) => {
+        // The check that the user cancelled may be asked for again.
+        let is_to_be_known = matches!(
+            self.install,
+            InstallProgress::Checking | InstallProgress::NotChecked
+        );
+        let had_failed = matches!(self.install, InstallProgress::Failed(_));
+        let why = match &self.state {
+            SetupState::Installed { .. } if is_to_be_known || had_failed => {
                 return InstallProgress::Installed;
             }
-            (InstallProgress::Checking, SetupState::TooOld(_)) => WhyNotInstalled::StillOld,
-            (InstallProgress::Checking, SetupState::DoesNotAnswer { .. }) => {
-                WhyNotInstalled::DoesNotAnswer
-            }
-            (InstallProgress::Checking, SetupState::NoAnswerYet | SetupState::CouldNotLook) => {
-                WhyNotInstalled::NotSure
-            }
-            (InstallProgress::Checking, _) => WhyNotInstalled::NotFound,
-            (as_it_is, _) => return as_it_is,
+            _ if !is_to_be_known => return self.install,
+            SetupState::UnknownVersion(_) => return InstallProgress::Installed,
+            SetupState::CheckCancelled => return InstallProgress::NotChecked,
+            SetupState::TooOld(_) => WhyNotInstalled::StillOld,
+            SetupState::DoesNotAnswer { .. } => WhyNotInstalled::DoesNotAnswer,
+            SetupState::NoAnswerYet | SetupState::CouldNotLook => WhyNotInstalled::NotSure,
+            _ => WhyNotInstalled::NotFound,
         };
         InstallProgress::Failed(why)
     }
@@ -300,6 +313,15 @@ impl Introduction {
     #[must_use]
     pub fn is_cancelling(&self) -> bool {
         self.is_cancelling
+    }
+
+    /// The check of this program is a part of the installation that the user is cancelling. Any other check goes on.
+    #[must_use]
+    pub fn is_cancelling_the_check_of(&self, program: SetupProgram) -> bool {
+        let mut rows = self.rows.iter();
+        let is_of_the_installation =
+            |row: &SetupRow| row.program == program && row.install == InstallProgress::Checking;
+        self.is_cancelling && rows.any(is_of_the_installation)
     }
 
     #[must_use]
@@ -662,8 +684,11 @@ impl OfficeState {
             return;
         };
         let was_checking = introduction.is_checking();
+        let was_cancelled = introduction.is_cancelling_the_check_of(program);
         let row = introduction.row_mut(program);
         row.state = match check {
+            // What a cancelled check says has no meaning.
+            _ if was_cancelled => SetupState::CheckCancelled,
             None | Some(SetupCheck::CouldNotLook) => SetupState::CouldNotLook,
             Some(SetupCheck::NotInstalled) => SetupState::NotInstalled,
             Some(SetupCheck::WrongPath) => SetupState::WrongPath,

@@ -737,7 +737,9 @@ fn a_full_event_channel_does_not_hang_a_cancel() {
 /// The screen is gone, so nobody can see what the agent does, nor stop it.
 #[test]
 fn a_run_without_a_listener_ends() {
-    let steps = json!([started("default"), { "hang_holding": "agent.lock" }]);
+    let folder = TemporaryFolder::new();
+    let lock = folder.path().join("agent.lock");
+    let steps = json!([started("default"), { "hang_holding": lock }]);
     let Run { events, result, .. } = start_manual(&steps);
     drop(events);
 

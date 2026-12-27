@@ -127,7 +127,7 @@ pub enum Account {
 
 /// Looks for the program, its version and its session. It installs nothing and never signs in.
 ///
-/// It may take 10 seconds for each of the two questions. The result of a cancelled check has no meaning: drop it.
+/// It may take a minute for each of the two questions. The result of a cancelled check has no meaning: drop it.
 #[must_use]
 pub fn check_setup(
     program: SetupProgram,

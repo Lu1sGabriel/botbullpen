@@ -5,16 +5,15 @@ use std::ffi::OsStr;
 use std::io;
 use std::path::Path;
 use std::process::Stdio;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use super::powershell::{open_with, powershell};
 use super::recipes::OfficialAddress;
 use super::{Account, SetupPlaces, find, folder_of, wait_for_exit};
-use crate::agents::{AgentError, CancelToken, ProgramPlaces, SetupProgram, agent_command};
+use crate::agents::{
+    AgentError, CancelToken, LONGEST_ANSWER, ProgramPlaces, SetupProgram, agent_command,
+};
 use crate::process_tree::ProcessTree;
-
-/// The real ones answer in less than a second.
-const LONGEST_ANSWER: Duration = Duration::from_secs(10);
 
 /// Tells the path of the program to the script.
 const PROGRAM: &str = "BOTBULLPEN_PROGRAM";

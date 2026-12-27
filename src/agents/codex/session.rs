@@ -104,7 +104,8 @@ impl CodexAgent {
     }
 
     /// Looks whether a run could start and gives the usage limits, without a conversation, so it spends
-    /// nothing. The limits are only information, and are empty when Codex does not tell them.
+    /// nothing. It waits for Codex as long as a run does. The limits are only information, and are empty when Codex
+    /// does not tell them.
     ///
     /// # Errors
     ///
@@ -116,10 +117,11 @@ impl CodexAgent {
             &env::temp_dir(),
             AgentAccess::ReadOnly,
             false,
-            USAGE_LIMIT,
+            self.preparation_limit,
             &self.trace,
             cancel,
         )?;
+        connection.set_limit(Some(USAGE_LIMIT));
         match read_limits(&mut connection) {
             Err(AgentError::Cancelled) => Err(AgentError::Cancelled),
             limits => Ok(limits.unwrap_or_default()),

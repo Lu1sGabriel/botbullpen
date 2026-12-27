@@ -282,6 +282,8 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - O botão que instala nunca começa com o foco: cada passo tem os próprios `Id`.
 - Nenhum botão do rodapé toma o lugar de outro quando uma conferência acaba. O que continua é sempre o da direita, o que
   instala ou cancela é o último da esquerda, e cada um tem a largura do maior texto que pode ter (`least_width`).
+- "Cancelar", ou fechar o programa, encerra a instalação e a conferência logo depois dela, que pode levar um minuto por
+  pergunta (`IntroductionJobs::follow`). As outras conferências continuam.
 - "Conferir de novo" não se desliga durante a conferência, senão perderia o foco do teclado. O clique repetido não faz nada.
 - Nenhum texto daqui manda abrir um terminal. O comando do login só aparece depois que a janela não abriu duas vezes.
 - O escritório das figuras é outro `OfficeLife`, com fatos inventados (`facts_of`). O do usuário continua contando só a verdade.

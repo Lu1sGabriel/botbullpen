@@ -28,7 +28,7 @@ pub use locate::{ProgramPlaces, SetupProgram, locate_program};
 pub(crate) use locate::{is_inside_the_project, is_program, locate_git};
 pub use process::JsonLinesProcess;
 pub(crate) use process::agent_command;
-pub(crate) use program_output::read_program_output;
+pub(crate) use program_output::{LONGEST_ANSWER, read_program_output};
 pub use types::{
     AgentAccess, AgentError, AgentEvent, AgentKind, AgentMode, BlockReason, Decision, Notice,
     PermissionId, PermissionRequest, QuotaWindow, ResetTime, WindowKind,
