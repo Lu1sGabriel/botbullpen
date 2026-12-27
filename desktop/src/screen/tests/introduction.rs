@@ -282,10 +282,14 @@ fn a_failure_tells_what_to_do_and_only_that_one_is_tried_again() {
     settle(&mut window);
     assert!(sees_part(&window, "words of the installer"));
 
+    window.click(words::OFFICIAL_PAGE);
+    settle(&mut window);
+    let page = recipe_of(SetupProgram::Claude).page;
+    assert_eq!(computer.asked()[4..], [page.as_str()]);
+
     window.click(texts::TRY_AGAIN);
     settle(&mut window);
-    assert_eq!(computer.asked().len(), 5);
-    assert_eq!(computer.asked()[4], "install Claude");
+    assert_eq!(computer.asked()[5..], ["install Claude"]);
     assert!(sees(&window, words::speech::INSTALLED));
 }
 
