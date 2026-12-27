@@ -561,9 +561,10 @@ mod tests {
         assert_eq!(load_json(&before), LoadedSettings::Found(expected));
     }
 
-    /// The program of the first version would open this file, and lose the full screen when it writes it.
+    /// So that the program of the first version leaves it alone, as `a_file_of_a_newer_version_stays_as_it_is` shows of
+    /// this one: it would lose the full screen when it writes.
     #[test]
-    fn a_program_of_the_first_version_does_not_touch_the_file_of_this_one() {
+    fn a_file_of_this_program_says_that_it_is_newer_than_the_first_version() {
         let folder = TestFolder::new();
         save(folder.path(), &UserSettings::default()).unwrap();
         let stored: Value = serde_json::from_str(&stored_text(folder.path())).unwrap();
