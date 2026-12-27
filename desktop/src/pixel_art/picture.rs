@@ -156,7 +156,7 @@ impl Picture {
             Self::Sky { height, colors } => return Some(sky_gradient(height, colors)),
             Self::Stars => return Some(stars()),
             Self::Skyline(colors) => return Some(skyline(colors)),
-            Self::Street(picture) => picture.paint(),
+            Self::Street(picture) => picture.paint(style),
             Self::Sun => sun(),
             Self::Moon => moon(),
             Self::Cloud { number, colors } => cloud(number, colors),

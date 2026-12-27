@@ -42,6 +42,7 @@ use crate::office_life::{
     BuildingOutline, Direction, HORIZON, Passer, PasserKind, Sky, Street, StreetPlan, StreetScene,
     ViewOfTheStreet,
 };
+use crate::office_style::OfficeStyle;
 
 /// Nothing of the street is over this.
 const HIGHEST_PLACE: i32 = HORIZON - HIGHEST_OF_THE_STREET;
@@ -130,7 +131,7 @@ enum Kind {
 
 impl StreetPicture {
     #[must_use]
-    pub fn paint(self) -> PixelImage {
+    pub fn paint(self, style: OfficeStyle) -> PixelImage {
         let canvas = match self.0 {
             Kind::Ground {
                 building,
@@ -140,7 +141,7 @@ impl StreetPicture {
             Kind::Mist(colors) => return mist(colors),
             Kind::TreeLine { row, colors } => return tree_line(row, colors),
             Kind::PoolOfAStreetLamp => return lights::pool_of_a_street_lamp(),
-            Kind::LightOfTheOffice(part) => part.paint(),
+            Kind::LightOfTheOffice(part) => part.paint(style),
             Kind::Headlights { to, nose, apart } => lights::headlights(to, nose, apart),
             Kind::Tree { kind, number } => plants::tree(kind, number),
             Kind::Hedge {

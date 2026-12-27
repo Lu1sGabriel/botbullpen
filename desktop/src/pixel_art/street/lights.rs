@@ -2,6 +2,7 @@
 
 use super::voxels::{Face, front_and_right, voxels};
 use crate::office_life::Direction;
+use crate::office_style::OfficeStyle;
 use crate::pixel_art::canvas::{Canvas, PixelImage};
 use crate::pixel_art::palette::{Ink, Material};
 
@@ -69,14 +70,19 @@ pub(super) enum LightOfTheOffice {
 
 impl LightOfTheOffice {
     /// The anchor is the first step of the part, beside the building.
-    pub(super) fn paint(self) -> Canvas {
+    pub(super) fn paint(self, style: OfficeStyle) -> Canvas {
+        let light_of_the_style = match style {
+            OfficeStyle::Startup => Material::Halo,
+            OfficeStyle::Corporate => Material::CoolLight,
+            OfficeStyle::GamerStudio => Material::MagentaLight,
+        };
         let (whole, tile) = (0..REACH_OF_THE_OFFICE, 0..16);
         let light = |far_a: i32, far_b: i32, a: i32, b: i32| {
             let out = far_a.max(far_b) + far_a.min(far_b) / 2 + dots(a, b) * 2;
             match out / 15 {
-                0 => Some(Material::Halo.shade()),
-                1 => Some(Material::Halo.deep()),
-                2 => Some(Material::Halo.line()),
+                0 => Some(light_of_the_style.shade()),
+                1 => Some(light_of_the_style.deep()),
+                2 => Some(light_of_the_style.line()),
                 _ => None,
             }
         };
