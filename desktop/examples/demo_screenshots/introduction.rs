@@ -31,9 +31,13 @@ fn steps_of_the_programs() -> Vec<Step> {
             is_ready: |office| is_at(office, IntroductionStep::Programs),
         },
         Step {
-            name: "introducao-03-falta-instalar",
+            name: "introducao-03-um-antigo-e-dois-faltando",
             begin: |_| {},
-            is_ready: |office| is_true(office, |introduction| !introduction.is_checking()),
+            is_ready: |office| {
+                is_true(office, |introduction| {
+                    !introduction.is_installing() && !introduction.is_checking()
+                })
+            },
         },
         Step {
             name: "introducao-04-um-desmarcado-e-pagina-que-nao-abriu",
@@ -48,24 +52,38 @@ fn steps_of_the_programs() -> Vec<Step> {
                 })
             },
         },
+        Step {
+            name: "introducao-05-atualizando",
+            begin: |world| act(world, UserAction::UpdateProgram(SetupProgram::Claude)),
+            is_ready: |office| {
+                install_of(office, SetupProgram::Claude, InstallProgress::Installing)
+            },
+        },
+        Step {
+            name: "introducao-06-atualizado",
+            begin: |_| {},
+            is_ready: |office| {
+                is_true(office, |introduction| {
+                    !introduction.is_installing() && !introduction.is_checking()
+                })
+            },
+        },
+        Step {
+            name: "introducao-07-falta-instalar",
+            begin: |world| {
+                act(world, UserAction::ContinueIntroduction);
+                act(world, UserAction::MarkProgram(SetupProgram::Codex, true));
+            },
+            is_ready: |office| is_at(office, IntroductionStep::Programs),
+        },
     ]
 }
 
 fn steps_of_the_installation() -> Vec<Step> {
     vec![
         Step {
-            name: "introducao-05-instalando",
-            begin: |world| {
-                act(world, UserAction::MarkProgram(SetupProgram::Codex, true));
-                act(world, UserAction::InstallPrograms);
-            },
-            is_ready: |office| {
-                install_of(office, SetupProgram::Claude, InstallProgress::Installing)
-            },
-        },
-        Step {
-            name: "introducao-06-o-segundo",
-            begin: |_| {},
+            name: "introducao-08-instalando",
+            begin: |world| act(world, UserAction::InstallPrograms),
             is_ready: |office| {
                 install_of(
                     office,
@@ -75,12 +93,12 @@ fn steps_of_the_installation() -> Vec<Step> {
             },
         },
         Step {
-            name: "introducao-07-escritorio-durante-a-instalacao",
+            name: "introducao-09-escritorio-durante-a-instalacao",
             begin: |world| act(world, UserAction::LeaveIntroduction),
             is_ready: |_| true,
         },
         Step {
-            name: "introducao-08-fechar-no-meio",
+            name: "introducao-10-fechar-no-meio",
             begin: |world| {
                 act(world, UserAction::PreparePrograms);
                 let mut windows = world.query_filtered::<Entity, With<PrimaryWindow>>();
@@ -91,22 +109,43 @@ fn steps_of_the_installation() -> Vec<Step> {
             is_ready: |_| true,
         },
         Step {
-            name: "introducao-09-um-falhou",
+            name: "introducao-11-dois-falharam",
             begin: |world| act(world, UserAction::DismissDialog),
-            is_ready: |office| !office.is_installing(),
+            is_ready: |office| {
+                is_true(office, |introduction| {
+                    !introduction.is_installing() && !introduction.is_checking()
+                })
+            },
         },
         Step {
-            name: "introducao-10-cancelado",
+            name: "introducao-12-cancelado",
             begin: |world| {
                 act(world, UserAction::InstallAgain(SetupProgram::Codex));
                 act(world, UserAction::CancelInstallation);
             },
-            is_ready: |office| !office.is_installing(),
+            is_ready: |office| {
+                is_true(office, |introduction| {
+                    !introduction.is_installing() && !introduction.is_checking()
+                })
+            },
         },
         Step {
-            name: "introducao-11-tudo-instalado",
+            name: "introducao-13-arquivo-trocado",
+            begin: |world| act(world, UserAction::ReplaceProgram(SetupProgram::Antigravity)),
+            is_ready: |office| {
+                is_true(office, |introduction| {
+                    !introduction.is_installing() && !introduction.is_checking()
+                })
+            },
+        },
+        Step {
+            name: "introducao-14-tudo-instalado",
             begin: |world| act(world, UserAction::InstallAgain(SetupProgram::Codex)),
-            is_ready: |office| install_of(office, SetupProgram::Codex, InstallProgress::Installed),
+            is_ready: |office| {
+                is_true(office, |introduction| {
+                    !introduction.is_installing() && !introduction.is_checking()
+                })
+            },
         },
     ]
 }
@@ -114,27 +153,41 @@ fn steps_of_the_installation() -> Vec<Step> {
 fn steps_of_the_sign_in() -> Vec<Step> {
     vec![
         Step {
-            name: "introducao-12-entrar",
+            name: "introducao-15-entrar",
             begin: |world| act(world, UserAction::ContinueIntroduction),
             is_ready: |office| is_at(office, IntroductionStep::SignIn),
         },
         Step {
-            name: "introducao-13-janela-do-login",
+            name: "introducao-16-login-que-nao-abriu",
+            begin: |world| act(world, UserAction::SignIn(SetupProgram::Codex)),
+            is_ready: |office| {
+                sign_in_of(office, SetupProgram::Codex) == Some(SignInProgress::DidNotOpen)
+            },
+        },
+        Step {
+            name: "introducao-17-login-que-nao-abriu-de-novo",
+            begin: |world| act(world, UserAction::SignIn(SetupProgram::Codex)),
+            is_ready: |office| {
+                sign_in_of(office, SetupProgram::Codex) == Some(SignInProgress::DidNotOpenAgain)
+            },
+        },
+        Step {
+            name: "introducao-18-janela-do-login",
             begin: |world| act(world, UserAction::SignIn(SetupProgram::Antigravity)),
             is_ready: |office| {
                 sign_in_of(office, SetupProgram::Antigravity) == Some(SignInProgress::InTheWindow)
             },
         },
         Step {
-            name: "introducao-14-fechou-sem-entrar",
+            name: "introducao-19-fechou-sem-entrar",
             begin: |_| {},
             is_ready: |office| {
-                let sign_in = sign_in_of(office, SetupProgram::Antigravity);
-                sign_in == Some(SignInProgress::ClosedWithoutSession)
+                sign_in_of(office, SetupProgram::Antigravity)
+                    == Some(SignInProgress::ClosedWithoutSession)
             },
         },
         Step {
-            name: "introducao-15-um-pulado",
+            name: "introducao-20-um-pulado",
             begin: |world| {
                 act(world, UserAction::SkipSignIn(SetupProgram::Codex));
                 act(world, UserAction::SignIn(SetupProgram::Claude));
@@ -145,29 +198,33 @@ fn steps_of_the_sign_in() -> Vec<Step> {
             },
         },
         Step {
-            name: "introducao-16-fim-com-algo-faltando",
+            name: "introducao-21-fim-com-algo-faltando",
             begin: |world| act(world, UserAction::ContinueIntroduction),
             is_ready: |office| is_at(office, IntroductionStep::End),
         },
         Step {
-            name: "introducao-17-de-novo-pelas-configuracoes",
+            name: "introducao-22-de-novo-pelas-configuracoes",
             begin: |world| act(world, UserAction::PreparePrograms),
-            is_ready: |office| is_true(office, |introduction| !introduction.is_checking()),
+            is_ready: |office| {
+                is_true(office, |introduction| {
+                    !introduction.is_installing() && !introduction.is_checking()
+                })
+            },
         },
         Step {
-            name: "introducao-18-entrar-no-que-faltava",
+            name: "introducao-23-entrar-no-que-faltava",
             begin: |world| act(world, UserAction::ContinueIntroduction),
             is_ready: |office| is_at(office, IntroductionStep::SignIn),
         },
         Step {
-            name: "introducao-19-um-entrou",
+            name: "introducao-24-um-entrou",
             begin: |world| act(world, UserAction::SignIn(SetupProgram::Antigravity)),
             is_ready: |office| {
                 sign_in_of(office, SetupProgram::Antigravity) == Some(SignInProgress::NotAsked)
             },
         },
         Step {
-            name: "introducao-20-tudo-pronto",
+            name: "introducao-25-tudo-pronto",
             begin: |world| act(world, UserAction::SignIn(SetupProgram::Codex)),
             is_ready: |office| is_at(office, IntroductionStep::End),
         },
