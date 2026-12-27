@@ -211,6 +211,10 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   - Um recurso novo do Bevy ou do egui que dependa da placa precisa sair de `disabled_features`. Antes, meça a RAM.
   - Em 2560x1400 a RAM ocupada é 195 MB, e a reservada, 272 MB. Depois de aumentar e diminuir a janela, a reservada fica em
     cerca de 309 MB, sem crescer para sempre. A janela do programa abre maximizada, e esse caminho não foi medido.
+  - Essa tabela é de antes dos blocos pequenos. O wgpu pede a memória da placa em blocos, e no `MemoryUsage` cada bloco novo
+    tem o dobro do anterior, até 64 MB. Voltar de minimizada reservava um inteiro para uma textura de 8 MB. Com blocos de 4 MB,
+    que é o mínimo do wgpu, isso não acontece. Uma textura maior que o bloco tem um só dela, que é devolvido com ela.
+  - A memória reservada ainda sobe até cerca de 25 MB nos primeiros usos intensos, e para.
 - Minimizada, a janela tem tamanho zero, e o Bevy 0.20 deixa presas a imagem da janela e as texturas da tela inteira. No
   DirectX 12 isso fechava o programa quando a janela voltava ([bevy#23399](https://github.com/bevyengine/bevy/issues/23399)).
   `minimized_window` as solta antes de `create_surfaces`. Quando o Bevy tiver a correção
