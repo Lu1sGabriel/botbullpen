@@ -33,6 +33,9 @@ esquema oficial da 0.180.0.
 | Limites | `account/rateLimits/read`: `primary` e `secondary`, com `usedPercent`, `windowDurationMins` (300 e 10080) e `resetsAt`. Com chave de API não há resposta | Doc `app-server`; código `…/v2/account.rs` |
 | Arquivos do projeto | `AGENTS.md` e `.agents/skills` são texto. O `.codex/` (configuração, hooks, regras, MCP) só é lido em um projeto que o usuário marcou como confiável | Doc `config-file/config-advanced`, `hooks`, `agent-configuration/agents-md` |
 | Regras do usuário | Uma regra `allow` em `<codexHome>/rules/*.rules` roda o comando **fora da proteção e sem perguntar, também em `read-only`**. O `app-server` não tem como ignorá-las | Doc `agent-configuration/rules`; código `core/src/exec_policy.rs` |
+| Opções `-c` | Uma `features.*` que a versão não conhece só gera um aviso no log. `experimentalFeature/list` com `names` diz quais existem e se estão ligadas | Código `features/src/lib.rs`, `app-server/src/request_processors` |
+| Campos experimentais | Sem `experimentalApi`, o servidor tira `additionalPermissions` do pedido de comando e não avisa | Código `app-server/src/transport.rs`, `…/v2/item.rs` |
+| Hooks e `notify` do usuário | Rodam fora da proteção, também em `read-only`. O hook `PermissionRequest` responde antes do cliente e pode permitir | Doc `hooks`; código `hooks/src/engine/command_runner.rs` |
 | Conectores (MCP) | Não há uma chave geral. Cada servidor tem `enabled`; plugins e apps trazem outros | Doc `config-file/config-reference` |
 
 ## Decisões
@@ -56,7 +59,9 @@ esquema oficial da 0.180.0.
 5. **`danger-full-access` nunca é usado.** Se o automático não estiver disponível, a execução passa para o manual e avisa.
 6. **Só `accept` e `decline` são enviados.** É recusado sem perguntar: tudo em tarefa só de leitura; comando sem texto; mudança de
    arquivo que não foi mostrada; texto para um terminal já aberto; pedido de rede e o que traz `grantRoot`, porque valem para mais
-   de um pedido. Os outros pedidos do servidor recebem um erro, que nega.
+   de um pedido; o que pede acesso além do comando (`additionalPermissions`); e o que rodaria em outro lugar (`environmentId`).
+   Os outros pedidos do servidor recebem um erro, que nega. Um item que muda ou termina retira o pedido dele, e o que o Codex já
+   mandou é lido antes de a decisão sair.
 7. **Sem proteção no Windows, nada roda** (`SandboxNotReady`). O programa liga `prefer_mxc` só no próprio processo e nunca chama
    `windowsSandbox/setupStart`, que muda o sistema.
 8. **Projeto com `.codex/` é recusado**, em qualquer nível até o repositório mais externo, menos com arquivos comuns
@@ -65,10 +70,14 @@ esquema oficial da 0.180.0.
 9. **Tarefa só de leitura é recusada se há regras do usuário** com algo além de comentários (`UnsafeUserRules`). Ler a
    linguagem das regras para achar só as `allow` seria frágil. Nas tarefas que editam, elas valem, como as do Claude.
 10. **Conectores desligados por padrão**: o adaptador lê só os nomes em `config/read`, desliga cada um e desliga plugins e apps.
-    Se um servidor mesmo assim começa, a execução termina com erro. Só um implementador pode usá-los.
+    Se um servidor mesmo assim começa, a execução termina com erro. Só um implementador pode usá-los, e o que um conector pede
+    para fazer é negado.
 11. **Subagentes do Codex desligados**, porque os pedidos e o texto deles vêm de outra conversa. Também são desligados os pedidos
-    que só se explicam com campos experimentais (`exec_permission_approvals` e `request_permissions_tool`): sem esses
-    campos, o usuário aprovaria algo que não viu.
+    que querem mais do que um comando (`exec_permission_approvals` e `request_permissions_tool`). O adaptador não confia na
+    opção: pergunta ao Codex se cada uma existe e está desligada (`experimentalFeature/list`), e recusa se não (`OptionNotOff`).
+    Além disso, usa `experimentalApi: true`, para um acesso extra chegar no pedido e ser negado, em vez de sumir sem aviso.
+    **Hooks do usuário:** ficam ligados para quem edita, como no Claude, e um `PermissionRequest` pode permitir sem clique. Ficam
+    desligados, com o `notify`, na tarefa só de leitura, porque rodam fora da proteção.
 12. **Conferência inicial**: `codex --version` e o próprio `app-server`, para login e limites, sem criar conversa.
 13. **Nada espera para sempre.** Depois de 5 minutos sem mensagem e sem pedido na tela, o adaptador pergunta ao Codex se o turno
     continua. Sem resposta em 60 segundos, ou com um fim que não entendemos, é erro.

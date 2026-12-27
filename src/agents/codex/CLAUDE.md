@@ -27,25 +27,61 @@ protocolo dele. Não está na equipe padrão.
   são usados.
 - É negado sem perguntar: tudo em tarefa só de leitura; pedido sem comando ou sem as mudanças do arquivo; pedido de rede,
   com `grantRoot` ou que não oferece `accept`. Qualquer outro pedido recebe um erro, que para o Codex é uma negação.
-- O pedido de arquivo não traz as mudanças: elas vêm antes, no item `fileChange`. Se mudarem com o pedido na tela, ele é
-  negado e retirado.
+- O pedido de arquivo não traz as mudanças: elas vêm antes, no item `fileChange`. Se o item vier de novo com outra coisa
+  (`type`, `command`, `cwd` ou `changes`), ou terminar, com o pedido na tela, ele é negado e retirado.
+- Antes de enviar uma decisão, o adaptador lê o que o Codex já tinha mandado, porque pode retirar o pedido. Ele espera no
+  máximo 1 segundo por elas, para mensagens sem fim não segurarem o clique.
+- **Janela que sobra:** uma troca que o Codex manda depois dessa leitura e antes de ler o `accept`. O protocolo não tem uma versão
+  das mudanças na resposta, então não há como fechá-la daqui.
+- Também é negado o que pede mais do que o comando mostra (`additionalPermissions`) e o que rodaria em outro lugar
+  (`environmentId` que não é nulo nem `local`). O pedido de arquivo não diz o lugar, então a conversa inteira é recusada se tiver
+  um ambiente que não é `local`.
 - Canal fechado, cancelamento e fim negam. Dois pedidos abertos com o mesmo `id` encerram a execução.
 - O pedido (`turn/start`) só vai depois que a resposta do `thread/start` repete a proteção, a política, o revisor, a pasta e o
   modelo pedidos.
 - Só leitura: `read-only` com `never`. Manual: `read-only` com `on-request`, para cada mudança virar um pedido. Automático:
   `workspace-write` sem rede, com `auto_review`. Se a conta não aceita `auto_review`, vira manual, com `ManualModeFallback`.
 - `danger-full-access` nunca é usado.
+- `thread/settings/updated` com outras regras no meio do turno encerra a execução com erro.
+
+### O que o pedido traz e o usuário não vê
+Para cada nome em `NOT_SHOWN`, a pergunta é: "ele poderia permitir algo que não viu?". Qualquer nome fora da lista aparece na
+tela, também um que não conhecemos.
+
+| Nome | Por que não |
+|---|---|
+| `threadId` | Outra conversa é negada |
+| `turnId` | Só existe um turno, e ele não diz nada sobre a ação |
+| `itemId` | As mudanças do item são o que a tela mostra |
+| `approvalId` | Só separa dois pedidos do mesmo item. A resposta vai pelo `id` da mensagem |
+| `startedAtMs` | É só a hora |
+| `environmentId` | É negado se não for nulo nem `local` |
+| `kind` | É negado se não for nulo nem `command` |
+| `commandActions` | É a leitura que o Codex faz do mesmo comando que aparece |
+| `proposedExecpolicyAmendment`, `proposedNetworkPolicyAmendments` | Só valem com outras respostas. `accept` não muda regra |
+| `availableDecisions` | É negado se não tiver `accept` |
+
+O pedido não diz uma coisa: um comando permitido pode rodar **fora da proteção** do Codex.
+
+## Opções desligadas
+- O Codex só avisa no log dele quando não conhece uma opção `-c`, e quem administra o computador pode manter uma ligada. Por isso,
+  antes do pedido, o adaptador pergunta (`experimentalFeature/list`) se cada uma existe e está desligada. Se não, `OptionNotOff`.
+- O custo: uma versão nova que tire ou troque um desses nomes faz tudo ser recusado, até alguém conferir a versão e mudar a lista.
+- `experimentalApi: true` é a segunda defesa. Sem ele, o Codex tira `additionalPermissions` do pedido e não avisa. Na 0.180.0, ele
+  também liga avisos que o adaptador ignora (menos `thread/settings/updated`) e permite pedidos experimentais, que não enviamos.
+- Tarefa só de leitura roda sem os hooks do usuário (`features.hooks=false`) e sem o programa do `notify` (`notify=[]`): os dois
+  rodam **fora da proteção** e poderiam escrever. Isso também desliga um hook que protege o usuário.
+- Tarefa que edita mantém os hooks. Um `PermissionRequest` do usuário responde antes de nós e pode permitir **sem clique**. A
+  janela e o README dizem isso.
 
 ## Cuidados
 - **Nunca envie `cwd` no `thread/start`.** Com ele, o Codex marca o projeto como confiável nas configurações do usuário e
   passa a carregar o `.codex/` dele.
 - Nunca chame `windowsSandbox/setupStart`: ele muda o sistema. Sem proteção pronta, a execução termina com `SandboxNotReady`.
-- As opções `-c` valem só para o nosso processo. Entre elas, as que desligam subagentes e pedidos com campos experimentais: o
-  usuário não veria tudo o que aprova.
+- As opções `-c` valem só para o nosso processo.
 - Uma regra `allow` do usuário roda o comando fora da proteção, também em `read-only`. Por isso, `UnsafeUserRules`.
 - `read-only` impede a escrita, não a leitura: o Codex pode ler o disco inteiro.
-- O Codex só avisa uma troca de proteção no meio do turno (`thread/settings/updated`) a quem liga os campos experimentais, e
-  nós não ligamos. Na 0.180.0, só um cliente muda isso, e o nosso não muda.
+- O pedido de permissão de um conector recebe um erro, que nega: só funciona o que ele faz sem pedir.
 - Se um conector começa com os conectores desligados, a execução termina com erro.
 
 ## Tempo
@@ -58,7 +94,8 @@ protocolo dele. Não está na equipe padrão.
 ## Versões
 - Aceita da 0.180.0 em diante, com três números. Uma versão de teste (`-alpha`, `-beta`) ou que não dá para ler é recusada.
 - Ao subir a versão mínima, confira as mensagens no esquema oficial da nova versão
-  (`codex-rs/app-server-protocol/schema/json`).
+  (`codex-rs/app-server-protocol/schema/json`), os nomes das opções (`codex-rs/features/src/lib.rs`) e os campos marcados como
+  experimentais.
 
 ## Testes
 - `tests/codex_session.rs` (o turno), `tests/program_check.rs` (a conferência) e `tests/codex_diagnosis.rs` (o diagnóstico).
