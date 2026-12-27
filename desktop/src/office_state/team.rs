@@ -163,6 +163,10 @@ impl OfficeState {
         self.settings.reduce_motion = is_reduced;
     }
 
+    pub fn change_stop_animations_in_another_program(&mut self, do_stop: bool) {
+        self.settings.stop_animations_in_another_program = do_stop;
+    }
+
     pub fn change_full_screen(&mut self, is_full: bool) {
         self.settings.full_screen = is_full;
     }
