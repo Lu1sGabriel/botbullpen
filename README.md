@@ -49,7 +49,7 @@ Para ver a introdução sem instalar nada, acrescente `-- --introduction` no fim
 O que ela mostra e faz:
 
 - **Introdução:** no primeiro uso, mostra o que falta e instala com um clique em "Instalar tudo", com o instalador oficial de
-  cada programa. "Entrar" abre o login do próprio programa: o BotBullpen nunca pede nem vê uma senha. Para voltar a ela, use
+  cada programa. Um Claude antigo tem o botão "Atualizar". "Entrar" abre o login do próprio programa: o BotBullpen nunca pede nem vê uma senha. Para voltar a ela, use
   "Preparar os programas" nas configurações.
 - **Projeto:** você escolhe a pasta na barra de cima, e os últimos 8 ficam no menu. A pasta precisa estar em um
   repositório Git.

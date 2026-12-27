@@ -24,6 +24,10 @@ Codex, sem ele fazer nada além de entrar nas contas.
 - Desde dezembro de 2025 o `Invoke-WebRequest` do PowerShell 5.1 pergunta antes de interpretar uma página, o que travaria um
   script sem janela. A Microsoft recomenda `$PSDefaultParameterValues['Invoke-WebRequest:UseBasicParsing'] = $true`
   ([KB5074596](https://support.microsoft.com/help/5074596)). É o modo mais seguro, e não o contrário.
+- Os três endereços, pedidos só com `HEAD` pelo PowerShell 5.1, anunciam o tamanho (`Content-Length`: 3189, 7165 e 71048
+  bytes). Recusar uma resposta sem fim conhecido não impede nenhum dos três.
+- `claude update` atualiza na hora ([setup](https://code.claude.com/docs/en/setup#update-manually)). Em uma instalação feita
+  pelo WinGet ele diz que já está atualizado, sem atualizar: por isso a versão é conferida depois.
 - O WinGet vem com o App Installer e pode faltar. Os códigos de erro dele são
   [documentados](https://github.com/microsoft/winget-cli/blob/master/doc/windows/package-manager/winget/returnCodes.md).
 
@@ -44,6 +48,16 @@ Codex, sem ele fazer nada além de entrar nas contas.
   PowerShell por variável de ambiente, nunca montado dentro de um comando.
 - **Um programa que existe nunca é reinstalado.** A procura é repetida logo antes de instalar. Um caminho errado nas
   configurações é para corrigir, não para instalar por cima.
+- **Achado não é instalado.** Um arquivo que não abre ou não diz a versão é "Não abre". Se a conferência foi cancelada, demorou
+  ou faltou memória, é "Demorou a responder". Uma instalação que falhou continua como falha até o programa responder.
+- **O arquivo pela metade** só é apagado por um botão com o nome dele, e só se uma instalação desta mesma janela o deixou. Antes
+  de apagar, ele é conferido de novo. Nos outros casos, a tela mostra o arquivo e "Abrir a pasta", e a pessoa decide.
+  Recusado: apagar sozinho ao falhar, porque o programa mexeria em arquivos sem pedir.
+- **Um script cortado nunca roda.** O tamanho recebido é comparado com o anunciado.
+- **Claude antigo:** "Atualizar" roda o `claude update` oficial com os cuidados de uma instalação.
+- **Os botões não trocam de lugar.** O que instala tem um lugar só, apagado durante a conferência, e um clique até meio segundo
+  depois de os botões mudarem não conta.
+- **Demora:** depois de 5 minutos a tela diz que ainda está trabalhando. Nada para sozinho.
 - **Uma instalação por vez**, e nunca junto com uma execução dos agentes, nos dois sentidos.
 - **Cancelar e fechar** encerram a árvore de processos inteira. Fechar pergunta antes. Limite: o que o Windows abriu como
   administrador fica fora do nosso alcance.

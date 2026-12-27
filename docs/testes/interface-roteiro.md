@@ -44,8 +44,10 @@ cargo run --release -p botbullpen-desktop --example demo
 - [ ] **2.6** Clique na engrenagem e em "Ver a conferência". → Claude, Gemini, Git e a pasta do projeto, todos com
   "Pronto". Na demonstração, as versões são inventadas.
 
-- [ ] **2.7** Feche a demonstração e abra com `--introduction` (comando abaixo). Passe pelos cinco passos. → O Codex falha na
-  primeira vez, sem internet inventada, e funciona em "Tentar de novo". O primeiro login do Antigravity fecha sem entrar.
+- [ ] **2.7** Feche a demonstração e abra com `--introduction` (comando abaixo). Passe pelos cinco passos. → O Claude está
+  antigo e tem "Atualizar". O Antigravity para pela metade, e o botão que o conserta diz o nome do arquivo. O Codex perde a
+  conexão e funciona em "Tentar de novo"; a janela do login dele só abre na terceira vez. O primeiro login do Antigravity
+  fecha sem entrar.
   Nada é instalado de verdade.
 
   ```powershell
