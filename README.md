@@ -118,7 +118,8 @@ Em `%APPDATA%\BotBullpen`:
   não o muda. Nunca tem pedido, texto de agente nem senha. Um arquivo estragado é guardado como
   `settings.broken.json`, e a janela avisa quando abre.
 - `botbullpen.log`: quando o programa abriu e onde ele falhou, sem o texto da falha. Se a janela fechar por causa de uma falha,
-  uma mensagem do Windows diz isso e onde está este arquivo.
+  uma mensagem do Windows diz isso e onde está este arquivo. Se o programa não abrir porque nenhuma placa de vídeo serve, a
+  mensagem diz isso e como atualizar o driver.
 
 ### Limites da janela
 

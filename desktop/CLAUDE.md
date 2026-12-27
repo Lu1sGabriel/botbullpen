@@ -12,7 +12,7 @@ conferência dos programas e muda as configurações, e o que ele escolhe é gua
 - `failure_log.rs`: o registro de falhas, `botbullpen.log`, na mesma pasta: o começo de cada uso, os panics e as
   outras falhas da janela.
 - `window_end.rs`: o fim da janela. Põe no registro a falha que não é um panic, como um erro do vídeo, e faz o texto que o
-  usuário lê.
+  usuário lê. Quando nenhuma placa de vídeo serve, o texto é outro.
 - `permission_queue.rs`: a fila dos pedidos de permissão. Decide o que um clique permite ou nega, sem Bevy, egui
   nem relógio (quem chama passa a hora).
 - `office_state/`: o estado que a janela desenha: execução, mesas, painel, resultado, correção e verificações (tem
@@ -163,6 +163,10 @@ Separado do núcleo para os testes dele não compilarem o Bevy (ADR 0003).
 - Um erro que fecha a janela sem panic (driver de vídeo que reiniciou, memória de vídeo que acabou) também tem uma linha, e o
   do vídeo tem mais uma, com o tipo. A descrição dele fica de fora: é texto do driver.
 - A mensagem ao usuário só fala do arquivo quando a linha daquela falha foi escrita.
+- Sem placa que sirva, o Bevy não devolve um erro: falha com um panic enquanto põe o `RenderPlugin`. `watch_video_start` liga uma
+  marca (`VideoStart`) antes dele e a desliga depois. Se a janela acaba com a marca ligada, a mensagem fala do vídeo. O
+  programa não procura placa por conta própria, então não recusa um computador em que o Bevy abriria. Não troque por
+  procurar o texto ou a linha do panic: mudam com a versão do Bevy.
 - Acima de 1 MiB, o arquivo vira `botbullpen.old.log`, no lugar do anterior, e começa outro. Se não der para
   renomear (o antigo está em uso), continua no mesmo até 2 MiB.
 - O texto do panic só vai para a saída de erro na compilação de desenvolvimento (`debug_assertions`). No programa

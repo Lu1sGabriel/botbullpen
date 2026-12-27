@@ -79,6 +79,15 @@ pub(crate) const LICENSES_FOLDER_DID_NOT_OPEN: &str =
 /// In a window of the system, because the one of the program is not there: it did not open, or it closed by itself.
 pub const PROGRAM_FAILED: &str = "O BotBullpen parou por causa de uma falha. Se havia agentes trabalhando, eles também pararam, e o que \
      já tinham mudado continua no projeto.";
+/// In the place of [`PROGRAM_FAILED`], when neither Vulkan nor DirectX 12 has a card that serves. The menus are the ones of
+/// <https://support.microsoft.com/pt-br/windows/hardware/drivers/automatically-get-recommended-and-updated-hardware-drivers>.
+pub const NO_VIDEO_CARD_SERVES: &str = "O BotBullpen não abriu porque não conseguiu usar o vídeo deste computador.\n\n\
+     Atualizar o driver de vídeo costuma resolver:\n\
+     - Windows 11: Configurações > Windows Update > Opções avançadas > Atualizações opcionais.\n\
+     - Windows 10: Configurações > Atualização e Segurança > Windows Update > Exibir atualizações opcionais.\n\
+     - Se não aparecer nada ali, procure o driver no site de quem fez a placa de vídeo.\n\n\
+     Se continuar, talvez este computador não tenha uma placa de vídeo que sirva. O programa precisa de Vulkan ou \
+     DirectX 12.";
 pub const WHERE_THE_FAILURE_IS: &str =
     "O registro da falha está neste arquivo, sem nenhum texto seu:";
 pub const FAILURE_LOG_DID_NOT_START: &str =
