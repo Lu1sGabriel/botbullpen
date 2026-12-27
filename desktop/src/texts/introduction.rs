@@ -265,7 +265,7 @@ pub mod speech {
     pub const CHECKING: &str = "Estou olhando o que já está no computador.";
     pub const SOMETHING_IS_MISSING: &str = "Falta pouco! Eu instalo, você só escolhe.";
     pub const NOTHING_IS_MISSING: &str = "Já está tudo no computador. Que beleza!";
-    pub const NEEDS_YOUR_HAND: &str = "Quase tudo certo. Um deles precisa de você.";
+    pub const NEEDS_YOUR_HAND: &str = "Falta algo que só você pode fazer.";
     pub const INSTALLING: &str = "Deixa comigo. Faço um de cada vez.";
     pub const CANCELLING: &str = "Parando tudo com cuidado...";
     pub const CANCELLED: &str = "Tudo bem, paramos por aqui.";
