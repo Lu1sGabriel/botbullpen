@@ -133,6 +133,8 @@ fn no_sequence_loses_doubles_or_traps_anybody() {
                 change_something(&mut office.facts, &mut dice);
             }
             office.is_minimized = dice.roll(10) == 0;
+            let was_stopped = office.is_stopped_for_now;
+            office.is_stopped_for_now = dice.roll(6) == 0;
             let wait = dice.one_of(&[0, 1, 84, 84, 84, 300, 1_000, 2_500, 3_600_000]);
             office.milliseconds += wait;
             if dice.roll(25) == 0 {
@@ -141,7 +143,13 @@ fn no_sequence_loses_doubles_or_traps_anybody() {
             let scene = office.draw();
             assert_true_scene(&scene, &office.facts);
             assert_eq!(scene.next_frame.is_none(), office.is_minimized);
-            let is_the_next_one = wait <= 84 && !office.facts.has_less_movement;
+            if was_stopped && office.is_stopped_for_now && rooms == office.facts.rooms() {
+                for who in &before.characters {
+                    assert!(find(&scene, who.role).is_some(), "seed {seed}: {who:?}");
+                }
+            }
+            let is_still = office.facts.has_less_movement || office.is_stopped_for_now;
+            let is_the_next_one = wait <= 84 && !is_still && !was_stopped;
             if is_the_next_one && rooms == office.facts.rooms() {
                 assert_nobody_jumps(&before, &scene, &office.facts);
             }
@@ -149,6 +157,8 @@ fn no_sequence_loses_doubles_or_traps_anybody() {
         }
 
         office.is_minimized = false;
+        office.is_stopped_for_now = false;
+        office.draw();
         let scene = office.after(LONG_ENOUGH);
         assert!(office.life.works.is_empty(), "seed {seed}");
         assert_eq!(scene.stations.len(), office.facts.roles().count() + 2);

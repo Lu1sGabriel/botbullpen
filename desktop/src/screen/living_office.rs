@@ -202,6 +202,16 @@ fn for_the_eyes_of_the_user(mut facts: OfficeFacts, animation: Animation) -> Off
     facts
 }
 
+/// For the scene, a window under a full screen is as a minimized one.
+fn moment_of(now: Instant, time_of_day: Time, animation: Animation) -> Moment {
+    Moment {
+        now,
+        time_of_day,
+        is_minimized: animation.is_out_of_sight(),
+        is_stopped_for_now: animation.is_stopped_for_now(),
+    }
+}
+
 /// Also while it is minimized: when the window comes back, everybody is already where they belong.
 fn live(
     office: Res<Office>,
@@ -222,18 +232,12 @@ fn live(
         stops_in_another_program: settings.stop_animations_in_another_program,
         has_less_movement: settings.reduce_motion,
     });
-    // For the scene, a window under a full screen is as a minimized one.
-    let is_out_of_sight = animation.is_out_of_sight();
-    let moment = Moment {
-        now,
-        time_of_day: (time_of_day.0)(),
-        is_minimized: is_out_of_sight,
-    };
+    let moment = moment_of(now, (time_of_day.0)(), animation);
     living.life.listen(&office.0);
     // From here on nothing reads the setting: everything that moves follows these facts.
     let facts = for_the_eyes_of_the_user(OfficeFacts::of(&office.0, Timestamp::now()), animation);
     living.has_less_movement = facts.has_less_movement;
-    let is_street_still = facts.has_less_movement || is_out_of_sight;
+    let is_street_still = facts.has_less_movement || animation.is_out_of_sight();
     let facts_of_the_introduction = office
         .0
         .introduction()
@@ -323,12 +327,9 @@ mod tests {
 
     /// The scene of that second, as [`live`] asks for it.
     fn at(life: &mut OfficeLife, start: Instant, second: u64, animation: Animation) -> Scene {
-        let moment = Moment {
-            now: start + Duration::from_secs(second),
-            time_of_day: time(12, 0, 0, 0),
-            is_minimized: animation.is_out_of_sight(),
-        };
-        life.update(for_the_eyes_of_the_user(end_of_a_run(), animation), &moment)
+        let now = start + Duration::from_secs(second);
+        let facts = for_the_eyes_of_the_user(end_of_a_run(), animation);
+        life.update(facts, &moment_of(now, time(12, 0, 0, 0), animation))
     }
 
     fn who_walks(scene: &Scene) -> Vec<Role> {
@@ -339,36 +340,61 @@ mod tests {
             .collect()
     }
 
-    /// Or the user would come back to an empty office, without knowing who worked.
+    /// Or the user would come back to an empty office, without knowing who worked. The stop comes at each moment of the
+    /// farewell: before it, when they wave, and with one of them on the way.
     #[test]
-    fn nobody_leaves_while_the_user_cannot_say_goodbye() {
-        const AWAY: u64 = 120;
+    fn nobody_leaves_while_the_user_is_away() {
         for animation in [
+            Animation::StandsStillForNow,
             Animation::WaitsForTheFullScreen,
-            Animation::WaitsForTheWindow,
         ] {
-            let mut life = OfficeLife::default();
-            let start = Instant::now();
-            for second in 0..=AWAY {
-                let scene = at(&mut life, start, second, animation);
-                assert_eq!(scene.characters.len(), 3, "{animation:?} at {second}");
-                assert_eq!(who_walks(&scene), [], "{animation:?} at {second}");
+            for before in 0..30 {
+                for away in [3, 600] {
+                    let mut life = OfficeLife::default();
+                    let start = Instant::now();
+                    let mut seen = 3;
+                    for second in 0..=before {
+                        let scene = at(&mut life, start, second, Animation::Moves);
+                        seen = scene.characters.len();
+                    }
+                    let end = before + away;
+                    for second in before..=end {
+                        let scene = at(&mut life, start, second, animation);
+                        assert_eq!(scene.characters.len(), seen, "{animation:?} at {second}");
+                        assert_eq!(who_walks(&scene), [], "{animation:?} at {second}");
+                    }
+                    for second in end + 1..end + 15 {
+                        let back = at(&mut life, start, second, Animation::Moves);
+                        assert_eq!(back.characters.len(), seen, "{animation:?} at {second}");
+                        assert_eq!(who_walks(&back), [], "{animation:?} at {second}");
+                    }
+                    let mut last = 0;
+                    for second in end + 15..end + 60 {
+                        last = at(&mut life, start, second, Animation::Moves)
+                            .characters
+                            .len();
+                    }
+                    assert_eq!(last, 1, "the farewell begins again");
+                }
             }
-            let back = at(&mut life, start, AWAY + 1, Animation::Moves);
-            assert_eq!(back.characters.len(), 3, "{animation:?}");
-            assert_eq!(who_walks(&back), [], "{animation:?}");
-
-            let somebody_leaves = (AWAY + 2..AWAY + 40).any(|second| {
-                let scene = at(&mut life, start, second, Animation::Moves);
-                !who_walks(&scene).is_empty()
-            });
-            assert!(somebody_leaves, "{animation:?}");
         }
     }
 
-    /// This office is still on the screen: nobody walks, and nobody waits for a goodbye either.
     #[test]
-    fn who_stands_still_in_sight_leaves_as_with_less_movement() {
+    fn a_minimized_window_does_not_begin_the_farewell() {
+        let mut life = OfficeLife::default();
+        let start = Instant::now();
+        for second in 0..600 {
+            at(&mut life, start, second, Animation::WaitsForTheWindow);
+        }
+        let back = at(&mut life, start, 600, Animation::Moves);
+        assert_eq!(back.characters.len(), 3);
+        assert_eq!(who_walks(&back), []);
+    }
+
+    /// The one who chose less movement sees nobody walk, and nobody waits for a goodbye either.
+    #[test]
+    fn with_less_movement_they_leave_without_a_goodbye() {
         let mut life = OfficeLife::default();
         let start = Instant::now();
         let mut left = 3;

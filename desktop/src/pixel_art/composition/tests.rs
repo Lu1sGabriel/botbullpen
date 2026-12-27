@@ -44,6 +44,7 @@ fn scene(facts: &OfficeFacts, time_of_day: Time) -> Scene {
         now: Instant::now(),
         time_of_day,
         is_minimized: false,
+        is_stopped_for_now: false,
     };
     OfficeLife::default().update(facts.clone(), &moment)
 }
@@ -422,6 +423,7 @@ fn scenes_of_a_new_room() -> Vec<Scene> {
             now: start + Duration::from_millis(step * 200),
             time_of_day: NOON,
             is_minimized: false,
+            is_stopped_for_now: false,
         };
         scenes.push(life.update(facts.clone(), &moment));
     }
@@ -639,6 +641,7 @@ fn who_has_a_break_is_seen_at_every_place_for_it() {
             now: start + Duration::from_secs(step * 7),
             time_of_day: NOON,
             is_minimized: false,
+            is_stopped_for_now: false,
         };
         let scene = life.update(facts.clone(), &moment);
         for who in &scene.characters {

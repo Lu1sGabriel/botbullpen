@@ -24,8 +24,10 @@ pub(super) struct WindowFacts {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Animation {
     Moves,
-    /// The user sees the office, and nothing of it moves by itself.
+    /// The user sees the office, and wants nothing of it to move by itself.
     StandsStill,
+    /// The same, only until the user comes back from another program.
+    StandsStillForNow,
     /// Nobody sees the office until the full screen ends, which only another look can tell.
     WaitsForTheFullScreen,
     /// Nobody sees the office until the window comes back, which Windows tells.
@@ -36,7 +38,16 @@ impl Animation {
     /// Everybody at the own desk, nobody on the street and no transition. Under a full screen too: what is drawn there is
     /// up to one look old when it ends, and who was on the way would jump in front of the user.
     pub(super) fn is_still(self) -> bool {
-        matches!(self, Self::StandsStill | Self::WaitsForTheFullScreen)
+        matches!(
+            self,
+            Self::StandsStill | Self::StandsStillForNow | Self::WaitsForTheFullScreen
+        )
+    }
+
+    /// It stands still, and will move again. Nobody may be missing then: with less movement, which does not end, people leave
+    /// without a goodbye.
+    pub(super) fn is_stopped_for_now(self) -> bool {
+        matches!(self, Self::StandsStillForNow | Self::WaitsForTheFullScreen)
     }
 
     /// Nobody can see it, so what is only worth it for who looks has to wait.
@@ -49,10 +60,10 @@ impl Animation {
 pub(super) fn animation(facts: WindowFacts) -> Animation {
     if facts.is_minimized {
         Animation::WaitsForTheWindow
-    } else if facts.has_less_movement
-        || (facts.stops_in_another_program && facts.is_in_another_program)
-    {
+    } else if facts.has_less_movement {
         Animation::StandsStill
+    } else if facts.stops_in_another_program && facts.is_in_another_program {
+        Animation::StandsStillForNow
     } else if facts.is_covered && facts.is_in_another_program {
         Animation::WaitsForTheFullScreen
     } else {
@@ -110,7 +121,7 @@ mod tests {
                     stops_in_another_program: true,
                     ..AWAY
                 },
-                Animation::StandsStill,
+                Animation::StandsStillForNow,
             ),
             (
                 "covered",
@@ -136,7 +147,7 @@ mod tests {
                     stops_in_another_program: true,
                     ..AWAY
                 },
-                Animation::StandsStill,
+                Animation::StandsStillForNow,
             ),
             (
                 "less movement",
@@ -146,11 +157,21 @@ mod tests {
                 },
                 Animation::StandsStill,
             ),
+            // It is the choice that does not end, and nothing walks in it that could jump after the full screen.
             (
                 "less movement, covered",
                 WindowFacts {
                     has_less_movement: true,
                     is_covered: true,
+                    ..AWAY
+                },
+                Animation::StandsStill,
+            ),
+            (
+                "less movement, and the setting too",
+                WindowFacts {
+                    has_less_movement: true,
+                    stops_in_another_program: true,
                     ..AWAY
                 },
                 Animation::StandsStill,
@@ -181,15 +202,21 @@ mod tests {
     }
 
     #[test]
-    fn what_nobody_sees_and_what_stands_still_are_two_things() {
+    fn to_stand_still_to_be_out_of_sight_and_to_end_are_three_things() {
         let table = [
-            (Animation::Moves, false, false),
-            (Animation::StandsStill, true, false),
-            (Animation::WaitsForTheFullScreen, true, true),
+            (Animation::Moves, false, false, false),
+            (Animation::StandsStill, true, false, false),
+            (Animation::StandsStillForNow, true, false, true),
+            (Animation::WaitsForTheFullScreen, true, true, true),
             // It has no picture that could jump: the first one after it is new.
-            (Animation::WaitsForTheWindow, false, true),
+            (Animation::WaitsForTheWindow, false, true, false),
         ];
-        for (animation, is_still, is_out_of_sight) in table {
+        for (animation, is_still, is_out_of_sight, is_stopped_for_now) in table {
+            assert_eq!(
+                animation.is_stopped_for_now(),
+                is_stopped_for_now,
+                "{animation:?}"
+            );
             assert_eq!(animation.is_still(), is_still, "{animation:?}");
             assert_eq!(
                 animation.is_out_of_sight(),

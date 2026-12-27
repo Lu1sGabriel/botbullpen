@@ -406,6 +406,7 @@ mod tests {
                 now: start + Duration::from_secs(second),
                 time_of_day: time(12, 0, 0, 0),
                 is_minimized: false,
+                is_stopped_for_now: false,
             };
             let scene = life.update(facts, &moment);
             assert_eq!(scene.characters.len(), 3, "after {second} s");
@@ -435,6 +436,7 @@ mod tests {
                 now,
                 time_of_day: time(hour, 0, 0, 0),
                 is_minimized: false,
+                is_stopped_for_now: false,
             };
             let scene = OfficeLife::default().update(facts, &moment);
             let still = StreetMoment {
