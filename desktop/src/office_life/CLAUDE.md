@@ -36,8 +36,8 @@ Para testar sem janela o que o usuário vê se mexer, e para a cena nunca contar
 
 ## Regras
 - A cena nunca mente. Quem mudou de situação está na própria mesa no mesmo quadro, menos quem começa a trabalhar, que ainda
-  pode ter de chegar, e quem termina ou reprova longe dela, que vai andando: a placa e o painel não esperam por ele. Só anda com folha quem terminou, e só
-  se comemora com `Approved`.
+  pode ter de chegar, e quem termina ou reprova longe dela, que vai andando: a placa e o painel não esperam por ele. Só
+  anda com folha quem terminou, e só se comemora com `Approved`.
 - Nada aqui muda o `OfficeState`, nem decide, atrasa ou esconde um pedido de permissão. A execução nunca espera um andar.
 - O lugar de um papel depende só do papel. Quem entra ou sai não move ninguém. A equipe não tem limite de tamanho.
 - De cada lado há sempre uma sala livre, com móveis, tela desligada e pouca luz (`Occupancy::Free`). Quando alguém fica com
@@ -50,8 +50,9 @@ Para testar sem janela o que o usuário vê se mexer, e para a cena nunca contar
   Na rua todos têm o mesmo passo, para ninguém alcançar quem vai na frente. No escritório, quem vai longe anda mais rápido
   (`LONGEST_WALK`).
 - Quem espera algo fica (`OfficeFacts::has_to_stay`): até o fim da execução, por uma permissão, pela renovação do uso ou pela
-  correção depois de um "reprovado", também quando ela falha ou é parada e "Mandar corrigir" volta. Os outros se despedem e saem `FAREWELL_TIME` depois do fim. Esse tempo não passa com a
-  janela minimizada: o usuário acharia um escritório vazio sem ter visto quem trabalhou.
+  correção depois de um "reprovado", também quando ela falha ou é parada e "Mandar corrigir" volta. Os outros se despedem
+  e saem `FAREWELL_TIME` depois do fim. Esse tempo não passa com a janela minimizada: o usuário acharia um escritório vazio
+  sem ter visto quem trabalhou.
 - Pedido de permissão, falha, parada e limite nunca esperam alguém chegar: a pessoa está na própria sala no mesmo quadro,
   esteja onde estiver. O balão de aviso só aparece no próprio lugar.
 - Quem só espera faz uma pausa de vez em quando na parte de todos, nunca dois no mesmo lugar, e volta na hora se for
@@ -120,8 +121,9 @@ Para testar sem janela o que o usuário vê se mexer, e para a cena nunca contar
 - Pose, direção ou objeto novo pede imagem nova. `Pose::ALL`, `frames` e `directions` são a lista, e um teste confere que
   toda ela é usada. Quem pergunta se alguém está a caminho usa `Pose::is_walking`, que obriga a pose nova a responder.
 - Na esquina passa um veículo por vez, e uma pessoa por vez a pé, em horas alternadas: ninguém está na faixa quando um carro
-  chega. A rua de uma equipe grande é longa, e nela cabem vários ao mesmo tempo, longe um do outro. Onde cada um está depende só do relógio e da planta. O número que escolhe a aparência conta só as passagens do
-  mesmo tipo (`Traffic::look`): com o de todas, alguns nunca passariam.
+  chega. A rua de uma equipe grande é longa, e nela cabem vários ao mesmo tempo, longe um do outro. Onde cada um está
+  depende só do relógio e da planta. O número que escolhe a aparência conta só as passagens do mesmo tipo
+  (`Traffic::look`): com o de todas, alguns nunca passariam.
 - A rua só pede quadros enquanto alguém aparece na janela. Com menos movimento ou minimizada, ninguém passa.
 - `Scene::next_frame` nunca é menor que `FRAME` (12 por segundo). Animação de quem pode ficar horas igual usa `REST_BEAT`.
   O fim de uma pausa também conta: sem ele, a volta começaria atrasada e aos saltos.
