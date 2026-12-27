@@ -19,7 +19,7 @@ mod zoom;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -122,6 +122,8 @@ impl Agent for MissingAgent {
 struct TestWindow {
     app: App,
     wakes: Arc<AtomicUsize>,
+    /// Every job and every run of the window has it until its end.
+    wake: Weak<dyn Fn() + Send + Sync>,
     window: Entity,
     /// Where the settings are.
     data: TestFolder,
@@ -151,6 +153,8 @@ impl TestWindow {
             counter.fetch_add(1, Ordering::SeqCst);
         });
 
+        let wake_of_the_jobs = Arc::downgrade(&wake);
+
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
             .add_message::<WindowCloseRequested>()
@@ -174,6 +178,7 @@ impl TestWindow {
         Self {
             app,
             wakes,
+            wake: wake_of_the_jobs,
             window,
             data,
             _project: project,
@@ -343,6 +348,23 @@ impl TestWindow {
 
     fn can_allow(&mut self) -> bool {
         self.office().can_allow(Instant::now())
+    }
+}
+
+impl Drop for TestWindow {
+    /// The window cancels its jobs and does not wait for them, and they still write for a moment: in a folder that was
+    /// just deleted, they would make it again. The folders are deleted after this.
+    fn drop(&mut self) {
+        self.app = App::empty();
+        let start = Instant::now();
+        while self.wake.strong_count() > 0 {
+            if start.elapsed() > DEADLINE {
+                // A panic here would hide the failure of the test itself.
+                eprintln!("a job of the window did not end");
+                return;
+            }
+            thread::sleep(Duration::from_millis(1));
+        }
     }
 }
 

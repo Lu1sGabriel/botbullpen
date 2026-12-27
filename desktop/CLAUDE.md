@@ -50,7 +50,9 @@ conferência dos programas e muda as configurações, e o que ele escolhe é gua
   próprio `CLAUDE.md`).
 - `docs/testes/interface-roteiro.md`, na raiz: o roteiro para conferir a janela à mão, com o que já foi testado. Quem muda
   algo que se vê na janela confere os passos dele.
-- `test_folder.rs`: pasta temporária dos testes. Nenhum teste toca a pasta do usuário.
+- `test_folder.rs`: pasta temporária dos testes, apagada no fim, também quando o teste falha. Nenhum teste toca a pasta do usuário.
+  Quem abre uma janela ou grava em outra thread espera esse trabalho acabar antes de apagar (`Drop` de `TestWindow` e de `Kept`):
+  sem isso, a gravação recria a pasta depois de apagada.
 
 ## Por que existe
 Separado do núcleo para os testes dele não compilarem o Bevy (ADR 0003).
