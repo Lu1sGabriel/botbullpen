@@ -9,6 +9,10 @@ use bevy::math::IRect;
 use winit::monitor::MonitorHandle;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(
+    not(windows),
+    allow(dead_code, reason = "only Windows is asked, and the tests")
+)]
 pub(super) enum WindowOwner {
     /// Also the dialog where the user picks a folder.
     ThisProgram,
