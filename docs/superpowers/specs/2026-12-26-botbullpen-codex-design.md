@@ -73,8 +73,9 @@ esquema oficial da 0.180.0.
 9. **Tarefa só de leitura é recusada se há regras do usuário** com algo além de comentários (`UnsafeUserRules`). Ler a
    linguagem das regras para achar só as `allow` seria frágil. Nas tarefas que editam, elas valem, como as do Claude.
 10. **Conectores desligados por padrão**: o adaptador lê só os nomes em `config/read`, desliga cada um e desliga plugins e apps.
-    Se um servidor mesmo assim começa, a execução termina com erro. Só um implementador pode usá-los, e o que um conector pede
-    para fazer é negado.
+    Se um servidor mesmo assim começa, a execução termina com erro. Só um implementador pode usá-los. No modo
+    automático, o revisor automático do Codex pode aprovar o uso de um conector sem clique; o pedido que chega a nós é negado.
+    Com eles ligados, os plugins do Codex também podem ser usados, e um deles pode usar o computador e o navegador.
 11. **Subagentes do Codex desligados** (`agents.enabled=false` e as duas `features`), porque os pedidos e o texto deles vêm de
     outra conversa, e o usuário quer ver quem trabalha. O valor é conferido em `config/read`. Como nada no protocolo prova o efeito
     para o modelo em uso, o primeiro sinal de um subagente encerra a tarefa (`SubagentStarted`). Também são desligados os pedidos

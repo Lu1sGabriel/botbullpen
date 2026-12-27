@@ -150,7 +150,10 @@ novo quando inicia.
 
 O orquestrador e o revisor são sempre só leitura. O modo vale só para o implementador. Servidores MCP
 (conectores) ficam desligados no Claude e no Codex. Na janela, você pode ligá-los para os implementadores: eles gastam mais cota e
-chegam a serviços externos. No Codex, todo pedido de permissão de um conector é negado: só funciona o que ele faz sem pedir.
+chegam a serviços externos. No modo automático, o próprio agente pode aprovar o uso de um conector, sem o seu clique. No modo
+manual, o Claude pede o clique; no Codex, o pedido de um conector é negado, e só funciona o que ele faz sem pedir. Com os
+conectores ligados, os plugins instalados no seu Codex também podem ser usados, e um deles pode usar o computador e o navegador.
+O Gemini sempre carrega os conectores da sua conta.
 
 ## Onde fica o registro
 

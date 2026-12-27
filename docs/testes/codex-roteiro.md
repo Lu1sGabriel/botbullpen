@@ -134,8 +134,8 @@ Precisa do BotBullpen aberto. Use a mesma pasta de teste.
    "Permitir" no primeiro pedido e em "Negar" no segundo. O que foi negado não acontece.
 4. Mande mais um e, com um pedido na tela, clique em "Parar tudo". → O pedido some, e nada foi feito.
 
-Os conectores não fazem parte deste teste. Com o Codex, todo pedido de permissão de um conector é negado: só funciona o que ele
-faz sem pedir.
+Os conectores não fazem parte deste teste. Deixe-os desligados: no modo automático, o próprio Codex pode
+aprovar o uso de um conector, sem o seu clique.
 
 ## 7. Apagar o teste
 

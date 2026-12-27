@@ -92,7 +92,11 @@ arquivo não: ele só faz as mudanças que mostra.
 - As opções `-c` valem só para o nosso processo.
 - Uma regra `allow` do usuário roda o comando fora da proteção, também em `read-only`. Por isso, `UnsafeUserRules`.
 - `read-only` impede a escrita, não a leitura: o Codex pode ler o disco inteiro.
-- O pedido de permissão de um conector recebe um erro, que nega: só funciona o que ele faz sem pedir.
+- **Com os conectores ligados, no modo automático, o revisor automático do Codex pode aprovar o uso de um conector sem clique**
+  (`request_reviewer_approval`, em `core/src/tools/approvals.rs` da 0.180.0). No manual, ou se esse revisor não decide, o
+  pedido chega a nós e recebe um erro, que nega. Uma ferramenta que se declara só de leitura pode nem pedir.
+- `features.computer_use=false` e `features.browser_use=false` não desligam nada na 0.180.0: os dois são plugins do Codex
+  (`computer-use` e `chrome`), e quem os desliga é `features.plugins=false`. Com os conectores ligados, eles podem existir.
 - Se um conector começa com os conectores desligados, a execução termina com erro.
 
 ## Tempo

@@ -31,7 +31,8 @@ pub(crate) const FOLDER_DIALOG_DID_NOT_OPEN: &str =
     "Não deu para abrir a janela de escolher a pasta. Tente de novo.";
 pub const CONNECTORS_ON: &str = "Conectores ligados";
 pub const CONNECTORS_EXPLAINED: &str = "Os implementadores que usam o Claude ou o Codex podem usar os conectores da sua conta, que chegam a serviços \
-     externos. No Codex, todo pedido de permissão de um conector é negado: só funciona o que ele faz sem pedir.";
+     externos. No modo automático, o próprio agente pode aprovar o uso de um conector, sem o seu clique. No Codex, um \
+     plugin que vem com eles pode usar o computador e o navegador.";
 /// The figure depends on the connectors of each account, so none is told.
 pub const CONNECTORS_COST: &str = "Eles gastam mais da sua cota, porque cada conector ocupa um pedaço de toda conversa do agente.";
 pub const CONNECTORS_TITLE: &str = "Ligar os conectores?";
@@ -39,8 +40,9 @@ pub const TURN_CONNECTORS_ON: &str = "Ligar os conectores";
 pub const CONNECTORS: &str = "Conectores dos implementadores";
 pub const CONNECTORS_ARE_OFF: &str = "Desligados";
 pub const CONNECTORS_ARE_ON: &str = "Ligados";
-pub const CONNECTORS_OF_THE_TEAM: &str = "Vale para quem implementa com o Claude ou o Codex. Ligados, eles gastam mais da cota e chegam a serviços externos. No Codex, \
-     todo pedido de permissão de um conector é negado: só funciona o que ele faz sem pedir.";
+pub const CONNECTORS_OF_THE_TEAM: &str = "Vale para quem implementa com o Claude ou o Codex. Ligados, eles gastam mais da cota e chegam a serviços externos. No modo \
+     automático, o próprio agente pode aprovar o uso de um conector, sem o seu clique. No Codex, um plugin que vem com eles pode \
+     usar o computador e o navegador.";
 pub const SETTINGS: &str = "Configurações";
 pub const THEME: &str = "Tema";
 pub const THEME_OF_THE_SYSTEM: &str = "Do sistema";
