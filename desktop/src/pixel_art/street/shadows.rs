@@ -96,10 +96,9 @@ pub(super) fn shadows_in(
             }
         }
     }
-    // At the right side the building ends with the corridor. After it the yard is open to the sun.
     let side = StreetArea {
         a: (building.right - 1, building.right),
-        b: (0, building.entrance.1),
+        b: (0, building.front),
     };
     map.darken(of_a_box(side, 7), |a, b| {
         a >= building.right && is_in_the_shadow(side, 7, a, b)

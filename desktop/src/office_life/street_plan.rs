@@ -49,12 +49,12 @@ const HOUSES_OF_A_ROW: i32 = 7;
 const PARK_LENGTH: i32 = 210;
 const COURT_LENGTH: i32 = 345;
 
-/// Where the building of the office ends. Behind, it ends at the walls of the tile `(0, 0)`.
+/// Where the building of the office ends, with every room. Behind, it ends at the walls of the tile `(0, 0)`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct BuildingOutline {
     pub right: i32,
     pub front: i32,
-    /// Where one enters, at the right side: the first step of it and the one after the last.
+    /// Where one enters, at the right side: the first step of it on `b`, and the one after the last.
     pub entrance: (i32, i32),
 }
 
@@ -62,12 +62,12 @@ pub struct BuildingOutline {
 #[must_use]
 pub fn building_outline(scene: &Scene) -> BuildingOutline {
     let end_of = |tiles: i32| tiles * STEPS_OF_A_TILE - STEPS_OF_A_TILE / 2;
-    // The end of the corridor that goes along `x`.
-    let [corridor, _] = scene.corridor;
+    // It is always on the right side.
+    let entrance = scene.entrance().tiles;
     BuildingOutline {
         right: end_of(scene.bounds.right()),
         front: end_of(scene.bounds.front()),
-        entrance: (end_of(corridor.y), end_of(corridor.front())),
+        entrance: (end_of(entrance.y), end_of(entrance.front())),
     }
 }
 

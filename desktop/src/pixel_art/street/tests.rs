@@ -62,6 +62,33 @@ fn buildings() -> impl Iterator<Item = BuildingOutline> {
     all.filter(move |building| known.insert(*building))
 }
 
+/// What the street follows while the team gets one more implementer and one more reviewer.
+fn buildings_of_a_growing_team() -> Vec<BuildingOutline> {
+    let start = Instant::now();
+    let mut life = OfficeLife::default();
+    let mut outlines = Vec::new();
+    for tenth in 0..200_u64 {
+        let count = if tenth == 0 { 4 } else { 5 };
+        let facts = OfficeFacts {
+            orchestrator: Situation::Waiting,
+            implementers: vec![Situation::Waiting; count],
+            reviewers: vec![Situation::Waiting; count],
+            is_running: false,
+            outcome: None,
+            rejected_by: None,
+            has_less_movement: false,
+        };
+        let moment = Moment {
+            now: start + Duration::from_millis(tenth * 100),
+            time_of_day: NOON,
+            is_minimized: false,
+        };
+        outlines.push(building_outline(&life.update(facts, &moment)));
+    }
+    outlines.dedup();
+    outlines
+}
+
 fn painted(picture: StreetPicture) -> Option<PixelImage> {
     Picture::Street(picture).paint(OfficeStyle::default())
 }
@@ -711,6 +738,36 @@ fn nothing_of_the_street_of_before_is_on_the_floor_of_a_new_room() {
                     );
                 }
             }
+        }
+    }
+}
+
+/// The ground is painted again each time that this changes, so it is only once for a new room.
+#[test]
+fn the_street_follows_a_new_room_once() {
+    let outlines = buildings_of_a_growing_team();
+    assert_eq!(outlines.len(), 2, "{outlines:?}");
+}
+
+/// Somebody who comes to work walks from the sidewalk to the door in a straight line.
+#[test]
+fn nothing_stands_between_the_door_and_the_street() {
+    for building in buildings() {
+        let plan = StreetPlan::around(building);
+        let way = StreetArea {
+            a: (building.right, plan.road_along_b),
+            b: building.entrance,
+        };
+        assert!(way.b.1 - way.b.0 >= 32, "less than two tiles");
+        for thing in things_in(&plan, building, WIDEST) {
+            if matches!(thing.kind, Kind::Steps { .. }) {
+                assert_eq!(thing.at, (building.right, building.entrance.0));
+                continue;
+            }
+            assert!(
+                !thing.ground.touches(&way),
+                "{thing:?} is before the door of {building:?}"
+            );
         }
     }
 }

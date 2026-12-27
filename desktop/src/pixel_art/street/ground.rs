@@ -144,17 +144,30 @@ impl<'a> Ground<'a> {
     fn ink_around_the_office(&self, a: i32, b: i32) -> Ink {
         let (behind, right, front) = (self.office.a.0, self.office.a.1, self.office.b.1);
         if a >= behind && b >= behind && a < right && b < front {
-            // The yard that the two sides of the building leave open, behind the hedges.
-            return lawn(a, b);
+            return ink_below_the_office(a, b);
         }
         if a >= behind - PATH_AROUND_THE_OFFICE && b >= behind - PATH_AROUND_THE_OFFICE {
-            return match scatter(a, b) {
-                0..=159 => Material::Pavement.shade(),
-                160..=300 => Material::Pavement.light(),
-                _ => Material::Pavement.base(),
-            };
+            return small_stones(a, b);
         }
         lawn(a, b)
+    }
+}
+
+/// Bare earth, for the moment between the last piece of a room that is taken apart and the smaller building.
+fn ink_below_the_office(a: i32, b: i32) -> Ink {
+    match scatter(a, b) {
+        0..=60 => Material::Clayground.light(),
+        61..=200 => Material::Clayground.shade(),
+        201..=230 => Material::Pavement.shade(),
+        _ => Material::Clayground.base(),
+    }
+}
+
+fn small_stones(a: i32, b: i32) -> Ink {
+    match scatter(a, b) {
+        0..=159 => Material::Pavement.shade(),
+        160..=300 => Material::Pavement.light(),
+        _ => Material::Pavement.base(),
     }
 }
 
