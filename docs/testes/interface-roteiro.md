@@ -26,7 +26,8 @@ cargo run --release -p botbullpen-desktop --example demo
 - [ ] **1.3** Olhe o céu. → Combina com a hora do seu computador.
 - [ ] **1.4** Olhe em volta do escritório por um minuto. → Ele fica em uma esquina, com calçada e rua. Passam um carro e, em
   outra hora, alguém a pé, sempre olhando para onde vão.
-- [ ] **1.5** Minimize a janela e abra de novo. → Volta igual.
+- [ ] **1.5** Minimize a janela, espere 5 segundos e abra de novo, três vezes. → Volta igual todas as vezes. A cada atualização do
+  Bevy ou do wgpu, repita com o DirectX 12 (passo 8.10).
 - [ ] **1.6** Clique em restaurar, ao lado do X, e depois em maximizar. → A janela diminui (1280x800 por dentro) e volta a
   ocupar a tela.
 
@@ -183,6 +184,26 @@ A execução para no Implementador 1, que levanta a mão. Há dois pedidos segui
 
   ```powershell
   cargo run --release -p botbullpen-desktop --example demo -- --less-movement
+  ```
+- [ ] **8.10** Abra com o DirectX 12 (comandos abaixo) e repita o 1.5. → Volta igual as três vezes, e a janela nunca fecha sozinha.
+  Deixe esta janela aberta até o 8.13.
+
+  ```powershell
+  $env:WGPU_BACKEND = "dx12"
+  cargo run --release -p botbullpen-desktop --example demo
+  ```
+
+- [ ] **8.11** Bloqueie a tela (tecla Windows e L), espere um minuto e entre de novo. → O escritório está inteiro, e as pessoas
+  continuam se mexendo.
+- [ ] **8.12** Suspenda o computador (Iniciar, Ligar/Desligar, Suspender), espere um minuto e ligue de novo. → O mesmo do 8.11, e
+  o céu combina com a hora.
+- [ ] **8.13** Em Configurações, Sistema, Tela, troque a resolução e depois a escala. Volte cada uma ao valor de antes. → A cada
+  troca a janela se ajusta: nada cortado, nada preto, e os cliques acertam o lugar.
+- [ ] **8.14** Feche a janela, rode os comandos abaixo e repita do 8.11 ao 8.13, agora com o Vulkan. → O mesmo.
+
+  ```powershell
+  Remove-Item Env:WGPU_BACKEND
+  cargo run --release -p botbullpen-desktop --example demo
   ```
 
 ### 9. Só com o teclado

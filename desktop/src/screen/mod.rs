@@ -23,6 +23,7 @@ mod introduction_jobs;
 mod introduction_scene;
 mod living_office;
 mod long_text;
+mod minimized_window;
 mod mouse_after_zoom;
 mod mouse_clicks_on_allow;
 mod notice_strip;
@@ -40,6 +41,8 @@ mod program_checks;
 mod project_menu;
 mod project_picker;
 mod render_settings;
+#[cfg(test)]
+mod renderer_without_a_window;
 mod request_bar;
 mod request_rows;
 mod result_panel;
@@ -87,6 +90,7 @@ pub use window_rules::UserAction;
 use self::folder_opening::FolderOpening;
 use self::frames_until_drawn::add_frames_until_drawn;
 use self::living_office::{LivingOffice, ShownOffice, add_living_office};
+use self::minimized_window::add_minimized_window;
 use self::pixel_scene::{OfficeView, add_pixel_scene};
 use self::render_settings::light_on_memory;
 use self::settings_saving::open_office;
@@ -132,6 +136,7 @@ impl Plugin for ScreenPlugin {
             .add_systems(Startup, add_camera)
             .add_systems(Update, window_icon::follow_the_scale);
         add_window_size(app);
+        add_minimized_window(app);
         add_drawing(app);
         add_pixel_scene(app);
         let wake = wake_of(app);
