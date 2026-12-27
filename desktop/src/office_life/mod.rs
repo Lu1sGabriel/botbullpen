@@ -78,6 +78,8 @@ pub struct OfficeLife {
     celebrating_since: Option<Duration>,
     /// Since when no run goes on and the user can see the window.
     quiet_since: Option<Duration>,
+    /// In the frame before.
+    was_minimized: bool,
     /// The last time when somebody could get up for a break, in beats.
     last_break_beat: u128,
 }
@@ -110,6 +112,7 @@ impl OfficeLife {
         let mut scene = self.draw(&facts, moment.time_of_day);
         scene.next_frame = self.next_frame(&scene, &facts, moment);
         self.facts = Some(facts);
+        self.was_minimized = moment.is_minimized;
         scene
     }
 
@@ -289,7 +292,8 @@ impl OfficeLife {
             return;
         }
         let quiet_since = *self.quiet_since.get_or_insert(clock);
-        if is_minimized {
+        // The clock went on until this frame, also when it is the first one that is seen again.
+        if is_minimized || self.was_minimized {
             self.quiet_since = Some(clock);
             return;
         }

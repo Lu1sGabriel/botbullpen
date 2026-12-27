@@ -482,9 +482,10 @@ fn the_user_who_comes_back_to_the_window_still_sees_who_did_the_work() {
         facts.outcome = Some(OutcomeKind::Approved);
     });
     office.after(3_600_000);
+    // The window does not ask for frames then, and the first one that is seen may come a minute later.
     office.is_minimized = false;
 
-    assert_eq!(office.after(100).characters.len(), 3);
+    assert_eq!(office.after(60_000).characters.len(), 3);
     assert_eq!(office.after(10_000).characters.len(), 3);
     office.after(LONG_ENOUGH);
     assert_eq!(office.after(LONG_ENOUGH).characters.len(), 1);
