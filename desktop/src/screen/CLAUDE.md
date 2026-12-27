@@ -1,7 +1,7 @@
 # Módulo `screen`
 
 ## O que é
-A janela: o Bevy desenha o escritório vivo, em sprites, e o egui desenha as barras, os diálogos, as placas e todos os
+A janela: o Bevy desenha o escritório vivo, em pedaços, e o egui desenha as barras, os diálogos, as placas e todos os
 textos.
 
 ## O que faz
@@ -20,7 +20,7 @@ textos.
 - `office_map.rs`: só contas, testadas para todo tamanho de equipe: a ampliação (`PixelSize`), o lugar de cada placa, de
   cada pessoa e dos botões `+`.
 - `office_view.rs`: a parte do egui: a rolagem, as placas, os cliques, e trazer para a vista quem precisa do usuário.
-- `pixel_scene.rs`: a parte do Bevy: põe a lista de `pixel_art` nos sprites, no lugar que `office_view` disse
+- `pixel_scene.rs`: a parte do Bevy: põe a lista de `pixel_art` em pedaços da tela, no lugar que `office_view` disse
   (`OfficeView`). Pinta cada imagem na primeira vez e guarda.
 - `pixel_frame.rs`: a cara de jogo do que é do egui: a moldura (`pixel_frame`), a borda das barras, o canto cortado de um
   campo e o botão que afunda (`PixelButton`).
@@ -127,8 +127,13 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   a conta de novo quando um ponto muda de tamanho, para todos os botões. Vale também com o mouse coberto por um aviso do
   sistema: ele pode voltar ao mesmo lugar sem movimento nenhum. Um teste disso tem de passar pelas mensagens da janela,
   como em `tests/mouse_after_zoom.rs`: um `egui::Event` pronto não mostra o defeito.
-- O egui conta em pontos, e os sprites do Bevy em pixels lógicos: com zoom os dois são diferentes. `pixel_scene.rs` faz a
+- O egui conta em pontos, e os pedaços do Bevy em pixels lógicos: com zoom os dois são diferentes. `pixel_scene.rs` faz a
   conta (`units_of_a_pixel`).
+
+- Um pedaço nasce com `Mesh2d` e `MeshMaterial2d<SpriteMeshMaterial>`, e nunca como `Sprite`. No Bevy 0.20.1 o `Sprite` só
+  recebe os dois em sistemas privados e sem ordem, e um pedaço novo só aparecia no quadro seguinte: até um segundo depois,
+  com menos movimento. A imagem também tem de ficar pronta antes do material (`ImagesBeforeMaterials`). Ao trocar a versão
+  do Bevy, confira os dois.
 
 ### Quadros
 - A janela só desenha quando algo acontece. Quem muda o estado depois do desenho pede outro quadro
