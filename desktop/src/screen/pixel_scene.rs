@@ -830,6 +830,15 @@ mod tests {
     /// Also of a room where nobody is, which has the same furniture as the others with less light.
     #[test]
     fn each_light_has_one_square_that_everybody_shares() {
+        let half = PlacedPicture {
+            picture: Picture::Sun,
+            at: (0, 0),
+            light: [0.5; 3],
+            opacity: 1.0,
+        };
+        // Half of the light of a screen is 21% of the light that the shader multiplies.
+        assert!((light_of(&half)[0] - 0.214).abs() < 0.001);
+
         let mut scene = TestScene::new();
         for time_of_day in [NOON, DUSK, NOON] {
             scene.show(3, time_of_day);
