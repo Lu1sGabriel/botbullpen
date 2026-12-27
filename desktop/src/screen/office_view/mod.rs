@@ -30,7 +30,6 @@ use super::theme::Tokens;
 use crate::office_life::{Character, Scene, building_outline};
 use crate::office_state::OfficeState;
 use crate::pixel_art::place_of_somebody;
-use crate::texts;
 
 /// Draws the plates in what is left of `ui`, and tells in `view` where the pictures go.
 pub(super) fn office(

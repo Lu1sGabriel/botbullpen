@@ -31,6 +31,7 @@ use crate::screen::request_bar::request_bar;
 use crate::screen::seen_panel::remember_what_is_seen;
 use crate::screen::theme::{ActualTheme, tokens};
 use crate::screen::top_bar::top_bar;
+use crate::texts;
 use crate::user_settings::UserSettings;
 
 /// What the bars leave in the smallest window, and half of it, beside an open panel.
