@@ -62,6 +62,7 @@ use botbullpen_desktop::user_settings::{LoadedSettings, ThemeChoice, UserSetting
 use jiff::civil::Time as Hour;
 use jiff::{SignedDuration, ZonedDateTime};
 
+use crate::demo_agents::abandoned_folders::delete_abandoned_folders;
 use crate::demo_agents::{DemoProject, Pace};
 
 /// After it, the window stopped loading and is at rest.
@@ -236,6 +237,8 @@ fn parse_size(size: &str) -> Option<Vec2> {
 fn main() -> Result<(), Box<dyn Error>> {
     hide_text_of_panics();
     let options = Options::read(env::args().skip(1))?;
+    // It may have a lot to delete, and the window does not wait. What is left when this one closes waits for the next.
+    thread::spawn(|| delete_abandoned_folders(&env::temp_dir()));
     let project = DemoProject::create()?;
     let pace = if options.is_busy {
         BUSY_FOR_A_MINUTE
