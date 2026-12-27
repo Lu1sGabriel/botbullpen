@@ -34,6 +34,9 @@ esquema oficial da 0.180.0.
 | Arquivos do projeto | `AGENTS.md` e `.agents/skills` são texto. O `.codex/` (configuração, hooks, regras, MCP) só é lido em um projeto que o usuário marcou como confiável | Doc `config-file/config-advanced`, `hooks`, `agent-configuration/agents-md` |
 | Regras do usuário | Uma regra `allow` em `<codexHome>/rules/*.rules` roda o comando **fora da proteção e sem perguntar, também em `read-only`**. O `app-server` não tem como ignorá-las | Doc `agent-configuration/rules`; código `core/src/exec_policy.rs` |
 | Opções `-c` | Uma `features.*` que a versão não conhece só gera um aviso no log. `experimentalFeature/list` com `names` diz quais existem e se estão ligadas | Código `features/src/lib.rs`, `app-server/src/request_processors` |
+| Subagentes | Com `multi_agent` e `multi_agent_v2` desligados, vale a escolha do modelo, e no catálogo oficial só o `gpt-5.5`, entre os visíveis, não escolhe ter. `agents.enabled=false` vence o modelo, se `multi_agent_v2` estiver desligado | Código `core/src/config/mod.rs` (`multi_agent_version_for_model`), `config/src/loader/mod.rs`, `models-manager/models.json` |
+| Configuração em uso | `config/read` diz a que vale, com o que o administrador impõe por cima do `-c`. É onde `agents.enabled` e `notify` aparecem | Código `app-server/src/config_manager_service.rs`, `config/src/config_layer_source.rs` |
+| Comando permitido | Roda fora da proteção quando o Codex pediu assim (`require_escalated`). O pedido não diz isso | Código `core/src/tools/sandboxing.rs` |
 | Campos experimentais | Sem `experimentalApi`, o servidor tira `additionalPermissions` do pedido de comando e não avisa | Código `app-server/src/transport.rs`, `…/v2/item.rs` |
 | Hooks e `notify` do usuário | Rodam fora da proteção, também em `read-only`. O hook `PermissionRequest` responde antes do cliente e pode permitir | Doc `hooks`; código `hooks/src/engine/command_runner.rs` |
 | Conectores (MCP) | Não há uma chave geral. Cada servidor tem `enabled`; plugins e apps trazem outros | Doc `config-file/config-reference` |
@@ -72,12 +75,16 @@ esquema oficial da 0.180.0.
 10. **Conectores desligados por padrão**: o adaptador lê só os nomes em `config/read`, desliga cada um e desliga plugins e apps.
     Se um servidor mesmo assim começa, a execução termina com erro. Só um implementador pode usá-los, e o que um conector pede
     para fazer é negado.
-11. **Subagentes do Codex desligados**, porque os pedidos e o texto deles vêm de outra conversa. Também são desligados os pedidos
+11. **Subagentes do Codex desligados** (`agents.enabled=false` e as duas `features`), porque os pedidos e o texto deles vêm de
+    outra conversa, e o usuário quer ver quem trabalha. O valor é conferido em `config/read`. Como nada no protocolo prova o efeito
+    para o modelo em uso, o primeiro sinal de um subagente encerra a tarefa (`SubagentStarted`). Também são desligados os pedidos
     que querem mais do que um comando (`exec_permission_approvals` e `request_permissions_tool`). O adaptador não confia na
     opção: pergunta ao Codex se cada uma existe e está desligada (`experimentalFeature/list`), e recusa se não (`OptionNotOff`).
     Além disso, usa `experimentalApi: true`, para um acesso extra chegar no pedido e ser negado, em vez de sumir sem aviso.
     **Hooks do usuário:** ficam ligados para quem edita, como no Claude, e um `PermissionRequest` pode permitir sem clique. Ficam
-    desligados, com o `notify`, na tarefa só de leitura, porque rodam fora da proteção.
+    desligados, com o `notify`, na tarefa só de leitura, porque rodam fora da proteção. O `notify` também é conferido em `config/read`.
+    **Fora da proteção:** um comando permitido pode rodar assim, e a mensagem não diz quando. A janela diz isso em todo pedido de
+    comando do Codex.
 12. **Conferência inicial**: `codex --version` e o próprio `app-server`, para login e limites, sem criar conversa.
 13. **Nada espera para sempre.** Depois de 5 minutos sem mensagem e sem pedido na tela, o adaptador pergunta ao Codex se o turno
     continua. Sem resposta em 60 segundos, ou com um fim que não entendemos, é erro.

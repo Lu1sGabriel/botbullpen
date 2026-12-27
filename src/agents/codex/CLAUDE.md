@@ -43,6 +43,9 @@ protocolo dele. Não está na equipe padrão.
   `workspace-write` sem rede, com `auto_review`. Se a conta não aceita `auto_review`, vira manual, com `ManualModeFallback`.
 - `danger-full-access` nunca é usado.
 - `thread/settings/updated` com outras regras no meio do turno encerra a execução com erro.
+- O primeiro sinal de um subagente encerra a tarefa (`SubagentStarted`): um item `subAgentActivity` ou `collabAgentToolCall`, ou
+  qualquer aviso ou pedido de outra conversa, que também é negado. Só não conta a conversa que o próprio adaptador deixou, quando
+  o automático vira manual.
 
 ### O que o pedido traz e o usuário não vê
 Para cada nome em `NOT_SHOWN`, a pergunta é: "ele poderia permitir algo que não viu?". Qualquer nome fora da lista aparece na
@@ -50,7 +53,7 @@ tela, também um que não conhecemos.
 
 | Nome | Por que não |
 |---|---|
-| `threadId` | Outra conversa é negada |
+| `threadId` | Outra conversa é negada, e a tarefa termina |
 | `turnId` | Só existe um turno, e ele não diz nada sobre a ação |
 | `itemId` | As mudanças do item são o que a tela mostra |
 | `approvalId` | Só separa dois pedidos do mesmo item. A resposta vai pelo `id` da mensagem |
@@ -61,11 +64,19 @@ tela, também um que não conhecemos.
 | `proposedExecpolicyAmendment`, `proposedNetworkPolicyAmendments` | Só valem com outras respostas. `accept` não muda regra |
 | `availableDecisions` | É negado se não tiver `accept` |
 
-O pedido não diz uma coisa: um comando permitido pode rodar **fora da proteção** do Codex.
+O pedido não diz uma coisa: um comando permitido pode rodar **fora da proteção** do Codex. O protocolo não conta em qual pedido
+isso acontece, então todo pedido de comando sai com `may_run_unprotected`, e a tela mostra uma frase fixa antes dos botões. O de
+arquivo não: ele só faz as mudanças que mostra.
 
 ## Opções desligadas
 - O Codex só avisa no log dele quando não conhece uma opção `-c`, e quem administra o computador pode manter uma ligada. Por isso,
   antes do pedido, o adaptador pergunta (`experimentalFeature/list`) se cada uma existe e está desligada. Se não, `OptionNotOff`.
+  Um Codex que não sabe responder a essa pergunta dá o mesmo erro.
+- **A lista não basta para os subagentes.** Com `multi_agent` e `multi_agent_v2` desligados, quem decide é o modelo, e quase todos
+  os do catálogo oficial escolhem ter. Quem desliga mesmo é `agents.enabled=false`, junto com `multi_agent_v2` desligado. Ele e o
+  `notify` não são `features`: são conferidos na configuração que o Codex diz usar (`config/read`), que já conta o que o
+  administrador impõe.
+- Nenhuma mensagem diz se o modelo em uso pode chamar outro agente. Por isso, também vale o primeiro sinal de um (acima).
 - O custo: uma versão nova que tire ou troque um desses nomes faz tudo ser recusado, até alguém conferir a versão e mudar a lista.
 - `experimentalApi: true` é a segunda defesa. Sem ele, o Codex tira `additionalPermissions` do pedido e não avisa. Na 0.180.0, ele
   também liga avisos que o adaptador ignora (menos `thread/settings/updated`) e permite pedidos experimentais, que não enviamos.

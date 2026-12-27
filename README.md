@@ -260,8 +260,12 @@ o Claude no papel do Gemini.
 - **Os hooks do seu próprio Codex continuam valendo para quem implementa.** Um deles, como o `PermissionRequest`, pode responder
   antes do BotBullpen e permitir um pedido **sem o seu clique**. Quem orquestra e revisa roda sem eles e sem o programa do
   `notify`, porque os dois rodam fora da proteção.
+- **Um comando que você permite pode rodar fora da proteção do Codex**: pode mexer em qualquer pasta sua e usar a internet. O
+  próprio pedido avisa. Permita só o que você entende.
 - Antes de cada tarefa, ele precisa confirmar que as opções que o BotBullpen desliga estão mesmo desligadas. Se uma versão nova
   mudar o nome de uma delas, nada roda, e a mensagem diz qual foi.
+- Ele não pode chamar outros agentes, porque eles trabalhariam sem aparecer no escritório. Se chamar um, a tarefa para com um
+  erro.
 - Um projeto com uma pasta `.codex` ou `.agents\plugins`, a não ser com arquivos comuns como `README.md`, é recusado.
 - No modo manual, ele pergunta antes de cada mudança e de cada comando que escreve ou usa a rede. Pedido de rede é sempre
   negado, porque a resposta valeria para mais de um.
