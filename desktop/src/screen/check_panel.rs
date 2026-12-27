@@ -2,7 +2,7 @@
 //! a command is a text to copy, and nothing here installs, updates or signs in.
 
 use bevy_egui::egui::{Align, Color32, Frame, Label, Layout, Margin, RichText, Stroke, Ui};
-use botbullpen::agents::AgentKind;
+use botbullpen::agents::{AgentKind, CODEX_MINIMUM_VERSION};
 use botbullpen::presentation::agent_name;
 use botbullpen::program_check::TESTED_GEMINI_VERSION;
 
@@ -25,14 +25,16 @@ pub(super) fn check_panel(
     scrolling(ui, texts::CHECK, tokens, |ui| {
         ui.spacing_mut().item_spacing.y = tokens.space;
         explanation(ui, texts::CHECK_EXPLAINED, tokens);
-        for kind in [AgentKind::Claude, AgentKind::Gemini] {
+        for kind in AgentKind::ALL {
             let help = |what| Some(texts::how_to_repair_agent(kind, what));
             let item = Item::of_program(agent_name(kind), office.agent_check(kind), help);
             item.draw(ui, tokens, actions, |ui, _| {
-                if kind == AgentKind::Gemini {
-                    let tested = texts::tested_version(TESTED_GEMINI_VERSION);
-                    explanation(ui, &tested, tokens);
-                }
+                let about_the_version = match kind {
+                    AgentKind::Claude => return,
+                    AgentKind::Gemini => texts::tested_version(TESTED_GEMINI_VERSION),
+                    AgentKind::Codex => texts::codex_versions(CODEX_MINIMUM_VERSION),
+                };
+                explanation(ui, &about_the_version, tokens);
             });
         }
         let help = |what| (what == WhatToDo::Install).then_some(texts::HOW_TO_INSTALL_GIT);

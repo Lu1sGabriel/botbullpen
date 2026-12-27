@@ -26,6 +26,18 @@ fn whole_panel() -> DrawnWindow {
     window
 }
 
+/// In the automatic mode, the one that decides about a connector is the agent, and not the user.
+const NO_CLICK_FOR_A_CONNECTOR: &str =
+    "o próprio agente pode aprovar o uso de um conector, sem o seu clique";
+/// `computer-use` and `chrome` are plugins of Codex, and the plugins are on when the connectors are.
+const A_PLUGIN_USES_THE_COMPUTER: &str =
+    "um plugin que vem com eles pode usar o computador e o navegador";
+
+fn texts_with(window: &DrawnWindow, words: &str) -> usize {
+    let texts = window.drawn.texts.iter();
+    texts.filter(|(text, _)| text.contains(words)).count()
+}
+
 fn sees(window: &DrawnWindow, words: &str) -> bool {
     window.drawn.place_of(words).is_some()
 }
@@ -89,9 +101,15 @@ fn the_connectors_count_only_after_the_user_accepts_what_they_cost() {
     let mut window = whole_panel();
     window.window.act(UserAction::TurnConnectorsOn);
     assert!(!are_connectors_on(&mut window), "without the notice");
+    for risk in [NO_CLICK_FOR_A_CONNECTOR, A_PLUGIN_USES_THE_COMPUTER] {
+        assert_eq!(texts_with(&window, risk), 1, "{risk}");
+    }
 
     click_button(&mut window, texts::CONNECTORS_ARE_ON);
     assert!(sees(&window, texts::CONNECTORS_COST));
+    for risk in [NO_CLICK_FOR_A_CONNECTOR, A_PLUGIN_USES_THE_COMPUTER] {
+        assert_eq!(texts_with(&window, risk), 2, "{risk}, in the question too");
+    }
     assert!(!are_connectors_on(&mut window));
     click_button(&mut window, texts::CANCEL);
     assert!(!are_connectors_on(&mut window));

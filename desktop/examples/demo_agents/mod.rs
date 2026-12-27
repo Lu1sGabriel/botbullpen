@@ -9,11 +9,14 @@ mod script;
 use std::path::{Path, PathBuf};
 use std::process::{self, Command};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::SyncSender;
 use std::time::{SystemTime, UNIX_EPOCH};
 use std::{env, fs, io};
 
-use botbullpen::agents::{Agent, AgentError, AgentEvent, AgentKind, AgentTask, CancelToken};
+use botbullpen::agents::{
+    Agent, AgentError, AgentEvent, AgentKind, AgentTask, CODEX_MINIMUM_VERSION, CancelToken,
+};
 use botbullpen::orchestration::{RoleAssignment, RunSettings, check_project_folder};
 use botbullpen::program_check::{AgentCheck, CheckStatus, ProgramCheck, TESTED_GEMINI_VERSION};
 use botbullpen_desktop::agent_factory::AgentFactory;
@@ -39,7 +42,7 @@ impl DemoProject {
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_nanos();
-        let name = format!("botbullpen demonstração {}-{time}", process::id());
+        let name = Self::folder_name(time);
         let folder = env::temp_dir().join(&name);
         let data = env::temp_dir().join(format!("{name} dados"));
         fs::create_dir(&folder)?;
@@ -53,6 +56,13 @@ impl DemoProject {
         project.git(&["add", "--all"])?;
         project.git(&["commit", "--quiet", "--message", "Começo da demonstração"])?;
         Ok(project)
+    }
+
+    pub fn folder_name(time: u128) -> String {
+        // The clock alone may tell the same time to two of them.
+        static CREATED: AtomicU64 = AtomicU64::new(0);
+        let number = CREATED.fetch_add(1, Ordering::Relaxed);
+        format!("botbullpen demonstração {}-{time}-{number}", process::id())
     }
 
     /// The default settings, with this project already chosen and a second reviewer, whose account has no
@@ -104,6 +114,7 @@ pub fn checks() -> CheckSource {
             program: ready(match kind {
                 AgentKind::Claude => "2.1.295",
                 AgentKind::Gemini => TESTED_GEMINI_VERSION,
+                AgentKind::Codex => CODEX_MINIMUM_VERSION,
             }),
             quota: Vec::new(),
         }),

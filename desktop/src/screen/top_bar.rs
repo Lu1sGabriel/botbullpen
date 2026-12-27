@@ -389,6 +389,26 @@ mod tests {
         }
     }
 
+    /// The implementer is another agent, so the bar has the limits of the three.
+    #[test]
+    fn three_agents_fit_in_the_smallest_window() {
+        for used in [None, Some(100)] {
+            let mut office = office_in("C:/a");
+            assert!(office.change_agent(Role::Implementer(1), AgentKind::Codex));
+            start(&mut office);
+            for role in [Role::Orchestrator, Role::Implementer(1), Role::Reviewer(1)] {
+                if let Some(used) = used {
+                    tell_limits(&mut office, role, used);
+                }
+            }
+            let drawn = drawn_in(LEAST_WINDOW, &office);
+            for agent in ["Claude", "Codex", "Gemini", texts::STOP_ALL] {
+                assert!(drawn.place_of(agent).is_some(), "{used:?}: {agent}");
+            }
+            assert_nothing_is_covered(&drawn, LEAST_WINDOW.x, &format!("{used:?}"));
+        }
+    }
+
     #[test]
     fn nothing_is_covered_in_the_smallest_window() {
         let long_path = format!("C:/Users/Someone/{}", "a very long folder/".repeat(12));

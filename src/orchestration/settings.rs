@@ -281,7 +281,7 @@ mod tests {
         assert_eq!(restored.validate(), Err(SettingsError::NoReviewer));
 
         for unknown in [
-            r#"{"orchestrator": {"agent": "Codex"}}"#,
+            r#"{"orchestrator": {"agent": "Cursor"}}"#,
             r#"{"mode": "BypassPermissions"}"#,
         ] {
             assert!(serde_json::from_str::<RunSettings>(unknown).is_err());

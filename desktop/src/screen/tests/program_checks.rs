@@ -101,7 +101,7 @@ fn everything_is_checked_when_the_window_opens() {
     window.settle();
 
     let office = window.office();
-    for kind in [AgentKind::Claude, AgentKind::Gemini] {
+    for kind in AgentKind::ALL {
         assert!(matches!(
             office.agent_check(kind),
             CheckState::Done(found) if found.status == ShownStatus::Ready
@@ -147,7 +147,7 @@ fn another_path_is_checked_only_after_the_user_stops_typing() {
     assert!(
         checks
             .try_iter()
-            .all(|check| check.kind == AgentKind::Gemini)
+            .all(|check| check.kind != AgentKind::Claude)
     );
 
     // The alarm wakes it: nobody touches the window.

@@ -8,6 +8,7 @@ use std::time::Instant;
 use serde_json::Value;
 
 use super::project_files::check_project_files;
+use super::protocol::MESSAGE_STARTS;
 use crate::agents::adapter::USAGE_LIMIT;
 use crate::agents::types::whole_percent;
 use crate::agents::{
@@ -45,7 +46,7 @@ pub(crate) fn read_gemini_usage(
 ) -> Result<Vec<QuotaWindow>, AgentError> {
     check_project_files(folder)?;
     let arguments = ["usage", "--json"].map(str::to_owned);
-    let mut process = JsonLinesProcess::start(program, &arguments, folder, cancel)?;
+    let mut process = JsonLinesProcess::start(program, &arguments, folder, MESSAGE_STARTS, cancel)?;
     let deadline = Instant::now() + USAGE_LIMIT;
     let output = process
         .receive_within(USAGE_LIMIT)

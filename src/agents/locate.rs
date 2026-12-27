@@ -36,6 +36,7 @@ pub fn locate_program(
     let name = match kind {
         AgentKind::Claude => "claude",
         AgentKind::Gemini => "agy",
+        AgentKind::Codex => "codex",
     };
     locate_outside_project(name, installer_folder(kind).as_deref(), project_folder)
 }
@@ -115,11 +116,17 @@ fn is_program(path: &Path) -> bool {
 }
 
 fn installer_folder(kind: AgentKind) -> Option<PathBuf> {
+    let local_programs = || env::var_os("LOCALAPPDATA").map(PathBuf::from);
     match kind {
         AgentKind::Claude => env::home_dir().map(|home| home.join(".local").join("bin")),
-        AgentKind::Gemini => {
-            env::var_os("LOCALAPPDATA").map(|local| PathBuf::from(local).join("agy").join("bin"))
-        }
+        AgentKind::Gemini => local_programs().map(|local| local.join("agy").join("bin")),
+        AgentKind::Codex => local_programs().map(|local| {
+            local
+                .join("Programs")
+                .join("OpenAI")
+                .join("Codex")
+                .join("bin")
+        }),
     }
 }
 

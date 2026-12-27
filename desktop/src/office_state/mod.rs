@@ -126,6 +126,7 @@ impl fmt::Debug for StartRefusal {
             Self::ProjectWithProblem(_) => "ProjectWithProblem",
             Self::ProgramWithProblem(AgentKind::Claude) => "ProgramWithProblem(Claude)",
             Self::ProgramWithProblem(AgentKind::Gemini) => "ProgramWithProblem(Gemini)",
+            Self::ProgramWithProblem(AgentKind::Codex) => "ProgramWithProblem(Codex)",
             Self::GitWithProblem => "GitWithProblem",
             Self::NeedsNotice => "NeedsNotice",
         })

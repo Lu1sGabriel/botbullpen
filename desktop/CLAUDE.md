@@ -141,6 +141,7 @@ Separado do núcleo para os testes dele não compilarem o Bevy (ADR 0003).
   (`hidden`) guardam que o fim já foi visto.
 - `moved` é para o pedido que mudou de lugar sem o usuário mexer nele: outro zoom ou outra escala do monitor. O tempo e o
   aperto se perdem, porque "Permitir" pode ter parado debaixo do mouse.
+- O que um "Permitir" libera e o texto do agente não conta é dito pelo programa, acima dos botões (`may_run_unprotected`).
 - O que a janela precisa cumprir, porque a fila não tem como conferir (cumprido em `screen/permission_card.rs` e
   `screen/mouse_clicks_on_allow.rs`):
   - `hidden` quando a janela perde o foco ou é minimizada, quando há um diálogo aberto e quando o pedido deixa de

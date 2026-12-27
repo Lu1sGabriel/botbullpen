@@ -11,7 +11,9 @@ de um agente.
 
 ## Situação
 O núcleo, a janela e o instalador estão prontos. As partes do roteiro com os agentes de verdade e com o instalador ainda não
-foram feitas (`docs/testes/interface-roteiro.md`). São dois pacotes:
+foram feitas (`docs/testes/interface-roteiro.md`). O Codex também pode ser escolhido, mas ainda não foi testado com uma conta
+de verdade (`docs/testes/codex-roteiro.md`; desenho em `docs/superpowers/specs/2026-12-26-botbullpen-codex-design.md`). São dois
+pacotes:
 
 | Pacote | O que é | Desenho (`docs/superpowers/specs/`) | Plano (`docs/superpowers/plans/`) |
 |---|---|---|---|

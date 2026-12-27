@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use super::limits::read_gemini_usage;
 use super::project_files::check_project_files;
 use super::protocol::{
-    AUTOMATIC_MODE, GeminiMessage, MANUAL_MODE, PROTOCOL_VERSION, PermissionAsked,
+    AUTOMATIC_MODE, GeminiMessage, MANUAL_MODE, MESSAGE_STARTS, PROTOCOL_VERSION, PermissionAsked,
     can_be_allowed_once, cancelled_permission, error_response, failure_reason, gemini_mode_id,
     initialize_params, is_another_model, is_described, model_option, parse_gemini_message,
     permission_result, request, response, tool_name, update_tool_call,
@@ -81,7 +81,14 @@ impl GeminiAgent {
     ) -> Result<JsonLinesProcess, AgentError> {
         check_project_files(&task.cwd)?;
         let arguments = ["acp".to_owned()];
-        JsonLinesProcess::start_with_grace(&self.program, &arguments, &task.cwd, cancel, EXIT_GRACE)
+        JsonLinesProcess::start_with_grace(
+            &self.program,
+            &arguments,
+            &task.cwd,
+            MESSAGE_STARTS,
+            cancel,
+            EXIT_GRACE,
+        )
     }
 }
 

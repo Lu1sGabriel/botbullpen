@@ -23,7 +23,7 @@ const FILE_NAME: &str = "settings.json";
 /// In every future version, `version` stays a whole number at the first level of the JSON, and the file
 /// stays within [`LARGEST_FILE_BYTES`]. Otherwise an older program takes a good file for a damaged one.
 ///
-/// 2: `full_screen`. 3: `office_style`.
+/// 2: `full_screen`. 3: `office_style`, `codex_path` and the agent Codex.
 const CURRENT_VERSION: u32 = 3;
 
 /// Far more than any real file, whose largest texts are the instructions of the agents.
@@ -64,6 +64,8 @@ pub struct UserSettings {
     pub claude_path: Option<PathBuf>,
     /// `None` searches for the program.
     pub gemini_path: Option<PathBuf>,
+    /// `None` searches for the program.
+    pub codex_path: Option<PathBuf>,
 }
 
 impl Default for UserSettings {
@@ -79,6 +81,7 @@ impl Default for UserSettings {
             informed_projects: Vec::new(),
             claude_path: None,
             gemini_path: None,
+            codex_path: None,
         }
     }
 }
@@ -119,6 +122,10 @@ fn known_style_or_default<'de, D: Deserializer<'de>>(stored: D) -> Result<Office
 
 /// What [`load`] found. When the program opens, the defaults apply to everything that is not [`Found`](Self::Found).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "it is read once when the window opens, and never kept in a list"
+)]
 pub enum LoadedSettings {
     Found(UserSettings),
     /// The program was never used here.
@@ -437,8 +444,8 @@ mod tests {
     #[test]
     fn an_unknown_agent_is_a_broken_file() {
         for team in [
-            json!({"orchestrator": {"agent": "Codex"}}),
-            json!({"implementers": [{"agent": "Codex", "instructions": "x"}]}),
+            json!({"orchestrator": {"agent": "Cursor"}}),
+            json!({"implementers": [{"agent": "Cursor", "instructions": "x"}]}),
             json!({"reviewers": [{"agent": "claude"}]}),
         ] {
             assert!(
@@ -525,7 +532,7 @@ mod tests {
         // The unknown agent would be a damaged file in the current version.
         let newer = json!({
             "version": CURRENT_VERSION + 1,
-            "team": {"orchestrator": {"agent": "Codex"}},
+            "team": {"orchestrator": {"agent": "Cursor"}},
         })
         .to_string();
         let folder = folder_with(newer.as_bytes());
@@ -546,7 +553,7 @@ mod tests {
         );
     }
 
-    /// What the program wrote before the full screen and the styles existed, when there was only one look.
+    /// What the program wrote before the full screen, the styles and Codex existed, when there was only one look.
     #[test]
     fn a_file_of_the_first_version_opens_with_everything_that_it_has() {
         let before = json!({
@@ -574,7 +581,7 @@ mod tests {
         assert_eq!(load_json(&before), LoadedSettings::Found(expected));
     }
 
-    /// What the program wrote before the styles existed.
+    /// What the program wrote before the styles and Codex existed.
     #[test]
     fn a_file_of_the_second_version_opens_with_everything_that_it_has() {
         let before = json!({
@@ -638,6 +645,20 @@ mod tests {
                 "{style}"
             );
         }
+    }
+
+    #[test]
+    fn a_team_with_codex_is_found_again() {
+        let folder = TestFolder::new();
+        let mut settings = UserSettings {
+            codex_path: Some(PathBuf::from("C:/programs/codex.exe")),
+            ..UserSettings::default()
+        };
+        settings.team.reviewers[0].agent = AgentKind::Codex;
+
+        save(folder.path(), &settings).unwrap();
+
+        assert_eq!(load(folder.path()), LoadedSettings::Found(settings));
     }
 
     #[test]
