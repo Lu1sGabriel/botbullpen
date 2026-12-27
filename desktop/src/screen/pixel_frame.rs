@@ -292,9 +292,10 @@ impl<'a> PixelButton<'a> {
 }
 
 impl PixelButton<'_> {
-    /// How much of the color of the mouse it has, and how far down it is, both from 0 to 1. It goes down in the same frame
-    /// as the finger: only the way back takes its time.
-    fn how_far(&self, ui: &Ui, response: &Response, is_down: bool) -> (f32, f32) {
+    /// How much of the color of the mouse it has, how far down it is, and how far down its words are, each from 0 to 1. It
+    /// goes down in the same frame as the finger: only the way back takes its time. The words follow only the finger: the
+    /// ones of who is chosen stay in line with the others.
+    fn how_far(&self, ui: &Ui, response: &Response) -> [f32; 3] {
         let time = if self.is_still {
             0.0
         } else {
@@ -306,8 +307,13 @@ impl PixelButton<'_> {
                 .animate_bool_with_time_and_easing(id, is_so, time, quadratic_out)
         };
         let lit = animate("lit", response.hovered(), time);
-        let down = animate("down", is_down, if is_down { 0.0 } else { time });
-        (lit, down)
+        let is_pressed = response.is_pointer_button_down_on();
+        let down = |name, is_down| animate(name, is_down, if is_down { 0.0 } else { time });
+        [
+            lit,
+            down("down", is_pressed || self.is_selected),
+            down("words down", is_pressed),
+        ]
     }
 }
 
@@ -350,8 +356,7 @@ impl Widget for PixelButton<'_> {
             );
             return response;
         }
-        let is_down = response.is_pointer_button_down_on() || self.is_selected;
-        let (lit, down) = self.how_far(ui, &response, is_down);
+        let [lit, down, words_down] = self.how_far(ui, &response);
         let fill = self
             .colors
             .fill
@@ -386,7 +391,14 @@ impl Widget for PixelButton<'_> {
         }
         painter.add(Shape::Vec(shapes));
 
-        let sunk = in_pixels(&painter, if self.is_still { 0.0 } else { line * down });
+        let sunk = in_pixels(
+            &painter,
+            if self.is_still {
+                0.0
+            } else {
+                line * words_down
+            },
+        );
         let position = Align2::CENTER_CENTER.anchor_size(area.center(), text.size());
         // A centered text counts from its middle.
         painter.galley(
@@ -400,7 +412,7 @@ impl Widget for PixelButton<'_> {
 
 #[cfg(test)]
 mod tests {
-    use bevy_egui::egui::{Key, pos2};
+    use bevy_egui::egui::{Event, Key, Modifiers, PointerButton, pos2};
 
     use super::*;
     use crate::screen::drawn_screen::DrawnScreen;
@@ -463,6 +475,36 @@ mod tests {
         screen.press(Key::Tab, &mut draw);
         screen.press(Key::Enter, &mut draw);
         assert_eq!(clicks, 2);
+    }
+
+    /// The one that is chosen is down for the whole time, and a word out of the line would look like a mistake.
+    #[test]
+    fn the_words_of_a_chosen_one_stay_in_line_with_the_others() {
+        for scale in [1.0, 1.25, 1.5, 1.75] {
+            let mut screen = DrawnScreen::new();
+            screen.scale = scale;
+            let mut draw = |ui: &mut Ui, tokens: &Tokens| {
+                ui.horizontal(|ui| {
+                    ui.add(PixelButton::new("Claro", tokens));
+                    ui.add(PixelButton::new("Clara", tokens).selected(true));
+                });
+            };
+            let drawn = screen.drawn(&mut draw);
+            let [other, chosen] = ["Claro", "Clara"].map(|name| drawn.place_of(name).unwrap());
+            assert!((other.top() - chosen.top()).abs() < 0.01, "{scale}");
+
+            // With the finger on it, everything goes down.
+            let finger = Event::PointerButton {
+                pos: other.center(),
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: Modifiers::NONE,
+            };
+            screen.frame(vec![Event::PointerMoved(other.center())], &mut draw);
+            screen.frame(vec![finger], &mut draw);
+            let pressed = screen.frame(Vec::new(), &mut draw);
+            assert!(pressed.place_of("Claro").unwrap().top() > other.top());
+        }
     }
 
     #[test]
