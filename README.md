@@ -54,8 +54,9 @@ O que ela mostra e faz:
   acrescenta alguém.
 - **Pedido:** escreva embaixo e clique em "Começar". No primeiro uso de cada projeto, a janela pergunta antes de enviar.
 - **Pedido de permissão:** a pessoa levanta a mão. Leia o texto até o fim: só então "Permitir" funciona, e só com o mouse.
-  "Negar" funciona sempre, também com o teclado. Fechar o painel não responde: o pedido continua esperando, e um clique na
-  pessoa o traz de volta.
+  "Negar" funciona sem ler tudo, e também com o teclado. Só não vale no meio segundo depois de outra resposta: assim, um
+  clique duplo não nega o pedido seguinte. Fechar o painel não responde: o pedido continua esperando, e um clique na pessoa
+  o traz de volta.
 - **Parar tudo:** para os agentes e mostra o resultado.
 - **Resultado:** aprovado, reprovado ou sem revisão, com o que nenhum revisor viu, o que mudou no Git, o diff, o plano, as
   revisões e o resumo do implementador.
