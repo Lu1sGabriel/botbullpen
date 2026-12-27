@@ -183,8 +183,11 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   | `MemoryHints::MemoryUsage` e uma thread por tipo de trabalho | 262 MB | 314 MB | 86 MB | 36 |
   | E nenhum recurso opcional da placa (`disabled_features`), como está hoje | 193 MB | 239 MB | 73 MB | 36 a 37 |
 
-  - **O que baixa a RAM é tirar os recursos da placa.** O Bevy liga todos os que ela tem. Só o traçado de raios faz o driver da
-    NVIDIA ocupar cerca de 67 MB. Na placa integrada da Intel, tirar todos rende 36 MB, e tirar só os raios não rende nada.
+  - **O que baixa a RAM é tirar os recursos da placa.** O Bevy liga todos os que ela tem. O traçado de raios e as malhas
+    (`mesh shaders`), medidos juntos, fazem o driver da NVIDIA ocupar cerca de 67 MB. Na placa integrada da Intel, tirar todos
+    os recursos rende 36 MB, e tirar só esses dois não rende nada.
+  - O custo: sem as listas de texturas (`binding arrays`), materiais diferentes não entram no mesmo lote, e há mais chamadas de
+    desenho. A mediana de um quadro foi de 1,9 para 2,0 ms, dentro do ruído.
   - Os limites continuam os da placa. Não use `priority: WebGPU` nem `WebGL2`: elas pedem limites fixos, e uma placa abaixo deles
     faz o programa fechar ao abrir. Limite também não custa memória.
   - Um recurso novo do Bevy ou do egui que dependa da placa precisa sair de `disabled_features`. Antes, meça a RAM.
