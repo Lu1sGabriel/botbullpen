@@ -539,6 +539,42 @@ fn a_request_of_a_subagent_is_denied_and_ends_the_task() {
     }
 }
 
+/// The end of the run is what takes the card of the request away from the screen.
+#[test]
+fn a_subagent_denies_the_request_that_is_open_even_after_a_click_that_was_not_sent() {
+    let started =
+        json!({ "method": "thread/started", "params": { "thread": { "id": "thr_child" } } });
+    for was_clicked in [false, true] {
+        let mut setup = manual(&[
+            starts(&command("inProgress")),
+            asks_command(0, &json!({})),
+            tells("warning", &json!({ "message": "wait" })),
+            json!({ "print": started }),
+            waits_answer(0),
+            says("x"),
+            ends("completed"),
+        ]);
+        // The run stops at the warning until `finish`, so the click and the sign of the subagent wait together.
+        setup.waiting_events = 0;
+        let run = setup.start();
+        let request = run.next_permission();
+        thread::sleep(Duration::from_millis(500));
+        if was_clicked {
+            request.reply.send(Decision::Allow).expect("the run waits");
+        }
+
+        let outcome = run.finish();
+
+        assert_eq!(outcome.result, Err(AgentError::SubagentStarted));
+        assert_eq!(outcome.decisions(0), [&declined()], "{was_clicked}");
+        assert!(matches!(
+            outcome.events.last(),
+            Some(AgentEvent::Failed(AgentError::SubagentStarted))
+        ));
+        assert!(request.reply.send(Decision::Allow).is_err(), "a late click");
+    }
+}
+
 /// The conversation of the automatic mode stays open when the manual one takes its place, and is not a subagent. Nor
 /// is a message that tells no conversation, or the start of the one in use.
 #[test]

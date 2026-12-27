@@ -180,6 +180,7 @@ fn the_requests_of_an_agent_that_ended_leave_the_screen() {
     for last_event in [
         AgentEvent::Finished,
         AgentEvent::Failed(AgentError::ExitedEarly),
+        AgentEvent::Failed(AgentError::SubagentStarted),
     ] {
         let at = test_clock();
         let mut office = running_office();
