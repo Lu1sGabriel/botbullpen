@@ -50,6 +50,7 @@ pub fn agent_name(kind: AgentKind) -> &'static str {
     match kind {
         AgentKind::Claude => "Claude",
         AgentKind::Gemini => "Gemini",
+        AgentKind::Codex => "Codex",
     }
 }
 
@@ -57,9 +58,9 @@ pub fn agent_name(kind: AgentKind) -> &'static str {
 pub fn block_reason(reason: &BlockReason) -> Message {
     match reason {
         BlockReason::ReadOnlyTask => Message::new("Motivo: este papel é só leitura."),
-        BlockReason::NotDescribed => {
-            Message::new("Motivo: o pedido não diz o que a ferramenta faria.")
-        }
+        BlockReason::NotDescribed => Message::new(
+            "Motivo: o pedido não diz tudo o que a ferramenta faria, ou pede algo que o BotBullpen não mostra.",
+        ),
         BlockReason::CannotBeAllowedOnce => Message::new(
             "Motivo: o agente só aceita uma permissão que vale também para os próximos pedidos.",
         ),
@@ -306,14 +307,32 @@ pub fn agent_error(error: &AgentError) -> Message {
         ),
         AgentError::FolderNotFound => Message::new("a pasta do projeto não existe mais."),
         AgentError::UnsafeProjectFile { path } => Message::quoting(
-            "o projeto tem um arquivo que pode fazer o `agy` rodar comandos sem perguntar.\nTire o \
-             arquivo das pastas do `agy`, ou use o Claude neste papel:",
+            "o projeto tem um arquivo que pode fazer o agente rodar comandos sem perguntar.\nTire o \
+             arquivo do projeto, ou use o Claude neste papel:",
             path.to_string_lossy(),
         ),
         AgentError::ProjectFolderNotReadable { path } => Message::quoting(
-            "não foi possível ler uma pasta onde o `agy` procura arquivos do projeto.\nEla pode ter um \
+            "não foi possível ler uma pasta onde o agente procura arquivos do projeto.\nEla pode ter um \
              que rode comandos. Libere a leitura, ou use o Claude neste papel:",
             path.to_string_lossy(),
+        ),
+        AgentError::UnsafeUserRules { path } => Message::quoting(
+            "o Codex tem regras suas que podem rodar comandos sem perguntar, e este papel é só leitura.\nTire \
+             as regras deste arquivo, ou use o Claude neste papel:",
+            path.to_string_lossy(),
+        ),
+        AgentError::SandboxNotReady => Message::new(
+            "o Codex ainda não tem a proteção (sandbox) do Windows para os comandos que ele roda.\nConfigure a \
+             proteção no próprio Codex.",
+        ),
+        AgentError::OptionNotOff(option) => Message::quoting(
+            "o Codex não confirmou uma opção que protege você, então nada foi pedido a ele.\nPode ser uma versão \
+             nova demais do Codex, ou uma regra de quem administra o computador. Use o Claude neste papel. A opção:",
+            *option,
+        ),
+        AgentError::SubagentStarted => Message::new(
+            "o Codex chamou outro agente, que trabalharia sem aparecer aqui, então a tarefa foi parada.\nO que ele \
+             já tinha feito fica no projeto.",
         ),
         AgentError::UnsupportedVersion { found, minimum } => {
             let needed = format!(
@@ -335,9 +354,7 @@ pub fn agent_error(error: &AgentError) -> Message {
             Message::quoting("o agente enviou uma mensagem inesperada:", reason)
         }
         AgentError::Agent(reason) => Message::quoting("o agente informou um erro:", reason),
-        AgentError::LoginRequired => {
-            Message::new("é preciso entrar de novo na sua conta, pelo programa do agente.")
-        }
+        AgentError::LoginRequired => Message::new("é preciso entrar na sua conta."),
         AgentError::LimitReached(reason) => Message::quoting(
             "o limite de uso da sua conta acabou.\nO que o agente informou:",
             reason,
@@ -416,6 +433,9 @@ mod tests {
                 path: OUTSIDE.into(),
             },
             AgentError::ProjectFolderNotReadable {
+                path: OUTSIDE.into(),
+            },
+            AgentError::UnsafeUserRules {
                 path: OUTSIDE.into(),
             },
             old_version(OUTSIDE),
@@ -621,7 +641,11 @@ mod tests {
                 "fechou antes",
                 Some("a reason"),
             ),
-            (AgentError::LoginRequired, "entrar de novo", None),
+            (
+                AgentError::LoginRequired,
+                "é preciso entrar na sua conta.",
+                None,
+            ),
             (
                 AgentError::LimitReached("a reason".to_owned()),
                 "limite de uso",
@@ -644,6 +668,7 @@ mod tests {
                 Some("project/.agents"),
             ),
             (AgentError::NotReadyInTime, "demorou demais", None),
+            (AgentError::SubagentStarted, "outro agente", None),
             (AgentError::AnswerTooLong, "grande demais", None),
             (AgentError::StoppedAfterDenial, "negada", None),
             (

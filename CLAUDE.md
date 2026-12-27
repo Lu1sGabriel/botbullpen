@@ -11,12 +11,14 @@ de um agente.
 
 ## Situação
 O núcleo, a janela e o instalador estão prontos. As partes do roteiro com os agentes de verdade e com o instalador ainda não
-foram feitas (`docs/testes/interface-roteiro.md`). São dois pacotes:
+foram feitas (`docs/testes/interface-roteiro.md`). O Codex também pode ser escolhido, mas ainda não foi testado com uma conta
+de verdade (`docs/testes/codex-roteiro.md`; desenho em `docs/superpowers/specs/2026-12-26-botbullpen-codex-design.md`). São dois
+pacotes:
 
 | Pacote | O que é | Desenho (`docs/superpowers/specs/`) | Plano (`docs/superpowers/plans/`) |
 |---|---|---|---|
-| `botbullpen`, na raiz (`src/`) | O núcleo: agentes, execução e textos em comum. Sem Bevy nem egui. `examples/run_in_console.rs` o testa no console | `2026-12-24-botbullpen-design.md` | `2026-12-24-botbullpen-core.md` |
-| `botbullpen-desktop`, em `desktop/` | A janela que o usuário abre. Tem o próprio CLAUDE.md | `2026-12-25-botbullpen-interface-design.md` e, para a aparência, `2026-12-26-botbullpen-pixel-office-design.md` | `2026-12-25-botbullpen-interface.md` |
+| `botbullpen`, na raiz (`src/`) | O núcleo: agentes, execução, instalação dos programas e textos em comum. Sem Bevy nem egui. `examples/run_in_console.rs` o testa no console | `2026-12-24-botbullpen-design.md` | `2026-12-24-botbullpen-core.md` |
+| `botbullpen-desktop`, em `desktop/` | A janela que o usuário abre. Tem o próprio CLAUDE.md | `2026-12-25-botbullpen-interface-design.md`; para a aparência, `2026-12-26-botbullpen-pixel-office-design.md`, e para a introdução, `2026-12-26-botbullpen-introducao-design.md` | `2026-12-25-botbullpen-interface.md` |
 
 A pasta `installer/` faz o instalador do Windows (ADR 0004; tem o próprio CLAUDE.md).
 
@@ -27,6 +29,7 @@ A tela é um escritório vivo em pixel art, desenhado no código, sem arquivo de
 - Código em inglês; documentação e textos da tela em pt-BR.
 - Modo automático (padrão) usa o modo automático de cada agente; nunca pular todas as verificações.
 - Pedido de permissão que chegar ao programa só é aprovado com um clique do usuário.
+- Nada é baixado nem instalado sem o clique do usuário na tela da introdução. O programa nunca pede, vê ou guarda uma senha.
 - Orquestrador e revisores são sempre só leitura.
 - Sem veredito do revisor, a revisão não aconteceu.
 - Arte original: não copiar personagens, cenários ou marca de outros jogos.

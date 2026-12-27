@@ -41,7 +41,9 @@ pub(super) fn dialog(
         match open {
             Dialog::FirstRunNotice => first_run(ui, office, tokens, is_new, actions),
             Dialog::CloseDuringRun if office.is_closing() => closing(ui, office, tokens, actions),
-            Dialog::CloseDuringRun => close_question(ui, tokens, is_new, actions),
+            Dialog::CloseDuringRun => {
+                close_question(ui, office.is_installing(), tokens, is_new, actions);
+            }
             Dialog::Connectors => connectors(ui, tokens, is_new, actions),
             Dialog::LeaveRejectedWork => leave_rejected_work(ui, tokens, is_new, actions),
         }
@@ -91,15 +93,38 @@ fn first_run(
     });
 }
 
-fn close_question(ui: &mut Ui, tokens: &Tokens, is_new: bool, actions: &mut Vec<UserAction>) {
-    title(ui, texts::CLOSE_TITLE);
-    paragraph(ui, texts::CLOSE_EXPLAINED);
+/// A run and an installation are never at the same time.
+fn close_question(
+    ui: &mut Ui,
+    is_installing: bool,
+    tokens: &Tokens,
+    is_new: bool,
+    actions: &mut Vec<UserAction>,
+) {
+    use texts::introduction;
+    let [question, explained, stop, keep] = if is_installing {
+        [
+            introduction::CLOSE_TITLE,
+            introduction::CLOSE_EXPLAINED,
+            introduction::CANCEL_AND_CLOSE,
+            introduction::KEEP_INSTALLING,
+        ]
+    } else {
+        [
+            texts::CLOSE_TITLE,
+            texts::CLOSE_EXPLAINED,
+            texts::STOP_AND_CLOSE,
+            texts::KEEP_RUNNING,
+        ]
+    };
+    title(ui, question);
+    paragraph(ui, explained);
     buttons(ui, |ui| {
-        let stop = PixelButton::new(texts::STOP_AND_CLOSE, tokens).colors(tokens.danger);
+        let stop = PixelButton::new(stop, tokens).colors(tokens.danger);
         if ui.add(stop).clicked() {
             actions.push(UserAction::ConfirmClose);
         }
-        harmless_button(ui, texts::KEEP_RUNNING, tokens, is_new, actions);
+        harmless_button(ui, keep, tokens, is_new, actions);
     });
 }
 
@@ -128,18 +153,29 @@ fn leave_rejected_work(ui: &mut Ui, tokens: &Tokens, is_new: bool, actions: &mut
     });
 }
 
-/// The user confirmed, and the program waits for the agents.
+/// The user confirmed, and the program waits for the agents, or for an installation.
 fn closing(ui: &mut Ui, office: &OfficeState, tokens: &Tokens, actions: &mut Vec<UserAction>) {
     title(ui, texts::CLOSING_TITLE);
-    if !office.is_running() {
+    let is_installing = office.is_installing();
+    if !office.is_running() && !is_installing {
         paragraph(ui, texts::SAVING_BEFORE_CLOSING);
         return;
     }
-    paragraph(ui, texts::CLOSING_EXPLAINED);
+    let explained = if is_installing {
+        texts::introduction::CLOSING_EXPLAINED
+    } else {
+        texts::CLOSING_EXPLAINED
+    };
+    paragraph(ui, explained);
     if !office.can_force_close(Instant::now()) {
         return;
     }
-    paragraph(ui, texts::FORCE_CLOSE_EXPLAINED);
+    let forced = if is_installing {
+        texts::introduction::FORCE_CLOSE_EXPLAINED
+    } else {
+        texts::FORCE_CLOSE_EXPLAINED
+    };
+    paragraph(ui, forced);
     if office.is_working(AgentKind::Gemini) {
         paragraph(ui, texts::GEMINI_MAY_GO_ON);
     }

@@ -12,7 +12,7 @@ use std::time::Duration;
 use bevy::prelude::*;
 use bevy_egui::egui::{Event, Modifiers, PointerButton, Pos2, pos2};
 use bevy_egui::{EguiInput, PrimaryEguiContext};
-use botbullpen::agents::{AgentError, AgentKind, CancelToken};
+use botbullpen::agents::{AgentError, AgentKind, CODEX_MINIMUM_VERSION, CancelToken};
 use botbullpen::orchestration::Role;
 use botbullpen::program_check::{AgentCheck, CheckStatus, ProgramCheck};
 use botbullpen_desktop::office_state::{
@@ -75,12 +75,22 @@ fn invented(kind: AgentKind, answer: u8) -> Option<ProgramCheck> {
                 status: CheckStatus::Problem(AgentError::ProgramNotFound),
             });
         }
+        (AgentKind::Codex, WITH_PROBLEMS) => {
+            ("0.180.0", CheckStatus::Problem(AgentError::SandboxNotReady))
+        }
         (AgentKind::Claude, OLD_VERSION) => {
             let old = AgentError::UnsupportedVersion {
                 found: Some("2.0.14".to_owned()),
                 minimum: "2.1.295",
             };
             ("2.0.14", CheckStatus::Problem(old))
+        }
+        (AgentKind::Codex, OLD_VERSION) => {
+            let old = AgentError::UnsupportedVersion {
+                found: Some("0.179.0".to_owned()),
+                minimum: CODEX_MINIMUM_VERSION,
+            };
+            ("0.179.0", CheckStatus::Problem(old))
         }
         (AgentKind::Claude, UNKNOWN) => {
             ("2.1.295", CheckStatus::Unknown(AgentError::NotReadyInTime))

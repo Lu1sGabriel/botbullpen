@@ -7,12 +7,16 @@
 //! Options, all of them for this example only:
 //! - `--light` or `--dark`: the theme, instead of the one of the system;
 //! - `--large-team`: three implementers and three reviewers;
+//! - `--team 5x4`: that many implementers and reviewers;
+//! - `--style corporate`: how the office looks: `startup`, `corporate` or `gamer`;
 //! - `--size 1024x640`: the size of the window;
+//! - `--scale 1.25`: the scale of Windows, instead of the one of the monitor;
 //! - `--full-screen`: as the user can choose in the settings;
 //! - `--hour 21:30`: the hour in the office, instead of the one of the computer;
 //! - `--day-in 60`: a whole day passes in that many seconds, from that hour;
 //! - `--less-movement`: as the user can choose in the settings;
 //! - `--run`: starts a run by itself, with agents that work for minutes;
+//! - `--busy`: with `--run`, they tell something every second and a half instead;
 //! - `--with-panel`: with `--run`, opens the panel of the first agent;
 //! - `--with-result`: opens the panel of an invented result with the largest diff, and stays at rest;
 //! - `--minimized`: minimizes the window after it opens;
@@ -20,6 +24,8 @@
 //! - `--panels <folder>`: the same for the panel of a person and the permission requests, and it never allows one;
 //! - `--results <folder>`: the same for the panel of the result and the correction, and it denies every request;
 //! - `--settings <folder>`: the same for the project, the check of the programs and the settings;
+//! - `--introduction`: opens as in the first use, with an invented computer where nothing is really installed;
+//! - `--introduction-pictures <folder>`: goes through the introduction by itself and saves an image of each step;
 //! - `--film <folder>`: plays a whole run by itself, then a larger team and "Parar tudo", saves 8 images for
 //!   each second and closes;
 //! - `--interface-film <folder>`, with `--film-of painel`, `configuracoes` or `botao`: the movements of the interface;
@@ -36,6 +42,7 @@ mod demo_agents;
 mod demo_film;
 mod demo_movements;
 mod demo_screenshots;
+mod demo_setup;
 
 use std::error::Error;
 use std::path::PathBuf;
@@ -51,11 +58,13 @@ use botbullpen::orchestration::Role;
 use botbullpen_desktop::agent_factory::AgentFactory;
 use botbullpen_desktop::failure_log::hide_text_of_panics;
 use botbullpen_desktop::office_state::Phase;
+use botbullpen_desktop::office_style::OfficeStyle;
 use botbullpen_desktop::screen::{AgentSource, Office, ScreenPlugin, TimeOfDay, UserAction};
 use botbullpen_desktop::user_settings::{LoadedSettings, ThemeChoice, UserSettings};
 use jiff::civil::Time as Hour;
 use jiff::{SignedDuration, ZonedDateTime};
 
+use crate::demo_agents::abandoned_folders::delete_abandoned_folders;
 use crate::demo_agents::{DemoProject, Pace};
 
 /// After it, the window stopped loading and is at rest.
@@ -66,6 +75,13 @@ const MEASURE: Duration = Duration::from_secs(60);
 const AT_WORK_FOR_MINUTES: Pace = Pace {
     before_each_message: Duration::from_secs(40),
     expiry: Duration::from_secs(5),
+    rounds_of_reading: 1,
+};
+/// Longer than the measure, before the first permission request.
+const BUSY_FOR_A_MINUTE: Pace = Pace {
+    before_each_message: Duration::from_millis(1_500),
+    expiry: Duration::from_secs(5),
+    rounds_of_reading: 8,
 };
 
 /// How long the agents have to leave the project after the window closed.
@@ -79,13 +95,18 @@ const LONGEST_END: Duration = Duration::from_secs(20);
 struct Options {
     theme: ThemeChoice,
     has_large_team: bool,
+    /// How many implementers and reviewers.
+    team: Option<(usize, usize)>,
+    style: OfficeStyle,
     size: Option<Vec2>,
+    scale: Option<f32>,
     hour: Option<Hour>,
     /// In how many seconds a day passes.
     day_in: Option<f64>,
     has_less_movement: bool,
     is_full_screen: bool,
     is_run: bool,
+    is_busy: bool,
     has_panel: bool,
     has_result: bool,
     is_minimized: bool,
@@ -93,6 +114,8 @@ struct Options {
     panels: Option<PathBuf>,
     results: Option<PathBuf>,
     settings: Option<PathBuf>,
+    has_introduction: bool,
+    introduction: Option<PathBuf>,
     film: Option<PathBuf>,
     interface_film: Option<PathBuf>,
     film_of: String,
@@ -107,13 +130,31 @@ impl Options {
                 "--light" => options.theme = ThemeChoice::Light,
                 "--dark" => options.theme = ThemeChoice::Dark,
                 "--large-team" => options.has_large_team = true,
+                "--team" => {
+                    let team = arguments.next().and_then(|team| parse_team(&team));
+                    options.team = Some(team.ok_or("--team precisa de algo como 5x4")?);
+                }
+                "--style" => {
+                    let style = arguments.next().and_then(|style| parse_style(&style));
+                    options.style =
+                        style.ok_or("--style precisa de startup, corporate ou gamer")?;
+                }
                 "--less-movement" => options.has_less_movement = true,
                 "--full-screen" => options.is_full_screen = true,
                 "--run" => options.is_run = true,
+                "--busy" => options.is_busy = true,
                 "--with-panel" => options.has_panel = true,
                 "--with-result" => options.has_result = true,
                 "--minimized" => options.is_minimized = true,
                 "--measure" => options.is_measure = true,
+                "--introduction" => options.has_introduction = true,
+                "--introduction-pictures" => {
+                    let folder = arguments
+                        .next()
+                        .ok_or("--introduction-pictures precisa de uma pasta")?;
+                    options.introduction = Some(folder.into());
+                    options.has_introduction = true;
+                }
                 "--hour" => {
                     let hour = arguments.next().and_then(|hour| hour.parse().ok());
                     options.hour = Some(hour.ok_or("--hour precisa de algo como 21:30")?);
@@ -152,6 +193,11 @@ impl Options {
                     let size = arguments.next().and_then(|size| parse_size(&size));
                     options.size = Some(size.ok_or("--size precisa de algo como 1024x640")?);
                 }
+                "--scale" => {
+                    let scale = arguments.next().and_then(|scale| scale.parse().ok());
+                    let scale = scale.filter(|scale| (0.5..=4.0).contains(scale));
+                    options.scale = Some(scale.ok_or("--scale precisa de algo como 1.25")?);
+                }
                 "--screenshots" => {
                     let folder = arguments
                         .next()
@@ -173,8 +219,27 @@ impl Options {
             &self.settings,
             &self.film,
             &self.interface_film,
+            &self.introduction,
         ];
-        self.size.is_some() || self.is_measure || pictures.into_iter().any(Option::is_some)
+        self.size.is_some()
+            || self.scale.is_some()
+            || self.is_measure
+            || pictures.into_iter().any(Option::is_some)
+    }
+}
+
+fn parse_team(team: &str) -> Option<(usize, usize)> {
+    let (implementers, reviewers) = team.split_once('x')?;
+    let count = |text: &str| text.parse().ok().filter(|count| *count > 0);
+    Some((count(implementers)?, count(reviewers)?))
+}
+
+fn parse_style(style: &str) -> Option<OfficeStyle> {
+    match style {
+        "startup" => Some(OfficeStyle::Startup),
+        "corporate" => Some(OfficeStyle::Corporate),
+        "gamer" => Some(OfficeStyle::GamerStudio),
+        _ => None,
     }
 }
 
@@ -186,8 +251,12 @@ fn parse_size(size: &str) -> Option<Vec2> {
 fn main() -> Result<(), Box<dyn Error>> {
     hide_text_of_panics();
     let options = Options::read(env::args().skip(1))?;
+    // It may have a lot to delete, and the window does not wait. What is left when this one closes waits for the next.
+    thread::spawn(|| delete_abandoned_folders(&env::temp_dir()));
     let project = DemoProject::create()?;
-    let pace = if options.is_run {
+    let pace = if options.is_busy {
+        BUSY_FOR_A_MINUTE
+    } else if options.is_run {
         AT_WORK_FOR_MINUTES
     } else {
         Pace::default()
@@ -216,6 +285,17 @@ fn settings(project: &DemoProject, options: &Options) -> UserSettings {
     settings.theme = options.theme;
     settings.reduce_motion = options.has_less_movement;
     settings.full_screen = options.is_full_screen;
+    settings.office_style = options.style;
+    if let Some((implementers, reviewers)) = options.team {
+        let team = &mut settings.team;
+        team.implementers = vec![team.implementers[0].clone(); implementers];
+        team.reviewers = vec![team.reviewers[0].clone(); reviewers];
+    }
+    settings.is_introduction_unfinished = options.has_introduction;
+    if options.has_introduction {
+        // Nobody chose one before the first use.
+        settings.recent_projects.clear();
+    }
     if options.has_large_team {
         let team = &mut settings.team;
         team.implementers = vec![team.implementers[0].clone(); 3];
@@ -240,14 +320,18 @@ fn open_window(
         } else {
             demo_agents::checks()
         },
+        setup: demo_setup::invented_setup(),
     });
+    let (size, scale) = (options.size, options.scale);
     if options.has_fixed_size() {
-        let size = options.size;
         app.add_systems(
             Startup,
             move |mut window: Single<&mut Window, With<PrimaryWindow>>| {
                 // In the place of what the program asked for, which nobody did yet.
                 window.set_maximized(false);
+                if scale.is_some() {
+                    window.resolution.set_scale_factor_override(scale);
+                }
                 if let Some(size) = size {
                     window.resolution.set(size.x, size.y);
                 }
@@ -284,6 +368,9 @@ fn open_window(
     }
     if let Some(folder) = &options.interface_film {
         demo_movements::play(&mut app, folder.clone(), &options.film_of)?;
+    }
+    if let Some(folder) = &options.introduction {
+        demo_screenshots::play_introduction(&mut app, folder.clone());
     }
     if options.is_measure {
         app.add_systems(Last, count_frames);

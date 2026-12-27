@@ -12,6 +12,8 @@
 //! Both read the whole text. A screen calls them once for each text and keeps the result, never at each
 //! frame.
 
+use std::fmt::Write;
+
 use serde_json::Value;
 
 /// A longer run of spaces is shown as a count.
@@ -37,28 +39,33 @@ const EMOJI_SELECTOR: char = '\u{fe0f}';
 /// code, is shown as a count.
 #[must_use]
 pub fn strict_text(line: &str) -> String {
-    let characters: Vec<char> = line.replace('\t', "    ").chars().collect();
-    characters
-        .chunk_by(|one, other| one == other)
-        .map(strict_run)
-        .collect()
+    let line = line.replace('\t', "    ");
+    let mut shown = String::with_capacity(line.len());
+    let mut rest = line.as_str();
+    while let Some(character) = rest.chars().next() {
+        let after = rest.trim_start_matches(character);
+        let run = &rest[..rest.len() - after.len()];
+        push_strict_run(&mut shown, character, run);
+        rest = after;
+    }
+    shown
 }
 
-/// The same for a run of one character.
-fn strict_run(run: &[char]) -> String {
-    let [character, ..] = *run else {
-        return String::new();
-    };
-    let count = run.len();
+/// Adds a `run`, which has only this `character`. It writes in the text that is being made: a new text for each run
+/// would be one for almost every letter of a request that may have 1 MB, while the window waits.
+fn push_strict_run(shown: &mut String, character: char, run: &str) {
+    let count = run.chars().count();
     if character == ' ' && count > MAX_BLANK_RUN {
-        format!("{CUT_MARK}{count} espaços{CUT_MARK}")
+        // Writing in a `String` never fails.
+        let _ = write!(shown, "{CUT_MARK}{count} espaços{CUT_MARK}");
     } else if character == ' ' || is_shown_as_is(character) {
-        run.iter().collect()
+        shown.push_str(run);
     } else if count > MAX_CODE_RUN {
         let code = character.escape_unicode();
-        format!("{code}{CUT_MARK}{count} vezes{CUT_MARK}")
+        // As above.
+        let _ = write!(shown, "{code}{CUT_MARK}{count} vezes{CUT_MARK}");
     } else {
-        run.iter().copied().flat_map(char::escape_unicode).collect()
+        shown.extend(run.chars().flat_map(char::escape_unicode));
     }
 }
 
@@ -213,6 +220,20 @@ mod tests {
         assert_eq!(strict_text(&"─".repeat(80)), "\\u{2500}¬80 vezes¬");
         assert_eq!(strict_text("rm ───rf"), "rm \\u{2500}\\u{2500}\\u{2500}rf");
         assert_eq!(strict_text("======"), "======");
+    }
+
+    #[test]
+    fn each_run_ends_where_the_character_changes() {
+        for (text, shown) in [
+            ("", ""),
+            ("éé\t é", "éé     é"),
+            ("──━━", "\\u{2500}\\u{2500}\\u{2501}\\u{2501}"),
+            ("────━", "\\u{2500}¬4 vezes¬\\u{2501}"),
+            ("🙂🙂🙂🙂", "\\u{1f642}¬4 vezes¬"),
+        ] {
+            assert_eq!(strict_text(text), shown, "{text:?}");
+        }
+        assert_eq!(strict_text(&" ".repeat(17)), "¬17 espaços¬");
     }
 
     #[test]

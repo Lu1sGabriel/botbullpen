@@ -12,7 +12,7 @@ use bevy_egui::egui::{Pos2, Rect, Vec2, pos2, vec2};
 use botbullpen::orchestration::Role;
 
 use crate::office_life::{GridPoint, GridRect, Scene, Station};
-use crate::pixel_art::{TILE_HEIGHT, TILE_WIDTH, place_on_the_screen};
+use crate::pixel_art::{FOUNDATION_HEIGHT, TILE_HEIGHT, TILE_WIDTH, place_on_the_screen};
 
 /// Around the whole office.
 const MARGIN: f32 = 5.0;
@@ -33,9 +33,8 @@ const DEPTH_OF_A_COLUMN: i32 = 30;
 const TOP_OF_THE_WALLS: i32 = 68;
 /// The wall is that plain above its windows, so a plate can cover it.
 const PLAIN_TOP_OF_A_WALL: i32 = 4;
-/// How far the walls and the thickness of the floor go out of the tiles.
+/// How far the walls go out of the tiles.
 const OUTSIDE: i32 = 4;
-const THICKNESS_OF_THE_FLOOR: i32 = 9;
 
 /// How large one pixel of the art is.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -217,20 +216,16 @@ fn middle_and_half_of_a_column(role: Role) -> (i32, i32) {
 }
 
 /// How far the floor and the walls go, from the tile `(0, 0)`, in pixels of the art: left, top, right and bottom.
-fn floor_of(bounds: GridRect) -> [i32; 4] {
+pub(super) fn floor_of(bounds: GridRect) -> [i32; 4] {
     let (right, front) = (bounds.right(), bounds.front());
-    // The two arms of the corridor are the lowest part of the office.
-    let lowest_tile = right.max(front) - 1 + LAST_ROW_OF_THE_CORRIDOR;
     [
         -front * TILE_WIDTH / 2 - OUTSIDE,
         -TOP_OF_THE_WALLS,
         right * TILE_WIDTH / 2 + OUTSIDE,
-        (lowest_tile + 1) * TILE_HEIGHT / 2 + THICKNESS_OF_THE_FLOOR,
+        // The closest corner of the last tile, and the side of the building below it.
+        (right + front - 1) * TILE_HEIGHT / 2 + FOUNDATION_HEIGHT,
     ]
 }
-
-/// The corridor is on the rows 4 and 5, along both sides.
-const LAST_ROW_OF_THE_CORRIDOR: i32 = 5;
 
 fn scaled([left, top, right, bottom]: [i32; 4], points: f32) -> Rect {
     Rect::from_min_max(
@@ -255,6 +250,7 @@ mod tests {
 
     use super::*;
     use crate::office_life::{Moment, OfficeFacts, OfficeLife, Situation};
+    use crate::office_style::OfficeStyle;
     use crate::pixel_art::{Picture, PlacedPicture, height_of_head, office_pictures};
 
     const HIGH_PLATE: f32 = 130.0;
@@ -268,6 +264,7 @@ mod tests {
             outcome: None,
             rejected_by: None,
             has_less_movement: false,
+            has_balloons: true,
         }
     }
 
@@ -291,7 +288,7 @@ mod tests {
     }
 
     fn place_of_picture(map: &OfficeMap, placed: &PlacedPicture, points: f32) -> Rect {
-        let image = placed.picture.paint().unwrap();
+        let image = placed.picture.paint(OfficeStyle::default()).unwrap();
         let (x, y) = (placed.at.0 - image.anchor.0, placed.at.1 - image.anchor.1);
         let (width, height) = (image.width.cast_signed(), image.height.cast_signed());
         scaled([x, y, x + width, y + height], points).translate(map.origin.to_vec2())
@@ -342,7 +339,7 @@ mod tests {
             let pixel = PixelSize::of(2, 1.0);
             let map = OfficeMap::of(&scene, pixel, |_| HIGH_PLATE);
             let mut covered = Vec::new();
-            for placed in office_pictures(&scene) {
+            for placed in office_pictures(&scene, OfficeStyle::default()) {
                 if let Picture::Balloon(_) = placed.picture {
                     covered.push(place_of_picture(&map, &placed, pixel.points));
                 }

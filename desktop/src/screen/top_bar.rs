@@ -239,9 +239,12 @@ fn settings_button(
 ) {
     let button = settings(tokens, office.panel() == OpenPanel::Settings);
     let response = ui.add(button).on_hover_text(texts::SETTINGS);
-    // The check has no button that is always there, and the panel of the settings leads to it.
+    // The check and the introduction have no button that is always there, and the panel of the settings leads to them.
     take_the_focus_after(&response, |panel| {
-        matches!(panel, OpenPanel::Settings | OpenPanel::Check)
+        matches!(
+            panel,
+            OpenPanel::Settings | OpenPanel::Check | OpenPanel::Introduction
+        )
     });
     if response.clicked() {
         actions.push(UserAction::OpenSettings);
@@ -388,6 +391,26 @@ mod tests {
             for (other, other_area) in &drawn.texts[..index] {
                 assert!(!area.intersects(*other_area), "{case}: {text}, {other}");
             }
+        }
+    }
+
+    /// The implementer is another agent, so the bar has the limits of the three.
+    #[test]
+    fn three_agents_fit_in_the_smallest_window() {
+        for used in [None, Some(100)] {
+            let mut office = office_in("C:/a");
+            assert!(office.change_agent(Role::Implementer(1), AgentKind::Codex));
+            start(&mut office);
+            for role in [Role::Orchestrator, Role::Implementer(1), Role::Reviewer(1)] {
+                if let Some(used) = used {
+                    tell_limits(&mut office, role, used);
+                }
+            }
+            let drawn = drawn_in(LEAST_WINDOW, &office);
+            for agent in ["Claude", "Codex", "Gemini", texts::STOP_ALL] {
+                assert!(drawn.place_of(agent).is_some(), "{used:?}: {agent}");
+            }
+            assert_nothing_is_covered(&drawn, LEAST_WINDOW.x, &format!("{used:?}"));
         }
     }
 

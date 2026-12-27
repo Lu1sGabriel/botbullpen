@@ -2,9 +2,10 @@
 
 use botbullpen::orchestration::Role;
 use botbullpen_desktop::office_life::{Balloon, Direction, ObjectKind, Pose, RoomKind, Screen};
+use botbullpen_desktop::office_style::OfficeStyle;
 use botbullpen_desktop::pixel_art::{
-    BackWallPart, PixelImage, back_wall, balloon, building_site, door, height_of_head, low_wall,
-    object, padlock_of_the_desk, person, rug,
+    PartOfTheChair, PartOfThePerson, Picture, PixelImage, RoomLook, Thing, height_of_head, person,
+    style_sample,
 };
 
 use crate::stage::{FULL_LIGHT, Stage};
@@ -12,61 +13,134 @@ use crate::stage::{FULL_LIGHT, Stage};
 /// The chair is one tile before the desk.
 const FROM_DESK_TO_CHAIR: (i32, i32) = (16, 8);
 
-fn put(stage: &mut Stage, image: &PixelImage, at: (i32, i32)) {
+fn put_image(stage: &mut Stage, image: &PixelImage, at: (i32, i32)) {
     stage.draw(image, at, FULL_LIGHT, 1.0);
 }
 
-fn put_object(stage: &mut Stage, kind: ObjectKind, at: (i32, i32)) {
-    let picture = object(kind);
-    put(stage, &picture.image, at);
-    if let Some(glow) = &picture.glow {
-        put(stage, glow, at);
+/// The contact sheet of one style.
+struct Sheet {
+    stage: Stage,
+    style: OfficeStyle,
+}
+
+impl Sheet {
+    fn new(style: OfficeStyle, width: i32, height: i32) -> Self {
+        Self {
+            stage: Stage::new(width, height),
+            style,
+        }
+    }
+
+    fn put(&mut self, picture: Picture, at: (i32, i32)) {
+        if let Some(image) = picture.paint(self.style) {
+            put_image(&mut self.stage, &image, at);
+        }
+    }
+
+    fn put_thing(&mut self, thing: Thing, at: (i32, i32)) {
+        self.put(Picture::Thing(thing), at);
+        self.put(Picture::LightOf(thing), at);
+    }
+
+    fn put_object(&mut self, kind: ObjectKind, look: u8, at: (i32, i32)) {
+        self.put_thing(Thing::Object { kind, look }, at);
+    }
+
+    /// With the desk, the computer and the chair that this pose has in the office.
+    fn put_pose(&mut self, role: Role, pose: Pose, frame: u8, (x, y): (i32, i32)) {
+        let facing = pose.directions()[0];
+        let part = |part| Picture::Person {
+            role,
+            pose,
+            facing,
+            frame,
+            part,
+        };
+        if pose.is_seated() {
+            let screen = match pose {
+                Pose::Typing => Screen::Lines { frame: frame * 3 },
+                Pose::Reading | Pose::Resting => Screen::On,
+                Pose::HoldingHead => Screen::Smoking { frame },
+                _ => Screen::Off,
+            };
+            let desk = (x - FROM_DESK_TO_CHAIR.0, y - FROM_DESK_TO_CHAIR.1);
+            self.put_object(ObjectKind::Desk, 0, desk);
+            self.put_object(ObjectKind::Computer(screen), 0, desk);
+            let kind = match role {
+                Role::Orchestrator => ObjectKind::Armchair { facing },
+                _ => ObjectKind::Chair { facing },
+            };
+            let chair = |part| Picture::Chair { kind, part };
+            for picture in [
+                part(PartOfThePerson::BelowTheSeat),
+                chair(PartOfTheChair::Below),
+                part(PartOfThePerson::Body),
+                chair(PartOfTheChair::Above),
+            ] {
+                self.put(picture, (x, y));
+            }
+        } else {
+            self.put(part(PartOfThePerson::Body), (x, y));
+        }
+        let balloon = match pose {
+            Pose::RaisingHand => Balloon::Exclamation,
+            Pose::HoldingHead => Balloon::Cross,
+            Pose::Sleeping => Balloon::Sleep,
+            _ => return,
+        };
+        self.put(Picture::Balloon(balloon), (x, y - height_of_head(pose)));
     }
 }
 
-/// With the desk, the computer and the chair that this pose has in the office.
-fn put_pose(stage: &mut Stage, role: Role, pose: Pose, frame: u8, (x, y): (i32, i32)) {
-    let facing = pose.directions()[0];
-    let image = person(role, pose, facing, frame);
-    let screen = match pose {
-        Pose::Typing => Some(Screen::Lines { frame: frame * 3 }),
-        Pose::Reading | Pose::Resting => Some(Screen::On),
-        Pose::HoldingHead => Some(Screen::Smoking { frame }),
-        Pose::Sitting | Pose::Sleeping => Some(Screen::Off),
-        _ => None,
-    };
-    let Some(screen) = screen else {
-        put(stage, &image, (x, y));
-        put_balloon(stage, pose, (x, y));
-        return;
-    };
-    let desk = (x - FROM_DESK_TO_CHAIR.0, y - FROM_DESK_TO_CHAIR.1);
-    let chair = ObjectKind::Chair { facing };
-    put_object(stage, ObjectKind::Desk, desk);
-    if !chair.is_in_front_of_the_person() {
-        put_object(stage, chair, (x, y));
-    }
-    put_object(stage, ObjectKind::Computer(screen), desk);
-    put(stage, &image, (x, y));
-    if chair.is_in_front_of_the_person() {
-        put_object(stage, chair, (x, y));
-    }
-    put_balloon(stage, pose, (x, y));
+fn body(role: Role, pose: Pose, facing: Direction, frame: u8) -> PixelImage {
+    person(role, pose, facing, frame).body
 }
 
-fn put_balloon(stage: &mut Stage, pose: Pose, (x, y): (i32, i32)) {
-    let kind = match pose {
-        Pose::RaisingHand => Balloon::Exclamation,
-        Pose::HoldingHead => Balloon::Cross,
-        Pose::Sleeping => Balloon::Sleep,
-        _ => return,
-    };
-    put(stage, &balloon(kind), (x, y - height_of_head(pose)));
+/// Both frames of everybody who sits, to be seen very large: here the smallest cut between a body and its legs is seen.
+pub fn seated(style: OfficeStyle) -> Stage {
+    const CELL: (i32, i32) = (84, 84);
+    let mut sheet = Sheet::new(style, CELL.0 * 4, CELL.1 * 3);
+    let roles = [
+        Role::Orchestrator,
+        Role::Implementer(1),
+        Role::Implementer(2),
+        Role::Reviewer(1),
+        Role::Implementer(3),
+        Role::Reviewer(2),
+    ];
+    let seated = Pose::ALL.into_iter().filter(|pose| pose.is_seated());
+    for ((index, pose), role) in (0..).zip(seated).zip(roles) {
+        for frame in 0..2 {
+            let column = index % 2 * 2 + i32::from(frame);
+            let at = (column * CELL.0 + 52, index / 2 * CELL.1 + 66);
+            sheet.put_pose(role, pose, frame, at);
+        }
+    }
+    sheet.stage
+}
+
+/// Everybody of a large team from behind, in both frames of who types and asleep: there the seat, the arm of the chair and the desk may hide a
+/// leg, and the clothes may have the color of the chair.
+pub fn everybody_from_behind(style: OfficeStyle) -> Stage {
+    const CELL: (i32, i32) = (76, 78);
+    let mut sheet = Sheet::new(style, CELL.0 * 5, CELL.1 * 6);
+    let team = std::iter::once(Role::Orchestrator)
+        .chain((1..=5).map(Role::Implementer))
+        .chain((1..=4).map(Role::Reviewer));
+    for (index, role) in (0..).zip(team) {
+        let shots = [(Pose::Typing, 0), (Pose::Typing, 1), (Pose::Sleeping, 0)];
+        for (block, (pose, frame)) in (0..).zip(shots) {
+            let (column, row) = (index % 5, index / 5 + block * 2);
+            let at = (column * CELL.0 + 48, row * CELL.1 + 62);
+            sheet.put_pose(role, pose, frame, at);
+        }
+    }
+    sheet.stage
 }
 
 /// Both frames of each pose, and then the four of the ones who walk, in the four directions.
-pub fn poses() -> Stage {
-    let mut stage = Stage::new(580, 495);
+pub fn poses(style: OfficeStyle) -> Stage {
+    let mut sheet = Sheet::new(style, 580, 495);
     let roles = [Role::Implementer(1), Role::Orchestrator, Role::Reviewer(1)];
     let still = Pose::ALL.into_iter().filter(|pose| pose.frames() == 2);
     for (index, pose) in (0..).zip(still) {
@@ -74,27 +148,24 @@ pub fn poses() -> Stage {
         for frame in 0..2 {
             let (column, row) = (index % 4, index / 4);
             let x = 54 + column * 144 + i32::from(frame) * 70;
-            put_pose(&mut stage, role, pose, frame, (x, 74 + row * 92));
+            sheet.put_pose(role, pose, frame, (x, 74 + row * 92));
         }
     }
+    let mut stage = sheet.stage;
     for (row, pose) in (0..).zip([Pose::Walking, Pose::WalkingWithSheet]) {
         for (group, facing) in (0..).zip(pose.directions()) {
             for frame in 0..4 {
                 let x = 24 + group * 144 + i32::from(frame) * 34;
                 let role = Role::Implementer(2 + row);
-                let image = person(role, pose, *facing, frame);
-                put(
-                    &mut stage,
-                    &image,
-                    (x, 340 + 66 * i32::try_from(row).unwrap_or(0)),
-                );
+                let y = 340 + 66 * i32::try_from(row).unwrap_or(0);
+                put_image(&mut stage, &body(role, pose, *facing, frame), (x, y));
             }
         }
     }
     for (index, facing) in (0..).zip(Pose::Standing.directions()) {
         for (group, role) in (0..).zip(roles) {
-            let image = person(role, Pose::Standing, *facing, 0);
-            put(&mut stage, &image, (24 + index * 34 + group * 144, 480));
+            let image = body(role, Pose::Standing, *facing, 0);
+            put_image(&mut stage, &image, (24 + index * 34 + group * 144, 480));
         }
     }
     stage
@@ -113,8 +184,8 @@ pub fn beards() -> Stage {
     let roles = [Role::Implementer(4), Role::Reviewer(2), Role::Reviewer(7)];
     for (row, role) in (0..).zip(roles) {
         for (column, pose) in (0..).zip(poses) {
-            let image = person(role, pose, pose.directions()[0], 0);
-            put(&mut stage, &image, (30 + column * 56, 60 + row * 68));
+            let image = body(role, pose, pose.directions()[0], 0);
+            put_image(&mut stage, &image, (30 + column * 56, 60 + row * 68));
         }
     }
     stage
@@ -126,11 +197,8 @@ pub fn people() -> Stage {
     let mut row_of = |roles: Vec<Role>, y: i32| {
         for (index, role) in (0..).zip(roles) {
             for (offset, facing) in [(0, Direction::SouthEast), (90, Direction::NorthWest)] {
-                let x = 20 + index * 36;
-                let image = person(role, Pose::Standing, facing, 0);
-                if offset == 0 || y > 0 {
-                    put(&mut stage, &image, (x, y + offset / 2));
-                }
+                let image = body(role, Pose::Standing, facing, 0);
+                put_image(&mut stage, &image, (20 + index * 36, y + offset / 2));
             }
         }
     };
@@ -140,92 +208,152 @@ pub fn people() -> Stage {
     stage
 }
 
-pub fn objects() -> Stage {
-    let mut stage = Stage::new(560, 420);
-    let kinds = [
-        ObjectKind::Desk,
-        ObjectKind::Chair {
-            facing: Direction::NorthWest,
-        },
-        ObjectKind::Chair {
-            facing: Direction::SouthEast,
-        },
-        ObjectKind::Lamp { is_on: false },
-        ObjectKind::Lamp { is_on: true },
-        ObjectKind::Plant,
-        ObjectKind::Bookshelf,
-        ObjectKind::Board,
-        ObjectKind::CoffeeMachine,
-    ];
-    for (index, kind) in (0..).zip(kinds) {
-        put_object(&mut stage, kind, (44 + index * 60, 66));
+pub fn balloons(style: OfficeStyle) -> Stage {
+    let mut sheet = Sheet::new(style, 270, 34);
+    for (index, kind) in (0..).zip(Balloon::ALL) {
+        sheet.put(Picture::Balloon(kind), (12 + index * 24, 27));
     }
+    sheet.stage
+}
+
+pub fn objects(style: OfficeStyle) -> Stage {
+    let mut sheet = Sheet::new(style, 960, 660);
+    let front = Direction::SouthEast;
+    let side = Direction::SouthWest;
+    let rows: [&[ObjectKind]; 3] = [
+        &[
+            ObjectKind::Plant,
+            ObjectKind::Storage { facing: side },
+            ObjectKind::Storage { facing: front },
+            ObjectKind::StandingLight { is_on: false },
+            ObjectKind::StandingLight { is_on: true },
+            ObjectKind::WaterCooler,
+            ObjectKind::SoftSeat(0),
+            ObjectKind::SoftSeat(1),
+            ObjectKind::LowTable,
+            ObjectKind::RoundTable,
+        ],
+        &[
+            ObjectKind::Kitchenette,
+            ObjectKind::MeetingTable,
+            ObjectKind::StandingBoard,
+            ObjectKind::Sofa { facing: side },
+            ObjectKind::Sofa { facing: front },
+            ObjectKind::Planter,
+            ObjectKind::GameTable,
+        ],
+        &[
+            ObjectKind::Tree,
+            ObjectKind::PhoneBooth { facing: side },
+            ObjectKind::Curio { facing: side },
+            ObjectKind::Curio { facing: front },
+            ObjectKind::TaskBoard,
+            ObjectKind::WallPiece(0),
+            ObjectKind::WallPiece(1),
+            ObjectKind::WallPiece(2),
+            ObjectKind::PieceOfHonour,
+            ObjectKind::ExecutiveDesk,
+            ObjectKind::Keepsake,
+        ],
+    ];
+    for ((y, step), kinds) in [(64, 64), (152, 96), (250, 84)].into_iter().zip(rows) {
+        for (index, kind) in (0..).zip(kinds) {
+            sheet.put_object(*kind, 0, (44 + index * step, y));
+        }
+    }
+    screens_and_chairs(&mut sheet);
+    doors_and_signs(&mut sheet);
+    walls(&mut sheet);
+    sheet.stage
+}
+
+fn screens_and_chairs(sheet: &mut Sheet) {
     let screens = [Screen::Off, Screen::On]
         .into_iter()
         .chain((0..Screen::LINES_FRAMES).map(|frame| Screen::Lines { frame }))
         .chain((0..Screen::SMOKE_FRAMES).map(|frame| Screen::Smoking { frame }));
-    for (index, screen) in (0..).zip(screens) {
-        let at = (44 + index * 66, 160);
-        put_object(&mut stage, ObjectKind::Desk, at);
-        put_object(&mut stage, ObjectKind::Computer(screen), at);
+    for ((index, screen), look) in (0..).zip(screens).zip((0..6).cycle()) {
+        let at = (44 + index * 80, 340);
+        sheet.put_object(ObjectKind::Desk, look, at);
+        sheet.put_object(ObjectKind::Computer(screen), look, at);
     }
-    let doors = [
+    let directions = [
+        Direction::NorthWest,
+        Direction::NorthEast,
+        Direction::SouthEast,
+        Direction::SouthWest,
+    ];
+    for (index, facing) in (0..).zip(directions) {
+        let chair = ObjectKind::Chair { facing };
+        sheet.put_object(chair, 0, (34 + index * 40, 420));
+        let armchair = ObjectKind::Armchair { facing };
+        sheet.put_object(armchair, 0, (554 + index * 40, 420));
+        for number in 0..2 {
+            let chair = ObjectKind::MeetingChair { facing, number };
+            let x = 214 + index * 40 + i32::from(number) * 170;
+            sheet.put_object(chair, 0, (x, 420));
+        }
+    }
+}
+
+fn doors_and_signs(sheet: &mut Sheet) {
+    for (index, (side, is_locked)) in (0..).zip([
         (Direction::SouthWest, false),
         (Direction::SouthWest, true),
         (Direction::SouthEast, false),
         (Direction::SouthEast, true),
-    ];
-    for (index, (side, is_locked)) in (0..).zip(doors) {
-        let picture = door(side, is_locked);
-        let at = (30 + index * 48, 230);
-        if let Some(leaf) = &picture.behind {
-            put(&mut stage, leaf, at);
+    ]) {
+        let at = (30 + index * 48, 480);
+        if !is_locked {
+            let is_fine = false;
+            sheet.put(Picture::DoorLeaf { side, is_fine }, at);
         }
-        put(&mut stage, &picture.front, at);
-    }
-    put(&mut stage, &padlock_of_the_desk(), (220, 232));
-    put(&mut stage, &building_site(), (262, 226));
-    let balloons = [Balloon::Exclamation, Balloon::Cross, Balloon::Sleep];
-    for (index, kind) in (0..).zip(balloons) {
-        put(&mut stage, &balloon(kind), (304 + index * 28, 232));
-    }
-    let rooms = [
-        RoomKind::Orchestrator,
-        RoomKind::Implementer(1),
-        RoomKind::Implementer(2),
-        RoomKind::Implementer(3),
-        RoomKind::Implementer(4),
-        RoomKind::Review,
-    ];
-    for (index, room) in (0..).zip(rooms) {
-        let x = 34 + index * 92;
-        let window = BackWallPart::Window {
-            is_first: true,
-            is_last: true,
+        let door = Thing::DoorFront {
+            room: RoomKind::Review.into(),
+            side,
+            is_locked,
         };
-        put(
-            &mut stage,
-            &back_wall(room, Direction::NorthWest, window),
-            (x, 330),
-        );
-        put(
-            &mut stage,
-            &back_wall(room, Direction::NorthEast, BackWallPart::Plain),
-            (x, 330),
-        );
-        put(
-            &mut stage,
-            &low_wall(room, Direction::SouthWest),
-            (x + 28, 346),
-        );
-        put(&mut stage, &rug(room), (x + 4, 372));
+        sheet.put_thing(door, at);
     }
-    stage
+    sheet.put_thing(Thing::Entrance, (250, 480));
+    sheet.put(Picture::PadlockOfTheDesk, (300, 482));
+    sheet.put(Picture::BuildingSite, (342, 476));
+    for (index, kind) in (0..).zip(Balloon::ALL) {
+        sheet.put(Picture::Balloon(kind), (384 + index * 28, 482));
+    }
+}
+
+fn walls(sheet: &mut Sheet) {
+    let rooms = [RoomLook::Orchestrator]
+        .into_iter()
+        .chain((1..=4).map(|number| RoomKind::Implementer(number).into()))
+        .chain([RoomKind::Review.into()]);
+    for (index, room) in (0..).zip(rooms) {
+        let at = (60 + index * 112, 580);
+        for (side, tiles, has_window) in [
+            (Direction::NorthWest, 3, false),
+            (Direction::NorthEast, 4, true),
+        ] {
+            let wall = Thing::BackWall {
+                room,
+                side,
+                tiles,
+                has_window,
+            };
+            sheet.put_thing(wall, at);
+        }
+        let low = Thing::Partition {
+            room,
+            side: Direction::SouthWest,
+            tiles: 3,
+        };
+        sheet.put_thing(low, (at.0 - 10, at.1 + 50));
+    }
 }
 
 /// Both frames of who types, side by side.
-pub fn typing() -> Stage {
-    let mut stage = Stage::new(320, 76);
+pub fn typing(style: OfficeStyle) -> Stage {
+    let mut sheet = Sheet::new(style, 320, 76);
     let shots = [
         (Role::Implementer(1), 0),
         (Role::Implementer(1), 1),
@@ -233,7 +361,18 @@ pub fn typing() -> Stage {
         (Role::Implementer(2), 1),
     ];
     for (index, (role, frame)) in (0..).zip(shots) {
-        put_pose(&mut stage, role, Pose::Typing, frame, (52 + 80 * index, 56));
+        sheet.put_pose(role, Pose::Typing, frame, (52 + 80 * index, 56));
     }
-    stage
+    sheet.stage
+}
+
+/// The pictures that the settings show.
+pub fn samples() -> Stage {
+    let samples = OfficeStyle::ALL.map(|style| {
+        let sample = style_sample(style);
+        let mut stage = Stage::new(sample.width.cast_signed(), sample.height.cast_signed());
+        put_image(&mut stage, &sample, (0, 0));
+        stage
+    });
+    Stage::side_by_side(Vec::from(samples), 3)
 }

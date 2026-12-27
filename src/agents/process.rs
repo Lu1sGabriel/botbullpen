@@ -32,9 +32,6 @@ use crate::process_tree::ProcessTree;
 /// The longest line accepted from an agent, with its line break. Nothing above it is kept in memory.
 const LONGEST_LINE_BYTES: usize = 16 * 1024 * 1024;
 
-/// How the messages of `agy` and of Claude start.
-const MESSAGE_STARTS: [&[u8]; 2] = [br#"{"jsonrpc""#, br#"{"type""#];
-
 /// How much of the end of the error output is kept.
 const KEPT_ERROR_BYTES: usize = 2 * 1024;
 
@@ -54,11 +51,18 @@ const ONE_WAIT: Duration = Duration::from_secs(60);
 
 /// The start of the names of the variables that make an agent believe it runs inside another one, or
 /// inside a program such as Herdr, whose rules would make it open other agents.
-const AGENT_VARIABLE_PREFIXES: &[&str] = &["CLAUDE", "ANTHROPIC", "AI_AGENT", "HERDR"];
+const AGENT_VARIABLE_PREFIXES: &[&str] = &["CLAUDE", "ANTHROPIC", "CODEX", "AI_AGENT", "HERDR"];
 
 /// Kept in spite of their prefix: they only tell where the settings and the login of the user and
-/// Git Bash are, and without them Claude would use another account or not start.
-const KEPT_VARIABLES: &[&str] = &["CLAUDE_CONFIG_DIR", "CLAUDE_CODE_GIT_BASH_PATH"];
+/// Git Bash are, or which certificates the network of a company needs. Without them an agent would use another
+/// account or not start.
+const KEPT_VARIABLES: &[&str] = &[
+    "CLAUDE_CONFIG_DIR",
+    "CLAUDE_CODE_GIT_BASH_PATH",
+    "CODEX_HOME",
+    "CODEX_SQLITE_HOME",
+    "CODEX_CA_CERTIFICATE",
+];
 
 /// A running agent. It ends when the run is cancelled and when this value is dropped.
 ///
@@ -106,7 +110,9 @@ enum InputResult {
 impl JsonLinesProcess {
     /// Starts `program`, which should be an absolute path, in the folder `cwd`.
     ///
-    /// The end of its error output is only used to explain an early exit.
+    /// The end of its error output is only used to explain an early exit. `message_starts` is how the messages of
+    /// this agent start. A line that has one of them after other text is a message that cannot be read, and any other
+    /// text is skipped.
     ///
     /// # Errors
     ///
@@ -117,9 +123,10 @@ impl JsonLinesProcess {
         program: &Path,
         args: &[String],
         cwd: &Path,
+        message_starts: &'static [&'static str],
         cancel: &CancelToken,
     ) -> Result<Self, AgentError> {
-        Self::start_with_grace(program, args, cwd, cancel, Duration::ZERO)
+        Self::start_with_grace(program, args, cwd, message_starts, cancel, Duration::ZERO)
     }
 
     /// The same as [`start`](Self::start), for an agent that has to save its state before it ends.
@@ -134,6 +141,7 @@ impl JsonLinesProcess {
         program: &Path,
         args: &[String],
         cwd: &Path,
+        message_starts: &'static [&'static str],
         cancel: &CancelToken,
         exit_grace: Duration,
     ) -> Result<Self, AgentError> {
@@ -148,12 +156,14 @@ impl JsonLinesProcess {
             .stderr(Stdio::piped());
         let tree = ProcessTree::spawn(command).map_err(|error| start_error(program, &error))?;
 
-        Self::serve(tree, cancel, exit_grace).map_err(|error| AgentError::Spawn(error.kind()))
+        Self::serve(tree, message_starts, cancel, exit_grace)
+            .map_err(|error| AgentError::Spawn(error.kind()))
     }
 
     /// Starts the threads. When one of them cannot start, `tree` is dropped and the process ends.
     fn serve(
         mut tree: ProcessTree,
+        message_starts: &'static [&'static str],
         cancel: &CancelToken,
         exit_grace: Duration,
     ) -> io::Result<Self> {
@@ -173,7 +183,7 @@ impl JsonLinesProcess {
         // hold the pipes open. They end when the pipes close or this value is dropped.
         let reader_output = output_sender.clone();
         spawn_thread("agent output", move || {
-            forward_output(stdout, &reader_output);
+            forward_output(stdout, message_starts, &reader_output);
         })?;
         let writer_results = result_sender.clone();
         spawn_thread("agent input", move || {
@@ -405,7 +415,7 @@ impl Drop for JsonLinesProcess {
 }
 
 /// A command that does not make an agent believe that it runs inside another one.
-pub(super) fn agent_command(
+pub(crate) fn agent_command(
     program: &Path,
     arguments: &[impl AsRef<OsStr>],
     folder: &Path,
@@ -465,12 +475,12 @@ fn supervise(
 }
 
 /// Sends every message of the agent to the owner, until the output closes or the owner is gone.
-fn forward_output(stdout: ChildStdout, output: &SyncSender<Output>) {
+fn forward_output(stdout: ChildStdout, message_starts: &[&str], output: &SyncSender<Output>) {
     let mut stdout = BufReader::new(stdout);
     loop {
         match read_line(&mut stdout, LONGEST_LINE_BYTES) {
             Ok(Line::Complete(line)) => {
-                let Some(message) = read_message(&line) else {
+                let Some(message) = read_message(&line, message_starts) else {
                     continue;
                 };
                 if output.send(message).is_err() {
@@ -523,16 +533,17 @@ fn read_last_errors(mut stderr: impl Read) -> String {
 
 /// Gives nothing for a line that is not a message: other text that the program prints, and a message
 /// without its line break, because the program ended while it was writing it.
-fn read_message(line: &[u8]) -> Option<Output> {
+fn read_message(line: &[u8], message_starts: &[&str]) -> Option<Output> {
     let is_message = line.trim_ascii_start().starts_with(b"{");
     if is_message && let Ok(message) = parse_json(line) {
         return Some(Output::Message(message));
     }
     // Other text may come before a message in the same line, and the run would wait for that message.
     let has_message = is_message
-        || MESSAGE_STARTS
-            .iter()
-            .any(|start| line.windows(start.len()).any(|part| part == *start));
+        || message_starts.iter().any(|start| {
+            line.windows(start.len())
+                .any(|part| part == start.as_bytes())
+        });
     (has_message && line.ends_with(b"\n")).then_some(Output::Unreadable)
 }
 
@@ -641,18 +652,24 @@ mod tests {
 
     #[test]
     fn a_message_with_other_text_before_it_is_not_ignored() {
-        for message in [r#"{"jsonrpc":"2.0","id":1}"#, r#"{"type":"result"}"#] {
+        let starts = [r#"{"jsonrpc""#, r#"{"type""#];
+        for (message, is_of_this_agent) in [
+            (r#"{"jsonrpc":"2.0","id":1}"#, true),
+            (r#"{"type":"result"}"#, true),
+            (r#"{"id":1,"result":{}}"#, false),
+        ] {
             for line in [
                 format!("a warning{message}\n"),
                 format!("\u{1b}[0m {message}\n"),
             ] {
-                let output = read_message(line.as_bytes());
-                assert!(matches!(output, Some(Output::Unreadable)), "{line}");
+                let output = read_message(line.as_bytes(), &starts);
+                let is_unreadable = matches!(output, Some(Output::Unreadable));
+                assert_eq!(is_unreadable, is_of_this_agent, "{line}");
             }
         }
         for noise in ["a warning\n", "{ not first\n", "", "a warning {\"jsonrpc\""] {
             let noise = noise.replace("{ not", "is { not");
-            assert!(read_message(noise.as_bytes()).is_none(), "{noise}");
+            assert!(read_message(noise.as_bytes(), &starts).is_none(), "{noise}");
         }
     }
 
@@ -688,19 +705,22 @@ mod tests {
             "MY_CLAUDE",
             "CLAUDE_CONFIG_DIR",
             "Claude_Code_Git_Bash_Path",
+            "CODEX_HOME",
             "CLAUDECODE",
             "Claude_Code_Entrypoint",
             "CLAUDE_CONFIG_DIR_2",
             "ANTHROPIC_API_KEY",
             "anthropic_base_url",
             "AI_AGENT",
+            "CODEX_SANDBOX",
+            "CODEX_THREAD_ID",
             "HERDR_ENV",
         ]
         .map(|name| (name, "value"));
 
         let kept: Vec<_> = without_agent_variables(variables.into_iter()).collect();
 
-        assert_eq!(kept, variables[..4]);
+        assert_eq!(kept, variables[..5]);
     }
 
     #[cfg(windows)]

@@ -14,11 +14,17 @@ use jiff::{Timestamp, ZonedDateTime};
 
 use super::Office;
 use super::frame_alarm::FrameAlarm;
+use super::introduction_scene::facts_of;
+use super::pixel_scene::OfficeView;
 use super::program_checks::ProgramChecks;
 use super::settings_saving::keep_the_settings;
 use super::toasts::Toasts;
 use super::window_rules::{Wake, follow_visibility};
-use crate::office_life::{Moment, OfficeFacts, OfficeLife, Scene};
+use crate::office_life::{
+    Moment, OfficeFacts, OfficeLife, Scene, StreetLife, StreetMoment, StreetScene, building_outline,
+};
+use crate::office_state::Panel;
+use crate::office_style::OfficeStyle;
 use crate::permission_queue::WhenToAllow;
 use crate::settings_keeper::SettingsKeeper;
 
@@ -39,9 +45,64 @@ pub(super) struct LivingOffice {
     life: OfficeLife,
     /// `None` only before the first frame.
     pub(super) scene: Option<Scene>,
+    street_life: StreetLife,
+    /// Around the building of the scene.
+    pub(super) street: Option<StreetScene>,
+    /// The other office, with invented facts, that only the introduction shows. `None` while it is not open.
+    introduction: Option<OfficeOfTheIntroduction>,
+    /// The one of the settings in this frame.
+    pub(super) style: OfficeStyle,
     next_frame: Option<Instant>,
     /// When the office of this frame was updated, before anything of it was drawn.
     updated_at: Option<Instant>,
+}
+
+impl LivingOffice {
+    /// The one that the introduction shows, or else the one of the user.
+    pub(super) fn shown_office(&self) -> Option<ShownOffice<'_>> {
+        let (scene, street) = match &self.introduction {
+            Some(introduction) => (&introduction.scene, &introduction.street),
+            None => (self.scene.as_ref()?, self.street.as_ref()?),
+        };
+        Some(ShownOffice {
+            scene,
+            street,
+            style: self.style,
+        })
+    }
+}
+
+/// An office, on its street.
+#[derive(Clone, Copy)]
+pub(super) struct ShownOffice<'a> {
+    pub(super) scene: &'a Scene,
+    pub(super) street: &'a StreetScene,
+    pub(super) style: OfficeStyle,
+}
+
+struct OfficeOfTheIntroduction {
+    life: OfficeLife,
+    scene: Scene,
+    street: StreetScene,
+}
+
+impl OfficeOfTheIntroduction {
+    fn follow(before: Option<Self>, facts: OfficeFacts, moment: &Moment) -> Self {
+        let mut life = before.map_or_default(|before| before.life);
+        let scene = life.update(facts, moment);
+        // Its picture is put together by the CPU, so nobody passes: a car would have the whole of it made again in each frame.
+        let still = StreetMoment {
+            now: moment.now,
+            is_still: true,
+            view: None,
+        };
+        let street = StreetLife::default().update(building_outline(&scene), &still);
+        Self {
+            life,
+            scene,
+            street,
+        }
+    }
 }
 
 /// Bevy does not tell it, so it is asked to the system. Without a window of the system, as in the tests, it stays as it
@@ -52,6 +113,7 @@ pub(super) struct IsMinimized(pub(super) bool);
 pub(super) fn add_living_office(app: &mut App, wake: Wake) {
     app.insert_resource(TimeOfDay::of_the_computer())
         .init_resource::<LivingOffice>()
+        .init_resource::<OfficeView>()
         .init_resource::<IsMinimized>()
         .add_systems(
             Update,
@@ -85,20 +147,46 @@ fn live(
     office: Res<Office>,
     is_minimized: Res<IsMinimized>,
     time_of_day: Res<TimeOfDay>,
+    view: Res<OfficeView>,
     mut living: ResMut<LivingOffice>,
 ) {
     let now = Instant::now();
-    let scene = living.life.update(
-        OfficeFacts::of(&office.0, Timestamp::now()),
-        &Moment {
+    let moment = Moment {
+        now,
+        time_of_day: (time_of_day.0)(),
+        is_minimized: is_minimized.0,
+    };
+    living.life.listen(&office.0);
+    let facts = OfficeFacts::of(&office.0, Timestamp::now());
+    let is_street_still = facts.has_less_movement || is_minimized.0;
+    let scene = living.life.update(facts, &moment);
+    let street = living.street_life.update(
+        building_outline(&scene),
+        &StreetMoment {
             now,
-            time_of_day: (time_of_day.0)(),
-            is_minimized: is_minimized.0,
+            is_still: is_street_still,
+            view: view.of_the_street(),
         },
     );
-    living.next_frame = scene.next_frame.map(|wait| now + wait);
+    let introduction = office
+        .0
+        .introduction()
+        .filter(|_| office.0.panel() == Panel::Introduction);
+    living.introduction = introduction.map(|introduction| {
+        let facts = facts_of(introduction, office.0.settings());
+        let before = living.introduction.take();
+        OfficeOfTheIntroduction::follow(before, facts, &moment)
+    });
+    // The other one is behind the panel, and catches up when it is seen again.
+    let waits = match &living.introduction {
+        Some(introduction) => [introduction.scene.next_frame, None],
+        None => [scene.next_frame, street.next_frame],
+    };
+    living.next_frame = waits.into_iter().flatten().min().map(|wait| now + wait);
+    living.street = Some(street);
     living.updated_at = Some(now);
     living.scene = Some(scene);
+    living.style = office.0.settings().office_style;
 }
 
 /// The first of the things that change only because of the time: the scene, a permission request that was on the screen

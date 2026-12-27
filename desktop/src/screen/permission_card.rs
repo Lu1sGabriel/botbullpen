@@ -252,6 +252,10 @@ impl CardParts {
             NameOfTheTool::Box(rows.name(request).into_iter().map(owned).collect())
         };
         let mut notes = Vec::new();
+        if request.may_run_unprotected {
+            let note = texts::MAY_RUN_UNPROTECTED.to_owned();
+            notes.push(text(note, SMALL_TEXT_SIZE, tokens.ink));
+        }
         if rows.has_codes() {
             let note = texts::REQUEST_HAS_CODES.to_owned();
             notes.push(text(note, SMALL_TEXT_SIZE, tokens.ink));

@@ -3,6 +3,7 @@
 mod checks;
 mod correction;
 mod desks;
+mod introduction;
 mod outcome;
 mod panel;
 mod permissions;

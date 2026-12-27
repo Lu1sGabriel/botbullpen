@@ -3,7 +3,11 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::{env, fs, process};
+use std::time::{Duration, Instant};
+use std::{env, fs, io, process, thread};
+
+/// Windows holds the file of a program, and the folder where it ran, for a moment after it ended.
+const LONGEST_REMOVAL: Duration = Duration::from_secs(10);
 
 static NEXT_FOLDER: AtomicU32 = AtomicU32::new(0);
 
@@ -45,7 +49,17 @@ pub(crate) fn link_folder(link: &Path, target: &Path) {
 
 impl Drop for TestFolder {
     fn drop(&mut self) {
-        // What is left in the temp directory does not change the result of a test.
-        let _ = fs::remove_dir_all(&self.path);
+        let start = Instant::now();
+        while let Err(error) = fs::remove_dir_all(&self.path) {
+            if error.kind() == io::ErrorKind::NotFound {
+                return;
+            }
+            if start.elapsed() > LONGEST_REMOVAL {
+                // A panic here would hide the failure of the test itself.
+                eprintln!("could not remove {}: {error}", self.path.display());
+                return;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
     }
 }

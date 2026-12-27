@@ -14,11 +14,15 @@ use bevy::prelude::*;
 use bevy::window::{PrimaryWindow, RequestRedraw, WindowCloseRequested, WindowFocused};
 use bevy::winit::{UpdateMode, WINIT_WINDOWS, WinitSettings};
 use bevy_egui::EguiPostUpdateSet;
+use botbullpen::agent_installation::{OfficialAddress, SetupProgram};
 use botbullpen::agents::{AgentKind, AgentMode, PermissionId};
 use botbullpen::orchestration::{Role, RunFailure};
 use botbullpen::presentation::run_failure;
 
 use super::folder_opening::{FolderOpening, tell_when_the_folder_did_not_open};
+use super::introduction_jobs::{
+    IntroductionJobs, SetupSource, follow_the_introduction, hear_from_the_introduction,
+};
 use super::living_office::IsMinimized;
 use super::program_checks::{
     CheckSource, ProgramChecks, begin_what_is_not_checked, hear_from_the_checks,
@@ -32,6 +36,7 @@ use crate::office_state::{
     BridgeEvent, CancelRun, CloseAnswer, NoticeAction, OfficeState, Panel, PersonTab,
     ProjectChoice, ResultTab, StartOrder, StartRefusal,
 };
+use crate::office_style::OfficeStyle;
 use crate::run_bridge::RunHandle;
 use crate::settings_keeper::{Leaving, SettingsKeeper};
 use crate::user_settings::ThemeChoice;
@@ -76,8 +81,10 @@ pub enum UserAction {
     CheckAgain,
     ChangeTheme(ThemeChoice),
     ReduceMotion(bool),
+    ShowBalloons(bool),
     /// Or back to a maximized window.
     FullScreen(bool),
+    ChangeOfficeStyle(OfficeStyle),
     /// Opens the notice of what they cost and reach. Only its answer turns them on.
     AskForConnectors,
     TurnConnectorsOn,
@@ -113,13 +120,33 @@ pub enum UserAction {
     ChangeMode(AgentMode),
     /// Something was put in the clipboard.
     Copied,
+    /// "Preparar os programas", in the settings and in the check.
+    PreparePrograms,
+    /// The main button of a step that installs nothing.
+    ContinueIntroduction,
+    LeaveIntroduction,
+    MarkProgram(SetupProgram, bool),
+    /// With the three below, the only action that leads to an installation.
+    InstallPrograms,
+    InstallAgain(SetupProgram),
+    UpdateProgram(SetupProgram),
+    /// The only one that removes a file, which the button names: one that an installation left in the middle.
+    ReplaceProgram(SetupProgram),
+    /// Shows where the file is that does not work.
+    OpenProgramFolder(SetupProgram),
+    CancelInstallation,
+    CheckSetupAgain,
+    SignIn(SetupProgram),
+    SkipSignIn(SetupProgram),
+    /// Only an address of the program itself can be here.
+    OpenOfficialPage(OfficialAddress),
 }
 
 /// A question that has to be answered before anything else in the window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Dialog {
     FirstRunNotice,
-    /// Before and after the user confirms: then it tells that the program is waiting.
+    /// Also during an installation. Before and after the user confirms: then it tells that the program is waiting.
     CloseDuringRun,
     /// Another project was chosen, and the rejected work of this one could not be corrected anymore.
     LeaveRejectedWork,
@@ -184,11 +211,13 @@ pub(super) fn add_office(
     agents: AgentSource,
     keeper: SettingsKeeper,
     checks: CheckSource,
+    setup: SetupSource,
     wake: Wake,
 ) {
     let picker = ProjectPicker::new(Arc::clone(&checks.folder), Arc::clone(&wake));
     app.insert_non_send(picker)
         .insert_non_send(ProgramChecks::new(checks, &office, Arc::clone(&wake)))
+        .insert_non_send(IntroductionJobs::new(setup, Arc::clone(&wake)))
         .insert_resource(Office(office))
         .insert_non_send(keeper)
         .init_resource::<OpenDialog>()
@@ -205,6 +234,7 @@ pub(super) fn add_office(
                 receive_events,
                 tell_when_the_folder_did_not_open,
                 hear_from_the_keeper,
+                hear_from_the_introduction,
                 hear_from_the_checks,
                 hear_from_the_picker,
                 answer_close_request,
@@ -216,6 +246,7 @@ pub(super) fn add_office(
             PostUpdate,
             (
                 apply_actions,
+                follow_the_introduction,
                 begin_what_is_not_checked,
                 keep_the_settings,
                 close_when_ready,
@@ -327,14 +358,16 @@ fn bring_to_front(window: Entity) {
     });
 }
 
+#[expect(clippy::too_many_lines, reason = "one arm for each action")]
 pub(super) fn apply_actions(
     mut actions: MessageReader<UserAction>,
     mut office: ResMut<Office>,
     mut runner: NonSendMut<Runner>,
-    (mut folder_opening, mut keeper, mut picker): (
+    (mut folder_opening, mut keeper, mut picker, mut introduction): (
         NonSendMut<FolderOpening>,
         NonSendMut<SettingsKeeper>,
         NonSendMut<ProjectPicker>,
+        NonSendMut<IntroductionJobs>,
     ),
     (mut dialog, mut toasts): (ResMut<OpenDialog>, ResMut<Toasts>),
     (mut exit, mut redraw): (MessageWriter<AppExit>, MessageWriter<RequestRedraw>),
@@ -381,7 +414,9 @@ pub(super) fn apply_actions(
             UserAction::CheckAgain => office.check_everything_again(),
             UserAction::ChangeTheme(theme) => office.change_theme(theme),
             UserAction::ReduceMotion(is_reduced) => office.change_reduce_motion(is_reduced),
+            UserAction::ShowBalloons(are_shown) => office.change_show_balloons(are_shown),
             UserAction::FullScreen(is_full) => office.change_full_screen(is_full),
+            UserAction::ChangeOfficeStyle(style) => office.change_office_style(style),
             UserAction::AskForConnectors if office.is_running() => {}
             UserAction::AskForConnectors => dialog.0 = Some(Dialog::Connectors),
             UserAction::TurnConnectorsOn => {
@@ -433,6 +468,22 @@ pub(super) fn apply_actions(
                 }
             }
             UserAction::Copied => toasts.show(Toast::Copied, Instant::now()),
+            UserAction::PreparePrograms => office.prepare_programs(Instant::now()),
+            UserAction::ContinueIntroduction => office.continue_introduction(Instant::now()),
+            UserAction::LeaveIntroduction => office.leave_introduction(),
+            UserAction::MarkProgram(program, is_marked) => office.mark_program(program, is_marked),
+            UserAction::InstallPrograms => office.install_marked_programs(Instant::now()),
+            UserAction::InstallAgain(program) => office.install_again(program, Instant::now()),
+            UserAction::UpdateProgram(program) => office.update_program(program, Instant::now()),
+            UserAction::ReplaceProgram(program) => office.replace_program(program, Instant::now()),
+            UserAction::OpenProgramFolder(program) => {
+                folder_opening.open_program_folder(office.folder_of_a_broken_program(program));
+            }
+            UserAction::CancelInstallation => office.cancel_installation(),
+            UserAction::CheckSetupAgain => office.check_setup_again(),
+            UserAction::SignIn(program) => introduction.sign_in(program, office),
+            UserAction::SkipSignIn(program) => office.skip_sign_in(program, Instant::now()),
+            UserAction::OpenOfficialPage(address) => introduction.open_page(address),
         }
     }
 }
@@ -503,8 +554,11 @@ fn close_when_ready(
                 redraw.write(RequestRedraw);
             }
         }
-    } else if dialog.0 == Some(Dialog::CloseDuringRun) && !office.0.is_running() {
-        // The run ended while the user was deciding, and its result is what matters now.
+    } else if dialog.0 == Some(Dialog::CloseDuringRun)
+        && !office.0.is_running()
+        && !office.0.is_installing()
+    {
+        // The run, or the installation, ended while the user was deciding, and its result is what matters now.
         dialog.0 = None;
     }
 }

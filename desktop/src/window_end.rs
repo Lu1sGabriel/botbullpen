@@ -3,10 +3,12 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use bevy::app::{App, AppExit};
+use bevy::app::{App, AppExit, PluginGroupBuilder};
 use bevy::ecs::resource::Resource;
 use bevy::ecs::world::World;
+use bevy::render::RenderPlugin;
 use bevy::render::error_handler::{RenderError, RenderErrorHandler, RenderErrorPolicy};
 
 use crate::failure_log::FailureLog;
@@ -15,13 +17,17 @@ use crate::texts;
 /// Opens the window and waits for its end. A window that ends by a failure just disappears, and there is no terminal to
 /// tell why, so `tell_failure` receives the text for the user. The text of a panic is never in it, because it may have
 /// data of the user.
+///
+/// `open_window` puts the [`VideoStart`] in its application, before the plugins of the screen.
 pub fn run_window(
     log: Option<&FailureLog>,
-    open_window: impl FnOnce() -> AppExit,
+    open_window: impl FnOnce(VideoStart) -> AppExit,
     tell_failure: impl FnOnce(&str),
 ) -> AppExit {
+    let video = VideoStart::default();
+    let video_of_the_window = video.clone();
     // Nothing of the window is used after a panic.
-    let end = catch_unwind(AssertUnwindSafe(open_window));
+    let end = catch_unwind(AssertUnwindSafe(|| open_window(video_of_the_window)));
     if matches!(end, Ok(AppExit::Success)) {
         return AppExit::Success;
     }
@@ -33,18 +39,56 @@ pub fn run_window(
             log.has_every_panic()
         }
     });
-    tell_failure(&text_of_failure(log_with_the_failure));
+    let what = if video.is_unfinished() {
+        texts::NO_VIDEO_CARD_SERVES
+    } else {
+        texts::PROGRAM_FAILED
+    };
+    tell_failure(&text_of_failure(what, log_with_the_failure));
     end.unwrap_or_else(|_| AppExit::error())
 }
 
-fn text_of_failure(log_with_the_failure: Option<&FailureLog>) -> String {
+fn text_of_failure(what: &str, log_with_the_failure: Option<&FailureLog>) -> String {
     log_with_the_failure.map_or_else(
-        || texts::PROGRAM_FAILED.to_owned(),
+        || what.to_owned(),
         |log| {
-            let (what, place) = (texts::PROGRAM_FAILED, texts::WHERE_THE_FAILURE_IS);
+            let place = texts::WHERE_THE_FAILURE_IS;
             format!("{what}\n\n{place}\n{}", log.file().display())
         },
     )
+}
+
+/// On only while Bevy asks the system for a video card. When no card serves, Bevy panics right there and this stays on.
+/// It is how the end of the window knows that failure, without the text or the place of the panic.
+#[derive(Resource, Clone, Default)]
+pub struct VideoStart(Arc<AtomicBool>);
+
+impl VideoStart {
+    fn is_unfinished(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
+}
+
+/// Bevy asks for the card while it adds its [`RenderPlugin`], and at no other moment.
+pub(crate) fn watch_video_start(plugins: PluginGroupBuilder) -> PluginGroupBuilder {
+    plugins
+        .add_before::<RenderPlugin>(video_starts)
+        .add_after::<RenderPlugin>(video_started)
+}
+
+fn video_starts(app: &mut App) {
+    mark_video_start(app, true);
+}
+
+fn video_started(app: &mut App) {
+    mark_video_start(app, false);
+}
+
+/// The demonstration has no [`VideoStart`]: it tells its failures only to a developer.
+fn mark_video_start(app: &App, is_starting: bool) {
+    if let Some(VideoStart(mark)) = app.world().get_resource() {
+        mark.store(is_starting, Ordering::Relaxed);
+    }
 }
 
 /// Where the window tells its failures.
@@ -77,11 +121,57 @@ fn close_after_render_error(
 mod tests {
     use std::fs;
 
+    use bevy::MinimalPlugins;
+    use bevy::app::PluginGroup;
+    use bevy::asset::AssetPlugin;
     use bevy::ecs::message::Messages;
     use bevy::render::error_handler::ErrorType;
+    use bevy::render::settings::{Backends, RenderCreation, WgpuSettings};
 
     use super::*;
     use crate::test_folder::TestFolder;
+
+    /// No backend is a computer where no card serves, and `None` does not ask for a card.
+    fn video(backends: Option<Backends>) -> RenderPlugin {
+        RenderPlugin {
+            render_creation: RenderCreation::Automatic(Box::new(WgpuSettings {
+                backends,
+                ..WgpuSettings::default()
+            })),
+            ..RenderPlugin::default()
+        }
+    }
+
+    fn text_told_with(plugins: PluginGroupBuilder) -> String {
+        let mut told = String::new();
+        run_window(
+            None,
+            |video| {
+                App::new()
+                    .insert_resource(video)
+                    .add_plugins(watch_video_start(plugins));
+                AppExit::Success
+            },
+            |text| text.clone_into(&mut told),
+        );
+        told
+    }
+
+    #[test]
+    fn only_a_computer_where_no_card_serves_gets_the_text_about_the_card() {
+        let plugins = || MinimalPlugins.build().add(AssetPlugin::default());
+        let other_failure = |_: &mut App| panic!("not of the video");
+
+        let no_card = plugins().add(video(Some(Backends::empty())));
+        assert_eq!(text_told_with(no_card), texts::NO_VIDEO_CARD_SERVES);
+
+        let before = plugins().add(other_failure).add(video(None));
+        assert_eq!(text_told_with(before), texts::PROGRAM_FAILED);
+        let after = plugins().add(video(None)).add(other_failure);
+        assert_eq!(text_told_with(after), texts::PROGRAM_FAILED);
+
+        assert_eq!(text_told_with(plugins().add(video(None))), "");
+    }
 
     #[test]
     fn a_render_error_has_its_type_once_in_the_log_and_closes_the_window() {

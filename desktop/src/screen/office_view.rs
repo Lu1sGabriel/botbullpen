@@ -23,6 +23,7 @@ use super::office_people::{Person, click_on_nobody, click_on_person, people, per
 use super::panel_slide;
 use super::pixel_frame::{FRAME_WIDTH, FrameColors, PixelButton, pixel_frame};
 use super::pixel_scene::OfficeView;
+use super::speech_balloons::speech_balloons;
 use super::theme::{TEXT_SIZE, Tokens};
 use crate::office_life::{Character, GridPoint, Scene};
 use crate::office_state::{DeskStatus, OfficeState};
@@ -38,6 +39,11 @@ const HEIGHT_OF_CHANGE: f32 = 24.0;
 const PADDING_OF_CHANGE: Vec2 = vec2(5.0, 2.0);
 /// Between the button and the text beside it.
 const SPACE_BESIDE_CHANGE: f32 = 5.0;
+/// How much of the street is below the office where there is space for it, in pixels of the art: the sidewalk and the
+/// edge of the road.
+const STREET_BELOW: f32 = 36.0;
+/// The same for a larger office than the space, which scrolls: the whole road.
+const STREET_BELOW_WHEN_IT_SCROLLS: f32 = 60.0;
 /// How far one touch on an arrow moves the office.
 const STEP_OF_AN_ARROW: f32 = 48.0;
 
@@ -64,7 +70,8 @@ pub(super) fn office(
         };
         let pixel = PixelSize::that_fits(space.size(), ui.pixels_per_point(), |pixel| {
             // Not as the plates are now, or the office would get smaller in the middle of a run.
-            map_with(pixel, |plate| plate.height_at_rest).size
+            let size = map_with(pixel, |plate| plate.height_at_rest).size;
+            size + vec2(0.0, STREET_BELOW * pixel.points)
         });
         let map = map_with(pixel, |plate| plate.height);
         ui.spacing_mut().scroll = if panel_slide::is_moving(ui) {
@@ -85,11 +92,12 @@ pub(super) fn office(
             .show(ui, |ui| {
                 // Everything has its own place. A space after each thing would only make the office scroll.
                 ui.spacing_mut().item_spacing = Vec2::ZERO;
-                let map = put_in_the_middle(ui, map);
+                let (map, top_of_the_sky) = put_in_the_street(ui, map, pixel);
                 *view = OfficeView {
                     space,
                     pixel,
                     origin: map.origin,
+                    top_of_the_sky,
                 };
                 move_with_the_arrows(ui);
                 start_at_the_orchestrator(ui, &map);
@@ -120,6 +128,7 @@ pub(super) fn office(
                         actions.push(action);
                     }
                 }
+                speech_balloons(ui, scene, &map, pixel, tokens);
             });
     });
 }
@@ -148,17 +157,23 @@ fn scroll_bars_over_the_sky() -> ScrollStyle {
     }
 }
 
-/// An office that is smaller than the space stays in the middle of it. A larger one takes its own size, and scrolls.
-fn put_in_the_middle(ui: &mut Ui, map: OfficeMap) -> OfficeMap {
-    let size = map.size.max(ui.available_size());
+/// An office that is smaller than the space stays in the middle of it, with more street below than sky above. A larger one
+/// takes its own size, and scrolls. Tells also where all of this starts.
+fn put_in_the_street(ui: &mut Ui, map: OfficeMap, pixel: PixelSize) -> (OfficeMap, f32) {
+    let space = ui.available_size();
+    let mut needed = map.size;
+    if needed.y + STREET_BELOW * pixel.points > space.y {
+        needed.y += STREET_BELOW_WHEN_IT_SCROLLS * pixel.points;
+    }
+    let size = needed.max(space);
     let (_, area) = ui.allocate_space(size);
-    let corner = area.min + (size - map.size) / 2.0;
+    let corner = area.min + (size - needed) * vec2(0.5, 0.25);
     let origin = corner + map.origin.to_vec2();
     // Between two pixels of the monitor every line of the art would be blurred.
     let pixels_per_point = ui.pixels_per_point();
     let rounded = (origin * pixels_per_point).round() / pixels_per_point;
     let by = rounded - map.origin;
-    map.translate(by)
+    (map.translate(by), area.top())
 }
 
 /// With the focus in a field or on a person the arrows already mean something else.
@@ -568,7 +583,9 @@ mod tests {
     use jiff::tz::TimeZone;
 
     use super::*;
-    use crate::office_life::{Moment, OfficeFacts, OfficeLife, Pose};
+    use crate::office_life::{
+        Moment, OfficeFacts, OfficeLife, Pose, SIDEWALK, StreetPlan, building_outline,
+    };
     use crate::office_state::{BridgeEvent, Panel, PersonTab};
     use crate::screen::drawn_screen::{Drawn, DrawnScreen};
     use crate::screen::lettering::Lettering;
@@ -803,6 +820,45 @@ mod tests {
             let column = self.map().place_of(role).unwrap().column;
             space.contains_rect(column)
         }
+    }
+
+    /// Without a scroll, or a new user would not know that there is a street. The people are more important, so they are
+    /// whole too.
+    #[test]
+    fn the_smallest_window_opens_with_a_part_of_the_street() {
+        let mut office = TestOffice::new(1, 2, IN_THE_SMALLEST_WINDOW);
+        for role in office.state.roles() {
+            assert!(office.sees(role), "{role:?}");
+        }
+        let plan = StreetPlan::around(building_outline(&office.scene()));
+        let view = office.view.of_the_street().unwrap();
+        let (mut all, mut of_the_street) = (0, 0);
+        for y in (view.top..view.bottom).step_by(4) {
+            for x in (view.left..view.right).step_by(4) {
+                let (a, b) = (y + x.div_euclid(2), y - x.div_euclid(2));
+                let (_, from_b, from_a) = plan.block_of(a, b);
+                all += 1;
+                of_the_street += i32::from(a.max(b) > 0 && from_b.min(from_a) < SIDEWALK);
+            }
+        }
+        let percent = of_the_street * 100 / all;
+        assert!(percent >= 15, "only {percent}% is sidewalk and road");
+    }
+
+    /// In every larger window: the office only grows as much as leaves space for the street below it.
+    #[test]
+    fn a_larger_office_never_takes_the_place_of_the_street() {
+        let mut larger = 0;
+        for height in (480_u16..2000).step_by(40) {
+            let mut office = TestOffice::new(1, 2, vec2(3800.0, f32::from(height)));
+            let pixel = office.view.pixel.points;
+            let left_over = office.space().height() - office.map().size.y;
+            if pixel > 2.0 {
+                larger += 1;
+                assert!(left_over >= STREET_BELOW * pixel, "{height}: {left_over}");
+            }
+        }
+        assert!(larger > 20, "only {larger}");
     }
 
     /// By the mouse alone, wherever they are: the office is dragged until each one is in the middle.
@@ -1165,8 +1221,13 @@ mod tests {
     #[test]
     fn the_team_of_a_new_user_fits_in_the_smallest_window() {
         let mut office = TestOffice::new(1, 2, IN_THE_SMALLEST_WINDOW);
-        let (size, space) = (office.map().size, office.size);
-        assert!(size.x <= space.x && size.y <= space.y, "{size} in {space}");
+        let (map, space) = (office.map(), office.size);
+        // Only the common area, where nobody works, may need the wheel of the mouse.
+        assert!(map.size.x <= space.x, "{} in {space}", map.size);
+        let of_people = map.people.iter().map(|person| person.column);
+        for place in of_people.chain([map.add_implementer, map.add_reviewer]) {
+            assert!(place.bottom() <= space.y, "{place} in {space}");
+        }
 
         let screen = DrawnScreen::new();
         screen.drawn(|ui: &mut Ui, tokens: &Tokens| {
@@ -1261,7 +1322,7 @@ mod tests {
                     let status = small_line(ui, &status_text(&status), tokens.plate.ink);
                     assert!(!one_line(ui, &status, width).elided, "at {scale}");
                     let beside_the_button = width - SPACE_BESIDE_CHANGE - change_button_width(ui);
-                    for agent in ["Claude", "Gemini"] {
+                    for agent in ["Claude", "Gemini", "Codex"] {
                         let agent = small_line(ui, agent, tokens.plate.ink);
                         let galley = one_line(ui, &agent, beside_the_button);
                         assert!(!galley.elided, "{} at {scale}", agent.text);
@@ -1379,7 +1440,7 @@ mod tests {
 
     #[test]
     fn an_office_that_fits_does_not_scroll() {
-        let mut office = TestOffice::new(3, 3, vec2(1600.0, 752.0));
+        let mut office = TestOffice::new(3, 3, vec2(1600.0, 900.0));
         let before = office.view.origin;
         for key in [Key::ArrowDown, Key::ArrowRight] {
             office.press(key);

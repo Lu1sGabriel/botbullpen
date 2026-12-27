@@ -533,6 +533,8 @@ fn it_loses_the_time_when_the_user_may_not_see_it() {
 #[test]
 fn the_window_wakes_when_the_button_can_be_enabled() {
     let mut window = running();
+    // Who waits has one now and then, and each one is a frame.
+    window.window.act(UserAction::ShowBalloons(false));
     window.window.settle();
     let scene = window.window.next_frame();
     assert!(
@@ -799,6 +801,37 @@ fn every_card_is_whole_in_the_smallest_window_without_zoom() {
         }
     }
     assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// The words of the agent do not tell it, so the program has to, and the buttons still have their place.
+#[test]
+fn a_command_that_may_run_unprotected_tells_it_before_the_click() {
+    let who = Role::Implementer(1);
+    let mut window = window_with(8);
+    assert!(window.office().change_agent(who, AgentKind::Codex));
+    window.start();
+    let mut window = DrawnWindow::new(window);
+    window.screen.window.y = LEAST_WINDOW.y - LEAST_SLACK;
+    window.end_a_request_of_another_agent(&"tool_of_the_notice_".repeat(60));
+    for may_run_unprotected in [true, false] {
+        let details = format!("echo \u{202e}{}", "\nline".repeat(60));
+        let (request, asked) = Asked::with("commandExecution", &details);
+        let request = request.with_unprotected_run(may_run_unprotected);
+        window.receive(who, AgentEvent::Permission(request));
+        window.show();
+
+        let is_told = window.sees(texts::MAY_RUN_UNPROTECTED);
+        assert_eq!(is_told, may_run_unprotected);
+        let mut parts = vec![
+            "Implementador 1 pede permissão",
+            texts::REQUEST_HAS_CODES,
+            texts::ALLOW,
+            texts::DENY,
+        ];
+        parts.extend(may_run_unprotected.then_some(texts::MAY_RUN_UNPROTECTED));
+        assert_eq!(window.cut_part_of(&parts), None);
+        window.receive(who, AgentEvent::PermissionEnded(asked.id));
+    }
 }
 
 /// The bar at the bottom gives its height to the card for the whole run, so nothing moves when an agent asks.

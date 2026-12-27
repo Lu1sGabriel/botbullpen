@@ -10,12 +10,14 @@ use serde_json::{Value, json};
 use super::limits::read_gemini_usage;
 use super::project_files::check_project_files;
 use super::protocol::{
-    AUTOMATIC_MODE, GeminiMessage, MANUAL_MODE, PROTOCOL_VERSION, PermissionAsked,
+    AUTOMATIC_MODE, GeminiMessage, MANUAL_MODE, MESSAGE_STARTS, PROTOCOL_VERSION, PermissionAsked,
     can_be_allowed_once, cancelled_permission, error_response, failure_reason, gemini_mode_id,
     initialize_params, is_another_model, is_described, model_option, parse_gemini_message,
     permission_result, request, response, tool_name, update_tool_call,
 };
-use crate::agents::adapter::{may_tell_quota, tell, tell_quota, tell_the_end, tool_failed};
+use crate::agents::adapter::{
+    USAGE_LIMIT, may_tell_quota, tell, tell_quota, tell_the_end, tool_failed,
+};
 use crate::agents::{
     Agent, AgentAccess, AgentError, AgentEvent, AgentTask, BlockReason, CancelToken, Decision,
     JsonLinesProcess, Notice, PermissionId, PermissionRequest,
@@ -81,7 +83,14 @@ impl GeminiAgent {
     ) -> Result<JsonLinesProcess, AgentError> {
         check_project_files(&task.cwd)?;
         let arguments = ["acp".to_owned()];
-        JsonLinesProcess::start_with_grace(&self.program, &arguments, &task.cwd, cancel, EXIT_GRACE)
+        JsonLinesProcess::start_with_grace(
+            &self.program,
+            &arguments,
+            &task.cwd,
+            MESSAGE_STARTS,
+            cancel,
+            EXIT_GRACE,
+        )
     }
 }
 
@@ -120,7 +129,7 @@ impl Agent for GeminiAgent {
         });
         // Only after the conversation ended.
         if may_tell_quota(&result) {
-            let usage = read_gemini_usage(&self.program, &task.cwd, cancel);
+            let usage = read_gemini_usage(&self.program, &task.cwd, USAGE_LIMIT, cancel);
             tell_quota(events, cancel, usage);
         }
         tell_the_end(events, cancel, result)

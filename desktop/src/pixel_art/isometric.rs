@@ -36,7 +36,10 @@ impl IsoBox {
 
     /// `ink_of` gets `a` and `b`.
     pub(super) fn paint_top(&self, canvas: &mut Canvas, ink_of: impl Fn(i32, i32) -> Option<Ink>) {
-        for (x, y) in canvas.positions() {
+        let across = self.a.start - self.b.end..self.a.end - self.b.start + 1;
+        let down = (self.a.start + self.b.start).div_euclid(2) - self.h.end - 1
+            ..(self.a.end + self.b.end).div_euclid(2) - self.h.end + 1;
+        for (x, y) in canvas.positions_in(across, down) {
             let row = 2 * (y + self.h.end);
             let a = (row + x + 1).div_euclid(2);
             let b = (row - x).div_euclid(2);
@@ -49,9 +52,16 @@ impl IsoBox {
         }
     }
 
+    /// Where its two sides are on the screen, from the highest to the lowest.
+    fn rows(&self) -> Range<i32> {
+        (self.a.start + self.b.start).div_euclid(2) - self.h.end - 1
+            ..(self.a.end + self.b.end).div_euclid(2) - self.h.start + 1
+    }
+
     /// The side to the lower left. `ink_of` gets `a` and `h`.
     pub(super) fn paint_left(&self, canvas: &mut Canvas, ink_of: impl Fn(i32, i32) -> Option<Ink>) {
-        for (x, y) in canvas.positions() {
+        let across = self.a.start - self.b.end..self.a.end - self.b.end;
+        for (x, y) in canvas.positions_in(across, self.rows()) {
             let a = x + self.b.end;
             let h = (x + 2 * self.b.end - 2 * y - 1).div_euclid(2);
             if self.a.contains(&a)
@@ -69,7 +79,8 @@ impl IsoBox {
         canvas: &mut Canvas,
         ink_of: impl Fn(i32, i32) -> Option<Ink>,
     ) {
-        for (x, y) in canvas.positions() {
+        let across = self.a.end - self.b.end..self.a.end - self.b.start;
+        for (x, y) in canvas.positions_in(across, self.rows()) {
             let b = self.a.end - x - 1;
             let h = (2 * self.a.end - x - 2 * y - 2).div_euclid(2);
             if self.b.contains(&b)
@@ -78,6 +89,58 @@ impl IsoBox {
             {
                 canvas.set(x, y, ink);
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Only the part of the canvas around the box is visited, and nothing of the box is outside of it.
+    #[test]
+    fn every_pixel_of_a_box_is_painted() {
+        for shape in [
+            IsoBox {
+                a: -7..7,
+                b: -8..24,
+                h: 13..15,
+            },
+            IsoBox {
+                a: 5..6,
+                b: -3..4,
+                h: -6..0,
+            },
+            IsoBox {
+                a: -8..88,
+                b: -12..-8,
+                h: 0..56,
+            },
+        ] {
+            let mut painted = Canvas::new(300, 300, (150, 150));
+            shape.paint(&mut painted, Material::Oak);
+            let mut expected = 0;
+            for (x, y) in painted.positions() {
+                let row = 2 * (y + shape.h.end);
+                let is_top = shape.a.contains(&(row + x + 1).div_euclid(2))
+                    && shape.b.contains(&(row - x).div_euclid(2));
+                let is_left = shape.a.contains(&(x + shape.b.end))
+                    && shape
+                        .h
+                        .contains(&(x + 2 * shape.b.end - 2 * y - 1).div_euclid(2));
+                let is_right = shape.b.contains(&(shape.a.end - x - 1))
+                    && shape
+                        .h
+                        .contains(&(2 * shape.a.end - x - 2 * y - 2).div_euclid(2));
+                let is_part = is_top || is_left || is_right;
+                expected += i32::from(is_part);
+                assert_eq!(
+                    painted.get(x, y).is_some(),
+                    is_part,
+                    "{x}, {y} of {shape:?}"
+                );
+            }
+            assert!(expected > 0);
         }
     }
 }

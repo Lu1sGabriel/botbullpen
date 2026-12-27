@@ -24,8 +24,11 @@ cargo run --release -p botbullpen-desktop --example demo
 - [ ] **1.2** Olhe a barra de cima e a de baixo. → Em cima: projeto, "Modo automático", limites "não informado", "Parar
   tudo" apagado e a engrenagem. Embaixo: o campo do pedido, "Começar" apagado e o motivo: "Escreva o pedido."
 - [ ] **1.3** Olhe o céu. → Combina com a hora do seu computador.
-- [ ] **1.4** Minimize a janela e abra de novo. → Volta igual.
-- [ ] **1.5** Clique em restaurar, ao lado do X, e depois em maximizar. → A janela diminui (1280x800 por dentro) e volta a
+- [ ] **1.4** Olhe em volta do escritório por um minuto. → Ele fica em uma esquina, com calçada e rua. Passam um carro e, em
+  outra hora, alguém a pé, sempre olhando para onde vão.
+- [ ] **1.5** Minimize a janela, espere 5 segundos e abra de novo, três vezes. → Volta igual todas as vezes. A cada atualização do
+  Bevy ou do wgpu, repita com o DirectX 12 (passo 8.10).
+- [ ] **1.6** Clique em restaurar, ao lado do X, e depois em maximizar. → A janela diminui (1280x800 por dentro) e volta a
   ocupar a tela.
 
 ### 2. Projeto e conferência
@@ -43,14 +46,25 @@ cargo run --release -p botbullpen-desktop --example demo
 - [ ] **2.4** Escreva um pedido e comece, nesse projeto. → Depois da confirmação, aparece "Falhou": os agentes da
   demonstração só trabalham na pasta da demonstração.
 - [ ] **2.5** Volte ao projeto da demonstração, pelo menu "Recentes". → O nome dele volta para a barra de cima.
-- [ ] **2.6** Clique na engrenagem e em "Ver a conferência". → Claude, Gemini, Git e a pasta do projeto, todos com
+- [ ] **2.6** Clique na engrenagem e em "Ver a conferência". → Claude, Gemini, Codex, Git e a pasta do projeto, todos com
   "Pronto". Na demonstração, as versões são inventadas.
+
+- [ ] **2.7** Feche a demonstração e abra com `--introduction` (comando abaixo). Passe pelos cinco passos. → O Claude está
+  antigo e tem "Atualizar". O Antigravity para pela metade, e o botão que o conserta diz o nome do arquivo. O Codex perde a
+  conexão e funciona em "Tentar de novo"; a janela do login dele só abre na terceira vez. O primeiro login do Antigravity
+  fecha sem entrar.
+  Nada é instalado de verdade.
+
+  ```powershell
+  cargo run --release -p botbullpen-desktop --example demo -- --introduction
+  ```
 
 ### 3. Configurações e equipe
 
 - [ ] **3.1** Na engrenagem, clique em "Claro" e em "Escuro". → As cores dos painéis mudam na hora. Perto de um segundo
   depois, aparece "Salvo".
 - [ ] **3.2** Clique em "Menos movimento". → As pessoas e as nuvens param de se mexer sozinhas. Volte para "Normal".
+  Em "Balões", clique em "Esconder" e depois em "Mostrar". → Some e volta o que aparece de vez em quando sobre quem espera.
 - [ ] **3.3** Em "Conectores dos implementadores", clique em "Ligados". → Uma pergunta explica o custo. "Cancelar" ou Esc
   não liga nada. "Ligar os conectores" liga, e a barra de cima mostra "Conectores ligados".
 - [ ] **3.4** Clique em "Desligados". → O aviso some da barra, sem pergunta.
@@ -67,6 +81,8 @@ cargo run --release -p botbullpen-desktop --example demo
 - [ ] **3.12** Abra os ajustes de uma pessoa, clique no campo das instruções e aperte Esc duas vezes. → A primeira só sai do
   campo. A segunda fecha o painel.
 - [ ] **3.13** Abra as configurações e clique no céu. Depois aperte Esc. → O clique não fecha. Esc fecha.
+- [ ] **3.14** Em "Escritório", escolha cada um dos três. → O escritório muda na hora, sem ninguém sair do lugar, e a
+  miniatura parece com ele. Feche e abra o programa: o escolhido continua. Repita durante uma execução.
 
 ### 4. Execução
 
@@ -74,6 +90,9 @@ cargo run --release -p botbullpen-desktop --example demo
   o pedido e as mudanças. Clique em "Enviar e começar".
 - [ ] **4.2** Olhe. → O Orquestrador trabalha primeiro, depois o Implementador 1. O pedido, o modo e o projeto ficam
   travados, e "Parar tudo" acende.
+- [ ] **4.3** Olhe os balões. → O Orquestrador diz o que faz ("Lendo LEIAME.txt") e o que escreveu. Quando ele leva a folha
+  ao Implementador 1, o começo do plano aparece no balão, e o outro responde com um desenho. De um comando aparece só o
+  programa ("Rodando git diff"); o comando inteiro está no painel da pessoa.
 
 ### 5. Permissão
 
@@ -148,6 +167,44 @@ A execução para no Implementador 1, que levanta a mão. Há dois pedidos segui
 - [ ] **8.6** No Windows, mude a escala da tela para 150 % (Configurações, Sistema, Tela) e repita 5.3 e 6.1. Depois volte
   ao valor de antes. → Tudo maior, sem borrão, e os cliques acertam o lugar.
 - [ ] **8.7** Com o tema "Do sistema", troque o tema do Windows. → A janela acompanha.
+- [ ] **8.8** A cada atualização do Bevy ou do wgpu, abra uma vez com o DirectX 12 e outra com o Vulkan (comandos abaixo). → O
+  escritório é igual nos dois: pessoas, móveis, paredes e céu nos mesmos lugares, sem faltar nada.
+
+  ```powershell
+  $env:WGPU_BACKEND = "dx12"
+  cargo run --release -p botbullpen-desktop --example demo -- --large-team --hour 12:00 --less-movement
+  $env:WGPU_BACKEND = "vulkan"
+  cargo run --release -p botbullpen-desktop --example demo -- --large-team --hour 12:00 --less-movement
+  Remove-Item Env:WGPU_BACKEND
+  ```
+
+  Este passo é necessário porque nenhum teste automático desenha na placa de vídeo. O Bevy 0.20 usa o wgpu 30, que tem um
+  defeito no DirectX 12: as imagens trocam de lugar. O programa desvia dele, e a correção (do naga) está no wgpu 31.
+- [ ] **8.9** Abra com "Menos movimento" ligado (comando abaixo) e não mexa no mouse. → O escritório inteiro aparece sozinho.
+
+  ```powershell
+  cargo run --release -p botbullpen-desktop --example demo -- --less-movement
+  ```
+- [ ] **8.10** Abra com o DirectX 12 (comandos abaixo) e repita o 1.5. → Volta igual as três vezes, e a janela nunca fecha sozinha.
+  Deixe esta janela aberta até o 8.13.
+
+  ```powershell
+  $env:WGPU_BACKEND = "dx12"
+  cargo run --release -p botbullpen-desktop --example demo
+  ```
+
+- [ ] **8.11** Bloqueie a tela (tecla Windows e L), espere um minuto e entre de novo. → O escritório está inteiro, e as pessoas
+  continuam se mexendo.
+- [ ] **8.12** Suspenda o computador (Iniciar, Ligar/Desligar, Suspender), espere um minuto e ligue de novo. → O mesmo do 8.11, e
+  o céu combina com a hora.
+- [ ] **8.13** Em Configurações, Sistema, Tela, troque a resolução e depois a escala. Volte cada uma ao valor de antes. → A cada
+  troca a janela se ajusta: nada cortado, nada preto, e os cliques acertam o lugar.
+- [ ] **8.14** Feche a janela, rode os comandos abaixo e repita do 8.11 ao 8.13, agora com o Vulkan. → O mesmo.
+
+  ```powershell
+  Remove-Item Env:WGPU_BACKEND
+  cargo run --release -p botbullpen-desktop --example demo
+  ```
 
 ### 9. Só com o teclado
 
@@ -170,7 +227,7 @@ Solte o mouse. Tab avança, Shift+Tab volta, Enter ou Espaço aperta. O controle
 
 ## Parte 2: com os agentes de verdade
 
-Antes, tenha o Claude Code e o Gemini (`agy`) instalados e com login. Esta parte usa a pasta `botbullpen-teste`, ao lado
+Esta parte usa a pasta `botbullpen-teste`, ao lado
 da pasta do BotBullpen. Não use um projeto importante. Se ela ainda não existe, crie:
 
 ```powershell
@@ -185,8 +242,18 @@ cargo run --release -p botbullpen-desktop
 
 Não feche esse terminal: a janela fecha junto.
 
-- [ ] **11.1** Na primeira vez que o programa abre, olhe o painel ao lado. → A conferência abre sozinha. Claude, Gemini e
-  Git dizem "Pronto", com a versão de cada um. Se algum tiver problema, o painel diz o que fazer.
+- [ ] **11.1** Abra o programa pela primeira vez neste computador. → A introdução abre sozinha. Em "Programas", o que já
+  existe diz "Pronto" ou "Sem sessão", e o que falta diz "Falta instalar". Nada é instalado antes do seu clique.
+- [ ] **11.1.1** Se faltar algum, clique em "Instalar tudo". → Uma linha por programa, um de cada vez. Um que falhar diz o
+  motivo e não para os outros. **Nenhum instalador de verdade foi rodado nos testes: este passo é a primeira vez.** Quem
+  cancela enquanto a linha diz "Conferindo..." não espera: ela passa para "Não conferido", e não para "Não instalou".
+- [ ] **11.1.2** Em "Entrar", clique no botão de um programa. → Abre uma janela do próprio programa, e o navegador. Termine por
+  lá e feche a janela. → A linha passa para "Com sessão" sozinha.
+- [ ] **11.1.3** Feche a introdução e volte por Configurações, "Preparar os programas". → Ela abre em "Programas", e não oferece
+  instalar o que já existe.
+- [ ] **11.1.4** Abra a conferência, em Configurações. → Claude, Gemini e Git dizem "Pronto", com a versão de cada um. Se algum tiver problema, o painel diz o que fazer. O Codex pode dizer
+  que não foi encontrado: ele só é preciso se alguém da equipe usar. O teste dele é o
+  [roteiro do Codex](codex-roteiro.md).
 - [ ] **11.2** Escolha a pasta `botbullpen-teste`. → O nome aparece na barra de cima, e a pasta do projeto fica "Pronto".
 - [ ] **11.3** Mude o tema, espere "Salvo", feche e abra de novo. → O tema e o projeto continuam os mesmos.
 

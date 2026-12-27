@@ -1,8 +1,8 @@
-//! What was found about the programs and the folder, and what the user can do about each problem. The program only checks:
-//! a command is a text to copy, and nothing here installs, updates or signs in.
+//! What was found about the programs and the folder, and what the user can do about each problem. Nothing here installs,
+//! updates or signs in: a button leads to the introduction, which does it, and the address of a page is a text to copy.
 
 use bevy_egui::egui::{Align, Color32, Frame, Label, Layout, Margin, RichText, Stroke, Ui};
-use botbullpen::agents::AgentKind;
+use botbullpen::agents::{AgentKind, CODEX_MINIMUM_VERSION};
 use botbullpen::presentation::agent_name;
 use botbullpen::program_check::TESTED_GEMINI_VERSION;
 
@@ -25,14 +25,16 @@ pub(super) fn check_panel(
     scrolling(ui, texts::CHECK, tokens, |ui| {
         ui.spacing_mut().item_spacing.y = tokens.space;
         explanation(ui, texts::CHECK_EXPLAINED, tokens);
-        for kind in [AgentKind::Claude, AgentKind::Gemini] {
+        for kind in AgentKind::ALL {
             let help = |what| Some(texts::how_to_repair_agent(kind, what));
             let item = Item::of_program(agent_name(kind), office.agent_check(kind), help);
             item.draw(ui, tokens, actions, |ui, _| {
-                if kind == AgentKind::Gemini {
-                    let tested = texts::tested_version(TESTED_GEMINI_VERSION);
-                    explanation(ui, &tested, tokens);
-                }
+                let about_the_version = match kind {
+                    AgentKind::Claude => return,
+                    AgentKind::Gemini => texts::tested_version(TESTED_GEMINI_VERSION),
+                    AgentKind::Codex => texts::codex_versions(CODEX_MINIMUM_VERSION),
+                };
+                explanation(ui, &about_the_version, tokens);
             });
         }
         let help = |what| (what == WhatToDo::Install).then_some(texts::HOW_TO_INSTALL_GIT);
@@ -226,10 +228,22 @@ fn how_to_repair(
                 actions.push(UserAction::OpenSettings);
             }
         }
+        texts::HowToRepair::InTheIntroduction { what } => {
+            paragraph(ui, what);
+            let prepare = PixelButton::new(texts::introduction::PREPARE_PROGRAMS, tokens).small();
+            if add_button(ui, prepare).clicked() {
+                actions.push(UserAction::PreparePrograms);
+            }
+        }
     }
 }
 
-fn something_to_copy(ui: &mut Ui, to_copy: &str, tokens: &Tokens, actions: &mut Vec<UserAction>) {
+pub(super) fn something_to_copy(
+    ui: &mut Ui,
+    to_copy: &str,
+    tokens: &Tokens,
+    actions: &mut Vec<UserAction>,
+) {
     ui.horizontal(|ui| {
         let copy = PixelButton::new(texts::COPY, tokens).small();
         let name = format!("{}: {}", texts::COPY, to_copy);

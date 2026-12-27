@@ -1,6 +1,6 @@
-//! Finds the program of each agent on this computer.
+//! Finds the program of each agent, and Git, on this computer.
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
@@ -9,6 +9,100 @@ use super::repository::repository_root;
 
 /// More links than this, one leading to the next, are not followed.
 const MOST_LINKS: usize = 16;
+
+/// A program that `BotBullpen` can prepare: the ones of the agents, and Git, which a run needs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SetupProgram {
+    Claude,
+    Antigravity,
+    Codex,
+    Git,
+}
+
+impl SetupProgram {
+    pub const ALL: [Self; 4] = [Self::Claude, Self::Antigravity, Self::Codex, Self::Git];
+
+    /// Without the extension.
+    fn file_name(self) -> &'static str {
+        match self {
+            Self::Claude => "claude",
+            Self::Antigravity => "agy",
+            Self::Codex => "codex",
+            Self::Git => "git",
+        }
+    }
+}
+
+/// Where this computer keeps its programs. Nothing is searched in a place that the system does not tell.
+///
+/// The program gives the real one, and a test one with folders of its own.
+#[derive(Debug, Clone, Default)]
+pub struct ProgramPlaces {
+    /// `PATH`, as it was when this program started: what is installed later does not change it.
+    pub search_path: Option<OsString>,
+    /// `%USERPROFILE%`.
+    pub home: Option<PathBuf>,
+    /// `%LOCALAPPDATA%`.
+    pub local_data: Option<PathBuf>,
+    /// `%ProgramFiles%`.
+    pub program_files: Option<PathBuf>,
+    /// `%SystemRoot%`.
+    pub system: Option<PathBuf>,
+}
+
+impl ProgramPlaces {
+    #[must_use]
+    pub fn of_this_computer() -> Self {
+        let folder = |name| env::var_os(name).map(PathBuf::from);
+        Self {
+            search_path: env::var_os("PATH"),
+            home: env::home_dir(),
+            local_data: folder("LOCALAPPDATA"),
+            program_files: folder("ProgramFiles"),
+            system: folder("SystemRoot"),
+        }
+    }
+
+    /// The full path of the program, from `PATH` and then from [`installer_folders`](Self::installer_folders), with
+    /// the rule of [`locate_program`] about the repository of `project_folder`.
+    ///
+    /// It finds nothing when `project_folder` cannot be read, because then nobody knows what to skip.
+    pub(crate) fn find(
+        &self,
+        program: SetupProgram,
+        project_folder: Option<&Path>,
+    ) -> Option<PathBuf> {
+        find_outside_project(
+            program.file_name(),
+            self.search_path.as_deref(),
+            &self.installer_folders(program),
+            project_folder,
+        )
+    }
+
+    /// Where the documentation of each program says that its installer puts it. These are the only folders outside of
+    /// `PATH` that are ever searched.
+    pub(crate) fn installer_folders(&self, program: SetupProgram) -> Vec<PathBuf> {
+        let below = |folder: &Option<PathBuf>, names: &[&str]| {
+            let folder = folder.as_ref()?;
+            Some(folder.join(names.iter().collect::<PathBuf>()))
+        };
+        let folders = match program {
+            SetupProgram::Claude => [below(&self.home, &[".local", "bin"]), None],
+            SetupProgram::Antigravity => [below(&self.local_data, &["agy", "bin"]), None],
+            SetupProgram::Codex => {
+                let folder = ["Programs", "OpenAI", "Codex", "bin"];
+                [below(&self.local_data, &folder), None]
+            }
+            // Only for this user, or for the whole computer.
+            SetupProgram::Git => [
+                below(&self.local_data, &["Programs", "Git", "cmd"]),
+                below(&self.program_files, &["Git", "cmd"]),
+            ],
+        };
+        folders.into_iter().flatten().collect()
+    }
+}
 
 /// The full path of the agent's program, or `None` when it is not installed.
 ///
@@ -33,31 +127,27 @@ pub fn locate_program(
     if let Some(configured) = configured {
         return is_program(configured).then(|| configured.to_path_buf());
     }
-    let name = match kind {
-        AgentKind::Claude => "claude",
-        AgentKind::Gemini => "agy",
-    };
-    locate_outside_project(name, installer_folder(kind).as_deref(), project_folder)
+    ProgramPlaces::of_this_computer().find(program_of(kind), project_folder)
 }
 
-/// The full path of a program, from `PATH` and then from `last_folder`, with the rule of
-/// [`locate_program`] about the repository of `project_folder`. The name has no extension.
-///
-/// It finds nothing when `project_folder` cannot be read, because then nobody knows what to skip.
-pub(crate) fn locate_outside_project(
-    name: &str,
-    last_folder: Option<&Path>,
-    project_folder: Option<&Path>,
-) -> Option<PathBuf> {
-    let search_path = env::var_os("PATH");
-    find_outside_project(name, search_path.as_deref(), last_folder, project_folder)
+fn program_of(kind: AgentKind) -> SetupProgram {
+    match kind {
+        AgentKind::Claude => SetupProgram::Claude,
+        AgentKind::Gemini => SetupProgram::Antigravity,
+        AgentKind::Codex => SetupProgram::Codex,
+    }
 }
 
-/// The same as [`locate_outside_project`], without reading the environment.
+/// The full path of Git, with the same rules.
+pub(crate) fn locate_git(project_folder: Option<&Path>) -> Option<PathBuf> {
+    ProgramPlaces::of_this_computer().find(SetupProgram::Git, project_folder)
+}
+
+/// The first program with this name, without the extension, in `search_path` and then in `last_folders`.
 fn find_outside_project(
     name: &str,
     search_path: Option<&OsStr>,
-    last_folder: Option<&Path>,
+    last_folders: &[PathBuf],
     project_folder: Option<&Path>,
 ) -> Option<PathBuf> {
     let repository = project_folder.map(repository_root).transpose().ok()?;
@@ -71,7 +161,7 @@ fn find_outside_project(
     search_path
         .into_iter()
         .flat_map(env::split_paths)
-        .chain(last_folder.map(Path::to_path_buf))
+        .chain(last_folders.iter().cloned())
         .map(|folder| folder.join(&file_name))
         .find(|path| is_program(path) && !is_of_the_project(path))
 }
@@ -106,7 +196,8 @@ fn depends_on(path: &Path, repository: &Path, links_left: usize) -> bool {
     })
 }
 
-fn is_program(path: &Path) -> bool {
+/// A file that can be started by its full path.
+pub(crate) fn is_program(path: &Path) -> bool {
     let has_program_extension = !cfg!(windows)
         || path
             .extension()
@@ -114,19 +205,11 @@ fn is_program(path: &Path) -> bool {
     path.is_absolute() && has_program_extension && path.is_file()
 }
 
-fn installer_folder(kind: AgentKind) -> Option<PathBuf> {
-    match kind {
-        AgentKind::Claude => env::home_dir().map(|home| home.join(".local").join("bin")),
-        AgentKind::Gemini => {
-            env::var_os("LOCALAPPDATA").map(|local| PathBuf::from(local).join("agy").join("bin"))
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use std::fs;
     use std::sync::atomic::{AtomicU32, Ordering};
+
+    use std::slice;
 
     use super::*;
     use crate::agents::repository::tests::link_folder;
@@ -176,9 +259,19 @@ mod tests {
             find_outside_project(
                 "claude",
                 search_path,
-                installer,
+                installer.map(Path::to_path_buf).as_slice(),
                 Some(&self.root.join("project")),
             )
+        }
+
+        fn places(&self) -> ProgramPlaces {
+            ProgramPlaces {
+                search_path: None,
+                home: Some(self.root.join("home")),
+                local_data: Some(self.root.join("local")),
+                program_files: Some(self.root.join("programs")),
+                system: None,
+            }
         }
 
         fn locate(&self, configured: &Path) -> Option<PathBuf> {
@@ -200,6 +293,12 @@ mod tests {
                 eprintln!("could not remove {}: {error}", self.root.display());
             }
         }
+    }
+
+    #[test]
+    fn each_agent_has_its_own_program() {
+        let names = AgentKind::ALL.map(|kind| program_of(kind).file_name());
+        assert_eq!(names, ["claude", "agy", "codex"]);
     }
 
     #[test]
@@ -287,7 +386,7 @@ mod tests {
         let tools = computer.root.join("project/tools").into_os_string();
 
         assert_eq!(
-            find_outside_project("claude", Some(&tools), None, Some(&app)),
+            find_outside_project("claude", Some(&tools), &[], Some(&app)),
             None
         );
     }
@@ -298,7 +397,12 @@ mod tests {
         let installer = computer.root.join("installer");
         let find = |folder: &str| {
             let search_path = computer.root.join(folder).into_os_string();
-            find_outside_project("claude", Some(&search_path), Some(&installer), None)
+            find_outside_project(
+                "claude",
+                Some(&search_path),
+                slice::from_ref(&installer),
+                None,
+            )
         };
 
         assert_eq!(find("project"), Some(computer.program_in("project")));
@@ -313,7 +417,7 @@ mod tests {
         let found = find_outside_project(
             "claude",
             Some(&search_path),
-            None,
+            &[],
             Some(&computer.root.join("missing")),
         );
 
@@ -330,6 +434,55 @@ mod tests {
         let installer = computer.root.join("installer");
         let without_path = computer.find_in(None, Some(&installer));
         assert_eq!(without_path, expected);
+    }
+
+    /// `PATH` has nothing, as in a program that was open while something was installed.
+    #[test]
+    fn what_was_just_installed_is_found_in_the_folder_that_its_documentation_tells() {
+        for (program, folder, file_name) in [
+            (SetupProgram::Claude, "home/.local/bin", "claude"),
+            (SetupProgram::Antigravity, "local/agy/bin", "agy"),
+            (
+                SetupProgram::Codex,
+                "local/Programs/OpenAI/Codex/bin",
+                "codex",
+            ),
+            (SetupProgram::Git, "local/Programs/Git/cmd", "git"),
+            (SetupProgram::Git, "programs/Git/cmd", "git"),
+        ] {
+            let mut computer = Computer::with_program_in(&[]);
+            computer.file_name = format!("{file_name}{}", env::consts::EXE_SUFFIX);
+            let places = computer.places();
+            assert_eq!(places.find(program, None), None, "{folder}");
+
+            fs::create_dir_all(computer.root.join(folder)).expect("a new folder");
+            fs::write(computer.program_in(folder), "").expect("a new file");
+
+            let found = places.find(program, Some(&computer.root.join("project")));
+            let found = found.expect(folder).canonicalize().expect("a file");
+            let expected = computer.program_in(folder).canonicalize();
+            assert_eq!(found, expected.expect("a file"));
+        }
+    }
+
+    #[test]
+    fn a_folder_of_the_installer_inside_the_project_does_not_count() {
+        let computer = Computer::with_program_in(&["project/.local/bin"]);
+        let places = ProgramPlaces {
+            home: Some(computer.root.join("project")),
+            ..ProgramPlaces::default()
+        };
+        let find = |project: Option<&Path>| places.find(SetupProgram::Claude, project);
+
+        assert!(find(None).is_some());
+        assert_eq!(find(Some(&computer.root.join("project"))), None);
+    }
+
+    #[test]
+    fn a_place_that_the_system_does_not_tell_is_not_searched() {
+        for program in SetupProgram::ALL {
+            assert_eq!(ProgramPlaces::default().find(program, None), None);
+        }
     }
 
     #[test]

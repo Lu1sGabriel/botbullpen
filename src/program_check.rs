@@ -8,12 +8,13 @@
 
 use std::env;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use serde::Deserialize;
 
 use crate::agents::{
-    AgentError, AgentKind, CLAUDE_MINIMUM_VERSION, CancelToken, QuotaWindow,
-    is_claude_older_than_minimum, is_inside_the_project, locate_outside_project, locate_program,
+    AgentError, AgentKind, CLAUDE_MINIMUM_VERSION, CancelToken, CodexAgent, LONGEST_ANSWER,
+    QuotaWindow, is_claude_older_than_minimum, is_inside_the_project, locate_git, locate_program,
     read_claude_usage, read_gemini_usage, read_program_output,
 };
 
@@ -59,8 +60,8 @@ struct SignIn {
 /// Looks for the program of the agent, its version, its sign-in and its usage limits. It starts no
 /// task and never signs in.
 ///
-/// `configured` and `project` are the ones of [`locate_program`]. It may take 10 seconds for each
-/// question, and there are at most three.
+/// `configured` and `project` are the ones of [`locate_program`]. It may take a minute for the version and another for the
+/// account, which only happens when a program hangs, and 10 seconds for limits that are only information.
 ///
 /// The result of a cancelled check has no meaning, not even when it is [`CheckStatus::Ready`]: drop it.
 #[must_use]
@@ -68,6 +69,18 @@ pub fn check_agent(
     kind: AgentKind,
     configured: Option<&Path>,
     project: Option<&Path>,
+    cancel: &CancelToken,
+) -> AgentCheck {
+    check_agent_within(kind, configured, project, LONGEST_ANSWER, cancel)
+}
+
+/// The same as [`check_agent`], with another limit for the question about the account.
+#[must_use]
+pub fn check_agent_within(
+    kind: AgentKind,
+    configured: Option<&Path>,
+    project: Option<&Path>,
+    account_limit: Duration,
     cancel: &CancelToken,
 ) -> AgentCheck {
     let found = find_agent_program(kind, configured, project);
@@ -79,8 +92,9 @@ pub fn check_agent(
         Err(error) => return AgentCheck::without_quota(None, status_of(error)),
     };
     let quota = match kind {
-        AgentKind::Claude => check_claude(&program, &version, cancel),
-        AgentKind::Gemini => check_gemini(&program, cancel),
+        AgentKind::Claude => check_claude(&program, &version, account_limit, cancel),
+        AgentKind::Gemini => check_gemini(&program, account_limit, cancel),
+        AgentKind::Codex => check_codex(program, account_limit, cancel),
     };
     match quota {
         Ok(quota) => AgentCheck {
@@ -123,7 +137,7 @@ pub fn find_agent_program(
 /// check has no meaning: drop it.
 #[must_use]
 pub fn check_git(project: Option<&Path>, cancel: &CancelToken) -> ProgramCheck {
-    let version = locate_outside_project("git", None, project)
+    let version = locate_git(project)
         .ok_or_else(|| not_found(project))
         .and_then(|program| read_version(&program, cancel));
     match version {
@@ -151,6 +165,7 @@ impl AgentCheck {
 fn check_claude(
     program: &Path,
     version: &str,
+    account_limit: Duration,
     cancel: &CancelToken,
 ) -> Result<Vec<QuotaWindow>, AgentError> {
     let is_too_old = is_claude_older_than_minimum(version)
@@ -161,7 +176,7 @@ fn check_claude(
             minimum: CLAUDE_MINIMUM_VERSION,
         });
     }
-    let answer = read_program_output(program, &["auth", "status"], cancel)?;
+    let answer = read_program_output(program, &["auth", "status"], account_limit, cancel)?;
     // The error of the parser may repeat a part of the answer, so it is not used.
     let sign_in: SignIn = serde_json::from_slice(&answer)
         .map_err(|_| AgentError::Protocol("the sign-in cannot be read".to_owned()))?;
@@ -172,12 +187,18 @@ fn check_claude(
 }
 
 /// The CLI is only asked for the limits, and an account that tells them is signed in.
-fn check_gemini(program: &Path, cancel: &CancelToken) -> Result<Vec<QuotaWindow>, AgentError> {
+fn check_gemini(
+    program: &Path,
+    account_limit: Duration,
+    cancel: &CancelToken,
+) -> Result<Vec<QuotaWindow>, AgentError> {
     let quota =
-        read_gemini_usage(program, &env::temp_dir(), cancel).map_err(|error| match error {
-            // The words of the CLI may have account data.
-            AgentError::ExitedWithError(_) => AgentError::ExitedEarly,
-            error => error,
+        read_gemini_usage(program, &env::temp_dir(), account_limit, cancel).map_err(|error| {
+            match error {
+                // The words of the CLI may have account data.
+                AgentError::ExitedWithError(_) => AgentError::ExitedEarly,
+                error => error,
+            }
         })?;
     if quota.is_empty() {
         return Err(AgentError::Protocol("no usage limits".to_owned()));
@@ -185,20 +206,65 @@ fn check_gemini(program: &Path, cancel: &CancelToken) -> Result<Vec<QuotaWindow>
     Ok(quota)
 }
 
-fn read_version(program: &Path, cancel: &CancelToken) -> Result<String, AgentError> {
-    let output = read_program_output(program, &["--version"], cancel)?;
-    String::from_utf8_lossy(&output)
-        .lines()
-        .find_map(version_in_line)
-        .map(str::to_owned)
-        .ok_or_else(|| AgentError::Protocol("the version cannot be read".to_owned()))
+/// Codex tells its sign-in, and on Windows also whether it can protect the commands that it runs. Its limits
+/// are only information.
+fn check_codex(
+    program: PathBuf,
+    account_limit: Duration,
+    cancel: &CancelToken,
+) -> Result<Vec<QuotaWindow>, AgentError> {
+    CodexAgent::new(program)
+        .with_preparation_limit(account_limit)
+        .check_account(cancel)
+        .map_err(|error| match error {
+            // The words of the CLI may have account data.
+            AgentError::ExitedWithError(_) => AgentError::ExitedEarly,
+            AgentError::Agent(_) => AgentError::Protocol("codex answered with an error".to_owned()),
+            error => error,
+        })
 }
 
-/// The version in `2.1.358 (Claude Code)`, `1.6.4` or `git version 2.56.1.windows.2`: alone in the line, or
+/// What `--version` says.
+fn read_version(program: &Path, cancel: &CancelToken) -> Result<String, AgentError> {
+    match ask_version(program, cancel)? {
+        VersionAnswer::Version(version) => Ok(version),
+        VersionAnswer::OtherWords | VersionAnswer::Nothing => Err(AgentError::Protocol(
+            "the version cannot be read".to_owned(),
+        )),
+    }
+}
+
+/// What a program wrote when it was asked for its version.
+pub(crate) enum VersionAnswer {
+    Version(String),
+    /// It works, and nobody knows this way to write a version.
+    OtherWords,
+    Nothing,
+}
+
+/// The same question as the check of a run, for who has to know whether the program opens at all.
+pub(crate) fn ask_version(
+    program: &Path,
+    cancel: &CancelToken,
+) -> Result<VersionAnswer, AgentError> {
+    let output = read_program_output(program, &["--version"], LONGEST_ANSWER, cancel)?;
+    let output = String::from_utf8_lossy(&output);
+    let version = output.lines().find_map(version_in_line);
+    Ok(match version {
+        Some(version) => VersionAnswer::Version(version.to_owned()),
+        None if output.trim().is_empty() => VersionAnswer::Nothing,
+        None => VersionAnswer::OtherWords,
+    })
+}
+
+/// The version in `2.1.358 (Claude Code)`, `1.6.4`, `codex-cli 0.180.0` or `git version 2.56.1.windows.2`: alone in the line, or
 /// with a remark in parentheses. Any other line may have the version of something else.
 fn version_in_line(line: &str) -> Option<&str> {
     let line = line.trim();
-    let line = line.strip_prefix("git version ").unwrap_or(line);
+    let line = ["git version ", "codex-cli ", "codex "]
+        .into_iter()
+        .find_map(|name| line.strip_prefix(name))
+        .unwrap_or(line);
     let (word, remark) = line.split_once(' ').unwrap_or((line, ""));
     let is_alone = remark.is_empty() || remark.starts_with('(');
     (is_alone && is_version(word)).then_some(word)
@@ -232,7 +298,9 @@ fn status_of(error: AgentError) -> CheckStatus {
     match error {
         AgentError::ProgramNotFound
         | AgentError::UnsupportedVersion { .. }
-        | AgentError::LoginRequired => CheckStatus::Problem(error),
+        | AgentError::LoginRequired
+        | AgentError::SandboxNotReady
+        | AgentError::OptionNotOff(_) => CheckStatus::Problem(error),
         _ => CheckStatus::Unknown(error),
     }
 }
@@ -249,6 +317,8 @@ mod tests {
             ("  1.7.0-rc.1\r", "1.7.0-rc.1"),
             ("git version 2.56.1.windows.2", "2.56.1.windows.2"),
             ("git version 2.39.5 (Apple Git-154)", "2.39.5"),
+            ("codex-cli 0.180.0", "0.180.0"),
+            ("codex 0.181.0-alpha.1", "0.181.0-alpha.1"),
         ] {
             assert_eq!(version_in_line(line), Some(version), "{line}");
         }

@@ -4,6 +4,7 @@
 mod check_panel;
 mod closing_the_panel;
 mod correction;
+mod introduction;
 mod mouse_after_zoom;
 mod panel_slide;
 mod permission_card;
@@ -19,16 +20,20 @@ mod zoom;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use bevy::ecs::message::Messages;
+use bevy::render::RenderPlugin;
+use bevy::render::settings::{Backends, RenderCreation, WgpuSettings};
 use bevy::window::{PrimaryWindow, RequestRedraw, WindowCloseRequested, WindowFocused};
+use bevy::winit::WinitPlugin;
 use bevy_egui::egui::{Area, Event, Id, Key, Modifiers, Order, PointerButton, Pos2, Rect};
+use botbullpen::agent_installation::{Account, SetupCheck};
 use botbullpen::agents::{
-    Agent, AgentError, AgentEvent, AgentMode, AgentTask, CancelToken, Decision, PermissionId,
-    PermissionRequest,
+    Agent, AgentError, AgentEvent, AgentKind, AgentMode, AgentTask, CancelToken, Decision,
+    PermissionId, PermissionRequest,
 };
 use botbullpen::orchestration::{Role, RunEvent};
 use botbullpen::program_check::{AgentCheck, CheckStatus, ProgramCheck};
@@ -36,6 +41,7 @@ use jiff::civil::time;
 
 use super::drawn_screen::{Drawn, DrawnScreen};
 use super::frame_alarm::FrameAlarm;
+use super::introduction_jobs::IntroductionJobs;
 use super::living_office::{IsMinimized, LivingOffice};
 use super::program_checks::ProgramChecks;
 use super::toasts::Toasts;
@@ -54,6 +60,7 @@ use crate::settings_keeper::SettingsKeeper;
 use crate::test_folder::TestFolder;
 use crate::texts;
 use crate::user_settings::UserSettings;
+use crate::window_end::run_window;
 
 /// Only stops a test that would hang.
 const DEADLINE: Duration = Duration::from_secs(30);
@@ -116,6 +123,8 @@ impl Agent for MissingAgent {
 struct TestWindow {
     app: App,
     wakes: Arc<AtomicUsize>,
+    /// Every job and every run of the window has it until its end.
+    wake: Weak<dyn Fn() + Send + Sync>,
     window: Entity,
     /// Where the settings are.
     data: TestFolder,
@@ -145,6 +154,8 @@ impl TestWindow {
             counter.fetch_add(1, Ordering::SeqCst);
         });
 
+        let wake_of_the_jobs = Arc::downgrade(&wake);
+
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
             .add_message::<WindowCloseRequested>()
@@ -158,7 +169,8 @@ impl TestWindow {
         let folders = FolderOpening::new(folder.clone(), Arc::clone(&wake));
         app.insert_non_send(folders);
         let (office, keeper) = open_office(folder, loaded, Arc::clone(&wake));
-        add_office(&mut app, office, agents, keeper, everything_ready(), wake);
+        let (checks, setup) = (everything_ready(), nothing_to_prepare());
+        add_office(&mut app, office, agents, keeper, checks, setup, wake);
         let window = Window {
             focused: true,
             ..Window::default()
@@ -167,6 +179,7 @@ impl TestWindow {
         Self {
             app,
             wakes,
+            wake: wake_of_the_jobs,
             window,
             data,
             _project: project,
@@ -265,6 +278,7 @@ impl TestWindow {
             let world = window.app.world();
             world.non_send::<SettingsKeeper>().is_at_rest()
                 && world.non_send::<ProgramChecks>().is_at_rest()
+                && world.non_send::<IntroductionJobs>().is_at_rest()
         });
     }
 
@@ -338,6 +352,23 @@ impl TestWindow {
     }
 }
 
+impl Drop for TestWindow {
+    /// The window cancels its jobs and does not wait for them, and they still write for a moment: in a folder that was
+    /// just deleted, they would make it again. The folders are deleted after this.
+    fn drop(&mut self) {
+        self.app = App::empty();
+        let start = Instant::now();
+        while self.wake.strong_count() > 0 {
+            if start.elapsed() > DEADLINE {
+                // A panic here would hide the failure of the test itself.
+                eprintln!("a job of the window did not end");
+                return;
+            }
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+}
+
 /// The whole screen, with the systems of the window behind it: what is drawn is what the user acts on.
 struct DrawnWindow {
     window: TestWindow,
@@ -366,13 +397,10 @@ impl DrawnWindow {
 
     /// One frame with these inputs, and what they change.
     fn frame(&mut self, events: Vec<Event>) {
-        let scene = self
-            .window
-            .app
-            .world()
-            .resource::<LivingOffice>()
-            .scene
-            .clone();
+        let living = self.window.app.world().resource::<LivingOffice>();
+        let shown = living
+            .shown_office()
+            .map(|shown| (shown.scene.clone(), shown.street.clone(), shown.style));
         let over = OverTheScreen {
             dialog: self.window.dialog(),
             toast: self
@@ -388,10 +416,15 @@ impl DrawnWindow {
         let size = self.screen.window;
         self.drawn = self.screen.frame(events, |ui, tokens| {
             zoom_with_the_keyboard(ui.ctx(), size);
+            let shown = shown.as_ref().map(|(scene, street, style)| ShownOffice {
+                scene,
+                street,
+                style: *style,
+            });
             everything(
                 ui,
                 office,
-                scene.as_ref(),
+                shown,
                 over,
                 tokens,
                 &mut self.view,
@@ -462,6 +495,19 @@ fn everything_ready() -> CheckSource {
         }),
         git: Arc::new(move |_, _| ready()),
         folder: Arc::new(|_, _| Ok(())),
+    }
+}
+
+/// Everything is there. Whoever installs or signs in here fails the test.
+fn nothing_to_prepare() -> SetupSource {
+    SetupSource {
+        check: Arc::new(|_, _| SetupCheck::Installed {
+            version: "1.2.3".to_owned(),
+            account: Account::SignedIn,
+        }),
+        install: Arc::new(|_, _| panic!("nobody asked for it")),
+        sign_in: Arc::new(|_, _| panic!("nobody asked for it")),
+        open_page: Arc::new(|_| panic!("nobody asked for it")),
     }
 }
 
@@ -710,6 +756,29 @@ fn an_office_at_rest_sleeps_for_seconds() {
     assert!(window.next_frame().unwrap() > Duration::from_millis(500));
 }
 
+/// The invented office of the introduction has no agent, so nobody there says what the ones of the user told.
+#[test]
+fn the_words_of_an_agent_are_only_in_the_office_of_the_user() {
+    let mut window = TestWindow::new(0);
+    window.start();
+    window.run_until(|window| window.office().status_of(Role::Orchestrator) == DeskStatus::Working);
+    window.office().receive(BridgeEvent::Run(RunEvent::Agent {
+        role: Role::Orchestrator,
+        event: AgentEvent::Text("The plan is ready.".to_owned()),
+    }));
+    window.frame();
+    let has_words = |window: &TestWindow| {
+        let living = window.app.world().resource::<LivingOffice>();
+        !living.shown_office().unwrap().scene.spoken.is_empty()
+    };
+    assert!(has_words(&window));
+
+    window.act(UserAction::PreparePrograms);
+    window.frame();
+    assert_eq!(window.office().panel(), Panel::Introduction);
+    assert!(!has_words(&window));
+}
+
 #[test]
 fn a_minimized_window_is_never_woken_by_the_scene() {
     let mut window = TestWindow::new(0);
@@ -828,4 +897,30 @@ fn the_panel_takes_the_place_of_the_office_and_gives_it_back() {
     window.click(texts::CLOSE);
     assert!(window.drawn.place_of(texts::MESSAGES).is_none());
     assert!((window.view.space.width() - LEAST_SIZE.x).abs() < 1.0);
+}
+
+#[test]
+fn the_window_tells_when_no_video_card_serves() {
+    let no_card = RenderPlugin {
+        render_creation: RenderCreation::Automatic(Box::new(WgpuSettings {
+            backends: Some(Backends::empty()),
+            ..default()
+        })),
+        ..default()
+    };
+    // A test has no window of the system, and the log belongs to the whole process.
+    let plugins = bevy_plugins(ThemeChoice::System)
+        .set(no_card)
+        .disable::<WinitPlugin>()
+        .disable::<LogPlugin>();
+    let mut told = String::new();
+    run_window(
+        None,
+        |video| {
+            App::new().insert_resource(video).add_plugins(plugins);
+            AppExit::Success
+        },
+        |text| text.clone_into(&mut told),
+    );
+    assert_eq!(told, texts::NO_VIDEO_CARD_SERVES);
 }

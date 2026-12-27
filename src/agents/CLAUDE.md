@@ -1,18 +1,20 @@
 # Módulo `agents`
 
 ## O que é
-A camada que conversa com os agentes de IA (Claude Code e Antigravity/Gemini).
+A camada que conversa com os agentes de IA (Claude Code, Antigravity/Gemini e Codex).
 
 ## O que faz
 - `types.rs`: os tipos comuns. Quem é o agente, o modo (automático ou manual), o acesso (só leitura ou
   pode editar), o pedido de permissão, os eventos, os limites de uso e os erros.
 - `process.rs`: inicia o programa do agente e troca linhas JSON com ele (`send` e `receive`).
 - `program_output.rs`: faz uma pergunta a um programa (`--version`, `auth status`) e lê a saída inteira, de até
-  64 KiB, em até 10 segundos. Serve para o que não vem em uma linha JSON.
+  64 KiB, em até um minuto (`LONGEST_ANSWER`). Serve para o que não vem em uma linha JSON.
 - `json_text.rs`: lê o JSON dos agentes, também com um texto cortado no meio de um caractere.
 - `repository.rs`: acha a raiz do repositório mais externo que contém uma tarefa.
 - `cancel.rs`: o sinal de "Parar tudo" (`CancelToken`), um por execução, compartilhado por clones.
-- `locate.rs`: acha o programa de cada agente no computador.
+- `locate.rs`: acha o programa de cada agente, e o Git, no computador: no `PATH` e depois nas pastas que a documentação de cada
+  um diz (`installer_folders`), porque o que se instala com o BotBullpen aberto não entra no `PATH` dele. Só essas pastas,
+  constantes, contam.
 - `../program_check.rs`: `check_agent` e `check_git`, a conferência que a tela faz antes de qualquer execução.
   Fica fora deste módulo porque também confere o Git.
 - `adapter.rs`: o que a orquestração pede a um agente (`Agent` e `AgentTask`) e a entrega de eventos
@@ -20,6 +22,8 @@ A camada que conversa com os agentes de IA (Claude Code e Antigravity/Gemini).
   (`deliver`) para os eventos dela.
 - `claude/`: o adaptador do Claude Code (tem o próprio CLAUDE.md).
 - `gemini/`: o adaptador do Antigravity CLI (tem o próprio CLAUDE.md).
+- `codex/`: o adaptador do Codex CLI (tem o próprio CLAUDE.md). Ainda não testado com uma conta de verdade.
+- `version.rs` e `project_items.rs`: o que mais de um adaptador usa para comparar versões e olhar as pastas do projeto.
 
 Cada protocolo tem um adaptador que traduz as próprias mensagens para os eventos comuns.
 
@@ -43,10 +47,15 @@ Cada protocolo tem um adaptador que traduz as próprias mensagens para os evento
 - A versão só vale sozinha na linha, ou com uma observação entre parênteses: um aviso pode ter outros números.
   Uma versão do Claude que não são três números é `Unknown` aqui, e a execução a recusa.
 - O resultado de uma conferência cancelada não quer dizer nada, nem `Ready`: a tela o descarta.
-- Limite: se o programa responde e sai, mas deixa outro processo com a saída aberta, a conferência espera os 10
-  segundos e só avisa (`NotReadyInTime`).
-- Bloqueia por até 10 segundos em cada pergunta, no máximo três: nunca na thread da tela. O cancelamento
-  encerra na hora.
+- Limite: se o programa responde e sai, mas deixa outro processo com a saída aberta, a conferência espera um minuto
+  e só avisa (`NotReadyInTime`).
+- Um programa que responde não espera nada a mais. Um que trava é esperado por até um minuto em cada pergunta, o mesmo prazo
+  que uma execução dá ao agente para ficar pronto: com 10 segundos, um computador ocupado fazia a tela dizer que o programa não
+  responde. Os limites de uso do Claude e do Codex, que são só informação, continuam com 10.
+- Por isso nunca na thread da tela. Enquanto espera, a tela diz "Conferindo...", e uma execução pode começar. A exceção é a
+  conferência que termina uma instalação: ela conta como instalação, então segura a execução e o fechamento. Nela, "Cancelar"
+  ou "Cancelar e fechar" encerra a espera na hora, e o programa fica como "Não conferido".
+- Não há segunda tentativa: "Conferir de novo" já existe, e repetir sozinho só dobraria a espera por um programa travado.
 - Os dados da conta não saem dela: do `claude auth status` só se lê `loggedIn`, e nenhum texto de um programa,
   nem o erro do leitor de JSON, entra no resultado.
 - As perguntas de versão e de login rodam na pasta do próprio programa, porque um `.claude/settings.json` plantado
@@ -81,7 +90,7 @@ mais um adaptador, sem refazer a sequência.
 - `AgentEvent::Notice` é o que o usuário deve saber e que não encerra a execução: nova tentativa do
   serviço, outro modelo no lugar, limite atingido, ferramenta que falhou, aviso do agente. A falha de uma
   ferramenta já negada não se repete, e o motivo leva só os primeiros 500 caracteres.
-- Troca de modo de permissão no meio do turno é erro nos dois adaptadores.
+- Troca de modo de permissão no meio do turno é erro.
 - Os erros e o motivo de uma ferramenta bloqueada (`BlockReason`) levam variantes, não textos de tela (a
   tradução fica na interface). `AgentEvent::Failed` leva o próprio `AgentError`.
 - O processo termina no cancelamento e no `Drop`. No Windows ele fica em um Job Object (`process-wrap`),
@@ -93,7 +102,7 @@ mais um adaptador, sem refazer a sequência.
   parecer um agente que ainda trabalha.
 - Um agente que precisa gravar o próprio estado antes de sair (`start_with_grace`) tem um prazo depois do
   cancelamento. Quem o usa se despede com `end_gracefully`; no fim do prazo ele é encerrado de qualquer
-  forma. Só o Gemini usa isso; os outros terminam na hora.
+  forma. O Gemini e o Codex usam isso; o Claude termina na hora.
 - Só a thread supervisora é dona do processo e o encerra, pelo identificador do grupo e nunca pelo número
   (PID), que o sistema pode dar a outro programa.
 - As threads que leem e escrevem não são esperadas (`join`): fora do Windows, um processo deixado para
@@ -106,13 +115,14 @@ mais um adaptador, sem refazer a sequência.
   última linha maior que isso fica o fim, sem a primeira palavra: ela pode ser um pedaço desse endereço,
   que o adaptador não reconheceria.
 - Linha de até 16 MiB; acima disso é erro. Linha que não começa com `{` é ignorada, a não ser que tenha o
-  começo de uma mensagem (`{"jsonrpc"` ou `{"type"`) depois de outro texto. Essa, e a que começa e não
+  começo de uma mensagem depois de outro texto. Cada adaptador diz como as mensagens do seu agente começam (`MESSAGE_STARTS`):
+  o começo de um não pode encerrar a execução de outro. Essa linha, e a que começa e não
   é JSON válido é erro: ela podia ser o fim do turno, e ignorá-la travaria a execução. Metade de um
   caractere (`\ud83d` sozinho) vira o caractere de substituição (`json_text.rs`).
-- O agente não herda as variáveis `CLAUDE*`, `ANTHROPIC*` (inclusive `ANTHROPIC_API_KEY`), `AI_AGENT*` e
+- O agente não herda as variáveis `CLAUDE*`, `ANTHROPIC*` (inclusive `ANTHROPIC_API_KEY`), `CODEX*`, `AI_AGENT*` e
   `HERDR*`: elas o fariam achar que roda dentro de outro agente, ou do Herdr, cujas regras mandam abrir
-  outros agentes. Exceções: `CLAUDE_CONFIG_DIR` e `CLAUDE_CODE_GIT_BASH_PATH`, que só dizem onde estão a
-  conta do usuário e o Git Bash.
+  outros agentes. Exceções: `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_GIT_BASH_PATH`, `CODEX_HOME`, `CODEX_SQLITE_HOME` e
+  `CODEX_CA_CERTIFICATE`, que só dizem onde estão a conta do usuário, o Git Bash e o certificado da rede.
 - Caminho configurado que não existe não é trocado por outro programa. Caminho relativo nunca vale, e no
   Windows só `.exe`.
 - Caminho configurado de dentro da pasta do projeto, ou que passe por ela, não é usado (`find_agent_program`): um

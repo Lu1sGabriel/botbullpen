@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use botbullpen::orchestration::Role;
 use botbullpen_desktop::office_life::{Moment, OfficeFacts, OfficeLife, Scene, Situation};
+use botbullpen_desktop::office_style::OfficeStyle;
 use botbullpen_desktop::pixel_art::{place_on_the_screen, program_icon};
 use jiff::civil::time;
 
@@ -67,6 +68,7 @@ fn scene() -> Scene {
         outcome: None,
         rejected_by: None,
         has_less_movement: false,
+        has_balloons: true,
     };
     let start = Instant::now();
     let moment = |seconds| Moment {
@@ -81,13 +83,18 @@ fn scene() -> Scene {
     life.update(facts(Situation::Working), &moment(20))
 }
 
-/// The room of the implementer, who is also the person of the icon, from the wall at the back to the corridor.
+/// The room of the implementer, who is also the person of the icon, from the wall at the back to the corridor. In the
+/// style of a new user.
 fn part_of_the_office(scene: &Scene, width: i32, height: i32) -> Stage {
     const WIDTH_OF_THE_OFFICE: i32 = 420;
     /// Only sky is above.
     const TOP: i32 = 44;
 
-    let picture = paint(scene, (WIDTH_OF_THE_OFFICE, TOP + height));
+    let picture = paint(
+        scene,
+        OfficeStyle::default(),
+        (WIDTH_OF_THE_OFFICE, TOP + height),
+    );
     let implementer = scene
         .characters
         .iter()

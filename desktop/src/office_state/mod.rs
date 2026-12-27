@@ -6,6 +6,7 @@
 mod checks;
 mod correction;
 mod desks;
+mod introduction;
 mod notices;
 mod outcome;
 mod project_choice;
@@ -28,6 +29,10 @@ use botbullpen::presentation::Message;
 pub use checks::{CheckOrder, CheckState, ShownProgram, ShownStatus, WhatToDo};
 pub use desks::DeskStatus;
 pub(crate) use desks::moment;
+pub use introduction::{
+    InstallOrder, InstallProgress, InstallRefusal, InstallTask, Introduction, IntroductionStep,
+    SetupOrder, SetupRow, SetupState, SignInProgress, WhyNotInstalled,
+};
 pub use notices::NoticeAction;
 pub use outcome::{ListsState, OutcomeKind, OutcomeView, ShownEvidence, ShownReview};
 pub use project_choice::ProjectChoice;
@@ -71,10 +76,15 @@ pub enum Phase {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Panel {
     Closed,
-    Person { role: Role, tab: PersonTab },
+    Person {
+        role: Role,
+        tab: PersonTab,
+    },
     Result(ResultTab),
     Settings,
     Check,
+    /// In the place of the office: it prepares the programs.
+    Introduction,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,6 +112,8 @@ pub enum StartRefusal {
     EmptyRequest,
     /// Also while a run is stopping.
     AlreadyRunning,
+    /// A program that the run may use is being installed.
+    Installing,
     /// Without a run, the program only waits for the settings to be saved, and then it closes.
     Closing,
     InvalidTeam(SettingsError),
@@ -121,11 +133,13 @@ impl fmt::Debug for StartRefusal {
             Self::ChoosingProject => "ChoosingProject",
             Self::EmptyRequest => "EmptyRequest",
             Self::AlreadyRunning => "AlreadyRunning",
+            Self::Installing => "Installing",
             Self::Closing => "Closing",
             Self::InvalidTeam(_) => "InvalidTeam",
             Self::ProjectWithProblem(_) => "ProjectWithProblem",
             Self::ProgramWithProblem(AgentKind::Claude) => "ProgramWithProblem(Claude)",
             Self::ProgramWithProblem(AgentKind::Gemini) => "ProgramWithProblem(Gemini)",
+            Self::ProgramWithProblem(AgentKind::Codex) => "ProgramWithProblem(Codex)",
             Self::GitWithProblem => "GitWithProblem",
             Self::NeedsNotice => "NeedsNotice",
         })
@@ -142,7 +156,7 @@ pub struct StartOrder {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CloseAnswer {
     CloseNow,
-    /// Closing now would stop the agents in the middle.
+    /// Closing now would stop the agents, or an installation, in the middle.
     AskFirst,
 }
 
@@ -218,6 +232,7 @@ pub struct OfficeState {
     notices: Notices,
     checks: Checks,
     limits: PerAgent<Vec<QuotaWindow>>,
+    introduction: Option<Introduction>,
 }
 
 impl OfficeState {
@@ -249,6 +264,7 @@ impl OfficeState {
             notices: Notices::default(),
             checks: Checks::default(),
             limits: PerAgent::default(),
+            introduction: None,
         }
     }
 
@@ -330,6 +346,9 @@ impl OfficeState {
         }
         if self.is_closing() {
             return Err(StartRefusal::Closing);
+        }
+        if self.is_installing() {
+            return Err(StartRefusal::Installing);
         }
         if !matches!(self.choice, ProjectChoice::Nothing) {
             return Err(StartRefusal::ChoosingProject);
@@ -426,7 +445,7 @@ impl OfficeState {
     /// The user asked to close the window.
     #[must_use]
     pub fn close_requested(&self) -> CloseAnswer {
-        if self.is_running() {
+        if self.is_running() || self.is_installing() {
             CloseAnswer::AskFirst
         } else {
             CloseAnswer::CloseNow
@@ -436,6 +455,7 @@ impl OfficeState {
     /// The user confirmed. The window closes when [`should_close`](Self::should_close) says so.
     pub fn confirm_close(&mut self, now: Instant) -> CancelRun {
         self.closing_since.get_or_insert(now);
+        self.cancel_installation();
         self.stop(now)
     }
 
@@ -444,10 +464,11 @@ impl OfficeState {
         self.closing_since = None;
     }
 
-    /// Whether to offer closing before the agents end: they are taking too long since the user confirmed.
+    /// Whether to offer closing before the agents, or an installation, end: they are taking too long since the user
+    /// confirmed.
     #[must_use]
     pub fn can_force_close(&self, now: Instant) -> bool {
-        self.is_running()
+        (self.is_running() || self.is_installing())
             && self.closing_since.is_some_and(|since| {
                 now.saturating_duration_since(since) >= WAIT_BEFORE_FORCE_CLOSE
             })
@@ -459,10 +480,11 @@ impl OfficeState {
         self.closing_since.is_some()
     }
 
-    /// The user confirmed to close, and no agent works anymore.
+    /// The user confirmed to close, no agent works anymore, and nothing that prepares a program is left behind.
     #[must_use]
     pub fn should_close(&self) -> bool {
-        self.closing_since.is_some() && !self.is_running()
+        let is_busy = self.is_running() || self.is_installing() || self.is_waiting_for_a_sign_in();
+        self.closing_since.is_some() && !is_busy
     }
 
     #[must_use]
@@ -562,6 +584,7 @@ impl OfficeState {
             Panel::Person { role, .. } => self.assignment_of(role).is_some(),
             Panel::Result(_) => self.ended.is_some(),
             Panel::Closed | Panel::Settings | Panel::Check => true,
+            Panel::Introduction => self.introduction.is_some(),
         };
         if has_content {
             self.set_panel(panel);
@@ -608,6 +631,10 @@ impl OfficeState {
 
     /// The only place that changes the panel. A request that is not on it cannot be allowed.
     fn set_panel(&mut self, panel: Panel) {
+        if self.panel == Panel::Introduction && panel != Panel::Introduction {
+            // Finished or left, whatever the way out was: it does not open by itself again.
+            self.settings.is_introduction_unfinished = false;
+        }
         self.panel = panel;
         if panel == Panel::Closed {
             self.is_panel_enlarged = false;

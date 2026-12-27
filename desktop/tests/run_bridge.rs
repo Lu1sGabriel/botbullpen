@@ -42,6 +42,7 @@ mod common;
 mod demo_agents;
 
 use common::{TemporaryFolder, TemporaryRepository};
+use demo_agents::abandoned_folders::delete_abandoned_folders;
 use demo_agents::{DemoProject, Pace};
 
 /// Only stops a test that would hang.
@@ -130,6 +131,7 @@ impl<Script: Fn(&Call) -> Answer + Send + Sync> Agent for ScriptedAgent<Script> 
             (AgentKind::Gemini, _) => REVIEWER,
             (AgentKind::Claude, AgentAccess::CanEdit) => Role::Implementer(1),
             (AgentKind::Claude, AgentAccess::ReadOnly) => ORCHESTRATOR,
+            (AgentKind::Codex, _) => panic!("Codex is not in the default team"),
         };
         (self.script)(&Call {
             role,
@@ -675,6 +677,7 @@ fn a_dropped_background_cancels_its_job() {
 const FAST: Pace = Pace {
     before_each_message: Duration::ZERO,
     expiry: Duration::ZERO,
+    rounds_of_reading: 1,
 };
 
 /// The window of the demonstration, used by someone who allows everything that does not expire.
@@ -852,6 +855,12 @@ fn the_attributes_of_the_user_do_not_reach_the_demonstration() {
     run_the_demonstration_with("XDG_CONFIG_HOME", folder.path());
 }
 
+/// The clock may tell the same time twice.
+#[test]
+fn two_demonstrations_at_the_same_time_have_their_own_folders() {
+    assert_ne!(DemoProject::folder_name(1), DemoProject::folder_name(1));
+}
+
 /// Windows ignores the case of the names of the variables.
 #[test]
 fn no_variable_leads_the_demonstration_to_another_repository() {
@@ -861,4 +870,69 @@ fn no_variable_leads_the_demonstration_to_another_repository() {
     run_the_demonstration_with("git_dir", &other_repository);
 
     assert!(!other_repository.exists());
+}
+
+/// All of it happens in a folder of the test, never in the one of the system.
+#[cfg(windows)]
+#[test]
+fn only_the_folders_of_the_demonstrations_that_ended_are_deleted() {
+    let temp = TemporaryFolder::new();
+    let in_temp = |name: &str| temp.path().join(name);
+    let make = |name: &str| {
+        let folder = in_temp(name);
+        fs::create_dir_all(folder.join("inside")).unwrap();
+        fs::write(folder.join("inside/file.txt"), "content").unwrap();
+        folder
+    };
+    // Windows gives the number of a process to no other one while somebody still has the process.
+    let mut ended = Command::new("git").arg("--version").spawn().unwrap();
+    ended.wait().unwrap();
+    let ended = ended.id();
+
+    let precious = make("precious");
+    let abandoned = make(&format!(
+        "botbullpen demonstração {ended}-1782570000000000000-0"
+    ));
+    link_folder(&abandoned.join("link"), &precious);
+    let its_data = make(&format!(
+        "botbullpen demonstração {ended}-1782570000000000000-0 dados"
+    ));
+    let link = in_temp(&format!("botbullpen demonstração {ended}-5-0"));
+    link_folder(&link, &precious);
+    let kept = [
+        make(&DemoProject::folder_name(1)),
+        make(&format!("{} dados", DemoProject::folder_name(1))),
+        make(&format!("botbullpen demonstração {ended}-1")),
+        make(&format!("botbullpen demonstração {ended}-1-0 cópia")),
+        make(&format!("botbullpen demonstração {ended}-1-0-2")),
+        make(&format!("botbullpen demonstração {ended}--0")),
+        make(&format!("Meu botbullpen demonstração {ended}-1-0")),
+        make(&format!("botbullpen test ação {ended}-1-0")),
+        make(&format!("inside/botbullpen demonstração {ended}-1-0")),
+        precious,
+        link,
+    ];
+
+    delete_abandoned_folders(temp.path());
+
+    assert!(!abandoned.exists());
+    assert!(!its_data.exists());
+    for folder in kept {
+        assert!(
+            folder.join("inside/file.txt").is_file(),
+            "{}",
+            folder.display()
+        );
+    }
+}
+
+/// A junction, which needs no special permission.
+#[cfg(windows)]
+fn link_folder(link: &Path, target: &Path) {
+    let output = Command::new("cmd")
+        .args(["/c", "mklink", "/J"])
+        .args([link, target])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
 }

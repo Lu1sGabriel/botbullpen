@@ -412,6 +412,16 @@ mod tests {
         }
     }
 
+    impl Drop for Kept {
+        /// A writing goes on after its keeper is gone, and it would make again a folder that was just deleted.
+        fn drop(&mut self) {
+            let nobody: Wake = Arc::new(|| {});
+            self.keeper = SettingsKeeper::new(None, LoadedSettings::Missing, nobody).0;
+            // The channel closes when the last writing ends.
+            while self.ends.recv_timeout(DEADLINE).is_ok() {}
+        }
+    }
+
     /// Each writing waits for one word of the test. It tells what it wrote.
     fn held_writings(kept: &mut Kept) -> (Sender<io::Result<()>>, Receiver<UserSettings>) {
         let (allow, allowed) = channel();
@@ -496,7 +506,10 @@ mod tests {
         assert_eq!(kept.next_event(), KeeperEvent::Saved);
         kept.follow_at(2);
         assert_eq!(kept.keeper.can_close(kept.at(2)), Leaving::Now);
-        assert_eq!(load(folder.path()), LoadedSettings::Found(kept.settings));
+        assert_eq!(
+            load(folder.path()),
+            LoadedSettings::Found(kept.settings.clone())
+        );
     }
 
     #[test]
@@ -622,7 +635,10 @@ mod tests {
         kept.follow_at(1000);
 
         assert_eq!(kept.next_event(), KeeperEvent::Saved);
-        assert_eq!(load(folder.path()), LoadedSettings::Found(kept.settings));
+        assert_eq!(
+            load(folder.path()),
+            LoadedSettings::Found(kept.settings.clone())
+        );
     }
 
     #[test]

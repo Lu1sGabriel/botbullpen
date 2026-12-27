@@ -6,7 +6,8 @@ use std::sync::Arc;
 use std::sync::mpsc::SyncSender;
 
 use botbullpen::agents::{
-    Agent, AgentError, AgentEvent, AgentKind, AgentTask, CancelToken, ClaudeAgent, GeminiAgent,
+    Agent, AgentError, AgentEvent, AgentKind, AgentTask, CancelToken, ClaudeAgent, CodexAgent,
+    GeminiAgent,
 };
 use botbullpen::orchestration::{Role, RoleAssignment, RunSettings};
 use botbullpen::program_check::find_agent_program;
@@ -41,9 +42,11 @@ pub type FindAgents = Box<dyn FnOnce() -> Result<AgentFactory, MissingAgent> + S
 pub fn real_agents(settings: &UserSettings, project: &Path) -> Result<AgentFactory, MissingAgent> {
     let claude = find_agent(AgentKind::Claude, settings, project)?;
     let gemini = find_agent(AgentKind::Gemini, settings, project)?;
+    let codex = find_agent(AgentKind::Codex, settings, project)?;
     Ok(Arc::new(move |kind| match kind {
         AgentKind::Claude => Arc::clone(&claude),
         AgentKind::Gemini => Arc::clone(&gemini),
+        AgentKind::Codex => Arc::clone(&codex),
     }))
 }
 
@@ -58,12 +61,14 @@ fn find_agent(
     let configured = match kind {
         AgentKind::Claude => settings.claude_path.as_deref(),
         AgentKind::Gemini => settings.gemini_path.as_deref(),
+        AgentKind::Codex => settings.codex_path.as_deref(),
     };
     let program = find_agent_program(kind, configured, Some(project))
         .map_err(|error| MissingAgent { kind, error })?;
     let agent: Arc<dyn Agent> = match kind {
         AgentKind::Claude => Arc::new(ClaudeAgent::new(program)),
         AgentKind::Gemini => Arc::new(GeminiAgent::new(program)),
+        AgentKind::Codex => Arc::new(CodexAgent::new(program)),
     };
     Ok(agent)
 }
@@ -118,6 +123,7 @@ mod tests {
         UserSettings {
             claude_path: Some(path_of("claude")),
             gemini_path: Some(path_of("agy")),
+            codex_path: Some(path_of("codex")),
             ..UserSettings::default()
         }
     }
@@ -177,6 +183,27 @@ mod tests {
             agents(AgentKind::Gemini).check_project(project.path()),
             Err(AgentError::ProgramNotFound)
         );
+    }
+
+    #[test]
+    fn codex_is_needed_only_when_the_team_has_it() {
+        let (programs, project) = (TestFolder::new(), TestFolder::new());
+        let mut settings = settings_in(&programs, &["claude", "agy"]);
+        assert_eq!(missing_agent(&settings, project.path()), None);
+
+        settings.team.implementers[0].agent = AgentKind::Codex;
+        assert_eq!(
+            missing_agent(&settings, project.path()),
+            Some((AgentKind::Codex, AgentError::ProgramNotFound))
+        );
+
+        let settings_with_it = settings_in(&programs, &["claude", "agy", "codex"]);
+        let codex_path = settings_with_it.codex_path;
+        let settings = UserSettings {
+            codex_path,
+            ..settings
+        };
+        assert_eq!(missing_agent(&settings, project.path()), None);
     }
 
     /// The core finds nothing when it does not know what is inside the project, whatever is installed. It
