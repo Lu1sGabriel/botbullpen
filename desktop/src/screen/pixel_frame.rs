@@ -1,6 +1,7 @@
 //! The look of an old game for everything around the office: thick straight lines, a step instead of a round corner, and
 //! buttons that sink.
 
+use bevy_egui::egui::emath::easing::quadratic_out;
 use bevy_egui::egui::text::{LayoutJob, TextFormat};
 use bevy_egui::egui::{
     Align, Align2, Color32, CursorIcon, Painter, Rect, Response, Sense, Shape, Ui, Vec2, Widget,
@@ -8,7 +9,7 @@ use bevy_egui::egui::{
 };
 
 use super::lettering::name_font;
-use super::theme::{ButtonColors, SMALL_TEXT_SIZE, TEXT_SIZE, Tokens};
+use super::theme::{BUTTON_ANSWERS, ButtonColors, SMALL_TEXT_SIZE, TEXT_SIZE, Tokens};
 
 /// How thick each line is, in points.
 const LINE: f32 = 2.0;
@@ -79,6 +80,12 @@ pub(super) fn border_of_a_bar(painter: &Painter, bar: Rect, side: Align, tokens:
 fn line_of(painter: &Painter) -> f32 {
     let pixels_per_point = painter.pixels_per_point();
     (LINE * pixels_per_point).round().max(1.0) / pixels_per_point
+}
+
+/// A part of a pixel would blur the straight lines.
+fn in_pixels(painter: &Painter, length: f32) -> f32 {
+    let pixels_per_point = painter.pixels_per_point();
+    (length * pixels_per_point).round() / pixels_per_point
 }
 
 fn without_corners(area: Rect, step: f32, color: Color32) -> [Shape; 2] {
@@ -196,6 +203,26 @@ impl<'a> PixelButton<'a> {
     }
 }
 
+impl PixelButton<'_> {
+    /// How much of the color of the mouse it has, and how far down it is, both from 0 to 1. It goes down in the same frame
+    /// as the finger: only the way back takes its time.
+    fn how_far(&self, ui: &Ui, response: &Response, is_down: bool) -> (f32, f32) {
+        let time = if self.is_still {
+            0.0
+        } else {
+            self.tokens.time_of(BUTTON_ANSWERS)
+        };
+        let animate = |name: &str, is_so: bool, time: f32| {
+            let id = response.id.with(name);
+            ui.ctx()
+                .animate_bool_with_time_and_easing(id, is_so, time, quadratic_out)
+        };
+        let lit = animate("lit", response.hovered(), time);
+        let down = animate("down", is_down, if is_down { 0.0 } else { time });
+        (lit, down)
+    }
+}
+
 impl Widget for PixelButton<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
         let text = ui.painter().layout_job(self.job(ui));
@@ -236,11 +263,11 @@ impl Widget for PixelButton<'_> {
             return response;
         }
         let is_down = response.is_pointer_button_down_on() || self.is_selected;
-        let fill = if response.hovered() || is_down {
-            self.colors.hovered
-        } else {
-            self.colors.fill
-        };
+        let (lit, down) = self.how_far(ui, &response, is_down);
+        let fill = self
+            .colors
+            .fill
+            .lerp_to_gamma(self.colors.hovered, lit.max(down));
         let outline = if response.has_focus() {
             self.tokens.focus
         } else {
@@ -260,17 +287,18 @@ impl Widget for PixelButton<'_> {
         shapes.push(filled(face, if self.is_still { fill } else { shade }));
         if self.is_still {
             // Without the light and the shade.
-        } else if is_down {
-            // Only its shadow is left at the top.
-            shapes.push(filled(face.with_min_y(face.top() + line), fill));
         } else {
-            let top = face.with_max_y(face.bottom() - line);
-            shapes.push(filled(top, light));
-            shapes.push(filled(top.with_min_y(top.top() + line), fill));
+            // The higher it is, the more of its side is seen below. Down, only its shadow is left at the top.
+            let sunk = in_pixels(&painter, line * down);
+            let key = face
+                .with_min_y(face.top() + sunk)
+                .with_max_y(face.bottom() - (line - sunk));
+            shapes.push(filled(key, light.lerp_to_gamma(fill, down)));
+            shapes.push(filled(key.with_min_y(key.top() + line - sunk), fill));
         }
         painter.add(Shape::Vec(shapes));
 
-        let sunk = if is_down && !self.is_still { line } else { 0.0 };
+        let sunk = in_pixels(&painter, if self.is_still { 0.0 } else { line * down });
         let position = Align2::CENTER_CENTER.anchor_size(area.center(), text.size());
         // A centered text counts from its middle.
         painter.galley(

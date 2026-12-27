@@ -20,6 +20,7 @@ use super::agent_text::drawable;
 use super::lettering::name_font;
 use super::office_map::{OfficeMap, PixelSize};
 use super::office_people::{Person, click_on_nobody, click_on_person, people, person_area};
+use super::panel_slide;
 use super::pixel_frame::{FRAME_WIDTH, FrameColors, PixelButton, pixel_frame};
 use super::pixel_scene::OfficeView;
 use super::theme::{TEXT_SIZE, Tokens};
@@ -66,11 +67,17 @@ pub(super) fn office(
             map_with(pixel, |plate| plate.height_at_rest).size
         });
         let map = map_with(pixel, |plate| plate.height);
-        ui.spacing_mut().scroll = scroll_bars_over_the_sky();
+        ui.spacing_mut().scroll = if panel_slide::is_moving(ui) {
+            // They would travel with the office.
+            without_drawing(scroll_bars_over_the_sky())
+        } else {
+            scroll_bars_over_the_sky()
+        };
         ScrollArea::both()
             .id_salt("office")
             .auto_shrink(false)
-            .animated(!tokens.transition.is_zero())
+            // While the panel comes or goes, the office already has a movement.
+            .animated(!tokens.transition.is_zero() && !panel_slide::is_moving(ui))
             .scroll_source(ScrollSource {
                 drag: DragScroll::Always,
                 ..ScrollSource::default()
@@ -115,6 +122,18 @@ pub(super) fn office(
                 }
             });
     });
+}
+
+fn without_drawing(bars: ScrollStyle) -> ScrollStyle {
+    ScrollStyle {
+        dormant_background_opacity: 0.0,
+        active_background_opacity: 0.0,
+        interact_background_opacity: 0.0,
+        dormant_handle_opacity: 0.0,
+        active_handle_opacity: 0.0,
+        interact_handle_opacity: 0.0,
+        ..bars
+    }
 }
 
 /// They take no space, or they would appear and push each other, and they are always seen: that is what tells that there
@@ -301,7 +320,8 @@ fn plate_and_desk(
     if response.gained_focus() {
         ui.scroll_to_rect(place.column, None);
     }
-    if !ui.is_rect_visible(place.column) {
+    // It may still be seen while the office goes to its place.
+    if !ui.is_rect_visible(place.column) && !panel_slide::is_moving(ui) {
         return;
     }
     legs(ui, place.plate, map, pixel, tokens);

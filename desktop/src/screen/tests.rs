@@ -5,6 +5,7 @@ mod check_panel;
 mod closing_the_panel;
 mod correction;
 mod mouse_after_zoom;
+mod panel_slide;
 mod permission_card;
 mod program_checks;
 mod project;

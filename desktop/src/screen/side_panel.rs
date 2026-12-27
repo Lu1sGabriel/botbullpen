@@ -5,6 +5,7 @@ use bevy_egui::egui::{CentralPanel, Frame, Id, Margin, Panel, Rect, Ui};
 
 use super::UserAction;
 use super::check_panel::check_panel;
+use super::panel_slide::PanelSlide;
 use super::person_panel::person_panel;
 use super::pixel_frame::{PixelButton, border_of_a_panel};
 use super::result_panel::{forget_result, result_panel};
@@ -23,15 +24,24 @@ const MOST_WIDTH: f32 = 640.0;
 pub(super) fn side_panel(
     ui: &mut Ui,
     office: &mut OfficeState,
+    slide: &mut PanelSlide,
     tokens: &Tokens,
     actions: &mut Vec<UserAction>,
 ) {
     if office.outcome_view().is_none() {
         forget_result(ui);
     }
-    if !is_drawn(office) {
-        return;
+    if is_drawn(office) {
+        slide.panel(ui, |ui| place_with_its_content(ui, office, tokens, actions));
     }
+}
+
+fn place_with_its_content(
+    ui: &mut Ui,
+    office: &mut OfficeState,
+    tokens: &Tokens,
+    actions: &mut Vec<UserAction>,
+) {
     let frame = Frame::new().fill(tokens.panel).inner_margin(Margin {
         left: 16,
         right: 12,
@@ -42,15 +52,31 @@ pub(super) fn side_panel(
         let content = |ui: &mut Ui| open_panel(ui, office, tokens, actions);
         CentralPanel::default().frame(frame).show(ui, content)
     } else {
-        let width = (ui.max_rect().width() * PART_OF_THE_WINDOW).clamp(LEAST_WIDTH, MOST_WIDTH);
         Panel::right("side panel")
-            .exact_size(width.round())
+            .exact_size(width_beside_the_office(ui.max_rect()))
             .resizable(false)
             .show_separator_line(false)
             .frame(frame)
             .show(ui, |ui| open_panel(ui, office, tokens, actions))
     };
     border_of_a_panel(ui.painter(), place.response.rect, tokens);
+}
+
+fn width_beside_the_office(space: Rect) -> f32 {
+    (space.width() * PART_OF_THE_WINDOW)
+        .clamp(LEAST_WIDTH, MOST_WIDTH)
+        .round()
+}
+
+/// The end of the space without a panel.
+pub(super) fn left_of_the_panel(office: &OfficeState, space: Rect) -> f32 {
+    if is_the_whole_space(office) {
+        space.left()
+    } else if is_drawn(office) {
+        space.right() - width_beside_the_office(space)
+    } else {
+        space.right()
+    }
 }
 
 fn is_drawn(office: &OfficeState) -> bool {

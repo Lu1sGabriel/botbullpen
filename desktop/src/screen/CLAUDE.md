@@ -32,6 +32,7 @@ textos.
   campo e o botão que afunda (`PixelButton`).
 - `side_panel.rs`: o lugar do painel, ao lado do escritório ou no lugar dele (ampliado), com "Ampliar" e "Fechar". Cada
   tipo de painel desenha o próprio conteúdo.
+- `panel_slide.rs`: como o painel entra e sai, e como o conteúdo de outra aba chega. Protótipo do estudo da tela.
 - `check_panel.rs`: a conferência: cada programa e a pasta, com o que foi achado e o que fazer.
 - `settings_panel.rs`: o que o usuário escolhe para o programa inteiro.
 - `panel_parts.rs`: as partes comuns dos painéis: a primeira linha, a rolagem, títulos, avisos, campos e botões.
@@ -97,6 +98,16 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   tamanho se ele muda até 16% do pedido. Mais que isso, um nome não caberia na placa: fica o tamanho pedido, de borda suave.
 - O `strong()` do egui só muda a cor. O peso de uma fonte variável é escolhido em `FontTweak::coords`; sem isso vale o padrão do
   arquivo, que na Nunito é o mais fino de todos.
+
+### Movimento da interface
+- Só o desenho se move. O painel já tem o lugar, a largura e as quebras de linha finais no primeiro quadro, e o escritório é
+  medido uma vez só. Animar a largura mudaria a ampliação da arte no meio do caminho.
+- Durante o movimento nenhum clique vale (`take_the_clicks`): o botão que se vê ainda não está onde o clique cairia.
+- Com um pedido de permissão esperando, ou com "Menos movimento", nada se move, e um movimento que começou antes acaba na hora.
+- O painel que sai é só o desenho do último quadro dele: não tem botão, foco nem leitor de tela.
+- Quem anima pede o próximo quadro só enquanto o movimento dura. Depois a janela volta a dormir. Um teste confere.
+- Um botão afunda no mesmo quadro do clique; só a volta e a cor levam tempo. A área do clique não muda. O cartão de permissão usa
+  botões `still`, sem animação.
 
 ### Fechar o painel
 - Um clique em quem está aberto, na placa, na mesa ou andando, fecha. No escritório vazio, fecha só o painel de uma pessoa: o

@@ -77,6 +77,11 @@ impl DrawnScreen {
         drawn
     }
 
+    /// At once, and not only when something happens.
+    pub(super) fn wants_another_frame(&self) -> bool {
+        self.context.has_requested_repaint()
+    }
+
     /// Two frames: the first one of a new area only measures it.
     pub(super) fn drawn(&self, mut draw: impl FnMut(&mut Ui, &Tokens)) -> Drawn {
         self.frame(Vec::new(), &mut draw);

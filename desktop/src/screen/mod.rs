@@ -27,6 +27,7 @@ mod office_map;
 mod office_people;
 mod office_view;
 mod panel_parts;
+mod panel_slide;
 mod permission_card;
 mod person_adjustments;
 mod person_messages;
@@ -80,6 +81,7 @@ pub use window_rules::UserAction;
 
 use self::folder_opening::FolderOpening;
 use self::living_office::{LivingOffice, add_living_office};
+use self::panel_slide::PanelSlide;
 use self::pixel_scene::{OfficeView, add_pixel_scene};
 use self::settings_saving::open_office;
 use self::toasts::{ShownToast, ToastPlace, Toasts};
@@ -327,12 +329,15 @@ fn everything(
     notice_strip::notice_strip(ui, office, tokens, actions);
     request_bar::request_bar(ui, office, tokens, actions);
     let whole_space = ui.available_rect_before_wrap();
-    side_panel::side_panel(ui, office, tokens, actions);
+    let mut slide = PanelSlide::of(ui, office, whole_space, tokens);
+    side_panel::side_panel(ui, office, &mut slide, tokens, actions);
     let space_of_the_office = ui.available_rect_before_wrap();
     if let Some(scene) = scene
         && !side_panel::is_the_whole_space(office)
     {
-        office_view::office(ui, office, scene, tokens, view, actions);
+        slide.office(ui, view, |ui, view| {
+            office_view::office(ui, office, scene, tokens, view, actions);
+        });
     }
     // Nothing is ever over a permission request.
     if let Some(toast) = over.toast
@@ -349,4 +354,5 @@ fn everything(
     }
     dialogs::dialog(ui.ctx(), over.dialog, office, tokens, actions);
     escape_key::remember_the_field(ui);
+    slide.end(ui, actions);
 }

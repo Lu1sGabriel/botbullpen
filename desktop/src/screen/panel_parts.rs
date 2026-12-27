@@ -6,6 +6,7 @@ use bevy_egui::egui::{
 
 use super::UserAction;
 use super::lettering::{name_font, title_font};
+use super::panel_slide::content_that_arrives;
 use super::pixel_frame::{PixelButton, cut_corners};
 use super::scroll_keys::keyboard_scroll;
 use super::side_panel::size_and_close;
@@ -38,7 +39,7 @@ pub(super) fn scrolling(ui: &mut Ui, name: &str, tokens: &Tokens, content: impl 
         .show(ui, |ui| {
             // Out of the way of the scroll bar.
             ui.set_max_width(ui.available_width() - tokens.space);
-            content(ui);
+            content_that_arrives(ui, content);
         });
     let furthest = area.content_size.y - area.inner_rect.height();
     if furthest <= 1.0 {
