@@ -1,10 +1,11 @@
-//! Shows a folder in the file manager of the system: "Abrir a pasta do registro" and the one of the log of failures. The
-//! order goes to another thread, because the disk and the system may take their time, and only a failure comes back to the
-//! user. When it works, the window of the folder already tells it.
+//! Shows a folder in the file manager of the system: "Abrir a pasta do registro", the one of the log of failures and the
+//! one of the licenses. The order goes to another thread, because the disk and the system may take their time, and only a
+//! failure comes back to the user. When it works, the window of the folder already tells it.
 //!
 //! The agents can write in the project, so the folder of a record may have been replaced by a link to another one. It is
 //! checked right before it opens.
 
+use std::env;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -25,7 +26,12 @@ enum ShownFolder {
     Record,
     /// Of the log of failures, with the settings.
     Data,
+    /// Of the notices of the licenses.
+    Licenses,
 }
+
+/// Next to the program, where the installer puts it (`installer/botbullpen.iss`).
+const LICENSES_FOLDER: &str = "licencas";
 
 /// The job can only be used in one thread, which is the one of the window.
 pub(super) struct FolderOpening {
@@ -85,6 +91,15 @@ impl FolderOpening {
         self.start(ShownFolder::Data, move || open(&folder));
     }
 
+    pub(super) fn open_licenses_folder(&mut self) {
+        let Some(folder) = licenses_folder() else {
+            self.failed = Some(ShownFolder::Licenses);
+            return;
+        };
+        let open = Arc::clone(&self.open);
+        self.start(ShownFolder::Licenses, move || open(&folder));
+    }
+
     /// A second click before the file manager started does nothing. After it started, the button works again, whatever the
     /// file manager does.
     fn start(
@@ -117,6 +132,11 @@ impl FolderOpening {
     }
 }
 
+/// `None` when the system does not tell where the program is.
+fn licenses_folder() -> Option<PathBuf> {
+    Some(env::current_exe().ok()?.parent()?.join(LICENSES_FOLDER))
+}
+
 pub(super) fn tell_when_the_folder_did_not_open(
     mut opening: NonSendMut<FolderOpening>,
     mut office: ResMut<Office>,
@@ -127,6 +147,10 @@ pub(super) fn tell_when_the_folder_did_not_open(
             office
                 .0
                 .data_folder_did_not_open(opening.data_folder.as_deref());
+        }
+        Some(ShownFolder::Licenses) => {
+            let folder = licenses_folder();
+            office.0.licenses_folder_did_not_open(folder.as_deref());
         }
         None => {}
     }

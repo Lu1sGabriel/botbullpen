@@ -30,8 +30,9 @@ pub const GIVE_UP_CHOICE: &str = "Desistir da troca";
 pub(crate) const FOLDER_DIALOG_DID_NOT_OPEN: &str =
     "Não deu para abrir a janela de escolher a pasta. Tente de novo.";
 pub const CONNECTORS_ON: &str = "Conectores ligados";
-pub const CONNECTORS_EXPLAINED: &str = "Os implementadores que usam o Claude podem usar os conectores da sua conta, que chegam a serviços \
-     externos.";
+pub const CONNECTORS_EXPLAINED: &str = "Os implementadores que usam o Claude ou o Codex podem usar os conectores da sua conta, que chegam a serviços \
+     externos. No modo automático, o próprio agente pode aprovar o uso de um conector, sem o seu clique. No modo manual, o \
+     Codex nega esses pedidos. Um plugin instalado no seu Codex pode usar o computador e o navegador.";
 /// The figure depends on the connectors of each account, so none is told.
 pub const CONNECTORS_COST: &str = "Eles gastam mais da sua cota, porque cada conector ocupa um pedaço de toda conversa do agente.";
 pub const CONNECTORS_TITLE: &str = "Ligar os conectores?";
@@ -39,7 +40,9 @@ pub const TURN_CONNECTORS_ON: &str = "Ligar os conectores";
 pub const CONNECTORS: &str = "Conectores dos implementadores";
 pub const CONNECTORS_ARE_OFF: &str = "Desligados";
 pub const CONNECTORS_ARE_ON: &str = "Ligados";
-pub const CONNECTORS_OF_THE_TEAM: &str = "Vale para quem implementa com o Claude. Ligados, eles gastam mais da cota e chegam a serviços externos.";
+pub const CONNECTORS_OF_THE_TEAM: &str = "Vale para quem implementa com o Claude ou o Codex. Ligados, eles gastam mais da cota e chegam a serviços externos. No modo \
+     automático, o próprio agente pode aprovar o uso de um conector, sem o seu clique. No modo manual, o Codex nega esses \
+     pedidos. Um plugin instalado no seu Codex pode usar o computador e o navegador.";
 pub const SETTINGS: &str = "Configurações";
 pub const THEME: &str = "Tema";
 pub const THEME_OF_THE_SYSTEM: &str = "Do sistema";
@@ -48,6 +51,10 @@ pub const DARK_THEME: &str = "Escuro";
 pub const MOVEMENT: &str = "Movimento";
 pub const WHOLE_MOVEMENT: &str = "Normal";
 pub const LESS_MOVEMENT: &str = "Menos movimento";
+pub const FULL_SCREEN: &str = "Tela cheia";
+pub const FULL_SCREEN_IS_OFF: &str = "Desligada";
+pub const FULL_SCREEN_IS_ON: &str = "Ligada";
+pub const FULL_SCREEN_EXPLAINED: &str = "Ligada, esconde o título da janela e a barra de tarefas. Para sair, volte aqui e escolha \"Desligada\".";
 pub const OFFICE_STYLE: &str = "Escritório";
 pub const STARTUP_STYLE: &str = "Startup";
 pub const CORPORATE_STYLE: &str = "Corporativo";
@@ -64,6 +71,27 @@ pub(crate) const DATA_FOLDER_DID_NOT_OPEN: &str =
     "Não deu para abrir a pasta do registro de falhas:";
 pub(crate) const NO_FAILURE_LOG: &str =
     "Não achei a sua pasta de dados, e por isso não há registro de falhas.";
+pub const LICENSES: &str = "Licenças";
+pub const LICENSES_EXPLAINED: &str = "O programa usa bibliotecas e fontes de outras pessoas. Os avisos de licença delas vêm junto com ele.";
+pub const OPEN_LICENSES_FOLDER: &str = "Abrir a pasta das licenças";
+pub(crate) const LICENSES_FOLDER_DID_NOT_OPEN: &str =
+    "Não deu para abrir a pasta das licenças. Ela só existe no programa instalado:";
+/// In a window of the system, because the one of the program is not there: it did not open, or it closed by itself.
+pub const PROGRAM_FAILED: &str = "O BotBullpen parou por causa de uma falha. Se havia agentes trabalhando, eles também pararam, e o que \
+     já tinham mudado continua no projeto.";
+/// In the place of [`PROGRAM_FAILED`], when neither Vulkan nor DirectX 12 has a card that serves. The menus are the ones of
+/// <https://support.microsoft.com/pt-br/windows/hardware/drivers/automatically-get-recommended-and-updated-hardware-drivers>.
+pub const NO_VIDEO_CARD_SERVES: &str = "O BotBullpen não abriu porque não conseguiu usar o vídeo deste computador.\n\n\
+     Atualizar o driver de vídeo costuma resolver:\n\
+     - Windows 11: Configurações > Windows Update > Opções avançadas > Atualizações opcionais.\n\
+     - Windows 10: Configurações > Atualização e Segurança > Windows Update > Exibir atualizações opcionais.\n\
+     - Se não aparecer nada ali, procure o driver no site de quem fez a placa de vídeo.\n\n\
+     Se continuar, talvez este computador não tenha uma placa de vídeo que sirva. O programa precisa de Vulkan ou \
+     DirectX 12.";
+pub const WHERE_THE_FAILURE_IS: &str =
+    "O registro da falha está neste arquivo, sem nenhum texto seu:";
+pub const FAILURE_LOG_DID_NOT_START: &str =
+    "Não deu para começar o registro de falhas. O programa vai abrir assim mesmo. O motivo:";
 pub const SETTINGS_ARE_NOT_KEPT: &str = "O que você mudar vale só até fechar o programa.";
 pub const SETTINGS_WAIT_FOR_THE_FILE: &str = "O arquivo das configurações não pôde ser lido, e o que você mudar não é guardado. Quando a leitura funcionar, \
      o que está no arquivo entra no lugar do que você mudar agora. Só o projeto escolhido e o modo manual ficam.";
@@ -166,6 +194,16 @@ pub fn how_to_repair_agent(kind: AgentKind, what: WhatToDo) -> HowToRepair {
             "https://antigravity.google/docs/cli/install",
         ),
         (AgentKind::Gemini, WhatToDo::SignIn) => (OPEN_A_TERMINAL, "agy login"),
+        (AgentKind::Codex, WhatToDo::Install | WhatToDo::Update) => (
+            INSTALL_BY_THE_PAGE,
+            "https://learn.chatgpt.com/docs/codex/cli",
+        ),
+        (AgentKind::Codex, WhatToDo::SignIn) => (OPEN_A_TERMINAL, "codex login"),
+        // Only Codex has this problem.
+        (_, WhatToDo::SetUpTheSandbox) => (
+            "Siga a página oficial da proteção do Codex no Windows. O endereço, para abrir no navegador:",
+            "https://learn.chatgpt.com/docs/windows/windows-sandbox",
+        ),
     };
     HowToRepair::ByCopying { what, to_copy }
 }
@@ -178,6 +216,21 @@ pub fn program_of(agent: &str) -> String {
 #[must_use]
 pub fn tested_version(version: &str) -> String {
     format!("O BotBullpen foi testado com a versão {version}.")
+}
+
+/// Until somebody runs it with a real account: see `docs/testes/codex-roteiro.md`.
+pub const CODEX_IS_NOT_TESTED: &str = "O Codex ainda não foi testado com uma conta de verdade.";
+
+/// A hook of the user is his own program, and may be there to protect him. So it stays on, and he has to know it.
+pub const HOOKS_OF_CODEX: &str = "Um hook do seu próprio Codex, como o PermissionRequest, pode responder antes do BotBullpen e permitir um pedido \
+     sem o seu clique. Isso só vale para quem implementa: quem orquestra ou revisa roda sem os seus hooks.";
+
+#[must_use]
+pub fn codex_versions(minimum: &str) -> String {
+    format!(
+        "{CODEX_IS_NOT_TESTED}\nVersões aceitas: da {minimum} em diante, menos as de teste (alpha e beta). \
+         Ele só é preciso se alguém da equipe usar o Codex."
+    )
 }
 
 pub const FIRST_RUN_TITLE: &str = "Enviar este projeto aos agentes?";
@@ -519,6 +572,8 @@ pub const REQUEST_HAS_CODES: &str =
 pub const BROKEN_ROW: &str = "↩";
 pub const WHAT_A_BROKEN_ROW_IS: &str = " a linha continua embaixo";
 pub const GEMINI_STOPS_AT_A_DENIAL: &str = "O Gemini costuma parar no primeiro “não”.";
+pub const MAY_RUN_UNPROTECTED: &str = "Se você permitir, o comando pode rodar fora da proteção do Codex: pode mexer em \
+                                       qualquer pasta sua e usar a internet.";
 pub const END_OF_THE_REQUEST: &str = "O texto acaba aqui.";
 
 #[must_use]

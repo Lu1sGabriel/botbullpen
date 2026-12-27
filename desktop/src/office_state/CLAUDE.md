@@ -37,6 +37,9 @@ Para testar, sem abrir uma janela, cada sequência que o usuário ou o núcleo p
 - O painel só muda por `set_panel`, que esconde da fila o pedido que não está nele. A janela chama
   `requests_hidden` quando perde o foco, é minimizada ou abre um diálogo, e `requests_visible_again` em cada quadro
   em que nada disso vale.
+- O painel abre sozinho só quando um pedido passa a ser o atual e quando a execução termina. Se o usuário fecha o painel de
+  um pedido, ele fica fechado, com "Precisa de você" na mesa, até um clique ou até outro pedido ser o atual. Fechar nunca
+  responde a um pedido (`put_away`).
 - A equipe só muda por `team.rs`, e nunca durante uma execução.
 - Um projeto novo só toma o lugar do anterior depois de conferido, e a escolha e uma execução nunca acontecem juntas: cada
   uma recusa a outra. Uma pasta só é recusada por um problema certo.

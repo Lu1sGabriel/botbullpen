@@ -13,6 +13,7 @@ Grava a arte de `pixel_art` em PNG, para conferir sem abrir a janela, e mede qua
 - `contact_sheets.rs`: quem senta, poses, pessoas, barbas e objetos lado a lado.
 - `stage.rs`: junta as imagens, com a cor da hora. `png.rs`: grava sem compressão, para não precisar de biblioteca.
 - `measures.rs`: as medidas.
+- O exemplo `package_files` usa `stage.rs`, `png.rs` e `scene_painter.rs` daqui.
 
 ## Por que existe
 Um desenho só se julga olhando. Os testes não dizem se alguém parece dormir.

@@ -3,7 +3,8 @@ name = "botbullpen-desktop"
 version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
-description = "The window of BotBullpen."
+# Windows shows it as the name of the program, in the Task Manager and in the properties of the file.
+description = "BotBullpen, o escritório dos agentes de IA"
 publish = false
 
 [dependencies]
@@ -31,6 +32,14 @@ jiff = { version = "1.1.1", default-features = false, features = [
 rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] }
 serde.workspace = true
 serde_json.workspace = true
+# Only for the icon of the window, which Bevy does not set. The version follows the one of Bevy: with another one, the
+# icon would be of a type that the window of Bevy does not take, and the program would not compile.
+winit = { version = "0.30.13", default-features = false }
 
 [lints]
 workspace = true
+
+[[example]]
+name = "package_files"
+# Without it, `cargo test` only builds the example and skips its tests.
+test = true

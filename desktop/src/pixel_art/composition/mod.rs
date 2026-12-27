@@ -1,6 +1,6 @@
 //! Which pictures a [`Scene`] needs, where each one goes and in which order.
 //!
-//! These are the rules of the drawing, as a list that who draws only has to follow: the window puts it in the sprites
+//! These are the rules of the drawing, as a list that who draws only has to follow: the window puts it on squares
 //! of Bevy, and the example `art_sheet` in a file. Nothing is painted here.
 
 mod floor_and_walls;

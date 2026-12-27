@@ -12,8 +12,6 @@ use super::theme::Tokens;
 use crate::office_state::OfficeState;
 use crate::texts;
 
-const AGENTS: [AgentKind; 2] = [AgentKind::Claude, AgentKind::Gemini];
-
 /// The two texts are edited in place, as the request, and everything else is told as an action.
 pub(super) fn adjustments(
     ui: &mut Ui,
@@ -60,7 +58,7 @@ fn agent(
     if office.is_running() {
         ui.label(agent_name(assignment.agent));
     } else {
-        let options = AGENTS.map(|kind| (kind, agent_name(kind)));
+        let options = AgentKind::ALL.map(|kind| (kind, agent_name(kind)));
         if let Some(kind) = one_of(ui, &options, assignment.agent, tokens) {
             actions.push(UserAction::ChangeAgent(role, kind));
         }
@@ -70,6 +68,12 @@ fn agent(
     }
     if matches!(role, Role::Implementer(_)) && assignment.agent == AgentKind::Gemini {
         warning(ui, texts::GEMINI_ALWAYS_HAS_CONNECTORS);
+    }
+    if assignment.agent == AgentKind::Codex {
+        warning(ui, texts::CODEX_IS_NOT_TESTED);
+        if matches!(role, Role::Implementer(_)) {
+            warning(ui, texts::HOOKS_OF_CODEX);
+        }
     }
 }
 
@@ -234,7 +238,34 @@ mod tests {
             click_and_type(&mut office, IMPLEMENTER, "Gemini", ""),
             [UserAction::ChangeAgent(IMPLEMENTER, AgentKind::Gemini)]
         );
+        assert_eq!(
+            click_and_type(&mut office, IMPLEMENTER, "Codex", ""),
+            [UserAction::ChangeAgent(IMPLEMENTER, AgentKind::Codex)]
+        );
         assert_eq!(click_and_type(&mut office, IMPLEMENTER, "Claude", ""), []);
+    }
+
+    #[test]
+    fn who_chooses_codex_knows_that_it_was_not_tested() {
+        let mut office = office();
+        let mut warns = |agent| {
+            office.change_agent(IMPLEMENTER, agent);
+            let screen = drawn(&mut office, IMPLEMENTER);
+            screen.place_of(texts::CODEX_IS_NOT_TESTED).is_some()
+        };
+        assert!(!warns(AgentKind::Gemini));
+        assert!(warns(AgentKind::Codex));
+    }
+
+    #[test]
+    fn who_implements_with_codex_knows_that_a_hook_may_allow_alone() {
+        let mut office = office();
+        for (role, is_told) in [(IMPLEMENTER, true), (Role::Reviewer(1), false)] {
+            office.change_agent(role, AgentKind::Codex);
+            let screen = drawn(&mut office, role);
+            let place = screen.place_of(texts::HOOKS_OF_CODEX);
+            assert_eq!(place.is_some(), is_told, "{role:?}");
+        }
     }
 
     #[test]

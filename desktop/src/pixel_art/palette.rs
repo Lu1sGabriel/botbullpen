@@ -89,6 +89,9 @@ pub(super) enum Material {
     Cyan,
     Magenta,
 
+    // The computer in the icon of the program.
+    Plastic,
+
     // Not solid.
     Pane,
     Smoke,
@@ -195,6 +198,7 @@ impl Material {
             Self::Pearl => [0xff_ffff, 0xed_e9f8, 0xcd_c6e4, 0xa6_9ec7, 0x49_4070],
             Self::Cyan => [0xdc_fdff, 0x74_f3f5, 0x2b_d0e4, 0x1c_9bbf, 0x13_4a6b],
             Self::Magenta => [0xff_e2f7, 0xff_84d3, 0xf2_43b0, 0xbb_2d91, 0x57_174c],
+            Self::Plastic => [0xfd_f5ea, 0xe6_dbd6, 0xc4_b6ba, 0x9c_8e9b, 0x4c_4159],
             Self::Pane => [0xe8_f7ff, 0xbf_e4f2, 0xbf_e4f2, 0xbf_e4f2, 0xbf_e4f2],
             Self::Smoke => [0xd6_e6f5, 0x7d_9dbb, 0x5e_7a99, 0x5e_7a99, 0x5e_7a99],
             Self::CyanLight => [0x4f_e9ff; 5],

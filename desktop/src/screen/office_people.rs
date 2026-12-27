@@ -3,7 +3,9 @@
 //! A drawing of the office asks for the [`people`], decides where each one is, and gives that place to
 //! [`person_area`]. The click, the keyboard, the tooltip and the screen reader are done here.
 
-use bevy_egui::egui::{CursorIcon, Id, Rect, Response, Sense, Ui, WidgetInfo, WidgetType};
+use bevy_egui::egui::{
+    CursorIcon, Event, Id, Key, Rect, Response, Sense, Ui, WidgetInfo, WidgetType,
+};
 use botbullpen::orchestration::Role;
 use botbullpen::presentation::agent_name;
 use jiff::Timestamp;
@@ -11,6 +13,8 @@ use jiff::tz::TimeZone;
 
 use super::UserAction;
 use super::agent_text::drawable;
+use super::escape_key::take_the_focus_after;
+use super::seen_panel::{began_with_a_menu, is_right_after_another_click, was_seen_by_the_click};
 use crate::clean_text::CleanText;
 use crate::office_life::{Occupancy, Scene};
 use crate::office_state::{DeskStatus, OfficeState, Panel};
@@ -33,6 +37,8 @@ pub(super) struct Person {
     pub(super) is_open: bool,
     /// They wait for the work, and the room is still empty.
     is_not_here_yet: bool,
+    /// The current permission request is of this person, and the panel is closed or shows something else.
+    has_a_request_out_of_sight: bool,
 }
 
 /// Everybody, in the order in which they work.
@@ -68,7 +74,11 @@ impl Person {
             status,
             renewal,
             renewal_lines,
-            is_open: matches!(office.panel(), Panel::Person { role: open, .. } if open == role),
+            is_open: who_is_open(office) == Some(role),
+            has_a_request_out_of_sight: !office.panel_shows_current_request()
+                && office
+                    .current_request()
+                    .is_some_and(|request| request.role == role),
             is_not_here_yet: false,
         }
     }
@@ -126,8 +136,9 @@ impl Person {
     }
 }
 
-/// The place where a click, or Enter with the focus of the keyboard, opens the person. It draws nothing: the answer
-/// tells whether it has the focus or the mouse over it, and the drawing has to show both.
+/// The place where a click, or Enter with the focus of the keyboard, opens the person, or closes the panel of who is
+/// open. It draws nothing: the answer tells whether it has the focus or the mouse over it, and the drawing has to show
+/// both.
 pub(super) fn person_area(
     ui: &Ui,
     area: Rect,
@@ -141,8 +152,61 @@ pub(super) fn person_area(
     response.widget_info(|| {
         WidgetInfo::selected(WidgetType::Button, true, person.is_open, person.whole())
     });
-    if response.clicked() {
-        actions.push(UserAction::OpenPerson(person.role));
-    }
+    let shows_this_one = |panel| matches!(panel, Panel::Person { role, .. } if role == person.role);
+    take_the_focus_after(&response, shows_this_one);
+    actions.extend(click_on_person(&response, person));
     response
+}
+
+/// What a click on the desk, or on the person who is walking, does. While somebody waits for an answer, it first brings
+/// the request into sight.
+pub(super) fn click_on_person(response: &Response, person: &Person) -> Option<UserAction> {
+    if !is_a_new_click(response) {
+        return None;
+    }
+    let closes = person.is_open
+        && !person.has_a_request_out_of_sight
+        && was_seen_by_the_click(response)
+        && !began_with_a_menu(response);
+    Some(if closes {
+        UserAction::ClosePanel
+    } else {
+        UserAction::OpenPerson(person.role)
+    })
+}
+
+/// The empty part of the office was clicked. Only a person leaves by it: the user may be reading a result or changing the
+/// settings while looking at the office.
+pub(super) fn click_on_nobody(response: &Response, office: &OfficeState) -> Option<UserAction> {
+    let closes = who_is_open(office).is_some()
+        && is_a_new_click(response)
+        && was_seen_by_the_click(response)
+        && !began_with_a_menu(response);
+    closes.then_some(UserAction::ClosePanel)
+}
+
+/// Not the second one of a double click, which may already be over something else: the panel changes the space of the
+/// office. Nor a key that is held, which would open and close without end.
+fn is_a_new_click(response: &Response) -> bool {
+    let is_in_the_same_place = response.double_clicked() || response.triple_clicked();
+    let is_held = |event: &Event| {
+        matches!(
+            event,
+            Event::Key {
+                key: Key::Enter | Key::Space,
+                repeat: true,
+                ..
+            }
+        )
+    };
+    response.clicked()
+        && !(is_in_the_same_place && is_right_after_another_click(&response.ctx))
+        && !response.ctx.input(|input| input.events.iter().any(is_held))
+}
+
+fn who_is_open(office: &OfficeState) -> Option<Role> {
+    match office.panel() {
+        Panel::Person { role, .. } => Some(role),
+        _ => None,
+    }
 }

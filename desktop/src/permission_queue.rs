@@ -17,8 +17,8 @@ use crate::clean_text::CleanText;
 /// How long a request has to be visible before it can be allowed, and how long "Negar" waits after another
 /// answer, so that the second click of a double click does not decide the next request.
 ///
-/// It is the default time of a double click on Windows. The user can choose a longer one there, and then a
-/// slow second click may come after it.
+/// It is the default time of a double click on Windows, and the whole window counts a double click by it. The
+/// user can choose a longer one there, and then a slow second click may come after it.
 pub const LEAST_TIME_ON_SCREEN: Duration = Duration::from_millis(500);
 
 /// What the screen shows of a request. It cannot answer it, so whoever keeps one never leaves the agent
@@ -31,6 +31,8 @@ pub struct PendingRequest {
     pub tool: CleanText,
     /// The whole text, whatever its size is.
     pub details: CleanText,
+    /// The program tells it to the user, because the text of the agent does not.
+    pub may_run_unprotected: bool,
 }
 
 /// What became of a click that decided a request.
@@ -115,6 +117,7 @@ impl PermissionQueue {
             id,
             tool,
             details,
+            may_run_unprotected,
             reply,
         } = request;
         self.waiting.push_back(WaitingRequest {
@@ -123,6 +126,7 @@ impl PermissionQueue {
                 role,
                 tool: CleanText::whole_name(&tool),
                 details: CleanText::request_details(&details),
+                may_run_unprotected,
             },
             reply,
             visible_since: None,
@@ -214,6 +218,15 @@ impl PermissionQueue {
             current.visible_since = None;
             current.is_cut = false;
             current.is_pressed = false;
+        }
+    }
+
+    /// The panel with the current request closed, or shows something else. It goes on waiting, as in
+    /// [`hidden`](Self::hidden), and the end of its text has to be seen again: the user may come back much later.
+    pub fn put_away(&mut self) {
+        self.hidden();
+        if let Some(current) = self.waiting.front_mut() {
+            current.end_was_seen = false;
         }
     }
 

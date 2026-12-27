@@ -829,6 +829,18 @@ fn an_unexpected_start_is_an_error() {
     }
 }
 
+/// They are the starts of the messages of Codex, and here only a part of some other text.
+#[test]
+fn a_warning_with_the_start_of_a_message_of_another_agent_is_ignored() {
+    for warning in [r#"a warning {"id":1,"#, r#"a warning {"method":"x","#] {
+        let steps = json!([{ "print_raw": warning }, says("done"), ends("end_turn")]);
+
+        let outcome = start_manual(&steps).finish();
+
+        assert_eq!(outcome.result.as_deref().expect("an answer"), "done");
+    }
+}
+
 #[test]
 fn a_process_that_dies_in_the_middle_of_a_turn_is_an_error() {
     let steps = json!([says("APROVADO"), { "exit_when_exists": "script.json" }]);

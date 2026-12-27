@@ -21,6 +21,8 @@ imagens em memória (`PixelImage`, RGBA). Sem Bevy, sem arquivo e sem biblioteca
 - `style_sample.rs`: a miniatura de cada estilo, para as configurações.
 - `picture.rs`: `Picture`, o nome de cada imagem, e `paint`, que a faz.
 - `drawing_order.rs`: o que fica atrás do quê.
+- `program_icon.rs`: o ícone do programa, com uma grade para cada tamanho pequeno. Reduzir um grande borraria os olhos. Em um
+  tamanho entre dois, o menor fica no meio.
 - `sky_view.rs`: o céu em camadas e a cidade.
 - `composition/`: de uma `Scene` à lista ordenada de imagens (`sky_pictures` e `office_pictures`): qual, onde, com que
   luz. Não pinta nada: quem desenha pinta cada `Picture` na primeira vez e guarda. `OfficeDrawing` guarda a última lista e só

@@ -163,6 +163,10 @@ impl OfficeState {
         self.settings.reduce_motion = is_reduced;
     }
 
+    pub fn change_full_screen(&mut self, is_full: bool) {
+        self.settings.full_screen = is_full;
+    }
+
     /// Only how it is drawn, so it can change in the middle of a run.
     pub fn change_office_style(&mut self, style: OfficeStyle) {
         self.settings.office_style = style;
@@ -174,6 +178,7 @@ impl OfficeState {
         match kind {
             AgentKind::Claude => self.settings.claude_path.as_deref(),
             AgentKind::Gemini => self.settings.gemini_path.as_deref(),
+            AgentKind::Codex => self.settings.codex_path.as_deref(),
         }
     }
 
@@ -183,6 +188,7 @@ impl OfficeState {
         match kind {
             AgentKind::Claude => self.settings.claude_path = path,
             AgentKind::Gemini => self.settings.gemini_path = path,
+            AgentKind::Codex => self.settings.codex_path = path,
         }
         self.checks.forget_agent(kind);
     }

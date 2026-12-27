@@ -21,6 +21,7 @@ mod leisure_furniture;
 mod palette;
 mod people;
 mod picture;
+mod program_icon;
 mod seats;
 mod shapes;
 mod shell;
@@ -40,6 +41,7 @@ pub use composition::{
 pub use floor_lights::FloorLight;
 pub use people::{PersonPicture, height_of_head, over_a_table, person, screen_light_on_person};
 pub use picture::{PartOfTheChair, PartOfThePerson, Picture, Thing};
+pub use program_icon::{PROGRAM_ICON_SIZES, program_icon};
 pub use shell::{Carpet, FOUNDATION_HEIGHT, Ground, RoomLook};
 pub use sky_view::{
     SkyColors, TILES_OF_THE_CITY, city_behind_window, cloud, moon, place_of_cloud, place_of_light,

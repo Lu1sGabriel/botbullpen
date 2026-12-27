@@ -14,6 +14,7 @@ use bevy_egui::egui::{
 
 use super::UserAction;
 use super::agent_text::clean_message;
+use super::escape_key::take_the_focus_after;
 use super::pixel_frame::{PixelButton, border_of_a_bar, cut_corners};
 use super::theme::{SMALL_TEXT_SIZE, Tokens};
 use crate::office_state::{OfficeState, Panel as OpenPanel, StartRefusal};
@@ -271,10 +272,12 @@ fn buttons(
     let result = office
         .first_result_tab()
         .filter(|_| !matches!(office.panel(), OpenPanel::Result(_)));
-    if let Some(tab) = result
-        && ui.add(another(texts::SEE_RESULT)).clicked()
-    {
-        actions.push(UserAction::OpenResultTab(tab));
+    if let Some(tab) = result {
+        let response = ui.add(another(texts::SEE_RESULT));
+        take_the_focus_after(&response, |panel| matches!(panel, OpenPanel::Result(_)));
+        if response.clicked() {
+            actions.push(UserAction::OpenResultTab(tab));
+        }
     }
 }
 

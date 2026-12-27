@@ -1,0 +1,7 @@
+# Puts the C runtime of Microsoft inside of every program for Windows. Without it they ask for VCRUNTIME140.dll, which a
+# clean Windows does not have: on that computer they would not even open (docs/adr/0004-instalador.md).
+#
+# Cargo ignores this when the variable RUSTFLAGS or CARGO_ENCODED_RUSTFLAGS exists, and when it is called from a folder
+# that is not inside of this project. `installer/check-imports.ps1` tells if a program is right.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

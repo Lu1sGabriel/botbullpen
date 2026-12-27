@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::{fs, panic, thread};
 
-use botbullpen_desktop::failure_log::{hide_text_of_panics, start_failure_log};
+use botbullpen_desktop::failure_log::{FailureLog, hide_text_of_panics, start_failure_log};
 
 /// The hook that was there before stands for the default one, which prints the text of the panic. Only a
 /// development build may call it. To test the final program too:
@@ -32,7 +32,7 @@ fn the_text_of_a_panic_is_hidden_also_without_a_file() {
     hide_text_of_panics();
     assert_eq!(printed_by_a_panic(), expected);
 
-    assert!(start_failure_log(&folder).is_err());
+    assert!(start_failure_log(&Arc::new(FailureLog::new(&folder))).is_err());
     assert_eq!(printed_by_a_panic(), expected);
 
     // The problem of the folder may end while the program is open.
