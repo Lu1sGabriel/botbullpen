@@ -90,7 +90,8 @@ O que ela mostra e faz:
 - **Parar tudo:** para os agentes e mostra o resultado.
 - **Resultado:** aprovado, reprovado ou sem revisão, com o que nenhum revisor viu, o que mudou no Git, o diff, o plano, as
   revisões e o resumo do implementador.
-- **Configurações** (a engrenagem): tema, menos movimento, tela cheia, o caminho do `claude` e do `agy`, e os conectores.
+- **Configurações** (a engrenagem): tema, estilo do escritório (Startup, Corporativo ou Gamer), menos movimento, tela
+  cheia, o caminho do `claude` e do `agy`, e os conectores.
 
 O teclado faz tudo, menos permitir: Tab, Shift+Tab, Enter e Espaço. Esc fecha o painel ao lado. Ctrl e `+`,
 `-` ou `0` mudam o zoom.

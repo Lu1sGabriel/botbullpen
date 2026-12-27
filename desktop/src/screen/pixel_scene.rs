@@ -18,7 +18,8 @@ use bevy_egui::egui::{Pos2, Rect};
 use super::living_office::LivingOffice;
 use super::office_map::PixelSize;
 use crate::office_life::Scene;
-use crate::pixel_art::{Picture, PlacedPicture, SkyColors, office_pictures, sky_pictures};
+use crate::office_style::OfficeStyle;
+use crate::pixel_art::{OfficeDrawing, Picture, PlacedPicture, SkyColors, sky_pictures};
 
 /// Where the office is in this frame, in points of egui. The screen tells it after it knows the space that the bars
 /// leave.
@@ -58,6 +59,7 @@ pub(super) fn add_pixel_scene(app: &mut App) {
     app.init_resource::<OfficeView>()
         .init_resource::<PaintedPictures>()
         .init_resource::<PoolOfSprites>()
+        .init_resource::<LastDrawing>()
         .add_systems(
             PostUpdate,
             show_pictures
@@ -68,9 +70,15 @@ pub(super) fn add_pixel_scene(app: &mut App) {
         );
 }
 
+/// The office of the last frame, which most of the time is the one of this frame too.
+#[derive(Resource, Default)]
+struct LastDrawing(OfficeDrawing);
+
 /// What was already painted. Each picture is painted when it is seen for the first time.
 #[derive(Resource, Default)]
 struct PaintedPictures {
+    /// Only one style is in the memory.
+    style: OfficeStyle,
     /// `None` for one that has nothing to see.
     images: HashMap<Picture, Option<Painted>>,
 }
@@ -84,11 +92,19 @@ struct Painted {
 }
 
 impl PaintedPictures {
+    fn follow_style(&mut self, style: OfficeStyle) {
+        if self.style != style {
+            self.style = style;
+            self.images.clear();
+        }
+    }
+
     fn get(&mut self, picture: Picture, images: &mut Assets<Image>) -> Option<Painted> {
+        let style = self.style;
         self.images
             .entry(picture)
             .or_insert_with(|| {
-                let painted = picture.paint()?;
+                let painted = picture.paint(style)?;
                 let size = (painted.width, painted.height);
                 let mut image = Image::new(
                     Extent3d {
@@ -115,12 +131,12 @@ impl PaintedPictures {
 
     /// The ones of an hour, or of a height of the window, that is over. Without this a day would leave hundreds of
     /// skies in the memory.
-    fn forget_other_skies(&mut self, now: &[PlacedPicture]) {
+    fn forget_other_skies<'a>(&mut self, now: impl Iterator<Item = &'a PlacedPicture> + Clone) {
         let colors: HashSet<SkyColors> = now
-            .iter()
+            .clone()
             .filter_map(|placed| placed.picture.sky_colors())
             .collect();
-        let height = now.iter().find_map(|placed| height_of_sky(placed.picture));
+        let height = now.map(|placed| placed.picture).find_map(height_of_sky);
         self.images.retain(|picture, _| {
             let is_of_now = picture
                 .sky_colors()
@@ -159,18 +175,21 @@ fn show_pictures(
     mut images: ResMut<Assets<Image>>,
     mut painted: ResMut<PaintedPictures>,
     mut pool: ResMut<PoolOfSprites>,
+    mut drawing: ResMut<LastDrawing>,
     mut sprites: Query<(&mut Sprite, &mut Transform, &mut Visibility)>,
 ) {
     let Some(scene) = &living.scene else {
         return;
     };
-    let pictures = pictures_of(scene, &view);
-    painted.forget_other_skies(
-        &pictures
-            .iter()
-            .map(|(placed, _)| *placed)
-            .collect::<Vec<_>>(),
-    );
+    painted.follow_style(living.style);
+    let sky = sky_of(scene, &view);
+    let office = drawing.0.follow(scene, living.style);
+    painted.forget_other_skies(sky.iter().chain(office));
+    // The sky stays still, and each of the two has the place from which its positions count.
+    let pictures = sky
+        .iter()
+        .map(|placed| (placed, view.space.min))
+        .chain(office.iter().map(|placed| (placed, view.origin)));
 
     let units_of_a_pixel = view.units_of_a_pixel(&window);
     let units_of_a_point = units_of_a_pixel / view.pixel.points;
@@ -181,7 +200,7 @@ fn show_pictures(
             continue;
         };
         let shown = shown(
-            &placed,
+            placed,
             &picture,
             origin * units_of_a_point,
             units_of_a_pixel,
@@ -210,14 +229,17 @@ fn show_pictures(
         used += 1;
     }
     for entity in &pool.0[used..] {
-        if let Ok((_, _, mut visibility)) = sprites.get_mut(*entity) {
+        if let Ok((mut sprite, _, mut visibility)) = sprites.get_mut(*entity) {
             visibility.set_if_neq(Visibility::Hidden);
+            // Or an image of another hour or style would stay in the memory.
+            if sprite.image != Handle::default() {
+                sprite.image = Handle::default();
+            }
         }
     }
 }
 
-/// The sky, which stays still, and then the office, each one with the place from which its positions count.
-fn pictures_of(scene: &Scene, view: &OfficeView) -> Vec<(PlacedPicture, Pos2)> {
+fn sky_of(scene: &Scene, view: &OfficeView) -> Vec<PlacedPicture> {
     let in_pixels = |length: f32| {
         #[expect(
             clippy::cast_possible_truncation,
@@ -231,13 +253,7 @@ fn pictures_of(scene: &Scene, view: &OfficeView) -> Vec<(PlacedPicture, Pos2)> {
         in_pixels(view.space.width()),
         in_pixels(view.space.height()),
     );
-    let sky = sky_pictures(&scene.sky, size)
-        .into_iter()
-        .map(|placed| (placed, view.space.min));
-    let office = office_pictures(scene)
-        .into_iter()
-        .map(|placed| (placed, view.origin));
-    sky.chain(office).collect()
+    sky_pictures(&scene.sky, size)
 }
 
 /// Everything is in the units of Bevy. `origin` is from the upper left corner and down, and Bevy counts from the center and
@@ -308,6 +324,7 @@ mod tests {
                 .init_resource::<LivingOffice>()
                 .init_resource::<PaintedPictures>()
                 .init_resource::<PoolOfSprites>()
+                .init_resource::<LastDrawing>()
                 .insert_resource(OfficeView {
                     space: Rect::from_min_size(Pos2::ZERO, vec2(1024.0, 492.0)),
                     pixel: PixelSize {
@@ -429,6 +446,29 @@ mod tests {
         scene.show(1, NOON);
         assert_eq!(scene.skies(), at_noon);
         assert_eq!(scene.lost_images(), lost);
+    }
+
+    #[test]
+    fn only_the_images_of_the_chosen_style_are_kept() {
+        let mut scene = TestScene::new();
+        scene.show(1, NOON);
+        let of = |scene: &mut TestScene, style| {
+            scene.app.world_mut().resource_mut::<LivingOffice>().style = style;
+            scene.app.update();
+            // Bevy lets an image go at the start of the next frame.
+            scene.app.update();
+            let images = scene.app.world().resource::<Assets<Image>>().len();
+            (scene.others(), images)
+        };
+        let startup = of(&mut scene, OfficeStyle::Startup);
+        let games = of(&mut scene, OfficeStyle::GamerStudio);
+        assert!(games.1 < startup.1 * 3 / 2, "{} and {}", startup.1, games.1);
+        let again = of(&mut scene, OfficeStyle::Startup);
+        assert!(
+            again.0.is_subset(&startup.0),
+            "something of the studio of games is left"
+        );
+        assert!(again.1 <= startup.1, "{} and {}", startup.1, again.1);
     }
 
     #[test]

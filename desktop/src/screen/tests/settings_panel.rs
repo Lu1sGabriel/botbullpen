@@ -7,6 +7,7 @@ use botbullpen::agents::AgentKind;
 
 use super::*;
 use crate::office_state::{NoticeAction, SettingsTrouble};
+use crate::office_style::OfficeStyle;
 use crate::user_settings::ThemeChoice;
 
 fn panel() -> DrawnWindow {
@@ -71,6 +72,18 @@ fn the_appearance_changes_with_one_click() {
     assert!(!settings.full_screen);
 }
 
+/// Also during a run: it changes only the drawing.
+#[test]
+fn the_style_of_the_office_changes_with_one_click() {
+    let mut window = panel();
+    let style = |window: &mut DrawnWindow| window.window.office().settings().office_style;
+    assert_eq!(style(&mut window), OfficeStyle::Startup);
+    click_button(&mut window, texts::GAMER_STYLE);
+    assert_eq!(style(&mut window), OfficeStyle::GamerStudio);
+    click_button(&mut window, texts::CORPORATE_STYLE);
+    assert_eq!(style(&mut window), OfficeStyle::Corporate);
+}
+
 #[test]
 fn the_connectors_count_only_after_the_user_accepts_what_they_cost() {
     let mut window = whole_panel();
@@ -107,7 +120,7 @@ fn gemini_as_implementer_has_its_own_warning() {
 /// What Windows gives as the path of a file has quotes, and an empty field searches for the program.
 #[test]
 fn a_path_is_typed_in_place_and_tidied_when_the_user_leaves() {
-    let mut window = panel();
+    let mut window = whole_panel();
     let path = |window: &mut DrawnWindow| {
         let path = window.window.office().program_path(AgentKind::Claude);
         path.map(Path::to_owned)

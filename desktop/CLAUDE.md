@@ -19,6 +19,7 @@ conferência dos programas e muda as configurações, e o que ele escolhe é gua
   o próprio `CLAUDE.md`).
 - `office_life/`: as regras do escritório vivo: salas, caminhos, poses, quem anda e o céu. Só diz o que desenhar
   (tem o próprio `CLAUDE.md`).
+- `office_style.rs`: os três estilos do escritório. A lista é fixa no código; qual deles é uma configuração do usuário.
 - `pixel_art/`: a arte do escritório, desenhada no código, como imagens em memória, e a ordem de pôr
   cada uma na tela (tem o próprio `CLAUDE.md`).
 - `run_bridge.rs`: a ponte entre a janela e as outras threads: uma execução (`RunHandle`) e trabalhos curtos, como
@@ -36,7 +37,7 @@ conferência dos programas e muda as configurações, e o que ele escolhe é gua
   verdade (`CheckSource::real`): testes e demonstração têm as deles.
 - `examples/demo.rs`: a janela com os agentes de demonstração, sem tocar nas configurações do usuário.
   `examples/demo_screenshots/` tira as fotos das telas (`--settings` tem o projeto, a conferência e as configurações, com respostas inventadas), e `examples/demo_film/` as de uma execução inteira em movimento.
-  As opções estão no começo do `demo.rs`: a hora do céu (`--hour`, `--day-in`), a equipe, o tamanho, a medida.
+  As opções estão no começo do `demo.rs`: a hora do céu (`--hour`, `--day-in`), a equipe (`--team 5x4`), o estilo (`--style`), o tamanho, a medida.
 - `examples/art_sheet/`: grava a arte em PNG, com cenas de verdade do `office_life`, para conferir sem a janela. Nada
   disso entra no programa (tem o próprio `CLAUDE.md`).
 - `build.rs` e `build/windows_resources.rs`: põem o ícone, o nome e a versão no `.exe` do Windows, com um arquivo `.res` escrito por nós.
@@ -66,6 +67,8 @@ Separado do núcleo para os testes dele não compilarem o Bevy (ADR 0003).
 - `load` não confere se a equipe pode rodar nem se um caminho existe: o núcleo confere antes de cada execução.
 - Arquivo estragado (JSON inválido, valor que não existe, mais de 1 MiB) é renomeado para
   `settings.broken.json`, ou `settings.broken.2.json` e assim por diante: um antigo nunca é substituído.
+- Exceção: um estilo de escritório desconhecido vale o primeiro, e o resto do arquivo fica. É só aparência, e não justifica
+  perder a equipe e os projetos.
 - Arquivo de versão mais nova (`NewerVersion`) fica onde está, e `save` se recusa a substituí-lo. O aviso deve dizer
   que nada será guardado.
 - Arquivo que não dá para ler (`Unreadable`) pode estar bom, só em uso por um antivírus ou backup. Depois disso,

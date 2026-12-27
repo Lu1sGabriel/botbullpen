@@ -32,6 +32,7 @@ use crate::office_state::{
     BridgeEvent, CancelRun, CloseAnswer, NoticeAction, OfficeState, Panel, PersonTab,
     ProjectChoice, ResultTab, StartOrder, StartRefusal,
 };
+use crate::office_style::OfficeStyle;
 use crate::run_bridge::RunHandle;
 use crate::settings_keeper::{Leaving, SettingsKeeper};
 use crate::user_settings::ThemeChoice;
@@ -78,6 +79,7 @@ pub enum UserAction {
     ReduceMotion(bool),
     /// Or back to a maximized window.
     FullScreen(bool),
+    ChangeOfficeStyle(OfficeStyle),
     /// Opens the notice of what they cost and reach. Only its answer turns them on.
     AskForConnectors,
     TurnConnectorsOn,
@@ -382,6 +384,7 @@ pub(super) fn apply_actions(
             UserAction::ChangeTheme(theme) => office.change_theme(theme),
             UserAction::ReduceMotion(is_reduced) => office.change_reduce_motion(is_reduced),
             UserAction::FullScreen(is_full) => office.change_full_screen(is_full),
+            UserAction::ChangeOfficeStyle(style) => office.change_office_style(style),
             UserAction::AskForConnectors if office.is_running() => {}
             UserAction::AskForConnectors => dialog.0 = Some(Dialog::Connectors),
             UserAction::TurnConnectorsOn => {

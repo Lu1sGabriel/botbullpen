@@ -1139,8 +1139,13 @@ mod tests {
     #[test]
     fn the_team_of_a_new_user_fits_in_the_smallest_window() {
         let mut office = TestOffice::new(1, 2, IN_THE_SMALLEST_WINDOW);
-        let (size, space) = (office.map().size, office.size);
-        assert!(size.x <= space.x && size.y <= space.y, "{size} in {space}");
+        let (map, space) = (office.map(), office.size);
+        // Only the common area, where nobody works, may need the wheel of the mouse.
+        assert!(map.size.x <= space.x, "{} in {space}", map.size);
+        let of_people = map.people.iter().map(|person| person.column);
+        for place in of_people.chain([map.add_implementer, map.add_reviewer]) {
+            assert!(place.bottom() <= space.y, "{place} in {space}");
+        }
 
         let screen = DrawnScreen::new();
         screen.drawn(|ui: &mut Ui, tokens: &Tokens| {
@@ -1353,7 +1358,7 @@ mod tests {
 
     #[test]
     fn an_office_that_fits_does_not_scroll() {
-        let mut office = TestOffice::new(3, 3, vec2(1600.0, 752.0));
+        let mut office = TestOffice::new(3, 3, vec2(1600.0, 900.0));
         let before = office.view.origin;
         for key in [Key::ArrowDown, Key::ArrowRight] {
             office.press(key);

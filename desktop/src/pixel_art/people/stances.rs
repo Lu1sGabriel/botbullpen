@@ -34,11 +34,8 @@ pub(super) enum Arms {
 pub(super) enum Legs {
     /// Where the near foot and the far one are.
     OnFoot([Point; 2]),
-    Seated {
-        feet: [Point; 2],
-    },
-    /// Under the desk.
-    Hidden,
+    /// How far before the middle of the chair the near foot and the far one are.
+    Seated { feet: [i32; 2] },
 }
 
 /// What is in the hands, with the place of its upper left corner.
@@ -72,14 +69,12 @@ const STANDING: Stance = Stance {
 const NEAR_FOOT: Point = (-4, 2);
 const FAR_FOOT: Point = (1, 0);
 
-/// On the chair, with the desk behind.
+/// On the chair, seen from the front. The back touches the one of the chair, and the hips are on the seat.
 const SEATED: Stance = Stance {
-    body: (-1, 3),
-    near_arm: [(-7, -20), (-8, -15), (-3, -10)],
+    body: (-2, 1),
+    near_arm: [(-7, -20), (-8, -14), (-2, -10)],
     far_arm: [(5, -21), (7, -16), (6, -12)],
-    legs: Legs::Seated {
-        feet: [(5, 5), (11, 2)],
-    },
+    legs: Legs::Seated { feet: [8, 8] },
     ..STANDING
 };
 
@@ -126,24 +121,32 @@ impl Stance {
                 ..SEATED
             },
             Pose::Resting => Self {
-                body: (-3, 2),
+                body: (-3, 1),
                 head: (-1, breath),
                 near_arm: [(-7, -20), (-14, -24), (-8, -28)],
                 far_arm: [(5, -21), (11, -26), (6, -30)],
                 arms: Arms::BehindTheHead,
-                legs: Legs::Seated {
-                    feet: [(8, 7), (15, 4)],
-                },
+                legs: Legs::Seated { feet: [13, 11] },
                 mood: Mood::Happy,
                 ..SEATED
             },
             Pose::HoldingHead => Self {
+                body: (0, 2),
                 head: (1, 4 + breath),
-                near_arm: [(-7, -19), (-10, -14), (-8, -21 + breath)],
-                far_arm: [(5, -20), (10, -15), (7, -22 + breath)],
+                near_arm: [(-7, -19), (-8, -12), (-7, -21 + breath)],
+                far_arm: [(5, -20), (9, -14), (7, -22 + breath)],
                 arms: Arms::OverTheHead,
                 mood: Mood::Worried,
+                legs: Legs::Seated { feet: [7, 7] },
                 ..SEATED
+            },
+            Pose::Sitting if view == View::Back => Self {
+                body: (2, 2),
+                head: (0, breath),
+                near_arm: [(-7, -20), (-9, -15), (-12, -12)],
+                far_arm: [(3, -21), (1, -17), (-4, -14)],
+                legs: Legs::Seated { feet: [14, 14] },
+                ..STANDING
             },
             Pose::Sitting => Self {
                 head: (0, breath),
@@ -161,10 +164,10 @@ impl Stance {
 fn typing(is_second: bool) -> Stance {
     let (left, right) = if is_second { (-3, 0) } else { (0, -3) };
     Stance {
-        body: (3, 3),
-        near_arm: [(-7, -19), (-12, -17), (-19, -21 + left)],
-        far_arm: [(-2, -20), (-7, -21), (-13, -25 + right)],
-        legs: Legs::Hidden,
+        body: (1, 2),
+        near_arm: [(-7, -19), (-10, -18), (-17, -20 + left)],
+        far_arm: [(-2, -20), (-7, -20), (-11, -24 + right)],
+        legs: Legs::Seated { feet: [14, 14] },
         ..STANDING
     }
 }

@@ -14,6 +14,7 @@ use super::panel_parts::{
     add_button, explanation, first_row, one_of, scrolling, text_field, title, warning,
 };
 use super::pixel_frame::PixelButton;
+use super::style_cards::one_of_the_styles;
 use super::theme::Tokens;
 use crate::office_state::{OfficeState, SettingsKeeping};
 use crate::texts;
@@ -104,6 +105,10 @@ fn appearance(ui: &mut Ui, office: &OfficeState, tokens: &Tokens, actions: &mut 
         actions.push(UserAction::FullScreen(is_full));
     }
     explanation(ui, texts::FULL_SCREEN_EXPLAINED, tokens);
+    title(ui, texts::OFFICE_STYLE);
+    if let Some(style) = one_of_the_styles(ui, settings.office_style, tokens) {
+        actions.push(UserAction::ChangeOfficeStyle(style));
+    }
 }
 
 fn programs(ui: &mut Ui, office: &mut OfficeState, tokens: &Tokens, actions: &mut Vec<UserAction>) {

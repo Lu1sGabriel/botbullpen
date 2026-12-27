@@ -11,7 +11,9 @@ use std::path::{Path, PathBuf};
 use std::{env, fs, mem, process};
 
 use botbullpen::orchestration::RunSettings;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
+
+use crate::office_style::OfficeStyle;
 
 const FILE_NAME: &str = "settings.json";
 
@@ -21,8 +23,8 @@ const FILE_NAME: &str = "settings.json";
 /// In every future version, `version` stays a whole number at the first level of the JSON, and the file
 /// stays within [`LARGEST_FILE_BYTES`]. Otherwise an older program takes a good file for a damaged one.
 ///
-/// 2: `full_screen`.
-const CURRENT_VERSION: u32 = 2;
+/// 2: `full_screen`. 3: `office_style`.
+const CURRENT_VERSION: u32 = 3;
 
 /// Far more than any real file, whose largest texts are the instructions of the agents.
 const LARGEST_FILE_BYTES: usize = 1024 * 1024;
@@ -49,6 +51,9 @@ pub struct UserSettings {
     pub reduce_motion: bool,
     /// Without the frame of the window and over the bar of the system. Off, the window opens maximized.
     pub full_screen: bool,
+    /// A style that this program does not know is only a look: it never costs the user the other choices.
+    #[serde(deserialize_with = "known_style_or_default")]
+    pub office_style: OfficeStyle,
     /// The agent of each role, and also the mode and the connectors.
     pub team: RunSettings,
     /// At most 8, the newest first, without repetition: see [`remember_project`](Self::remember_project).
@@ -68,6 +73,7 @@ impl Default for UserSettings {
             theme: ThemeChoice::default(),
             reduce_motion: false,
             full_screen: false,
+            office_style: OfficeStyle::default(),
             team: RunSettings::default(),
             recent_projects: Vec::new(),
             informed_projects: Vec::new(),
@@ -104,6 +110,11 @@ impl UserSettings {
             self.informed_projects.push(project);
         }
     }
+}
+
+fn known_style_or_default<'de, D: Deserializer<'de>>(stored: D) -> Result<OfficeStyle, D::Error> {
+    let stored = serde_json::Value::deserialize(stored)?;
+    Ok(serde_json::from_value(stored).unwrap_or_default())
 }
 
 /// What [`load`] found. When the program opens, the defaults apply to everything that is not [`Found`](Self::Found).
@@ -329,6 +340,7 @@ mod tests {
             theme: ThemeChoice::Dark,
             reduce_motion: true,
             full_screen: true,
+            office_style: OfficeStyle::GamerStudio,
             informed_projects: vec![PathBuf::from("C:/projects/ação")],
             claude_path: Some(PathBuf::from("C:/programs/claude.exe")),
             ..UserSettings::default()
@@ -534,7 +546,7 @@ mod tests {
         );
     }
 
-    /// What the program wrote before the full screen existed.
+    /// What the program wrote before the full screen and the styles existed, when there was only one look.
     #[test]
     fn a_file_of_the_first_version_opens_with_everything_that_it_has() {
         let before = json!({
@@ -552,6 +564,7 @@ mod tests {
             theme: ThemeChoice::Dark,
             reduce_motion: true,
             full_screen: false,
+            office_style: OfficeStyle::Startup,
             recent_projects: vec![project.clone()],
             informed_projects: vec![project],
             claude_path: Some("C:/programs/claude.exe".into()),
@@ -561,14 +574,70 @@ mod tests {
         assert_eq!(load_json(&before), LoadedSettings::Found(expected));
     }
 
-    /// So that the program of the first version leaves it alone, as `a_file_of_a_newer_version_stays_as_it_is` shows of
-    /// this one: it would lose the full screen when it writes.
+    /// What the program wrote before the styles existed.
     #[test]
-    fn a_file_of_this_program_says_that_it_is_newer_than_the_first_version() {
+    fn a_file_of_the_second_version_opens_with_everything_that_it_has() {
+        let before = json!({
+            "version": 2,
+            "theme": "Light",
+            "reduce_motion": true,
+            "full_screen": true,
+            "team": {"mode": "Manual"},
+            "recent_projects": ["C:/projects/site"],
+            "informed_projects": ["C:/projects/site"],
+            "claude_path": null,
+            "gemini_path": "C:/programs/agy.exe",
+        });
+        let project = PathBuf::from("C:/projects/site");
+        let mut expected = UserSettings {
+            theme: ThemeChoice::Light,
+            reduce_motion: true,
+            full_screen: true,
+            office_style: OfficeStyle::Startup,
+            recent_projects: vec![project.clone()],
+            informed_projects: vec![project],
+            gemini_path: Some("C:/programs/agy.exe".into()),
+            ..UserSettings::default()
+        };
+        expected.team.mode = AgentMode::Manual;
+        assert_eq!(load_json(&before), LoadedSettings::Found(expected));
+    }
+
+    /// So that the program of an older version leaves it alone, as `a_file_of_a_newer_version_stays_as_it_is` shows of
+    /// this one: it would lose the newer choices when it writes.
+    #[test]
+    fn a_file_of_this_program_says_that_it_is_newer_than_the_ones_before() {
         let folder = TestFolder::new();
         save(folder.path(), &UserSettings::default()).unwrap();
         let stored: Value = serde_json::from_str(&stored_text(folder.path())).unwrap();
-        assert_eq!(stored["version"], 2);
+        assert_eq!(stored["version"], 3);
+    }
+
+    #[test]
+    fn an_unknown_style_is_the_first_one_and_the_other_choices_stay() {
+        for style in [json!("Castle"), json!("startup"), json!(3), json!(null)] {
+            let stored = json!({
+                "version": CURRENT_VERSION,
+                "theme": "Dark",
+                "full_screen": true,
+                "office_style": style,
+                "team": {"mode": "Manual"},
+                "recent_projects": ["C:/projects/site"],
+            });
+            let mut expected = UserSettings {
+                theme: ThemeChoice::Dark,
+                full_screen: true,
+                office_style: OfficeStyle::Startup,
+                recent_projects: vec![PathBuf::from("C:/projects/site")],
+                ..UserSettings::default()
+            };
+            expected.team.mode = AgentMode::Manual;
+            assert_eq!(
+                load_json(&stored),
+                LoadedSettings::Found(expected),
+                "{style}"
+            );
+        }
     }
 
     #[test]

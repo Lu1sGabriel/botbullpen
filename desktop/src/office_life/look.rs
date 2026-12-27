@@ -7,10 +7,11 @@ use botbullpen::orchestration::Role;
 
 use super::facts::Situation;
 use super::floor_plan::{Direction, Place, Tile};
+use super::furniture::Screen;
 use super::rhythm::{
     CELEBRATING_BEAT, HABIT_TIME, REST_BEAT, TYPING_BEAT, WALKING_BEAT, WAVING_BEAT,
 };
-use super::scene::{Balloon, Screen};
+use super::scene::Balloon;
 
 /// What the body does. [`frames`](Self::frames) and [`directions`](Self::directions) tell every image that the
 /// scene can ask for.
@@ -26,7 +27,6 @@ pub enum Pose {
     Walking,
     /// The same, with the sheet in the hands.
     WalkingWithSheet,
-    /// Every pose from here on is on the chair.
     Typing,
     Reading,
     /// The work is done.
@@ -71,6 +71,25 @@ impl Pose {
             | Self::Sitting
             | Self::HoldingHead
             | Self::Sleeping => false,
+        }
+    }
+
+    /// On a chair, with the hips on the seat. Every pose is here by name, for the same reason.
+    #[must_use]
+    pub fn is_seated(self) -> bool {
+        match self {
+            Self::Typing
+            | Self::Reading
+            | Self::Resting
+            | Self::Sitting
+            | Self::HoldingHead
+            | Self::Sleeping => true,
+            Self::Standing
+            | Self::DrinkingCoffee
+            | Self::RaisingHand
+            | Self::Celebrating
+            | Self::Walking
+            | Self::WalkingWithSheet => false,
         }
     }
 

@@ -67,6 +67,8 @@ cargo run --release -p botbullpen-desktop --example demo
 - [ ] **3.12** Abra os ajustes de uma pessoa, clique no campo das instruções e aperte Esc duas vezes. → A primeira só sai do
   campo. A segunda fecha o painel.
 - [ ] **3.13** Abra as configurações e clique no céu. Depois aperte Esc. → O clique não fecha. Esc fecha.
+- [ ] **3.14** Em "Escritório", escolha cada um dos três. → O escritório muda na hora, sem ninguém sair do lugar, e a
+  miniatura parece com ele. Feche e abra o programa: o escolhido continua. Repita durante uma execução.
 
 ### 4. Execução
 
