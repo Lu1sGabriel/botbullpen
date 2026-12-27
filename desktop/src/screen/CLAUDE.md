@@ -131,6 +131,8 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - Com um pedido de permissão esperando, ou com "Menos movimento", nada se move, e um movimento que começou antes acaba na hora.
 - O painel que sai é só o desenho do último quadro dele: não tem botão, foco nem leitor de tela.
 - Quem anima pede o próximo quadro só enquanto o movimento dura. Depois a janela volta a dormir. Um teste confere.
+- As palavras do botão escolhido ficam na linha dos vizinhos. Quem diz que ele está escolhido é a cor (`ButtonColors::down`),
+  e um teste confere que ela se distingue da cor dos outros nos dois temas.
 - Um botão afunda no mesmo quadro do clique; só a volta e a cor levam tempo. A área do clique não muda. O cartão de permissão usa
   botões `still`, sem animação.
 
