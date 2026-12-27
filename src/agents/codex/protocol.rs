@@ -578,6 +578,13 @@ pub(super) fn check_approval(
     }
 }
 
+/// Whether what the user saw of an item is still true, when Codex tells the item again.
+pub(super) fn does_the_same(known: &Value, told: &Value) -> bool {
+    ["type", "command", "cwd", "changes"]
+        .iter()
+        .all(|field| known[field] == told[field])
+}
+
 /// Every change needs its path, its kind and its text, which is empty for an empty file.
 fn tells_its_changes(item: &Value) -> bool {
     let changes = item["changes"].as_array();

@@ -14,8 +14,8 @@ use super::limits::read_limits;
 use super::project_files::check_project_files;
 use super::protocol::{
     AUTOMATIC_REVIEWER, ApprovalAsked, ApprovalKind, CodexMessage, NotAskable, ThreadRules,
-    approval_details, check_approval, connector_names, failure_reason, parse_codex_message,
-    text_of, thread_params, tool_of, turn_error,
+    approval_details, check_approval, connector_names, does_the_same, failure_reason,
+    parse_codex_message, text_of, thread_params, tool_of, turn_error,
 };
 use super::trace::CodexTrace;
 use super::user_rules::check_no_user_rules;
@@ -29,6 +29,15 @@ use crate::agents::{
 
 /// How often the decisions of the user are looked at while Codex may send messages too.
 const DECISION_CHECK_INTERVAL: Duration = Duration::from_millis(50);
+
+/// Before a decision goes to Codex, what it already sent is read, because it may end the request. This is how long a
+/// message may take from its output to here.
+const ARRIVAL_WAIT: Duration = Duration::from_millis(20);
+
+/// How long a decision may wait for messages in all, so that messages that never stop do not hold it. What came before
+/// the decision needs much less: at most 17 messages wait inside of this program, and 72 KB outside of it. The time to
+/// handle them does not count, because the window may be slow.
+const LONGEST_WAIT_BEFORE_A_DECISION: Duration = Duration::from_secs(1);
 
 /// How long Codex may take until it accepts the prompt. Nobody measured it: it is the limit of Gemini.
 const PREPARATION_LIMIT: Duration = Duration::from_secs(60);
@@ -216,7 +225,10 @@ struct PendingApproval {
     /// The id that the user's side knows.
     permission_id: PermissionId,
     item_id: String,
-    decision: Receiver<Decision>,
+    reply: Receiver<Decision>,
+    /// What the user decided, until it goes to Codex.
+    decision: Option<Decision>,
+    waited_since_decision: Duration,
 }
 
 /// Whether Codex still works, when it says nothing for a long time.
@@ -385,18 +397,56 @@ impl Conversation<'_> {
     /// `None` when nothing that matters comes within `wait`. It answers the requests that the user decides in
     /// the meantime. A cancel and the end of the process interrupt it.
     fn next_message(&mut self, wait: Duration) -> Result<Option<CodexMessage>, AgentError> {
+        self.take_decisions();
+        if let Some(message) = self.message_before_the_decisions()? {
+            return Ok(Some(message));
+        }
         self.answer_decided_approvals()?;
         let wait = if self.pending_approvals.is_empty() {
             wait
         } else {
             wait.min(DECISION_CHECK_INTERVAL)
         };
-        let Some(message) = self.connection.receive(wait)? else {
+        self.receive(wait)
+    }
+
+    fn receive(&mut self, wait: Duration) -> Result<Option<CodexMessage>, AgentError> {
+        let message = self.connection.receive(wait)?;
+        Ok(message.map(|message| {
+            parse_codex_message(&message, &self.thread_id).unwrap_or(CodexMessage::Other)
+        }))
+    }
+
+    /// Keeps what the user decided. A request whose sender is gone without a decision is denied.
+    fn take_decisions(&mut self) {
+        for pending in &mut self.pending_approvals {
+            if pending.decision.is_none() {
+                pending.decision = match pending.reply.try_recv() {
+                    Ok(decision) => Some(decision),
+                    Err(TryRecvError::Disconnected) => Some(Decision::Deny),
+                    Err(TryRecvError::Empty) => None,
+                };
+            }
+        }
+    }
+
+    /// What Codex sent before the user decided, if something of that may still be unread.
+    fn message_before_the_decisions(&mut self) -> Result<Option<CodexMessage>, AgentError> {
+        let may_be_unread = self.pending_approvals.iter().any(|pending| {
+            pending.decision.is_some()
+                && pending.waited_since_decision < LONGEST_WAIT_BEFORE_A_DECISION
+        });
+        if !may_be_unread {
             return Ok(None);
-        };
-        Ok(Some(
-            parse_codex_message(&message, &self.thread_id).unwrap_or(CodexMessage::Other),
-        ))
+        }
+        let start = Instant::now();
+        let message = self.receive(ARRIVAL_WAIT)?;
+        for pending in &mut self.pending_approvals {
+            if pending.decision.is_some() {
+                pending.waited_since_decision += start.elapsed();
+            }
+        }
+        Ok(message)
     }
 
     fn handle(&mut self, message: CodexMessage) -> Result<(), AgentError> {
@@ -457,10 +507,22 @@ impl Conversation<'_> {
 
     fn start_item(&mut self, item: Value) -> Result<(), AgentError> {
         self.tell_tool(&item)?;
-        if let Some(id) = item["id"].as_str() {
-            self.items.insert(id.to_owned(), item);
+        match item["id"].as_str().map(str::to_owned) {
+            Some(id) => self.keep_item(&id, item),
+            None => Ok(()),
         }
-        Ok(())
+    }
+
+    /// A request that shows something else is not valid anymore.
+    fn keep_item(&mut self, id: &str, item: Value) -> Result<(), AgentError> {
+        let known = self.items.get(id);
+        let is_the_same = known.is_none_or(|known| does_the_same(known, &item));
+        self.items.insert(id.to_owned(), item);
+        if is_the_same {
+            Ok(())
+        } else {
+            self.deny_requests_about(id)
+        }
     }
 
     /// What came before a tool is not the answer that comes after it.
@@ -475,6 +537,8 @@ impl Conversation<'_> {
 
     fn complete_item(&mut self, item: &Value) -> Result<(), AgentError> {
         let id = item["id"].as_str().unwrap_or_default();
+        // It is over, so the request is about nothing. And the same id could start again with something else.
+        self.deny_requests_about(id)?;
         let was_told = self.items.remove(id).is_some();
         let was_refused = self.refused_items.remove(id);
         match item["type"].as_str() {
@@ -529,15 +593,15 @@ impl Conversation<'_> {
         self.tell(AgentEvent::Text(text.to_owned()))
     }
 
-    /// A request that shows other changes is not valid anymore.
     fn replace_changes(&mut self, item_id: &str, changes: Value) -> Result<(), AgentError> {
-        let Some(item) = self.items.get_mut(item_id) else {
+        let Some(mut item) = self.items.get(item_id).cloned() else {
             return Ok(());
         };
-        if item["changes"] == changes {
-            return Ok(());
-        }
         item["changes"] = changes;
+        self.keep_item(item_id, item)
+    }
+
+    fn deny_requests_about(&mut self, item_id: &str) -> Result<(), AgentError> {
         while let Some(position) = self
             .pending_approvals
             .iter()
@@ -577,29 +641,26 @@ impl Conversation<'_> {
             return self.tell_blocked(tool, reason);
         }
 
-        let (reply, decision) = sync_channel(1);
+        let (sender, reply) = sync_channel(1);
         let details = approval_details(asked, item).to_string();
-        let request = PermissionRequest::new(tool, details, reply);
+        let request = PermissionRequest::new(tool, details, sender);
         self.pending_approvals.push(PendingApproval {
             id: asked.id.clone(),
             permission_id: request.id,
             item_id,
-            decision,
+            reply,
+            decision: None,
+            waited_since_decision: Duration::ZERO,
         });
         self.tell(AgentEvent::Permission(request))
     }
 
-    /// A request whose sender is gone without a decision is denied.
     fn answer_decided_approvals(&mut self) -> Result<(), AgentError> {
         let mut index = 0;
         while let Some(pending) = self.pending_approvals.get(index) {
-            let decision = match pending.decision.try_recv() {
-                Ok(decision) => decision,
-                Err(TryRecvError::Disconnected) => Decision::Deny,
-                Err(TryRecvError::Empty) => {
-                    index += 1;
-                    continue;
-                }
+            let Some(decision) = pending.decision else {
+                index += 1;
+                continue;
             };
             let PendingApproval { id, item_id, .. } = self.pending_approvals.remove(index);
             match decision {

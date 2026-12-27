@@ -900,6 +900,138 @@ fn changes_that_are_not_the_ones_shown_are_not_allowed() {
     assert!(request.reply.send(Decision::Allow).is_err());
 }
 
+fn with(item: &Value, field: &str, value: Value) -> Value {
+    let mut item = item.clone();
+    item[field] = value;
+    item
+}
+
+/// Codex may tell the same item again, and what the user saw may not be what runs anymore.
+#[test]
+fn an_item_that_is_replaced_ends_its_request() {
+    let change = patch("inProgress");
+    let run = command("inProgress");
+    let other_changes = json!([{ "path": "other", "kind": { "type": "delete" }, "diff": "" }]);
+    let other_change = starts(&with(&change, "changes", other_changes));
+    let ask_command = asks_command(0, &json!({}));
+    for (item, asks, replaced) in [
+        (&change, asks_patch(0), vec![other_change.clone()]),
+        (
+            &run,
+            ask_command.clone(),
+            vec![starts(&with(&run, "command", json!("echo two")))],
+        ),
+        (
+            &run,
+            ask_command.clone(),
+            vec![starts(&with(&run, "cwd", json!("y")))],
+        ),
+        // The end of an item also ends what was asked about it.
+        (
+            &change,
+            asks_patch(0),
+            vec![completes(&patch("completed")), other_change],
+        ),
+        (&run, ask_command, vec![completes(&command("completed"))]),
+    ] {
+        let mut steps = vec![starts(item), asks];
+        steps.extend(replaced.clone());
+        steps.extend([waits_answer(0), says("done"), ends("completed")]);
+        let run = manual(&steps).start();
+        let request = run.next_permission();
+
+        let outcome = run.finish();
+
+        assert_eq!(outcome.decisions(0), [&declined()], "{replaced:?}");
+        assert!(request.reply.send(Decision::Allow).is_err());
+        assert!(
+            outcome
+                .events
+                .iter()
+                .any(|event| matches!(event, AgentEvent::PermissionEnded(id) if *id == request.id))
+        );
+    }
+}
+
+#[test]
+fn an_item_that_is_told_again_without_a_change_keeps_its_request() {
+    let same_command = with(&command("inProgress"), "processId", json!("7"));
+    for (item, again, asks) in [
+        (patch("inProgress"), patch("inProgress"), asks_patch(0)),
+        (
+            command("inProgress"),
+            same_command,
+            asks_command(0, &json!({})),
+        ),
+    ] {
+        let run = manual(&[
+            starts(&item),
+            asks,
+            starts(&again),
+            waits_answer(0),
+            says("done"),
+            ends("completed"),
+        ])
+        .start();
+        let request = run.next_permission();
+        // The run already read the item again.
+        thread::sleep(Duration::from_millis(500));
+        request.reply.send(Decision::Allow).expect("the run waits");
+
+        assert_eq!(run.finish().decisions(0), [&accepted()]);
+    }
+}
+
+/// The run cannot tell the user anything while nobody takes the event before, so the change waits unread when the
+/// click arrives.
+#[test]
+fn a_change_that_already_arrived_is_read_before_the_click_is_answered() {
+    let other_changes = json!([{ "path": "other", "kind": { "type": "delete" }, "diff": "" }]);
+    let mut setup = manual(&[
+        starts(&patch("inProgress")),
+        asks_patch(0),
+        tells("warning", &json!({ "message": "wait" })),
+        starts(&with(&patch("inProgress"), "changes", other_changes)),
+        waits_answer(0),
+        says("done"),
+        ends("completed"),
+    ]);
+    setup.waiting_events = 0;
+    let run = setup.start();
+    let request = run.next_permission();
+    thread::sleep(Duration::from_millis(500));
+
+    request.reply.send(Decision::Allow).expect("the run waits");
+
+    assert_eq!(run.finish().decisions(0), [&declined()]);
+}
+
+#[test]
+fn messages_that_never_stop_do_not_hold_the_click() {
+    // As fast as possible, and slow enough for each one to be waited for.
+    for pause_ms in [0, 10] {
+        let message = &tells("something/new", &json!({}))["print"];
+        let run = manual(&[
+            starts(&command("inProgress")),
+            asks_command(0, &json!({})),
+            json!({ "print_forever": message, "pause_ms": pause_ms }),
+            waits_answer(0),
+            says("done"),
+            ends("completed"),
+        ])
+        .start();
+        let request = run.next_permission();
+        let click = Instant::now();
+        request.reply.send(Decision::Allow).expect("the run waits");
+
+        let outcome = run.finish();
+
+        assert_eq!(outcome.decisions(0), [&accepted()]);
+        assert_eq!(outcome.result.as_deref(), Ok("done"));
+        assert!(click.elapsed() < Duration::from_secs(8), "{pause_ms} ms");
+    }
+}
+
 #[test]
 fn a_cancel_denies_the_request_and_stops_the_turn() {
     let run = manual(&[starts(&command("inProgress")), asks_command(0, &json!({}))]).start();
