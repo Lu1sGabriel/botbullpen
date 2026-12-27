@@ -17,12 +17,19 @@ use crate::pixel_art::sky_view::{MIST_WIDTH, SkyColors, TREE_LINE_WIDTH, TREE_LI
 const LIGHTS_ON: f64 = 0.62;
 pub(super) const FULL_LIGHT: [f32; 3] = [1.0; 3];
 
+/// Which part of a length somebody has already gone, from 0 to 1, in only a few levels: each different light or opacity
+/// needs a material of its own, and who moves would need a new one in each frame.
+fn part_in_levels(steps: i32, length: i32) -> f32 {
+    const LEVELS: i32 = 8;
+    #[expect(clippy::cast_precision_loss, reason = "both are small numbers")]
+    let part = (steps.clamp(0, length) * LEVELS / length) as f32 / LEVELS as f32;
+    part
+}
+
 /// Who goes away gets lost in the mist, a little before the line where the ground ends.
 fn clearness(place: (i32, i32)) -> f32 {
     const FULL_FROM: i32 = 36;
-    #[expect(clippy::cast_precision_loss, reason = "both are small numbers")]
-    let part = (place.1 - HORIZON) as f32 / FULL_FROM as f32;
-    part.clamp(0.0, 1.0)
+    part_in_levels(place.1 - HORIZON, FULL_FROM)
 }
 
 pub(super) struct LightOfTheHour {
@@ -66,8 +73,7 @@ impl LightOfTheHour {
     /// For something that is that far from an open side of the office.
     fn at(&self, steps: i32) -> [f32; 3] {
         const REACH: i32 = 48;
-        #[expect(clippy::cast_precision_loss, reason = "both are small numbers")]
-        let part = (REACH - steps).max(0) as f32 / REACH as f32;
+        let part = part_in_levels(REACH - steps, REACH);
         [0, 1, 2].map(|color| {
             let (outside, beside) = (self.light[color], self.beside_the_office[color]);
             outside + (beside - outside) * part
