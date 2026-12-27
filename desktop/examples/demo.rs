@@ -15,6 +15,8 @@
 //! - `--day-in 60`: a whole day passes in that many seconds, from that hour;
 //! - `--less-movement`: as the user can choose in the settings;
 //! - `--run`: starts a run by itself, with agents that work for minutes;
+//! - `--pace 10`: with `--run`, how many seconds the agents wait before each message;
+//! - `--everybody works` or `--everybody walks`: all the team at the same time, which no run does. No agent runs;
 //! - `--with-panel`: with `--run`, opens the panel of the first agent;
 //! - `--with-result`: opens the panel of an invented result with the largest diff, and stays at rest;
 //! - `--minimized`: minimizes the window after it opens;
@@ -47,10 +49,11 @@ use bevy::app::AppExit;
 use bevy::diagnostic::FrameCount;
 use bevy::prelude::*;
 use bevy::window::{PrimaryWindow, RequestRedraw};
-use botbullpen::orchestration::Role;
+use botbullpen::agents::AgentEvent;
+use botbullpen::orchestration::{Role, RunEvent};
 use botbullpen_desktop::agent_factory::AgentFactory;
 use botbullpen_desktop::failure_log::hide_text_of_panics;
-use botbullpen_desktop::office_state::Phase;
+use botbullpen_desktop::office_state::{BridgeEvent, Phase};
 use botbullpen_desktop::office_style::OfficeStyle;
 use botbullpen_desktop::screen::{AgentSource, Office, ScreenPlugin, TimeOfDay, UserAction};
 use botbullpen_desktop::user_settings::{LoadedSettings, ThemeChoice, UserSettings};
@@ -68,6 +71,16 @@ const AT_WORK_FOR_MINUTES: Pace = Pace {
     before_each_message: Duration::from_secs(40),
     expiry: Duration::from_secs(5),
 };
+
+/// What the whole team does at the same time.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Everybody {
+    Works,
+    Walks,
+}
+
+/// Long enough for a sheet to get to the next desk.
+const BEFORE_THE_NEXT_WALK: Duration = Duration::from_secs(4);
 
 /// How long the agents have to leave the project after the window closed.
 const LONGEST_END: Duration = Duration::from_secs(20);
@@ -90,6 +103,8 @@ struct Options {
     has_less_movement: bool,
     is_full_screen: bool,
     is_run: bool,
+    pace: Option<Duration>,
+    everybody: Option<Everybody>,
     has_panel: bool,
     has_result: bool,
     is_minimized: bool,
@@ -121,6 +136,18 @@ impl Options {
                 "--less-movement" => options.has_less_movement = true,
                 "--full-screen" => options.is_full_screen = true,
                 "--run" => options.is_run = true,
+                "--pace" => {
+                    let seconds = arguments.next().and_then(|seconds| seconds.parse().ok());
+                    let seconds = seconds.ok_or("--pace precisa de segundos")?;
+                    options.pace = Some(Duration::from_secs(seconds));
+                }
+                "--everybody" => {
+                    options.everybody = Some(match arguments.next().as_deref() {
+                        Some("works") => Everybody::Works,
+                        Some("walks") => Everybody::Walks,
+                        _ => return Err("--everybody precisa de works ou walks".to_owned()),
+                    });
+                }
                 "--with-panel" => options.has_panel = true,
                 "--with-result" => options.has_result = true,
                 "--minimized" => options.is_minimized = true,
@@ -203,11 +230,14 @@ fn main() -> Result<(), Box<dyn Error>> {
     hide_text_of_panics();
     let options = Options::read(env::args().skip(1))?;
     let project = DemoProject::create()?;
-    let pace = if options.is_run {
+    let mut pace = if options.is_run {
         AT_WORK_FOR_MINUTES
     } else {
         Pace::default()
     };
+    if let Some(before_each_message) = options.pace {
+        pace.before_each_message = before_each_message;
+    }
     let mut agents = project.agents(pace);
     if options.screenshots.is_some() {
         agents = demo_screenshots::slow_to_stop(agents);
@@ -276,6 +306,10 @@ fn open_window(options: &Options, project: &DemoProject, agents: AgentFactory) -
     if options.is_run {
         app.add_systems(Update, start_a_run);
     }
+    if let Some(everybody) = options.everybody {
+        app.add_systems(PostStartup, start_without_agents);
+        app.add_systems(Update, keep_everybody_busy(everybody));
+    }
     if options.has_panel {
         app.add_systems(Update, open_a_panel);
     }
@@ -343,6 +377,51 @@ fn start_a_run(
     }
     *steps += 1;
     redraw.write(RequestRedraw);
+}
+
+/// Only the window knows of this run: no agent gets an order.
+fn start_without_agents(mut office: ResMut<Office>) {
+    let office = &mut office.0;
+    office.accept_notice();
+    if let Some(request) = office.request_mut() {
+        request.push_str(demo_screenshots::REQUEST);
+    }
+    if let Err(refusal) = office.start() {
+        eprintln!("A execução inventada não começou: {refusal:?}");
+    }
+}
+
+/// Everybody starts together. To walk, they take the work to the next one again and again.
+fn keep_everybody_busy(
+    everybody: Everybody,
+) -> impl FnMut(ResMut<Office>, Res<Time<Real>>, MessageWriter<RequestRedraw>) {
+    let mut last = None;
+    let mut finishes = false;
+    move |mut office, time, mut redraw| {
+        let now = time.elapsed();
+        let is_time = last.is_none_or(|last| {
+            everybody == Everybody::Walks && now.saturating_sub(last) >= BEFORE_THE_NEXT_WALK
+        });
+        if !is_time {
+            return;
+        }
+        last = Some(now);
+        let team = &office.0.settings().team;
+        let implementers = (1..=team.implementers.len()).map(Role::Implementer);
+        let reviewers = (1..=team.reviewers.len()).map(Role::Reviewer);
+        let roles: Vec<Role> = implementers.chain(reviewers).collect();
+        for role in roles {
+            let event = if finishes {
+                AgentEvent::Finished
+            } else {
+                AgentEvent::Started { model: None }
+            };
+            let event = RunEvent::Agent { role, event };
+            office.0.receive(BridgeEvent::Run(event));
+        }
+        finishes = !finishes;
+        redraw.write(RequestRedraw);
+    }
 }
 
 fn open_a_panel(
