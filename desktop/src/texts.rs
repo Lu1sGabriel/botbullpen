@@ -93,7 +93,8 @@ pub const NO_VIDEO_CARD_SERVES: &str = "O BotBullpen não abriu porque não cons
      Atualizar o driver de vídeo costuma resolver:\n\
      - Windows 11: Configurações > Windows Update > Opções avançadas > Atualizações opcionais.\n\
      - Windows 10: Configurações > Atualização e Segurança > Windows Update > Exibir atualizações opcionais.\n\
-     - Se não aparecer nada ali, procure o driver no site de quem fez a placa de vídeo.\n\n\
+     - Se não aparecer nada ali, procure o driver no site de quem fez a placa de vídeo. O nome dela está em \
+     Gerenciador de Dispositivos > Adaptadores de vídeo.\n\n\
      Se continuar, talvez este computador não tenha uma placa de vídeo que sirva. O programa precisa de Vulkan ou \
      DirectX 12.";
 pub const WHERE_THE_FAILURE_IS: &str =
