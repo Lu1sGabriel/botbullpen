@@ -12,7 +12,7 @@ use botbullpen_desktop::failure_log::{FailureLog, hide_text_of_panics, start_fai
 use botbullpen_desktop::screen::{AgentSource, CheckSource, ScreenPlugin};
 use botbullpen_desktop::texts;
 use botbullpen_desktop::user_settings::{self, LoadedSettings, data_folder};
-use botbullpen_desktop::window_end::{log_failures_of_the_window, run_window};
+use botbullpen_desktop::window_end::{VideoStart, log_failures_of_the_window, run_window};
 use rfd::{MessageDialog, MessageLevel};
 
 fn main() -> AppExit {
@@ -31,13 +31,18 @@ fn main() -> AppExit {
     }
     run_window(
         log.as_deref(),
-        || open_window(folder, log.clone()),
+        |video| open_window(folder, log.clone(), video),
         |text| show(MessageLevel::Error, text),
     )
 }
 
-fn open_window(data_folder: Option<PathBuf>, log: Option<Arc<FailureLog>>) -> AppExit {
+fn open_window(
+    data_folder: Option<PathBuf>,
+    log: Option<Arc<FailureLog>>,
+    video: VideoStart,
+) -> AppExit {
     let mut app = App::new();
+    app.insert_resource(video);
     app.add_plugins(ScreenPlugin {
         settings: data_folder
             .as_deref()

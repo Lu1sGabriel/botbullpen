@@ -23,7 +23,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use bevy::ecs::message::Messages;
+use bevy::render::RenderPlugin;
+use bevy::render::settings::{Backends, RenderCreation, WgpuSettings};
 use bevy::window::{PrimaryWindow, RequestRedraw, WindowCloseRequested, WindowFocused};
+use bevy::winit::WinitPlugin;
 use bevy_egui::egui::{Area, Event, Id, Key, Modifiers, Order, PointerButton, Pos2, Rect};
 use botbullpen::agents::{
     Agent, AgentError, AgentEvent, AgentKind, AgentMode, AgentTask, CancelToken, Decision,
@@ -53,6 +56,7 @@ use crate::settings_keeper::SettingsKeeper;
 use crate::test_folder::TestFolder;
 use crate::texts;
 use crate::user_settings::UserSettings;
+use crate::window_end::run_window;
 
 /// Only stops a test that would hang.
 const DEADLINE: Duration = Duration::from_secs(30);
@@ -827,4 +831,30 @@ fn the_panel_takes_the_place_of_the_office_and_gives_it_back() {
     window.click(texts::CLOSE);
     assert!(window.drawn.place_of(texts::MESSAGES).is_none());
     assert!((window.view.space.width() - LEAST_SIZE.x).abs() < 1.0);
+}
+
+#[test]
+fn the_window_tells_when_no_video_card_serves() {
+    let no_card = RenderPlugin {
+        render_creation: RenderCreation::Automatic(Box::new(WgpuSettings {
+            backends: Some(Backends::empty()),
+            ..default()
+        })),
+        ..default()
+    };
+    // A test has no window of the system, and the log belongs to the whole process.
+    let plugins = bevy_plugins(ThemeChoice::System)
+        .set(no_card)
+        .disable::<WinitPlugin>()
+        .disable::<LogPlugin>();
+    let mut told = String::new();
+    run_window(
+        None,
+        |video| {
+            App::new().insert_resource(video).add_plugins(plugins);
+            AppExit::Success
+        },
+        |text| text.clone_into(&mut told),
+    );
+    assert_eq!(told, texts::NO_VIDEO_CARD_SERVES);
 }

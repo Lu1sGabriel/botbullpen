@@ -91,6 +91,7 @@ use crate::office_life::Scene;
 use crate::office_state::OfficeState;
 use crate::permission_queue::LEAST_TIME_ON_SCREEN;
 use crate::user_settings::{LoadedSettings, ThemeChoice};
+use crate::window_end::watch_video_start;
 
 /// Which agents the runs of the window use.
 #[derive(Clone)]
@@ -155,7 +156,7 @@ fn add_drawing(app: &mut App) {
 }
 
 fn bevy_plugins(theme: ThemeChoice) -> PluginGroupBuilder {
-    let plugins = light_on_memory(DefaultPlugins.build())
+    let plugins = watch_video_start(light_on_memory(DefaultPlugins.build()))
         // It would take the place of the hook that keeps the text of a panic out of the output.
         .disable::<PanicHandlerPlugin>()
         .set(WindowPlugin {
