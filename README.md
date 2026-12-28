@@ -5,10 +5,12 @@ escritório de pixel art.
 
 ![O escritório durante uma execução: o orquestrador passa o plano, os implementadores trabalham e os revisores começam a ler](docs/imagens/escritorio.gif)
 
+Rust, Bevy e egui. Código escrito por agentes de IA, sob a direção de Luis Goés.
+
 > **In English:** BotBullpen is a Windows desktop app written in Rust (Bevy + egui). It runs AI coding agents in a fixed order:
 > one plans, one edits the project, another reviews the diff. Each agent is a person in a living pixel art office, drawn entirely
 > by code. You read what each one did, answer permission requests with the mouse, and check the diff and the review yourself.
-> It is in development, and the interface and the docs are in Brazilian Portuguese.
+> It is in development. The interface and most of the docs are in Brazilian Portuguese.
 
 ## O que faz
 
@@ -16,7 +18,9 @@ escritório de pixel art.
   e um **revisor** julga o diff.
 - Por padrão, o Claude Code planeja e implementa, e o Gemini revisa. Você troca o agente de cada papel e pode ter vários
   implementadores e revisores. O Codex é opcional.
-- Quando um agente pede permissão, a pessoa dele levanta a mão, e o pedido espera a sua resposta.
+- No modo automático, que é o padrão, o implementador faz a maior parte sozinho, com o modo automático do próprio agente. Só o que
+  ele pergunta chega a você: a pessoa dele levanta a mão, e o pedido espera a sua resposta. No modo manual, ele pergunta antes de
+  agir.
 - No fim, a janela mostra o veredito, o diff, o plano, as revisões e o que nenhum revisor viu. Um trabalho reprovado pode voltar
   para correção.
 
@@ -42,7 +46,7 @@ As imagens são da demonstração, com agentes de mentira.
 - **O núcleo não conhece a janela.** São dois pacotes: o núcleo ([`src`](src)) não depende do Bevy nem do egui, e os testes dele
   rodam sem compilá-los ([ADR 0003](docs/adr/0003-dependencias-da-interface.md)).
 - **Permitir exige ler e clicar.** O botão só funciona depois que o fim do texto apareceu na tela, e só com o mouse. O teclado pode
-  negar, nunca permitir. Na dúvida, o pedido é negado
+  negar, nunca permitir. Na dúvida, nada é permitido, e um pedido que sai da fila sem resposta é negado
   ([`permission_queue.rs`](desktop/src/permission_queue.rs),
   [`mouse_clicks_on_allow.rs`](desktop/src/screen/mouse_clicks_on_allow.rs)).
 - **Texto de fora tem um tipo próprio.** O que vem de um agente, do Git ou de um nome de arquivo só chega à tela como `CleanText`,
@@ -54,12 +58,13 @@ As imagens são da demonstração, com agentes de mentira.
 - **Testes sem gastar cota.** Um programa pequeno faz o papel do Claude, do Gemini e do Codex nos testes de integração
   ([`fake_agent.rs`](src/bin/fake_agent.rs)).
 - **Memória e processador medidos.** Desligar os recursos da placa de vídeo que a janela não usa ajudou a baixar a RAM de 266 para
-  193 MB, com a janela parada em 1280x800. As tabelas, com o computador e o método, estão em
+  193 MB. Medido em 26/12/2026, na demonstração parada, em 1280x800. As tabelas estão em
   [`screen/CLAUDE.md`](desktop/src/screen/CLAUDE.md#quadros).
 
 ## Experimentar sem conta nenhuma
 
-Precisa do Windows, do [Rust](https://rustup.rs) e do Git. Na pasta do projeto, no PowerShell:
+Precisa do Windows, do Git, do [Rust](https://rustup.rs) e de uma placa de vídeo com Vulkan ou DirectX 12. No Windows, o Rust
+precisa das ferramentas de C++ do Visual Studio, e o instalador dele oferece instalá-las. Na pasta do projeto, no PowerShell:
 
 ```powershell
 cargo run --release -p botbullpen-desktop --example demo
@@ -85,16 +90,17 @@ Em desenvolvimento. O que já se sabe e o que falta:
 - **Windows 11:** o único sistema testado, e em um computador só.
 - **Núcleo:** tem testes automáticos com agentes de mentira. Pelo exemplo de console, também já rodou com o Claude e o Gemini de
   verdade.
-- **Janela:** a parte do roteiro com a demonstração foi feita quase toda. A parte com contas de verdade, do começo ao fim, **ainda
-  não foi feita** ([roteiro e resultados](docs/testes/interface-roteiro.md#resultados)).
+- **Janela:** o roteiro tem 76 passos com a demonstração, e 57 estão anotados como "Passou". Quem os fez foi o Claude, com o mouse
+  simulado, e a janela mudou depois de boa parte deles. Os outros 19 não foram feitos ou não têm resultado anotado. Os 17 passos
+  com contas de verdade **ainda não foram feitos** ([roteiro e resultados](docs/testes/interface-roteiro.md#resultados)).
 - **Codex:** nunca foi testado com uma conta de verdade ([roteiro](docs/testes/codex-roteiro.md)).
 - **Instalador:** o script existe, mas o roteiro dele não foi feito, e ainda não há nada para baixar.
 
 ## Como foi feito
 
-O código foi escrito por agentes de IA (Claude Code), sob a direção de Luis Goés, que definiu o produto, tomou as decisões e
-aprovou cada desenho. Os desenhos, os planos e os registros das decisões estão em [`docs/`](docs), e as regras que os agentes
-seguem, nos arquivos `CLAUDE.md` de cada pasta.
+O código foi escrito por agentes de IA (Claude Code), sob a direção de Luis Goés, que definiu o produto, escolheu entre as opções
+apresentadas e decidiu o que entra. Os desenhos, os planos e os registros das decisões estão em [`docs/`](docs), e as regras que os
+agentes seguem, nos arquivos `CLAUDE.md` de cada pasta.
 
 ## Documentação
 
