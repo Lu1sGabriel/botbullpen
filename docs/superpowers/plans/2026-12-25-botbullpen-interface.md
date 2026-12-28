@@ -53,7 +53,7 @@ Shown to the user together with the plan. Here the plan wins.
 
 **Needs the user's authorization. Nothing else starts before it.**
 
-The working tree has the hardening round without a commit. Its 79 tested commits are in `.superpowers/sdd/2026-12-24-botbullpen-core/hardening/saved/hardening-final.bundle` (`refs/heads/hardening`, tip `c61aaaa`). About ten commits are made from contiguous ranges of them, so each one is a state that was already tested.
+The working tree has the hardening round without a commit. Its 79 tested commits are in a local bundle, out of Git (`refs/heads/hardening`, tip `c61aaaa`). About ten commits are made from contiguous ranges of them, so each one is a state that was already tested.
 
 - [ ] Check that the tree of the working copy equals the tree of `c61aaaa`, leaving out `docs/superpowers/` (written later). If anything else differs, stop and tell the user.
 - [ ] Fetch the bundle into `refs/hardening/tip`, choose about ten boundaries where the subject changes, and show the list (boundary, message in pt-BR) in the report.

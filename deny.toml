@@ -23,10 +23,6 @@ exceptions = [
     { crate = "libloading", allow = ["ISC"] },
 ]
 
-# The licenses of our own unpublished crate are not decided yet.
-[licenses.private]
-ignore = true
-
 [bans]
 multiple-versions = "warn"
 skip = [
