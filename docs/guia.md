@@ -90,8 +90,7 @@ Ela abre maximizada. A tela cheia é uma opção das configurações, desligada 
 Para ver a introdução sem instalar nada, acrescente `-- --introduction` no fim.
 
 No escritório, cada agente é uma pessoa na própria mesa. Quem tem trabalho vem da rua e vai para a própria sala; quem só espera às
-vezes toma um café; quem terminou e não
-espera mais nada se despede e vai embora.
+vezes toma um café; quem terminou e não espera mais nada se despede e vai embora.
 
 O que ela mostra e faz:
 
