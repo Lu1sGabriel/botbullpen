@@ -20,7 +20,7 @@ Rust, Bevy e egui. Código escrito por agentes de IA, sob a direção de Luis Go
   implementadores e revisores. O Codex é opcional.
 - No modo automático, que é o padrão, o implementador faz a maior parte sozinho, com o modo automático do próprio agente. Só o que
   ele pergunta chega a você: a pessoa dele levanta a mão, e o pedido espera a sua resposta. No modo manual, ele pergunta antes de
-  agir.
+  mudar algo, salvo o que as suas configurações do agente já liberam.
 - No fim, a janela mostra o veredito, o diff, o plano, as revisões e o que nenhum revisor viu. Um trabalho reprovado pode voltar
   para correção.
 
