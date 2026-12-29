@@ -124,4 +124,4 @@ O dono do projeto não tem conta do Codex; quem testa é um amigo dele. Por isso
   diagnóstico. Nele só entram versões, tipos de mensagem, nomes do protocolo, tempos e o nome do erro. Texto, caminho, conta e
   comando ficam só na tela.
 
-Se tudo passar, tire o aviso "ainda não testado" da tela, do README, do módulo e deste arquivo.
+Se tudo passar, tire o aviso "ainda não testado" da tela, do README, do guia, dos limites, do módulo e deste arquivo.

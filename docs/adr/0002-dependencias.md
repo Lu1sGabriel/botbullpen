@@ -109,6 +109,6 @@ Windows (`std/job_object.rs` e `windows.rs`) foi lido; o resto não.
 ## Resultado do `cargo deny check`
 cargo-deny 0.22.3, em 25/12/2026, com o `process-wrap`: `advisories ok, bans ok, licenses ok, sources ok`.
 
-Licenças permitidas em `deny.toml`: `MIT`, `Apache-2.0` e `Unicode-3.0`. O nosso crate não é
-publicado e ainda não tem licença definida, por isso fica fora da checagem de licenças
-(`[licenses.private]`).
+Licenças permitidas em `deny.toml`: `MIT`, `Apache-2.0` e `Unicode-3.0`. Em 28/12/2026 os
+nossos dois pacotes ganharam a licença MIT e entraram na checagem: antes ficavam de fora
+(`[licenses.private]`), porque não tinham licença definida.

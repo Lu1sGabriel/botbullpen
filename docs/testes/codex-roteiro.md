@@ -152,5 +152,5 @@ A pasta `teste-codex`, na sua pasta de usuário, pode ser apagada pelo Explorado
 
 ## Quando tudo passar
 
-Para quem cuida do código: tire o aviso "ainda não testado" de `desktop/src/texts.rs`, do README, da especificação e de
-`src/agents/codex/CLAUDE.md`, e anote aqui a data e a versão do Codex.
+Para quem cuida do código: tire o aviso "ainda não testado" de `desktop/src/texts.rs`, do README, de `docs/guia.md`, de
+`docs/limites.md`, da especificação e de `src/agents/codex/CLAUDE.md`, e anote aqui a data e a versão do Codex.

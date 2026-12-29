@@ -339,8 +339,8 @@ Gere o arquivo com `pwsh installer/build.ps1`. Ele fica em `target/installer`.
 No Windows 11, com a tela em 100 %. O mouse e o teclado foram simulados, com mensagens enviadas só para a janela da
 demonstração. "Passou" quer dizer que o resultado foi visto na janela.
 
-Foram duas compilações da demonstração, com `--release`: a do commit `d84f613`, nos passos 2.1, 2.2, 2.6 e 3.1 a 3.4, e a do
-`b0f1cf8`, nos outros. Entre os dois commits só mudou um teste. O que veio depois do `b0f1cf8` não foi visto aqui.
+Foram duas compilações da demonstração, com `--release`: a do commit `1e5614c`, nos passos 2.1, 2.2, 2.6 e 3.1 a 3.4, e a do
+`9c3d19f`, nos outros. Entre os dois commits só mudou um teste. O que veio depois do `9c3d19f` não foi visto aqui.
 
 | Passos | Resultado | Observação |
 |---|---|---|
