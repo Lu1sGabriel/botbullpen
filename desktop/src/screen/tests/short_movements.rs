@@ -246,3 +246,36 @@ fn only_a_new_button_of_the_bar_lights_up() {
         assert!(!window.screen.wants_another_frame());
     }
 }
+
+/// A menu has no place during a run, so it leaves when one starts, and the first request finds nothing that moves.
+#[test]
+fn a_request_takes_the_place_of_a_menu_that_still_opens() {
+    let mut window = closed();
+    let button = window.place_of(AUTOMATIC);
+    window.frame(vec![primary(button, true)]);
+    window.frame(vec![primary(button, false)]);
+    window.frame(Vec::new());
+    assert!(window.screen.wants_another_frame());
+    window.window.start();
+    window.frame(Vec::new());
+    let _asked = window.ask(WHO, "Bash", "rm a.txt");
+    assert_stands_still(&window.lefts_in_the_next_frames(texts::DENY));
+    assert!(window.drawn.place_of(MANUAL).is_none());
+}
+
+/// Both wait for the user, and none of them moves.
+#[test]
+fn a_request_ends_the_movement_of_a_dialog() {
+    let mut window = that_moves(running());
+    window.window.click_on_the_x();
+    window.frame(Vec::new());
+    window.frame(Vec::new());
+    assert!(window.screen.wants_another_frame());
+    let _asked = window.ask(WHO, "Bash", "rm a.txt");
+    window.frame(Vec::new());
+    let first = window.drawn.place_of(texts::KEEP_RUNNING);
+    let tops = window.tops_in_the_next_frames(texts::DENY);
+    assert_stands_still(&tops);
+    assert!(first.is_some());
+    assert_eq!(first, window.drawn.place_of(texts::KEEP_RUNNING));
+}

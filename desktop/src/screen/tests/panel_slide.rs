@@ -52,7 +52,7 @@ impl DrawnWindow {
         }
     }
 
-    fn lefts_in_the_next_frames(&mut self, words: &str) -> Vec<f32> {
+    pub(super) fn lefts_in_the_next_frames(&mut self, words: &str) -> Vec<f32> {
         (0..FRAMES_OF_A_MOVEMENT)
             .map(|_| {
                 self.frame(Vec::new());
@@ -319,6 +319,18 @@ fn a_request_ends_a_movement_that_began_before_it() {
     }
     window.window.act(UserAction::OpenPerson(WHO));
     window.frame(Vec::new());
+    let _asked = window.ask(WHO, "Bash", "rm a.txt");
+    let lefts = window.lefts_in_the_next_frames(texts::DENY);
+    assert_stands_still(&lefts);
+}
+
+#[test]
+fn a_request_ends_the_growth_of_the_panel() {
+    let mut window = that_moves(running());
+    window.window.act(UserAction::OpenPerson(WHO));
+    window.wait_for_the_end_of_a_movement();
+    window.click(texts::ENLARGE);
+    assert!(window.screen.wants_another_frame());
     let _asked = window.ask(WHO, "Bash", "rm a.txt");
     let lefts = window.lefts_in_the_next_frames(texts::DENY);
     assert_stands_still(&lefts);
