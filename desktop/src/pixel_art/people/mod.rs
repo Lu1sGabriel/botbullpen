@@ -170,6 +170,9 @@ struct Drawing {
     brush: Brush,
 }
 
+/// Right below the arms of who sleeps on a desk, in pixels.
+const EDGE_OF_THE_DESK: i32 = -26;
+
 impl Drawing {
     /// Still empty.
     fn of(look: PersonLook, facing: Direction) -> Self {
@@ -245,8 +248,6 @@ impl Drawing {
     /// Bent over the desk, with the head on the arms and the face to who looks at the screen: closed eyes tell more
     /// than the back of a head.
     fn sleeper(&mut self, frame: u8) {
-        /// Right below the arms, in pixels.
-        const EDGE_OF_THE_DESK: i32 = -26;
         let brush = self.brush;
         let Legs::Seated { feet } = SEATED_FROM_BEHIND else {
             return;
@@ -267,6 +268,12 @@ impl Drawing {
         for (x, y) in self.canvas.positions_of_the_drawing() {
             if y >= EDGE_OF_THE_DESK {
                 match without_the_head.get(x, y) {
+                    // The line that the cut took away: brown hair and brown trousers would be one thing.
+                    Some(ink) if y == EDGE_OF_THE_DESK => {
+                        let hair = self.canvas.get(x, y).filter(|above| *above != ink);
+                        let line = hair.map(|hair| hair.material.line());
+                        self.canvas.set(x, y, line.unwrap_or(ink));
+                    }
                     Some(ink) => self.canvas.set(x, y, ink),
                     None => self.canvas.clear(x, y),
                 }

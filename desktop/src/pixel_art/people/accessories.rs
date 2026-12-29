@@ -21,9 +21,14 @@ impl Drawing {
     }
 
     fn headphones(&mut self, view: View, head: Brush) {
-        // A lot of hair is under the band.
+        // As high as the hair that is under the band.
         let high = match self.look.hair_style {
-            HairStyle::Curls | HairStyle::Quiff => 2.6,
+            HairStyle::Curls => 2.6,
+            // The high part of it is over the forehead.
+            HairStyle::Quiff if view == View::Front => 1.6,
+            HairStyle::Quiff => 0.8,
+            HairStyle::Cropped => -1.4,
+            HairStyle::Bald => -2.4,
             _ => 0.0,
         };
         let (arch, cup_at): ([Spot; 6], Spot) = match view {

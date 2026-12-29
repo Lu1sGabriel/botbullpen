@@ -1,6 +1,7 @@
 //! What has to be right in everybody: the roles, and who has the other options.
 
 use std::collections::HashSet;
+use std::ops::Range;
 
 use botbullpen::orchestration::Role;
 
@@ -9,6 +10,7 @@ use super::looks::{Accessory, Beard, HairStyle};
 use super::*;
 use crate::pixel_art::brush::Spot;
 use crate::pixel_art::seats::{HALF_SEAT, SEAT_HEIGHT};
+use crate::pixel_art::{LookPart, PAIR};
 
 type Pixel = (i32, i32);
 
@@ -125,8 +127,7 @@ fn who_stands_has_the_same_height_and_the_feet_on_the_floor_in_every_pose() {
         let shoes = body.iter().filter(|place| is_of(place, look.shoes));
         (top.min().unwrap(), shoes.map(|(_, y)| *y).max().unwrap())
     };
-    for role in every_role() {
-        let look = PersonLook::of(role);
+    for (name, look) in everybody() {
         let (_, floor) = ends_of(look, Pose::Standing, Direction::SouthEast, 0);
         for pose in Pose::ALL.into_iter().filter(|pose| !pose.is_seated()) {
             for (facing, frame) in every_image_of(pose) {
@@ -137,7 +138,7 @@ fn who_stands_has_the_same_height_and_the_feet_on_the_floor_in_every_pose() {
                 // Hair is not as high from behind.
                 let (_, same_side) = VIEWS[usize::from(view_of(facing) == View::Back)];
                 let (top, _) = ends_of(look, Pose::Standing, same_side, 0);
-                let name = format!("{role:?} {pose:?} {facing:?} {frame}: {head} {feet}");
+                let name = format!("{name} {pose:?} {facing:?} {frame}: {head} {feet}");
                 assert!((head - top).abs() <= 2, "{name}");
                 // On the screen the floor goes up toward the back, and a step goes that far.
                 assert!((feet - floor).abs() <= 8, "{name}");
@@ -377,6 +378,23 @@ fn somebody_with(hair_style: HairStyle, accessory: Accessory) -> PersonLook {
     }
 }
 
+/// The band goes over the top of the head, with nothing between the two.
+#[test]
+fn the_headphones_touch_the_hair_and_the_bald_head() {
+    let bald = somebody_with(HairStyle::Bald, Accessory::Headphones);
+    for look in bald.with_each(LookPart::HairStyle) {
+        for facing in [Direction::SouthEast, Direction::NorthWest] {
+            let canvas = draw(look, Pose::Standing, facing, 0).canvas;
+            for x in 0..4 {
+                let mut column = (-60 * PAIR..-28 * PAIR).map(|y| canvas.get(x, y));
+                let from_the_top = column.by_ref().skip_while(Option::is_none);
+                let holes = from_the_top.filter(Option::is_none).count();
+                assert_eq!(holes, 0, "{:?} {facing:?} at {x}", look.hair_style);
+            }
+        }
+    }
+}
+
 fn is_hair(ink: Option<Ink>) -> bool {
     ink.is_some_and(|ink| ink.material == Material::Copper)
 }
@@ -408,22 +426,47 @@ fn no_hair_goes_through_a_hat() {
     }
 }
 
-/// From behind they fall one by one, and the clothes are seen between them. That is what tells them from long hair.
+/// They fall one by one, and something else is seen between them. That is what tells them from long hair, from any side.
 #[test]
-fn between_the_braids_and_between_the_dreads_the_clothes_are_seen() {
-    let most_falls = |hair: HairStyle| {
+fn the_braids_and_the_dreads_fall_one_by_one() {
+    let most_falls = |hair: HairStyle, facing: Direction, rows: Range<i32>| {
         let look = somebody_with(hair, Accessory::None);
-        let canvas = draw(look, Pose::Standing, Direction::NorthWest, 0).canvas;
+        let canvas = draw(look, Pose::Standing, facing, 0).canvas;
         let falls_in = |y: i32| {
             let row: Vec<bool> = (-24..24).map(|x| is_hair(canvas.get(x, y))).collect();
             row.windows(2).filter(|pair| pair[1] && !pair[0]).count()
         };
-        // Below the shoulders.
-        (-42..-24).map(falls_in).max().unwrap()
+        rows.map(falls_in).max().unwrap()
     };
-    assert!(most_falls(HairStyle::Braids) >= 3);
-    assert!(most_falls(HairStyle::Dreads) >= 3);
-    assert_eq!(most_falls(HairStyle::Long), 1);
+    let below_the_shoulders = -42..-24;
+    let beside_the_neck = -52..-42;
+    for (facing, rows, of_long_hair) in [
+        (Direction::NorthWest, below_the_shoulders, 1),
+        (Direction::SouthEast, beside_the_neck, 2),
+    ] {
+        for hair in [HairStyle::Braids, HairStyle::Dreads] {
+            let falls = most_falls(hair, facing, rows.clone());
+            assert!(falls >= 3, "{hair:?} {facing:?}: {falls}");
+        }
+        assert_eq!(most_falls(HairStyle::Long, facing, rows), of_long_hair);
+    }
+}
+
+/// Asleep on the desk, long hair ends where the trousers begin, and the first reviewer has both brown.
+#[test]
+fn a_line_separates_the_hair_of_who_sleeps_from_the_trousers() {
+    let look = PersonLook::of(Role::Reviewer(1));
+    let canvas = draw(look, Pose::Sleeping, Direction::NorthWest, 0).canvas;
+    let mut compared = 0;
+    for x in -40..40 {
+        let above = canvas.get(x, EDGE_OF_THE_DESK - 1);
+        if above.is_some_and(|ink| ink.material == look.hair) {
+            compared += 1;
+            let edge = canvas.get(x, EDGE_OF_THE_DESK).unwrap();
+            assert_eq!(edge.tone, Tone::Line, "at {x}");
+        }
+    }
+    assert!(compared > 4, "{compared}");
 }
 
 /// They would all be the same person with another color.

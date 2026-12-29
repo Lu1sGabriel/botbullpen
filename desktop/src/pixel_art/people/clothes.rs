@@ -4,7 +4,7 @@ use super::Drawing;
 use super::looks::{Bottom, Measures, Top};
 use crate::pixel_art::brush::{Brush, ROUND, Spot, keep_over, put_with_edge, shade};
 use crate::pixel_art::canvas::Canvas;
-use crate::pixel_art::palette::{Material, Tone};
+use crate::pixel_art::palette::{Ink, Material, Tone};
 
 /// The torso that is being dressed.
 struct Dressing<'a> {
@@ -32,13 +32,13 @@ impl Dressing<'_> {
 
     fn polygon(&mut self, corners: &[Spot], (material, tone): (Material, Tone), edge: Tone) {
         let mut piece = self.empty();
-        let ink = crate::pixel_art::palette::Ink { material, tone };
+        let ink = Ink { material, tone };
         self.brush.polygon(&mut piece, corners, ink);
         self.put(piece, edge);
     }
 
     fn line(&mut self, points: &[Spot], material: Material, tone: Tone) {
-        let ink = crate::pixel_art::palette::Ink { material, tone };
+        let ink = Ink { material, tone };
         self.brush.line(self.torso, points, ink);
     }
 
@@ -223,19 +223,19 @@ impl Drawing {
             Top::Tee | Top::PrintedTee => {
                 on.round_collar(color, skin);
                 if self.look.clothes == Top::PrintedTee {
-                    // A sun over a wave.
+                    // A sun, and a wave far enough below it for the two not to become one thing.
                     let mut print = on.empty();
-                    brush.ellipse(&mut print, (0.9, -16.9), (2.1, 2.1), accent.base());
-                    let water = [(-1.6, -16.4), (3.4, -16.4), (3.4, -14.4), (-1.6, -14.4)];
-                    brush.polygon(&mut print, &water, Material::Paper.base());
-                    let wave = [
-                        (-1.2, -15.6),
-                        (0.0, -16.1),
-                        (1.0, -15.5),
-                        (2.2, -16.1),
-                        (3.2, -15.6),
-                    ];
-                    brush.line(&mut print, &wave, accent.shade());
+                    brush.ellipse(&mut print, (0.9, -18.4), (1.5, 1.5), accent.base());
+                    for y in [-14.9, -14.4] {
+                        let wave = [
+                            (-1.8, y),
+                            (-0.6, y - 0.9),
+                            (0.9, y),
+                            (2.4, y - 0.9),
+                            (3.6, y),
+                        ];
+                        brush.wire(&mut print, &wave, Material::Paper.base());
+                    }
                     on.print(print);
                 }
             }
