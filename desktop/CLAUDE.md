@@ -37,6 +37,7 @@ conferência dos programas e muda as configurações, e o que ele escolhe é gua
   verdade e quem instala e abre logins (`CheckSource::real` e `SetupSource::real`): testes e demonstração têm os deles.
 - `examples/demo.rs`: a janela com os agentes de demonstração, sem tocar nas configurações do usuário.
   `examples/demo_screenshots/` tira as fotos das telas (`--settings` tem o projeto, a conferência e as configurações, com respostas inventadas), e `examples/demo_film/` as de uma execução inteira em movimento.
+  `examples/demo_movements/` (`--interface-film`) filma os movimentos do painel, das abas e dos botões.
   `--introduction` abre como no primeiro uso, com um computador inventado (`demo_setup/`) onde nada é instalado de verdade.
   As opções estão no começo do `demo.rs`: a hora do céu (`--hour`, `--day-in`), a equipe (`--team 5x4`), o estilo (`--style`), o tamanho, a medida.
 - `examples/art_sheet/`: grava a arte em PNG, com cenas de verdade do `office_life`, para conferir sem a janela. Nada
@@ -61,7 +62,10 @@ Separado do núcleo para os testes dele não compilarem o Bevy (ADR 0003).
 - O núcleo nunca depende deste pacote, nem do Bevy, egui, `rfd` ou `jiff`.
 - `cargo test`, `cargo clippy` e `cargo deny check` na raiz deixam este pacote de fora, sem avisar. Para
   incluí-lo: `cargo test --workspace`, `cargo clippy --workspace` e `cargo deny --workspace check`.
-- As cinco bibliotecas e as features são as do ADR 0003. O `winit` tem sempre a versão que o Bevy usa. Outra, só com aprovação do usuário.
+- As cinco bibliotecas e as features são as do ADR 0003, mais o `windows` do ADR 0005. O `winit` tem sempre a versão que o Bevy
+  usa, e o `windows`, a do `wgpu`. Outra, só com aprovação do usuário.
+- `unsafe` só em `screen/window_in_front.rs`, e só para ler (ADR 0005). Por isso os lints deste pacote são uma cópia dos da raiz, com
+  `deny` no lugar de `forbid`: mudou um lá, mude aqui.
 
 ### Configurações
 - O arquivo é entrada de fora. O que não serve nunca dá a um agente mais do que o modo padrão, com os conectores
@@ -82,8 +86,9 @@ Separado do núcleo para os testes dele não compilarem o Bevy (ADR 0003).
   projeto perguntaria sem parar.
 - Ao mudar o formato de um jeito que a versão anterior perderia dados, aumente `CURRENT_VERSION`. Um campo novo já
   é um desses casos: a versão anterior o ignora ao ler e o apaga ao gravar. A versão 2 tem `full_screen`, a 3
-  tem o estilo do escritório e o Codex, e a 4 tem `show_balloons` e `is_introduction_unfinished`. Um programa da versão 1
-  trata um arquivo da 2 como de versão mais nova: abre com o padrão e não grava nada.
+  tem o estilo do escritório e o Codex, e a 4 tem `show_balloons`, `is_introduction_unfinished` e
+  `stop_animations_in_another_program`. Um programa da versão 1 trata um arquivo da 2 como de versão mais nova: abre com o padrão
+  e não grava nada.
 - Em toda versão futura, `version` continua um número inteiro no primeiro nível, e o arquivo continua com até
   1 MiB. Sem isso, uma versão antiga trata um arquivo bom como estragado.
 - Nada de pedido, texto de agente, senha ou token no arquivo.

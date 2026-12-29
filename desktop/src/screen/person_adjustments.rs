@@ -6,7 +6,9 @@ use botbullpen::orchestration::{Role, RoleAssignment};
 use botbullpen::presentation::agent_name;
 
 use super::UserAction;
-use super::panel_parts::{SPACE_BETWEEN_PARTS, one_of, paragraph, text_field, title, warning};
+use super::panel_parts::{
+    SPACE_BETWEEN_PARTS, one_of, paragraph, stay_beside_the_scroll_bar, text_field, title, warning,
+};
 use super::pixel_frame::PixelButton;
 use super::theme::Tokens;
 use crate::office_state::OfficeState;
@@ -23,12 +25,12 @@ pub(super) fn adjustments(
     let Some(assignment) = office.assignment_of(role).cloned() else {
         return;
     };
+    let width = ui.available_width();
     ScrollArea::vertical()
         .id_salt(("adjustments", role))
         .auto_shrink(false)
         .show(ui, |ui| {
-            // Out of the way of the scroll bar.
-            ui.set_max_width(ui.available_width() - tokens.space);
+            stay_beside_the_scroll_bar(ui, width, tokens);
             if office.is_running() {
                 paragraph(ui, texts::ADJUSTMENTS_ARE_LOCKED);
             }

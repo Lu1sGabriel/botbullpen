@@ -204,6 +204,29 @@ Acrescentado em 26/12/2026. É a biblioteca que o Bevy já usa para abrir a jane
 | MSRV | 1.70 |
 | Pacote no crates.io | 591 KiB |
 
+## Fontes da tela
+Acrescentadas em 27/12/2026. São dois arquivos em `desktop/fonts/`, e não um pacote: nada mudou no `Cargo.toml`.
+
+- **Por que existem:** a fonte padrão do egui é fina e sem personalidade, e não combina com a arte. O usuário escolheu este par
+  entre quatro fontes, vendo imagens da própria janela.
+- **Onde:** só `desktop/src/screen/lettering.rs` as usa. Vão dentro do programa (`include_bytes!`), que nunca baixa uma fonte.
+- **Custo:** 188 KiB no programa.
+- **A `default_fonts` do egui continua:** dela vêm os ícones, que as duas não têm, e a fonte de largura fixa de código, comando,
+  diff e pedido de permissão.
+- **Licença:** a OFL permite usar, embutir e distribuir, com o texto dela junto. Cada pasta tem o `OFL.txt`, e o `package_files` o
+  põe em `LICENCAS.txt`. Os arquivos são os originais, sem mudança.
+
+| | Jersey 10 | Atkinson Hyperlegible Next |
+|---|---|---|
+| Para quê | Placas, botões e títulos | O que se lê |
+| Versão | 1.001 | 2.001 |
+| Tamanho | 77.732 bytes | 114.552 bytes, com todos os pesos |
+| Licença | OFL-1.1 | OFL-1.1 |
+| De quem | The Soft Type Project Authors | The Atkinson Hyperlegible Next Project Authors |
+| Origem | Google Fonts, <https://github.com/scfried/soft-type-jersey> | Google Fonts, <https://github.com/googlefonts/atkinson-hyperlegible-next> |
+
+Ficaram de fora a Pixelify Sans e a Nunito, que também estavam nas imagens.
+
 ## Alternativas deixadas de fora
 | | Esforço | Risco |
 |---|---|---|

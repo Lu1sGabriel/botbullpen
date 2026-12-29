@@ -6,7 +6,7 @@
 //! The one who draws keeps an [`OfficeLife`] and calls [`update`](OfficeLife::update) in every frame:
 //!
 //! ```text
-//! let scene = life.update(OfficeFacts::of(&office, Timestamp::now()), &Moment { now, time_of_day, is_minimized });
+//! let scene = life.update(OfficeFacts::of(&office, Timestamp::now()), &Moment { now, time_of_day, is_minimized, is_stopped_for_now });
 //! // draw the scene, and draw again after scene.next_frame
 //! ```
 
@@ -79,6 +79,9 @@ pub struct Moment {
     /// The one of the computer, in its own time zone. Only the sky uses it.
     pub time_of_day: Time,
     pub is_minimized: bool,
+    /// The office stands still only until the user is back, and then goes on: nobody leaves or disappears because of it. The
+    /// facts tell of less movement meanwhile, which by itself is a choice of the user that does not end.
+    pub is_stopped_for_now: bool,
 }
 
 /// What the scene remembers between two frames: who is in the office and what they do besides their work, which rooms are
@@ -99,6 +102,7 @@ pub struct OfficeLife {
     quiet_since: Option<Duration>,
     /// In the frame before.
     was_minimized: bool,
+    was_stopped_for_now: bool,
     /// The last time when somebody could get up for a break, in beats.
     last_break_beat: u128,
     balloons: Balloons,
@@ -120,7 +124,7 @@ impl OfficeLife {
             self.follow_situations(&before, &facts);
             self.follow_outcome(&before, &facts);
             self.correct_walks(&facts);
-            self.follow_the_end(&facts, moment.is_minimized);
+            self.follow_the_end(&facts, moment);
             self.start_breaks(&facts);
             if facts.has_balloons {
                 self.correct_talks();
@@ -137,6 +141,12 @@ impl OfficeLife {
         }
         if facts.has_less_movement {
             self.end_every_movement();
+            if moment.is_stopped_for_now {
+                self.call_back_who_leaves(&facts);
+            } else {
+                self.people.retain(|_, activity| !activity.is_leaving());
+                self.works.clear();
+            }
         }
         let mut scene = self.draw(&facts, moment.time_of_day);
         let next_balloon = self
@@ -145,15 +155,18 @@ impl OfficeLife {
         scene.next_frame = self.next_frame(&scene, &facts, moment, next_balloon);
         self.facts = Some(facts);
         self.was_minimized = moment.is_minimized;
+        self.was_stopped_for_now = moment.is_stopped_for_now;
         scene
     }
 
     fn advance(&mut self, now: Instant) {
         let last = self.last_frame.replace(now).unwrap_or(now);
-        self.clock = self
-            .clock
-            .saturating_add(now.saturating_duration_since(last));
+        let passed = now.saturating_duration_since(last);
+        self.clock = self.clock.saturating_add(passed);
         let clock = self.clock;
+        if self.was_stopped_for_now {
+            self.put_off_the_farewell(passed);
+        }
         let has_balloons = self.facts.as_ref().is_some_and(|facts| facts.has_balloons);
         self.people = mem::take(&mut self.people)
             .into_iter()
@@ -162,12 +175,51 @@ impl OfficeLife {
         self.works.retain(|_, work| work.end() > clock);
     }
 
+    /// Except of who leaves.
     fn end_every_movement(&mut self) {
-        self.works.clear();
         self.celebrating_since = None;
-        self.people.retain(|_, activity| !activity.is_leaving());
         for activity in self.people.values_mut() {
-            *activity = Activity::AtTheDesk;
+            if !activity.is_leaving() {
+                *activity = Activity::AtTheDesk;
+            }
+        }
+    }
+
+    /// Who was leaving is at the own desk again. Only who has no room in the team anymore still leaves, from the
+    /// beginning: they stand in the old room, which waits for them, until some time after the stop.
+    fn call_back_who_leaves(&mut self, facts: &OfficeFacts) {
+        let rooms: HashSet<Role> = facts.rooms().into_iter().collect();
+        for (role, activity) in &mut self.people {
+            if rooms.contains(role) {
+                *activity = Activity::AtTheDesk;
+            }
+        }
+        let first = self
+            .people
+            .values()
+            .filter_map(Activity::start_of_leaving)
+            .min();
+        self.works
+            .retain(|_, work| first.is_some() && matches!(work, RoomWork::TakingApart { .. }));
+        if let Some(first) = first {
+            self.put_off_the_farewell((self.clock + FAREWELL_TIME).saturating_sub(first));
+        }
+    }
+
+    /// Everybody who leaves goes that much later, still one after the other, and the rooms wait for the last one.
+    fn put_off_the_farewell(&mut self, by: Duration) {
+        for activity in self.people.values_mut() {
+            activity.leave_later(by);
+        }
+        let everybody_is_gone = self
+            .people
+            .values()
+            .filter_map(Activity::end_of_leaving)
+            .max();
+        if let Some(since) = everybody_is_gone {
+            for work in self.works.values_mut() {
+                *work = RoomWork::TakingApart { since };
+            }
         }
     }
 
@@ -366,11 +418,12 @@ impl OfficeLife {
     }
 
     /// Some time after the end of a run, everybody who waits for nothing says goodbye and leaves, one after the other. The
-    /// time does not pass while nobody can see the window: the user would only find an empty office.
+    /// time does not pass while nobody can see the window, or while the office is stopped for now: the user would only find
+    /// an empty office.
     ///
     /// All of them have the same pace, and each one gets up at the moment that lets them go through the door some time after
     /// the one before. So nobody covers another one on the way there either. The ones who sit closer to it go first.
-    fn follow_the_end(&mut self, now: &OfficeFacts, is_minimized: bool) {
+    fn follow_the_end(&mut self, now: &OfficeFacts, moment: &Moment) {
         let clock = self.clock;
         if now.is_running {
             self.quiet_since = None;
@@ -378,7 +431,8 @@ impl OfficeLife {
         }
         let quiet_since = *self.quiet_since.get_or_insert(clock);
         // The clock went on until this frame, also when it is the first one that is seen again.
-        if is_minimized || self.was_minimized {
+        let waits = moment.is_minimized || moment.is_stopped_for_now;
+        if waits || self.was_minimized || self.was_stopped_for_now {
             self.quiet_since = Some(clock);
             return;
         }

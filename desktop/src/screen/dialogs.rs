@@ -2,14 +2,19 @@
 
 use std::time::Instant;
 
+use bevy_egui::egui::emath::easing::cubic_out;
 use bevy_egui::egui::{
     Align, Context, Frame, Id, Key, Label, Layout, Modal, Modifiers, RichText, Shape, Ui, vec2,
 };
 use botbullpen::agents::AgentKind;
 
 use super::UserAction;
+use super::lettering::title_font;
+use super::moved_drawing::{
+    Clip, in_pixels, left_to_go, move_drawing, next_shape, take_the_clicks,
+};
 use super::pixel_frame::{FrameColors, PixelButton, pixel_frame};
-use super::theme::{TITLE_SIZE, Tokens};
+use super::theme::{DIALOG_RISES, TITLE_SIZE, Tokens};
 use super::top_bar::agents_of_the_team;
 use super::window_rules::Dialog;
 use crate::office_state::OfficeState;
@@ -17,6 +22,8 @@ use crate::texts;
 
 const WIDTH: f32 = 440.0;
 const MARGIN: f32 = 24.0;
+/// How far below its place it begins. egui makes it appear, with the dark behind it.
+const COMES_FROM: f32 = 8.0;
 
 /// Draws the open dialog, over everything else.
 pub(super) fn dialog(
@@ -26,13 +33,14 @@ pub(super) fn dialog(
     tokens: &Tokens,
     actions: &mut Vec<UserAction>,
 ) {
-    let is_new = remember(context, open);
+    let LastDialog { opened, is_new, .. } = remember(context, open);
     let Some(open) = open else {
         return;
     };
     let frame = Frame::new().inner_margin(MARGIN);
     let modal = Modal::new(Id::new("dialog")).frame(frame);
     let response = modal.show(context, |ui| {
+        let begin = next_shape(ui);
         // It is known only after everything is in it, and has to be behind.
         let background = ui.painter().add(Shape::Noop);
         ui.set_width(WIDTH);
@@ -54,6 +62,12 @@ pub(super) fn dialog(
         let painter = ui.painter();
         let area = ui.min_rect().expand(MARGIN);
         painter.set(background, pixel_frame(painter, area, colors));
+        let left = left_to_go(ui, opened, tokens.time_of(DIALOG_RISES), cubic_out);
+        if left > 0.0 {
+            let by = vec2(0.0, in_pixels(ui, COMES_FROM * left));
+            move_drawing(ui, begin, next_shape(ui), by, Clip::Follows);
+            take_the_clicks(ui, area, "dialog that rises");
+        }
     });
     // Esc never means yes. A click outside does nothing: it may be the second one of a double click on the
     // button that opened the dialog.
@@ -64,13 +78,26 @@ pub(super) fn dialog(
     }
 }
 
-/// Whether the dialog opened in this frame, to give the focus of the keyboard to its harmless button.
-fn remember(context: &Context, open: Option<Dialog>) -> bool {
+/// The dialog of the last frame that had one.
+#[derive(Clone, Copy, Default)]
+struct LastDialog {
+    dialog: Option<Dialog>,
+    /// In the time of egui.
+    opened: f64,
+    /// It opened in this frame, and its harmless button gets the focus of the keyboard.
+    is_new: bool,
+}
+
+fn remember(context: &Context, open: Option<Dialog>) -> LastDialog {
+    let now = context.input(|input| input.time);
     context.data_mut(|data| {
-        let last = data.get_temp_mut_or_default::<Option<Dialog>>(Id::new("last dialog"));
-        let is_new = *last != open;
-        *last = open;
-        is_new
+        let last = data.get_temp_mut_or_default::<LastDialog>(Id::new("last dialog"));
+        last.is_new = last.dialog != open;
+        last.dialog = open;
+        if last.is_new {
+            last.opened = now;
+        }
+        *last
     })
 }
 
@@ -187,7 +214,7 @@ fn closing(ui: &mut Ui, office: &OfficeState, tokens: &Tokens, actions: &mut Vec
 }
 
 fn title(ui: &mut Ui, text: &str) {
-    ui.label(RichText::new(text).size(TITLE_SIZE));
+    ui.label(RichText::new(text).font(title_font(ui.ctx(), TITLE_SIZE)));
 }
 
 fn paragraph(ui: &mut Ui, text: &str) {
@@ -220,10 +247,11 @@ fn harmless_button(
 
 #[cfg(test)]
 mod tests {
-    use bevy_egui::egui::Pos2;
+    use bevy_egui::egui::{Pos2, Rect};
 
     use super::*;
     use crate::screen::drawn_screen::DrawnScreen;
+    use crate::screen::theme::{ActualTheme, tokens};
     use crate::user_settings::UserSettings;
 
     const DIALOGS: [(Dialog, &str); 4] = [
@@ -247,6 +275,55 @@ mod tests {
             screen.drawn(draw(open, &mut actions));
             screen.click(Pos2::new(960.0, 560.0), draw(open, &mut actions));
             assert_eq!(actions, [], "{open:?}");
+        }
+    }
+
+    fn that_moves() -> DrawnScreen {
+        let mut screen = DrawnScreen::new();
+        screen.tokens = tokens(ActualTheme::Light, false);
+        screen
+    }
+
+    /// What is behind is dark everywhere since the beginning, also where the dialog comes from.
+    #[test]
+    fn it_rises_to_its_place_and_rests() {
+        let mut actions = Vec::new();
+        for (open, button) in DIALOGS {
+            let screen = that_moves();
+            let window = Rect::from_min_size(Pos2::ZERO, screen.window);
+            let mut tops = Vec::new();
+            for _ in 0..20 {
+                let drawn = screen.frame(Vec::new(), draw(open, &mut actions));
+                // egui measures the first one in a frame that is not drawn.
+                let Some(place) = drawn.place_of(button) else {
+                    assert!(tops.is_empty(), "{open:?}");
+                    continue;
+                };
+                tops.push(place.top());
+                assert!(drawn.boxes.contains(&window), "{open:?}");
+            }
+            let last = tops[tops.len() - 1];
+            assert!(tops[0] > last + 2.0, "{open:?}: {tops:?}");
+            assert!(tops[0] < last + 9.0, "{open:?}: {tops:?}");
+            assert!(tops.is_sorted_by(|one, next| one >= next), "{tops:?}");
+            assert!(!screen.wants_another_frame(), "{open:?}");
+        }
+    }
+
+    #[test]
+    fn its_buttons_count_when_it_stands_still() {
+        for (open, button) in DIALOGS {
+            let mut actions = Vec::new();
+            let screen = that_moves();
+            let drawn = screen.drawn(draw(open, &mut actions));
+            let button = drawn.place_of(button).unwrap().center();
+            screen.click(button, draw(open, &mut actions));
+            assert_eq!(actions, [], "{open:?}");
+            for _ in 0..20 {
+                screen.frame(Vec::new(), draw(open, &mut actions));
+            }
+            screen.click(button, draw(open, &mut actions));
+            assert_eq!(actions, [UserAction::DismissDialog], "{open:?}");
         }
     }
 

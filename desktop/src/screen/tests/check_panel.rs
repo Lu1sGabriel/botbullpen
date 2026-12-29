@@ -143,9 +143,17 @@ fn what_the_introduction_does_leads_to_it_and_never_to_a_terminal() {
         assert!(!sees(&window, texts::COPY));
         // The rest of the panel may need the scroll.
         let mut cut = window.drawn.cut_texts.iter();
-        assert!(!cut.any(|(text, _)| text.contains(what)));
+        let cut = cut.find(|(text, _)| text.contains(what));
+        assert_eq!(cut, None);
+        let at = window
+            .drawn
+            .whole_place_of(texts::introduction::PREPARE_PROGRAMS);
         click_the_button(&mut window, texts::introduction::PREPARE_PROGRAMS);
-        assert_eq!(window.window.office().panel(), Panel::Introduction);
+        assert_eq!(
+            window.window.office().panel(),
+            Panel::Introduction,
+            "{at:?}"
+        );
     }
 }
 

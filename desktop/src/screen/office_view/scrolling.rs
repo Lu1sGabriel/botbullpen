@@ -31,6 +31,18 @@ pub(super) fn scroll_bars_over_the_sky() -> ScrollStyle {
     }
 }
 
+pub(super) fn without_drawing(bars: ScrollStyle) -> ScrollStyle {
+    ScrollStyle {
+        dormant_background_opacity: 0.0,
+        active_background_opacity: 0.0,
+        interact_background_opacity: 0.0,
+        dormant_handle_opacity: 0.0,
+        active_handle_opacity: 0.0,
+        interact_handle_opacity: 0.0,
+        ..bars
+    }
+}
+
 /// An office that is smaller than the space stays in the middle of it, with more street below than sky above. A larger one
 /// takes its own size, and scrolls. `seen` is the space. Tells also where all of this starts.
 pub(super) fn put_in_the_street(
@@ -49,16 +61,10 @@ pub(super) fn put_in_the_street(
     let corner = area.min + (size - needed) * vec2(0.5, 0.25);
     let origin = corner + map.origin.to_vec2();
     let pixels_per_point = ui.pixels_per_point();
-    let (start, step) = if pixel.is_drawn_directly() {
-        // Between two pixels of the monitor every line of the art would be blurred.
-        (Vec2::ZERO, 1.0)
-    } else {
-        // Some pixels of the monitor have a part of two pixels of the art. The office, the street and the sky begin at the
-        // same grid of pairs, which starts at the corner of what is seen, or these pixels would change when it scrolls.
-        (pixel.first_pixel_of(seen), pixel.points * pixels_per_point)
-    };
-    let in_steps = ((origin * pixels_per_point - start) / step).round() * step + start;
-    let rounded = in_steps / pixels_per_point;
+    // The office, the street and the sky are on the same grid, which starts at the corner of what is seen.
+    let start = pixel.first_pixel_of(seen) / pixels_per_point;
+    let step = pixel.step();
+    let rounded = ((origin - start) / step).round() * step + start;
     let by = rounded - map.origin;
     (map.translate(by), area.top())
 }

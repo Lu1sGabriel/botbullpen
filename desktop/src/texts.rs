@@ -55,6 +55,15 @@ pub const DARK_THEME: &str = "Escuro";
 pub const MOVEMENT: &str = "Movimento";
 pub const WHOLE_MOVEMENT: &str = "Normal";
 pub const LESS_MOVEMENT: &str = "Menos movimento";
+pub const IN_ANOTHER_PROGRAM: &str = "Quando você estiver em outro programa";
+pub const ANIMATIONS_GO_ON: &str = "Continuar as animações";
+pub const ANIMATIONS_STOP: &str = "Parar as animações";
+pub const ANIMATIONS_GO_ON_IN_ANOTHER_PROGRAM: &str =
+    "Continuar as animações quando você estiver em outro programa";
+pub const ANIMATIONS_STOP_IN_ANOTHER_PROGRAM: &str =
+    "Parar as animações quando você estiver em outro programa";
+pub const IN_ANOTHER_PROGRAM_EXPLAINED: &str = "Os agentes trabalham do mesmo jeito, e os pedidos deles continuam aparecendo. Se um jogo ou um filme em tela cheia \
+cobrir esta janela, ou se você minimizá-la, as animações já param sozinhas.";
 pub const BALLOONS: &str = "Balões";
 pub const BALLOONS_ARE_SHOWN: &str = "Mostrar";
 pub const BALLOONS_ARE_HIDDEN: &str = "Esconder";
@@ -93,7 +102,8 @@ pub const NO_VIDEO_CARD_SERVES: &str = "O BotBullpen não abriu porque não cons
      Atualizar o driver de vídeo costuma resolver:\n\
      - Windows 11: Configurações > Windows Update > Opções avançadas > Atualizações opcionais.\n\
      - Windows 10: Configurações > Atualização e Segurança > Windows Update > Exibir atualizações opcionais.\n\
-     - Se não aparecer nada ali, procure o driver no site de quem fez a placa de vídeo.\n\n\
+     - Se não aparecer nada ali, procure o driver no site de quem fez a placa de vídeo. O nome dela está em \
+     Gerenciador de Dispositivos > Adaptadores de vídeo.\n\n\
      Se continuar, talvez este computador não tenha uma placa de vídeo que sirva. O programa precisa de Vulkan ou \
      DirectX 12.";
 pub const WHERE_THE_FAILURE_IS: &str =
@@ -120,8 +130,10 @@ pub const REQUEST_IS_LOCKED: &str = "O pedido fica travado durante a execução.
 pub const DEFAULT_MODEL: &str = "Modelo padrão";
 /// After the name of the agent, on a name plate.
 pub const WITH_DEFAULT_MODEL: &str = "(padrão)";
-pub const ADD_IMPLEMENTER: &str = "Mais um implementador";
-pub const ADD_REVIEWER: &str = "Mais um revisor";
+/// On the plate of the room of the next one, with what a click on it does.
+pub const FREE_ROOM: &str = "Sala livre";
+pub const ADD_IMPLEMENTER: &str = "+ Implementador";
+pub const ADD_REVIEWER: &str = "+ Revisor";
 pub const CHANGE: &str = "Trocar";
 /// Of somebody who waits for the work out of the office, with the room still dark.
 pub const NOT_HERE_YET: &str = "Ainda não chegou";
@@ -170,7 +182,7 @@ pub const GEMINI_ALWAYS_HAS_CONNECTORS: &str = "O Gemini sempre carrega os conec
      desligar isso aqui.";
 
 pub const CHECK: &str = "Conferência";
-pub const CHECK_EXPLAINED: &str = "Aqui o BotBullpen só confere o que ele usa. Para instalar ou entrar nas contas, use “Preparar os programas”, nas \
+pub const CHECK_EXPLAINED: &str = "Aqui o BotBullpen só confere. Para instalar ou entrar nas contas, use “Preparar os programas”, nas \
      configurações.";
 pub const CHECK_AGAIN: &str = "Conferir de novo";
 pub const SEE_THE_REASON: &str = "Ver o motivo";
@@ -332,7 +344,7 @@ pub const LIST_IS_NOT_KNOWN: &str = "Não dá para saber.";
 pub const DIFF: &str = "Diff";
 pub const PLAN: &str = "Plano";
 pub const REVIEWS: &str = "Revisões";
-pub const ANSWERS_OF_THE_IMPLEMENTERS: &str = "Resumo do implementador";
+pub const ANSWERS_OF_THE_IMPLEMENTERS: &str = "Resumo";
 pub const COPY: &str = "Copiar";
 pub const COPIED: &str = "Copiado";
 pub const SAVED: &str = "Salvo";
@@ -465,7 +477,7 @@ pub fn outcome_title(kind: OutcomeKind) -> &'static str {
     match kind {
         OutcomeKind::Approved => "Aprovado",
         OutcomeKind::Rejected => "Reprovado",
-        OutcomeKind::NotReviewed => "A revisão não aconteceu",
+        OutcomeKind::NotReviewed => "Não foi revisado",
         OutcomeKind::NothingChanged => "Nada mudou",
         OutcomeKind::Failed => "Falhou",
         OutcomeKind::Stopped => "Parado",
@@ -626,8 +638,7 @@ pub const ALLOW: &str = "Permitir";
 pub const DENY: &str = "Negar";
 pub const REQUEST_DETAILS: &str = "O que o agente quer fazer";
 pub const NO_DETAILS: &str = "O agente não disse mais nada sobre esta ação.";
-pub const REQUEST_HAS_CODES: &str =
-    "O programa põe \\u{...} ou ¬ no lugar do que não se vê ou engana.";
+pub const REQUEST_HAS_CODES: &str = "O programa troca por \\u{...} ou ¬ o que não se vê ou engana.";
 /// Beside the rows of a request, where a line that is too long goes on in the next row. An agent cannot write it: it
 /// would become a code, as every character out of the strict list.
 pub const BROKEN_ROW: &str = "↩";
@@ -794,7 +805,7 @@ pub fn renewal_lines(time: Option<&ResetTime>, zone: &TimeZone, now: Timestamp) 
     let until = if renewal.is_in_another_year && !renewal.is_near {
         format!("até {}", renewal.date)
     } else {
-        format!("até {} às {}", renewal.day, renewal.hour)
+        format!("até {}, {}", renewal.day, renewal.hour)
     };
     let mut lines = vec![until];
     if renewal.is_over {
@@ -885,11 +896,11 @@ mod tests {
         let zone = TimeZone::get("America/Sao_Paulo").unwrap();
         let lines = |time: Option<&ResetTime>| renewal_lines(time, &zone, NOW.parse().unwrap());
         for (time, expected) in [
-            ("2026-12-28T14:25:38Z", vec!["até 28/12 às 11:25"]),
-            ("2027-01-02T14:25:38Z", vec!["até 02/01 às 11:25"]),
+            ("2026-12-28T14:25:38Z", vec!["até 28/12, 11:25"]),
+            ("2027-01-02T14:25:38Z", vec!["até 02/01, 11:25"]),
             (
                 "2026-01-02T14:25:38Z",
-                vec!["até 02/01 às 11:25", "já passou"],
+                vec!["até 02/01, 11:25", "já passou"],
             ),
             ("2027-03-02T14:25:38Z", vec!["até 02/03/2027"]),
             ("2127-01-02T14:25:38Z", vec!["até 02/01/2127"]),

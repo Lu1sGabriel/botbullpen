@@ -22,16 +22,19 @@ mod frames_until_drawn;
 mod introduction;
 mod introduction_jobs;
 mod introduction_scene;
+mod lettering;
 mod living_office;
 mod long_text;
 mod minimized_window;
 mod mouse_after_zoom;
 mod mouse_clicks_on_allow;
+mod moved_drawing;
 mod notice_strip;
 mod office_map;
 mod office_people;
 mod office_view;
 mod panel_parts;
+mod panel_slide;
 mod permission_card;
 mod person_adjustments;
 mod person_messages;
@@ -59,7 +62,9 @@ mod tests;
 mod theme;
 mod toasts;
 mod top_bar;
+mod when_to_animate;
 mod window_icon;
+mod window_in_front;
 mod window_rules;
 mod window_size;
 mod wrapped_rows;
@@ -93,6 +98,7 @@ use self::folder_opening::FolderOpening;
 use self::frames_until_drawn::add_frames_until_drawn;
 use self::living_office::{LivingOffice, ShownOffice, add_living_office};
 use self::minimized_window::add_minimized_window;
+use self::panel_slide::PanelSlide;
 use self::pixel_scene::{OfficeView, add_pixel_scene};
 use self::render_settings::light_on_memory;
 use self::settings_saving::open_office;
@@ -240,6 +246,7 @@ fn add_camera(mut commands: Commands) {
 fn choose_theme(
     mut contexts: EguiContexts,
     office: Res<Office>,
+    living: Res<LivingOffice>,
     window: Single<(Entity, &mut Window), With<PrimaryWindow>>,
     mut current: ResMut<Tokens>,
     // `None` only in the first frame.
@@ -259,25 +266,22 @@ fn choose_theme(
         Some(WindowTheme::Dark) => ActualTheme::Dark,
         None => system_theme(entity),
     };
-    let wanted = tokens(theme, settings.reduce_motion);
+    let wanted = tokens(theme, living.has_less_movement);
+    let has_other_letters = lettering::has_other_letters(context);
     if is_first_frame {
         prepare(context);
-    } else if *current == wanted {
+    } else if *current == wanted && !has_other_letters {
         return Ok(());
     }
-    let egui_theme = match theme {
-        ActualTheme::Light => egui::Theme::Light,
-        ActualTheme::Dark => egui::Theme::Dark,
-    };
-    context.set_theme(egui_theme);
-    context.set_style_of(egui_theme, wanted.style());
+    context.set_theme(theme.of_egui());
+    lettering::dress(context, &wanted);
     *current = wanted;
     Ok(())
 }
 
 /// Once, before the first text is drawn.
 fn prepare(context: &egui::Context) {
-    context.set_fonts(theme::fonts());
+    context.set_fonts(lettering::fonts());
     // The 0.3 s of egui is less than what Windows waits, and a slower double click would open a person and close it.
     context.options_mut(|options| {
         options.input_options.max_double_click_delay = LEAST_TIME_ON_SCREEN.as_secs_f64();
@@ -342,6 +346,14 @@ fn everything(
     view: &mut OfficeView,
     actions: &mut Vec<UserAction>,
 ) {
+    // Nobody can answer to what moves, so nothing moves around a permission request.
+    let still;
+    let tokens = if office.current_request().is_some() {
+        still = tokens.without_movement();
+        &still
+    } else {
+        tokens
+    };
     seen_panel::remember_what_is_seen(ui, office);
     escape_key::close_the_panel(ui, office, over.dialog.is_some(), actions);
     top_bar::top_bar(ui, office, tokens, actions);
@@ -351,12 +363,15 @@ fn everything(
         request_bar::request_bar(ui, office, tokens, actions);
     }
     let whole_space = ui.available_rect_before_wrap();
-    side_panel::side_panel(ui, office, shown, tokens, actions);
+    let mut slide = PanelSlide::of(ui, office, whole_space, tokens);
+    side_panel::side_panel(ui, office, shown, &mut slide, tokens, actions);
     let space_of_the_office = ui.available_rect_before_wrap();
     if let Some(shown) = shown
         && !side_panel::is_the_whole_space(office)
     {
-        office_view::office(ui, office, shown.scene, tokens, view, actions);
+        slide.office(ui, view, |ui, view| {
+            office_view::office(ui, office, shown.scene, tokens, view, actions);
+        });
     }
     // Nothing is ever over a permission request.
     if let Some(toast) = over.toast
@@ -373,4 +388,5 @@ fn everything(
     }
     dialogs::dialog(ui.ctx(), over.dialog, office, tokens, actions);
     escape_key::remember_the_field(ui);
+    slide.end(ui, actions);
 }

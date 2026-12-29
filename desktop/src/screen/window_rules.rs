@@ -81,6 +81,8 @@ pub enum UserAction {
     CheckAgain,
     ChangeTheme(ThemeChoice),
     ReduceMotion(bool),
+    /// Whether the office stands still while the user is in another program.
+    StopAnimationsInAnotherProgram(bool),
     ShowBalloons(bool),
     /// Or back to a maximized window.
     FullScreen(bool),
@@ -332,7 +334,7 @@ pub(super) fn has_dialog(dialog: &OpenDialog, office: &OfficeState) -> bool {
 
 /// Asks the system, because Bevy takes a window that opened without the focus as focused. Without a window of the
 /// system, as in the tests, only Bevy tells it.
-fn has_focus(window: Entity) -> bool {
+pub(super) fn has_focus(window: Entity) -> bool {
     WINIT_WINDOWS.with_borrow(|windows| {
         windows
             .get_window(window)
@@ -414,6 +416,9 @@ pub(super) fn apply_actions(
             UserAction::CheckAgain => office.check_everything_again(),
             UserAction::ChangeTheme(theme) => office.change_theme(theme),
             UserAction::ReduceMotion(is_reduced) => office.change_reduce_motion(is_reduced),
+            UserAction::StopAnimationsInAnotherProgram(do_stop) => {
+                office.change_stop_animations_in_another_program(do_stop);
+            }
             UserAction::ShowBalloons(are_shown) => office.change_show_balloons(are_shown),
             UserAction::FullScreen(is_full) => office.change_full_screen(is_full),
             UserAction::ChangeOfficeStyle(style) => office.change_office_style(style),

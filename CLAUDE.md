@@ -25,6 +25,10 @@ A pasta `installer/` faz o instalador do Windows (ADR 0004; tem o próprio CLAUD
 A tela é um escritório vivo em pixel art, desenhado no código, sem arquivo de imagem. Para vê-lo sem gastar cota:
 `cargo run --release -p botbullpen-desktop --example demo`.
 
+O `README.md` é a página de apresentação, curta. O uso está em `docs/guia.md`, e o que o programa não garante, em `docs/limites.md`:
+mudou algo que o usuário nota, atualize esses dois. As imagens do README, em `docs/imagens/`, vêm da demonstração. A licença é a
+MIT (`LICENSE`).
+
 ## Regras do projeto
 - Código em inglês; documentação e textos da tela em pt-BR.
 - Modo automático (padrão) usa o modo automático de cada agente; nunca pular todas as verificações.

@@ -1,12 +1,18 @@
 //! What the program has to tell and that no message of a person has, such as a run that could not start. It
 //! stays until the user closes it.
 
-use bevy_egui::egui::{Align, Frame, Layout, Margin, Panel, RichText, ScrollArea, Ui};
+use bevy_egui::egui::emath::easing::cubic_out;
+use bevy_egui::egui::{
+    Align, Frame, Id, Layout, Margin, Panel, RichText, ScrollArea, Shape, Ui, vec2,
+};
 
 use super::UserAction;
 use super::agent_text::clean_message;
+use super::moved_drawing::{
+    Clip, in_pixels, left_to_go, move_drawing, next_shape, take_the_clicks,
+};
 use super::pixel_frame::{PixelButton, border_of_a_bar};
-use super::theme::Tokens;
+use super::theme::{NOTICE_OPENS, Tokens};
 use crate::clean_text::CleanText;
 use crate::office_state::{NoticeAction, OfficeState};
 use crate::texts;
@@ -14,19 +20,27 @@ use crate::texts;
 /// A longer notice scrolls, so that the office and the request always have their space.
 const MOST_HEIGHT: f32 = 110.0;
 /// While a permission request waits. The decision comes first, and an agent can make a notice as long as it wants: the
-/// whole request has to fit in the smallest window.
-const MOST_HEIGHT_WITH_A_REQUEST: f32 = 70.0;
+/// whole request has to fit in the smallest window. It has three lines.
+const MOST_HEIGHT_WITH_A_REQUEST: f32 = 60.0;
 
-/// Below the bar at the top, and only when there is a notice.
+/// Below the bar at the top, and only when there is a notice. It has its height at once, so the office is measured only once.
 pub(super) fn notice_strip(
     ui: &mut Ui,
     office: &OfficeState,
     tokens: &Tokens,
     actions: &mut Vec<UserAction>,
 ) {
+    let id = Id::new("notice opened");
     let Some(notice) = office.notice() else {
+        ui.data_mut(|data| data.remove::<f64>(id));
         return;
     };
+    let now = ui.input(|input| input.time);
+    // The next one takes the place of the one before, and only the first one opens the strip.
+    let opened = ui.data_mut(|data| *data.get_temp_mut_or(id, now));
+    let left = left_to_go(ui, opened, tokens.time_of(NOTICE_OPENS), cubic_out);
+    let behind = ui.painter().add(Shape::Noop);
+    let begin = next_shape(ui);
     let most_height = if office.current_request().is_some() {
         MOST_HEIGHT_WITH_A_REQUEST
     } else {
@@ -70,7 +84,16 @@ pub(super) fn notice_strip(
             },
         );
     });
-    border_of_a_bar(ui.painter(), strip.response.rect, Align::Max, tokens);
+    let place = strip.response.rect;
+    border_of_a_bar(ui.painter(), place, Align::Max, tokens);
+    if left > 0.0 {
+        // It looks as if the bar at the top grew first.
+        ui.painter()
+            .set(behind, Shape::rect_filled(place, 0, tokens.panel));
+        let by = vec2(0.0, -in_pixels(ui, place.height() * left));
+        move_drawing(ui, begin, next_shape(ui), by, Clip::Inside(place));
+        take_the_clicks(ui, place, "notice that opens");
+    }
 }
 
 fn action_button(

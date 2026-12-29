@@ -42,7 +42,7 @@ Para testar sem janela o que o usuário vê se mexer, e para a cena nunca contar
 - O lugar de um papel depende só do papel. Quem entra ou sai não move ninguém. A equipe não tem limite de tamanho.
 - De cada lado há sempre uma sala livre, com móveis, tela desligada e pouca luz (`Occupancy::Free`). Quando alguém fica com
   ela, a seguinte é montada; quando um papel sai da equipe, a última é desmontada, mas só depois que quem estava indo embora
-  sumiu: a porta e a calçada andam com o prédio. Se o prédio cresce, quem está saindo continua de onde estava.
+  sumiu: a porta e a calçada andam com o prédio. Até lá ela é uma sala livre, sem as caixas nem o cone. Se o prédio cresce, quem está saindo continua de onde estava.
 - O orquestrador está sempre no escritório. Os outros chegam da rua quando o trabalho começa, um depois do outro
   (`GAP_AT_THE_DOOR`), e acendem a luz da sala. Quem ainda não trabalhou não está lá.
 - Quem chega e quem vai embora usa o mesmo caminho: a passagem entre as duas primeiras casas do lado da porta, a calçada
@@ -56,6 +56,10 @@ Para testar sem janela o que o usuário vê se mexer, e para a cena nunca contar
   correção depois de um "reprovado", também quando ela falha ou é parada e "Mandar corrigir" volta. Os outros se despedem
   e saem `FAREWELL_TIME` depois do fim. Esse tempo não passa com a janela minimizada: o usuário acharia um escritório vazio
   sem ter visto quem trabalhou.
+- `Moment::is_stopped_for_now` é uma parada que acaba, e `has_less_movement` sozinho é uma escolha que não acaba. Na primeira,
+  ninguém some: quem estava saindo volta para a própria mesa, também se já estava na calçada, e a despedida recomeça depois. Quem já não
+  tem sala na equipe espera na antiga, que só é desmontada depois que ele sai. Na segunda, quem estava saindo some na hora. Quem
+  chama marca os dois na parada que acaba; o único lugar que decide é `screen/when_to_animate.rs`.
 - Pedido de permissão, falha, parada e limite nunca esperam alguém chegar: a pessoa está na própria sala no mesmo quadro,
   esteja onde estiver. O balão de aviso só aparece no próprio lugar.
 - Quem só espera faz uma pausa de vez em quando na parte de todos, nunca dois no mesmo lugar, e volta na hora se for

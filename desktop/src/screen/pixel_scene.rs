@@ -499,6 +499,7 @@ mod tests {
                     now: Instant::now(),
                     time_of_day,
                     is_minimized: false,
+                    is_stopped_for_now: false,
                 },
             );
             let street = StreetLife::default().update(

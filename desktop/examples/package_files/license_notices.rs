@@ -29,6 +29,15 @@ const LICENSE_FILES: [&str; 6] = [
 /// The package with the fonts of the window. The licenses of the fonts are in the files `.txt` next to them.
 const PACKAGE_OF_THE_FONTS: &str = "epaint_default_fonts";
 
+/// The ones that this repository brings, each one in a folder with its license (ADR 0003).
+const FONTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fonts");
+const LICENSE_OF_A_FONT: &str = "OFL.txt";
+
+struct Font {
+    file: String,
+    license: String,
+}
+
 struct Package {
     name: String,
     version: String,
@@ -40,7 +49,8 @@ struct Package {
 
 pub fn write(folder: &Path) -> Result<(), Box<dyn Error>> {
     let packages = packages_in_the_program(&metadata()?)?;
-    fs::write(folder.join("LICENCAS.txt"), notices(&packages)?)?;
+    let fonts = fonts_in(Path::new(FONTS))?;
+    fs::write(folder.join("LICENCAS.txt"), notices(&packages, &fonts)?)?;
     // The standard library has its own list, which comes with the compiler.
     let sysroot = output_of(Command::new("rustc").args(["--print", "sysroot"]))?;
     let of_rust = Path::new(sysroot.trim()).join("share/doc/rust/COPYRIGHT-library.html");
@@ -127,8 +137,29 @@ fn package_of(details: &Value) -> Result<Package, Box<dyn Error>> {
     })
 }
 
+fn fonts_in(folder: &Path) -> Result<Vec<Font>, Box<dyn Error>> {
+    let mut fonts = Vec::new();
+    for of_a_font in fs::read_dir(folder)? {
+        let of_a_font = of_a_font?.path();
+        let license = of_a_font.join(LICENSE_OF_A_FONT);
+        let license =
+            text_of(&license).map_err(|error| format!("{}: {error}", license.display()))?;
+        for file in fs::read_dir(&of_a_font)? {
+            let file = file?;
+            if file.file_name() != LICENSE_OF_A_FONT {
+                fonts.push(Font {
+                    file: file.file_name().to_string_lossy().into_owned(),
+                    license: license.clone(),
+                });
+            }
+        }
+    }
+    fonts.sort_by(|one, other| one.file.cmp(&other.file));
+    Ok(fonts)
+}
+
 /// Many packages bring the same text, so each one is written once, after the names of who uses it.
-fn notices(packages: &[Package]) -> io::Result<String> {
+fn notices(packages: &[Package], fonts: &[Font]) -> io::Result<String> {
     let mut users_of_text: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut without_text = Vec::new();
     let mut all = Vec::new();
@@ -148,15 +179,23 @@ fn notices(packages: &[Package]) -> io::Result<String> {
             users_of_text.entry(text).or_default().push(name.clone());
         }
     }
+    let mut of_fonts = Vec::new();
+    for font in fonts {
+        of_fonts.push(format!("{}: SIL Open Font License 1.1", font.file));
+        let users = users_of_text.entry(font.license.clone()).or_default();
+        users.push(font.file.clone());
+    }
     let count = packages.len();
     let lists = format!(
         "BotBullpen: avisos de licença\n\n\
-         O programa usa {count} pacotes de outras pessoas, e as fontes que vêm com um deles. Este arquivo traz o nome, a\n\
-         licença e os avisos de cada um. O da biblioteca padrão do Rust está em LICENCAS-DO-RUST.html.\n\n\
+         O programa usa {count} pacotes de outras pessoas, as fontes que vêm com um deles e as fontes abaixo. Este arquivo\n\
+         traz o nome, a licença e os avisos de cada um. O da biblioteca padrão do Rust está em LICENCAS-DO-RUST.html.\n\n\
+         == Fontes ==\n\n{}\n\n\
          == Pacotes ==\n\n{}\n\n\
          == Pacotes que não trazem o texto da licença ==\n\n\
          A licença é a que o próprio pacote declara. O texto das mais comuns está mais abaixo, em outros pacotes.\n\n{}\n\n\
          == Textos ==\n",
+        of_fonts.join("\n"),
         all.join("\n"),
         without_text.join("\n"),
     );
@@ -199,4 +238,36 @@ fn text_of(file: &Path) -> io::Result<String> {
         .map(str::trim_end)
         .collect();
     Ok(lines.join("\n").trim_matches('\n').to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The license of a font asks for its text, with who made it, to go wherever the font goes.
+    #[test]
+    fn whoever_gets_the_program_gets_the_license_of_each_font() {
+        let fonts = fonts_in(Path::new(FONTS)).unwrap();
+        let notices = notices(&[], &fonts).unwrap();
+        for words in [
+            "Jersey10-Regular.ttf: SIL Open Font License 1.1",
+            "Copyright 2023 The Soft Type Project Authors",
+            "AtkinsonHyperlegibleNext.ttf: SIL Open Font License 1.1",
+            "Copyright 2020-2024 The Atkinson Hyperlegible Next Project Authors",
+        ] {
+            assert!(notices.contains(words), "{words}");
+        }
+        assert_eq!(notices.matches("PERMISSION & CONDITIONS").count(), 2);
+    }
+
+    #[test]
+    fn a_font_without_its_license_stops_everything() {
+        let folder = std::env::temp_dir().join(format!("botbullpen fonts {}", std::process::id()));
+        let of_the_font = folder.join("a font");
+        fs::create_dir_all(&of_the_font).unwrap();
+        fs::write(of_the_font.join("font.ttf"), "").unwrap();
+        let found = fonts_in(&folder);
+        fs::remove_dir_all(&folder).unwrap();
+        assert!(found.is_err());
+    }
 }

@@ -2,13 +2,18 @@
 //! buttons that sink.
 
 use bevy_egui::egui::emath::GuiRounding;
+use bevy_egui::egui::emath::easing::quadratic_out;
 use bevy_egui::egui::text::{LayoutJob, TextFormat};
 use bevy_egui::egui::{
-    Align, Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, Response, Sense, Shape, Ui,
-    Vec2, Widget, WidgetInfo, WidgetType, vec2,
+    Align, Align2, Color32, CursorIcon, Id, Painter, Pos2, Rect, Response, Sense, Shape, Ui, Vec2,
+    Widget, WidgetInfo, WidgetType, vec2,
 };
 
-use super::theme::{ButtonColors, SMALL_TEXT_SIZE, TEXT_SIZE, Tokens};
+use super::lettering::name_font;
+use super::moved_drawing::left_to_go;
+use super::theme::{
+    BUTTON_ANSWERS, ButtonColors, NEW_BUTTON_LIGHTS_UP, SMALL_TEXT_SIZE, TEXT_SIZE, Tokens,
+};
 
 /// How thick each line is, in points.
 const LINE: f32 = 2.0;
@@ -158,6 +163,12 @@ pub(super) fn line_of(painter: &Painter) -> f32 {
     (LINE * pixels_per_point).round().max(1.0) / pixels_per_point
 }
 
+/// A part of a pixel would blur the straight lines.
+fn in_pixels(painter: &Painter, length: f32) -> f32 {
+    let pixels_per_point = painter.pixels_per_point();
+    (length * pixels_per_point).round() / pixels_per_point
+}
+
 fn without_corners(area: Rect, step: f32, color: Color32) -> [Shape; 2] {
     [
         filled(area.shrink2(vec2(step, 0.0)), color),
@@ -185,6 +196,7 @@ pub(super) struct PixelButton<'a> {
     is_selected: bool,
     /// Flat, and it never sinks.
     is_still: bool,
+    lights_up_when_new: bool,
     sense: Sense,
 }
 
@@ -201,6 +213,7 @@ impl<'a> PixelButton<'a> {
             least_width: 0.0,
             is_selected: false,
             is_still: false,
+            lights_up_when_new: false,
             sense: Sense::click(),
         }
     }
@@ -259,6 +272,14 @@ impl<'a> PixelButton<'a> {
         }
     }
 
+    /// In the first moment it has the color that the mouse gives.
+    pub(super) fn lights_up_when_new(self) -> Self {
+        Self {
+            lights_up_when_new: true,
+            ..self
+        }
+    }
+
     /// It takes no focus and answers to no click of egui: who draws it follows the mouse.
     pub(super) fn without_clicks(self) -> Self {
         Self {
@@ -269,11 +290,11 @@ impl<'a> PixelButton<'a> {
 
     /// Without drawing it, for a bar to keep its place.
     pub(super) fn width(&self, ui: &Ui) -> f32 {
-        ui.painter().layout_job(self.job()).size().x + 2.0 * self.padding.x
+        ui.painter().layout_job(self.job(ui)).size().x + 2.0 * self.padding.x
     }
 
-    fn job(&self) -> LayoutJob {
-        let format = TextFormat::simple(FontId::proportional(self.text_size), self.colors.ink);
+    fn job(&self, ui: &Ui) -> LayoutJob {
+        let format = TextFormat::simple(name_font(ui.ctx(), self.text_size), self.colors.ink);
         let mut job = LayoutJob::single_section(self.text.to_owned(), format);
         job.halign = Align::Center;
         if let Some(place) = self.place {
@@ -283,9 +304,63 @@ impl<'a> PixelButton<'a> {
     }
 }
 
+impl PixelButton<'_> {
+    /// How much of the color of the mouse it has, how far down it is, and how far down its words are, each from 0 to 1. It
+    /// goes down in the same frame as the finger: only the way back takes its time. The words follow only the finger: the
+    /// ones of who is chosen stay in line with the others.
+    fn how_far(&self, ui: &Ui, response: &Response) -> [f32; 3] {
+        let time = if self.is_still {
+            0.0
+        } else {
+            self.tokens.time_of(BUTTON_ANSWERS)
+        };
+        let animate = |name: &str, is_so: bool, time: f32| {
+            let id = response.id.with(name);
+            ui.ctx()
+                .animate_bool_with_time_and_easing(id, is_so, time, quadratic_out)
+        };
+        let lit = animate("lit", response.hovered(), time);
+        let lit = if self.lights_up_when_new {
+            lit.max(self.light_when_new(ui))
+        } else {
+            lit
+        };
+        let is_pressed = response.is_pointer_button_down_on();
+        let down = |name, is_down| animate(name, is_down, if is_down { 0.0 } else { time });
+        [
+            lit,
+            down("down", is_pressed || self.is_selected),
+            down("words down", is_pressed),
+        ]
+    }
+}
+
+impl PixelButton<'_> {
+    /// From 1 to 0, since the first frame after one without it.
+    fn light_when_new(&self, ui: &Ui) -> f32 {
+        let (now, frame) = (ui.input(|input| input.time), ui.ctx().cumulative_pass_nr());
+        let came = ui.data_mut(|data| {
+            // Another button may have been in the same place.
+            let id = Id::new(("came", self.text));
+            let (last_frame, came) = data.get_temp_mut_or(id, (0, now));
+            if *last_frame + 1 < frame {
+                *came = now;
+            }
+            *last_frame = frame;
+            *came
+        });
+        left_to_go(
+            ui,
+            came,
+            self.tokens.time_of(NEW_BUTTON_LIGHTS_UP),
+            quadratic_out,
+        )
+    }
+}
+
 impl Widget for PixelButton<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
-        let text = ui.painter().layout_job(self.job());
+        let text = ui.painter().layout_job(self.job(ui));
         let size = self.place.unwrap_or_else(|| {
             let least = ui.spacing().interact_size.y;
             let size = text.size() + 2.0 * self.padding;
@@ -322,12 +397,12 @@ impl Widget for PixelButton<'_> {
             );
             return response;
         }
-        let is_down = response.is_pointer_button_down_on() || self.is_selected;
-        let fill = if response.hovered() || is_down {
-            self.colors.hovered
-        } else {
-            self.colors.fill
-        };
+        let [lit, down, words_down] = self.how_far(ui, &response);
+        let fill = self
+            .colors
+            .fill
+            .lerp_to_gamma(self.colors.hovered, lit)
+            .lerp_to_gamma(self.colors.down, down);
         let outline = if response.has_focus() {
             self.tokens.focus
         } else {
@@ -347,17 +422,25 @@ impl Widget for PixelButton<'_> {
         shapes.push(filled(face, if self.is_still { fill } else { shade }));
         if self.is_still {
             // Without the light and the shade.
-        } else if is_down {
-            // Only its shadow is left at the top.
-            shapes.push(filled(face.with_min_y(face.top() + line), fill));
         } else {
-            let top = face.with_max_y(face.bottom() - line);
-            shapes.push(filled(top, light));
-            shapes.push(filled(top.with_min_y(top.top() + line), fill));
+            // The higher it is, the more of its side is seen below. Down, only its shadow is left at the top.
+            let sunk = in_pixels(&painter, line * down);
+            let key = face
+                .with_min_y(face.top() + sunk)
+                .with_max_y(face.bottom() - (line - sunk));
+            shapes.push(filled(key, light.lerp_to_gamma(fill, down)));
+            shapes.push(filled(key.with_min_y(key.top() + line - sunk), fill));
         }
         painter.add(Shape::Vec(shapes));
 
-        let sunk = if is_down && !self.is_still { line } else { 0.0 };
+        let sunk = in_pixels(
+            &painter,
+            if self.is_still {
+                0.0
+            } else {
+                line * words_down
+            },
+        );
         let position = Align2::CENTER_CENTER.anchor_size(area.center(), text.size());
         // A centered text counts from its middle.
         painter.galley(
@@ -371,7 +454,7 @@ impl Widget for PixelButton<'_> {
 
 #[cfg(test)]
 mod tests {
-    use bevy_egui::egui::{Key, pos2};
+    use bevy_egui::egui::{Event, Key, Modifiers, PointerButton, pos2};
 
     use super::*;
     use crate::screen::drawn_screen::DrawnScreen;
@@ -434,6 +517,36 @@ mod tests {
         screen.press(Key::Tab, &mut draw);
         screen.press(Key::Enter, &mut draw);
         assert_eq!(clicks, 2);
+    }
+
+    /// The one that is chosen is down for the whole time, and a word out of the line would look like a mistake.
+    #[test]
+    fn the_words_of_a_chosen_one_stay_in_line_with_the_others() {
+        for scale in [1.0, 1.25, 1.5, 1.75] {
+            let mut screen = DrawnScreen::new();
+            screen.scale = scale;
+            let mut draw = |ui: &mut Ui, tokens: &Tokens| {
+                ui.horizontal(|ui| {
+                    ui.add(PixelButton::new("Claro", tokens));
+                    ui.add(PixelButton::new("Clara", tokens).selected(true));
+                });
+            };
+            let drawn = screen.drawn(&mut draw);
+            let [other, chosen] = ["Claro", "Clara"].map(|name| drawn.place_of(name).unwrap());
+            assert!((other.top() - chosen.top()).abs() < 0.01, "{scale}");
+
+            // With the finger on it, everything goes down.
+            let finger = Event::PointerButton {
+                pos: other.center(),
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: Modifiers::NONE,
+            };
+            screen.frame(vec![Event::PointerMoved(other.center())], &mut draw);
+            screen.frame(vec![finger], &mut draw);
+            let pressed = screen.frame(Vec::new(), &mut draw);
+            assert!(pressed.place_of("Claro").unwrap().top() > other.top());
+        }
     }
 
     #[test]

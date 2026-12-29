@@ -167,6 +167,7 @@ fn the_lamps_are_on_only_while_it_is_dark_and_somebody_is_there() {
             now: Instant::now(),
             time_of_day: time(hour, 0, 0, 0),
             is_minimized: false,
+            is_stopped_for_now: false,
         };
         let mut facts = waiting_team(1, 1);
         set(&mut facts, IMPLEMENTER, Situation::Working);
@@ -292,6 +293,7 @@ fn the_sky_of_less_movement_changes_with_the_minute() {
             now: Instant::now(),
             time_of_day: time(10, minute, second, 0),
             is_minimized: false,
+            is_stopped_for_now: false,
         };
         life.update(facts.clone(), &moment)
     };

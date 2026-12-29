@@ -2,17 +2,23 @@
 
 use std::sync::Arc;
 
+use bevy_egui::egui::emath::easing::quadratic_out;
 use bevy_egui::egui::text::{LayoutJob, TextWrapping};
-use bevy_egui::egui::{Align2, Color32, FontId, Galley, Rect, Response, Ui, Vec2, pos2, vec2};
+use bevy_egui::egui::{
+    Align2, Color32, CursorIcon, FontId, Galley, Rect, Response, Sense, Ui, Vec2, WidgetInfo,
+    WidgetType, pos2, vec2,
+};
 use botbullpen::orchestration::Role;
 
 use crate::office_state::DeskStatus;
 use crate::screen::UserAction;
 use crate::screen::agent_text::drawable;
-use crate::screen::office_map::{OfficeMap, PixelSize};
+use crate::screen::lettering::name_font;
+use crate::screen::moved_drawing::left_to_go;
+use crate::screen::office_map::{FreeRoom, OfficeMap, PixelSize};
 use crate::screen::office_people::{Person, person_area};
 use crate::screen::pixel_frame::{FRAME_WIDTH, FrameColors, PixelButton, pixel_frame};
-use crate::screen::theme::{TEXT_SIZE, Tokens};
+use crate::screen::theme::{STATE_LIGHTS_UP, TEXT_SIZE, Tokens};
 use crate::texts;
 
 /// At the sides, 3 points inside of the frame.
@@ -24,6 +30,7 @@ pub(super) const HEIGHT_OF_CHANGE: f32 = 24.0;
 const PADDING_OF_CHANGE: Vec2 = vec2(5.0, 2.0);
 /// Between the button and the text beside it.
 pub(super) const SPACE_BESIDE_CHANGE: f32 = 5.0;
+
 /// What is written about one person, on a sign over the wall of their part of the office.
 pub(super) struct Plate {
     pub(super) person: Person,
@@ -47,10 +54,19 @@ pub(super) struct Line {
     color: Color32,
 }
 
-pub(super) fn small_line(text: &str, color: Color32) -> Line {
+pub(super) fn small_line(ui: &Ui, text: &str, color: Color32) -> Line {
     Line {
         text: text.to_owned(),
-        font: FontId::proportional(TEXT_SIZE_OF_A_PLATE),
+        font: name_font(ui.ctx(), TEXT_SIZE_OF_A_PLATE),
+        color,
+    }
+}
+
+/// The icon of the state is here and not beside its words: the longest ones take the whole width of a plate.
+pub(super) fn name_line(ui: &Ui, name: &str, status: &DeskStatus, color: Color32) -> Line {
+    Line {
+        text: format!("{} {name}", status_icon(status)),
+        font: name_font(ui.ctx(), TEXT_SIZE),
         color,
     }
 }
@@ -58,12 +74,8 @@ pub(super) fn small_line(text: &str, color: Color32) -> Line {
 impl Plate {
     pub(super) fn of(ui: &Ui, person: Person, tokens: &Tokens) -> Self {
         let colors = &tokens.plate;
-        let small = |text: &str| small_line(text, colors.ink_muted);
-        let name = Line {
-            text: person.name.clone(),
-            font: FontId::proportional(TEXT_SIZE),
-            color: colors.ink,
-        };
+        let small = |text: &str| small_line(ui, text, colors.ink_muted);
+        let name = name_line(ui, &person.name, &person.status, colors.ink);
         let agent = if let Some(model) = person.chosen_model() {
             vec![small(person.agent), small(model)]
         } else {
@@ -95,15 +107,17 @@ impl Plate {
 }
 
 pub(super) fn change_button_width(ui: &Ui) -> f32 {
-    let text = small_line(texts::CHANGE, Color32::PLACEHOLDER);
+    let text = small_line(ui, texts::CHANGE, Color32::PLACEHOLDER);
     (one_line(ui, &text, f32::INFINITY).size().x + 2.0 * PADDING_OF_CHANGE.x).ceil() + 1.0
 }
 
+/// Drawn when it is in the part of the office that is `seen`.
 pub(super) fn plate_and_desk(
     ui: &mut Ui,
     what: &Plate,
     map: &OfficeMap,
     pixel: PixelSize,
+    seen: Rect,
     tokens: &Tokens,
     actions: &mut Vec<UserAction>,
 ) {
@@ -116,7 +130,7 @@ pub(super) fn plate_and_desk(
     if response.gained_focus() {
         ui.scroll_to_rect(place.column, None);
     }
-    if !ui.is_rect_visible(place.column) {
+    if !seen.intersects(place.column) {
         return;
     }
     legs(ui, place.plate, map, pixel, tokens);
@@ -138,7 +152,7 @@ pub(super) fn plate_and_desk(
     if what.limit.is_some() {
         status.max.y = top + HEIGHT_OF_THE_STATUS;
     }
-    write_status(ui, status, &person.status, tokens);
+    write_status(ui, status, person, tokens);
     if let Some(limit) = &what.limit {
         let mut top = status.bottom();
         for line in &limit.renewal {
@@ -153,9 +167,11 @@ pub(super) fn plate_and_desk(
 fn write_line(ui: &Ui, line: &Line, area: Rect) -> f32 {
     let galley = one_line(ui, line, area.width());
     let size = galley.size();
-    let position = Align2::CENTER_TOP.anchor_size(area.center_top(), size);
-    ui.painter().galley(position.min, galley, line.color);
-    area.top() + size.y
+    let top = area.top();
+    // In the middle by what is seen: an icon has more empty space at its left than the text at its right.
+    let left = area.center().x - galley.mesh_bounds.center().x;
+    ui.painter().galley(pos2(left, top), galley, line.color);
+    top + size.y
 }
 
 /// Both together in the middle of the row.
@@ -175,6 +191,68 @@ fn write_agent_to_change(
     ui.painter().galley(text.min, galley, agent.color);
     let button = both.with_min_x(both.right() - button);
     another_agent_button(ui, button, role, tokens, actions);
+}
+
+/// The same sign as the one of who works beside it. Tells whether the user wants somebody there.
+pub(super) fn plate_of_a_free_room(
+    ui: &mut Ui,
+    room: &FreeRoom,
+    map: &OfficeMap,
+    pixel: PixelSize,
+    seen: Rect,
+    tokens: &Tokens,
+    is_enabled: bool,
+) -> bool {
+    let what_it_does = match room.role {
+        Role::Reviewer(_) => texts::ADD_REVIEWER,
+        _ => texts::ADD_IMPLEMENTER,
+    };
+    let name = format!("{}: {what_it_does}", texts::FREE_ROOM);
+    let sense = |ui: &mut Ui| {
+        let response = ui.allocate_rect(room.button, Sense::click());
+        response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, is_enabled, &name));
+        response
+    };
+    let response = ui
+        .add_enabled_ui(is_enabled, sense)
+        .inner
+        .on_hover_cursor(CursorIcon::PointingHand)
+        .on_disabled_hover_text(texts::ONLY_AFTER_THE_RUN);
+    if response.gained_focus() {
+        response.scroll_to_me(None);
+    }
+    if !seen.intersects(room.button) {
+        return response.clicked();
+    }
+    let plate = &tokens.plate;
+    let edge = if response.has_focus() {
+        plate.focus
+    } else if response.hovered() && is_enabled {
+        plate.ink
+    } else {
+        plate.edge
+    };
+    legs(ui, room.button, map, pixel, tokens);
+    let painter = ui.painter();
+    let colors = FrameColors {
+        outline: plate.outline,
+        edge,
+        fill: plate.fill,
+    };
+    painter.add(pixel_frame(painter, room.button, colors));
+    let color = if is_enabled {
+        plate.ink
+    } else {
+        plate.ink_muted
+    };
+    let area = room.button.shrink2(PADDING_OF_A_PLATE);
+    let next = write_line(ui, &small_line(ui, texts::FREE_ROOM, plate.ink_muted), area);
+    write_line(
+        ui,
+        &small_line(ui, what_it_does, color),
+        area.with_min_y(next),
+    );
+    response.clicked()
 }
 
 /// What the frame of a plate tells. The keyboard comes first: without it nobody knows where Enter goes.
@@ -208,25 +286,43 @@ pub(super) fn legs(ui: &Ui, sign: Rect, map: &OfficeMap, pixel: PixelSize, token
     }
 }
 
-/// The one that needs the user is filled.
-fn write_status(ui: &Ui, area: Rect, status: &DeskStatus, tokens: &Tokens) {
-    let needs_you = *status == DeskStatus::NeedsYou;
-    let color = if needs_you {
+/// The one that needs the user is filled. Any other one lights up when it changes.
+fn write_status(ui: &Ui, area: Rect, person: &Person, tokens: &Tokens) {
+    let status = &person.status;
+    let light = light_of_a_new_state(ui, person, tokens);
+    let color = if *status == DeskStatus::NeedsYou {
         ui.painter().rect_filled(area, 0, tokens.attention);
         tokens.on_attention
     } else {
-        status_color(status, tokens)
+        let color = status_color(status, tokens);
+        if light > 0.0 {
+            let lit = tokens.plate.lit(color, light);
+            ui.painter().rect_filled(area, 0, lit);
+        }
+        color
     };
-    let galley = one_line(ui, &small_line(&status_text(status), color), area.width());
+    let galley = one_line(
+        ui,
+        &small_line(ui, texts::desk_status(status), color),
+        area.width(),
+    );
     let position = Align2::CENTER_CENTER.anchor_size(area.center(), galley.size());
-    // In the middle by what is seen: an icon has more empty space at its left than the text at its right.
-    let left = area.center().x - galley.mesh_bounds.center().x;
-    ui.painter()
-        .galley(pos2(left, position.top()), galley, color);
+    ui.painter().galley(position.min, galley, color);
 }
 
-pub(super) fn status_text(status: &DeskStatus) -> String {
-    format!("{} {}", status_icon(status), texts::desk_status(status))
+/// From 1 to 0. Nobody is new in the first frame, so there is nothing to tell then.
+fn light_of_a_new_state(ui: &Ui, person: &Person, tokens: &Tokens) -> f32 {
+    let state = status_icon(&person.status);
+    let now = ui.input(|input| input.time);
+    let changed = ui.data_mut(|data| {
+        let id = person.id().with("state");
+        let (last, changed) = data.get_temp_mut_or(id, (state, f64::NEG_INFINITY));
+        if *last != state {
+            (*last, *changed) = (state, now);
+        }
+        *changed
+    });
+    left_to_go(ui, changed, tokens.time_of(STATE_LIGHTS_UP), quadratic_out)
 }
 
 fn status_color(status: &DeskStatus, tokens: &Tokens) -> Color32 {

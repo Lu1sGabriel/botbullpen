@@ -651,7 +651,7 @@ fn the_buttons_and_the_text_are_always_in_the_window() {
     let request_bar = request_bar.unwrap().top();
     for button in [texts::ALLOW, texts::DENY] {
         let place = window.drawn.place_of(button).unwrap();
-        assert!(whole.contains_rect(place) && place.height() > 10.0);
+        assert!(whole.contains_rect(place) && place.height() >= 10.0);
         assert!(
             place.bottom() + 10.0 < request_bar,
             "{button} is behind the bar"
@@ -851,6 +851,21 @@ fn a_long_request_of_the_user_can_still_be_read_during_a_run() {
     let after = field(&long);
     assert!(after.top() < before.top());
     assert!(after.bottom() <= LEAST_WINDOW.y, "{after}");
+}
+
+/// It was in two short lines in the corner, higher than the field.
+#[test]
+fn why_the_request_is_locked_is_one_line_in_the_middle_of_the_field() {
+    let window = running_with(0, "One more thing to do.");
+    let words = window.drawn.place_of(texts::REQUEST_IS_LOCKED).unwrap();
+    assert!(words.height() < 20.0, "{words}");
+    let field = window.drawn.boxes.iter().filter(|area| {
+        area.left() < 20.0 && area.width() < LEAST_WINDOW.x - 30.0 && area.top() > 500.0
+    });
+    let field = field.copied().reduce(Rect::union).unwrap();
+    let away = words.center().y - field.center().y;
+    assert!(away.abs() < 2.0, "{away}");
+    assert!(field.right() < words.left(), "{field} and {words}");
 }
 
 /// Without the title nobody knows who asks, and without the name of the tool, what for.

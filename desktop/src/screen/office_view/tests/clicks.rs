@@ -186,6 +186,38 @@ fn who_did_not_come_in_yet_is_told_by_the_tooltip_and_by_the_screen_reader() {
     assert_eq!(office.drawn.place_of(texts::NOT_HERE_YET), None);
 }
 
+/// It is one more plate, and not a button in the middle of the sky, also while the team cannot change.
+#[test]
+fn a_free_room_has_the_plate_of_a_room() {
+    let mut office = TestOffice::new(1, 1, vec2(1300.0, 700.0));
+    for is_running in [false, true] {
+        if is_running {
+            office.start();
+            office.frame(Vec::new());
+        }
+        let map = office.map();
+        let fill = tokens(ActualTheme::Light, true).plate.fill;
+        for (room, role) in map
+            .free_rooms
+            .iter()
+            .zip([Role::Implementer(1), Role::Reviewer(1)])
+        {
+            let texts = office.drawn.texts.iter();
+            let of_the_room = texts.filter(|(_, area)| room.button.contains_rect(*area));
+            let of_the_room: Vec<&str> = of_the_room.map(|(text, _)| text.as_str()).collect();
+            let name = match role {
+                Role::Implementer(_) => texts::ADD_IMPLEMENTER,
+                _ => texts::ADD_REVIEWER,
+            };
+            assert_eq!(of_the_room, [texts::FREE_ROOM, name]);
+            let mut fills = office.drawn.fills.iter();
+            assert!(fills.any(|(area, color)| *color == fill && room.button.contains_rect(*area)));
+            let plate = map.place_of(role).unwrap().plate;
+            assert!((plate.width() - room.button.width()).abs() < 0.01);
+        }
+    }
+}
+
 #[test]
 fn a_click_over_a_free_room_adds_one_more() {
     let mut office = TestOffice::new(1, 1, vec2(1300.0, 700.0));

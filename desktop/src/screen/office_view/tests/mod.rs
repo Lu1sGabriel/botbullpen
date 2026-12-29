@@ -25,11 +25,13 @@ use crate::office_life::{
 };
 use crate::office_state::{BridgeEvent, Panel, PersonTab};
 use crate::screen::drawn_screen::{Drawn, DrawnScreen};
+use crate::screen::lettering;
 use crate::screen::prepare;
 use crate::screen::request_bar::request_bar;
 use crate::screen::seen_panel::remember_what_is_seen;
 use crate::screen::theme::{ActualTheme, tokens};
 use crate::screen::top_bar::top_bar;
+use crate::texts;
 use crate::user_settings::UserSettings;
 
 /// What the bars leave in the smallest window, and half of it, beside an open panel.
@@ -77,7 +79,7 @@ impl TestOffice {
     fn with(implementers: usize, reviewers: usize, size: Vec2, reduce_motion: bool) -> Self {
         let context = Context::default();
         prepare(&context);
-        context.all_styles_mut(|style| *style = tokens(ActualTheme::Light, true).style());
+        context.set_theme(ActualTheme::Light.of_egui());
         let project = PathBuf::from("C:/projects/site");
         let mut state = OfficeState::new(UserSettings {
             informed_projects: vec![project.clone()],
@@ -117,6 +119,7 @@ impl TestOffice {
                 now: self.now,
                 time_of_day: time(12, 0, 0, 0),
                 is_minimized: false,
+                is_stopped_for_now: false,
             },
         )
     }
@@ -134,6 +137,8 @@ impl TestOffice {
         let tokens = tokens(ActualTheme::Light, true);
         let mut heights = HashMap::new();
         let output = self.context.run_ui(input, |ui| {
+            lettering::dress(ui.ctx(), &tokens);
+            ui.set_style(ui.ctx().global_style());
             remember_what_is_seen(ui, &self.state);
             for person in people(&self.state) {
                 let plate = Plate::of(ui, person, &tokens);

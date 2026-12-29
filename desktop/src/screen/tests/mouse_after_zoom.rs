@@ -15,6 +15,7 @@ use bevy::input::{ButtonState, InputPlugin};
 use bevy::math::DVec2;
 use bevy::shader::Shader;
 use bevy::window::{CursorEntered, CursorLeft, CursorMoved, WindowEvent};
+use bevy_egui::egui::TextStyle;
 use bevy_egui::input::EguiContextPointerPosition;
 use bevy_egui::{EguiContext, EguiFullOutput, EguiPostUpdateSet};
 
@@ -22,6 +23,8 @@ use super::permission_card::Asked;
 use super::*;
 use crate::permission_queue::LEAST_TIME_ON_SCREEN;
 use crate::screen::drawn_screen::LEAST_WINDOW;
+use crate::screen::lettering::title_font;
+use crate::screen::theme::{PANEL_SLIDES, TITLE_SIZE};
 
 const WHO: Role = Role::Orchestrator;
 const BUTTONS: [&str; 2] = [texts::DENY, texts::ALLOW];
@@ -78,6 +81,13 @@ impl WindowWithAMouse {
     fn of_bevy(&mut self) -> Mut<'_, Window> {
         let window = self.window.window;
         self.window.app.world_mut().get_mut(window).unwrap()
+    }
+
+    /// With the plugin of the program that chooses the theme.
+    fn with_the_theme() -> Self {
+        let mut window = Self::new();
+        window.window.app.add_systems(Update, choose_theme);
+        window
     }
 
     /// The logical size, as in the smallest window, and the scale of the monitor. On Windows both arrive together.
@@ -279,7 +289,7 @@ fn see(contexts: Query<&EguiFullOutput>, mut seen: ResMut<OnTheMonitor>) {
         let drawn = Drawn::of(output);
         let pixels = output.pixels_per_point;
         seen.0.clear();
-        for name in [texts::DENY, texts::ALLOW, texts::STOP_ALL] {
+        for name in [texts::DENY, texts::ALLOW, texts::STOP_ALL, texts::SETTINGS] {
             // The words of a button, and what is inside of its frame.
             if let Some(words) = drawn.place_of(name) {
                 let min = Vec2::new(words.min.x, words.min.y) * pixels;
@@ -294,7 +304,8 @@ fn see(contexts: Query<&EguiFullOutput>, mut seen: ResMut<OnTheMonitor>) {
 /// The places where the mouse is wrong after the change if its place is not corrected, and the ones where it is right.
 fn places_around_the_buttons(window: &WindowWithAMouse) -> Vec<Vec2> {
     let [deny, allow] = BUTTONS.map(|name| window.place_of(name));
-    let between = (deny.max + allow.min) / 2.0;
+    // The two buttons have the same size, and their words do not.
+    let between = (deny.center() + allow.center()) / 2.0;
     vec![
         deny.center(),
         allow.center(),
@@ -668,5 +679,67 @@ fn a_click_counts_where_the_mouse_is_after_the_window_was_minimized() {
         window.frames(5);
         window.click();
         assert_eq!(asked.answer(), Some(Decision::Deny), "{before}");
+    }
+}
+
+/// egui knows a new font one frame after it receives it, and what was dressed before would stay with the common one.
+#[test]
+fn a_heading_has_the_letters_of_a_title() {
+    let mut window = WindowWithAMouse::new();
+    let context = window.egui();
+    let heading = context.global_style().text_styles[&TextStyle::Heading].clone();
+    assert_eq!(heading, title_font(&context, TITLE_SIZE));
+}
+
+/// As the office does. It is here because only this window has the egui of the program.
+#[test]
+fn the_transitions_of_the_interface_stop_with_the_office() {
+    type Change = fn(&mut TestWindow);
+    let changes: [(&str, Change, bool); 5] = [
+        ("on the other monitor", |_| {}, true),
+        ("minimized", |window| window.minimize(true), false),
+        (
+            "covered",
+            |window| window.cover_with_a_full_screen(true),
+            false,
+        ),
+        (
+            "with the setting",
+            |window| {
+                window
+                    .office()
+                    .change_stop_animations_in_another_program(true);
+            },
+            false,
+        ),
+        (
+            "less movement",
+            |window| window.office().change_reduce_motion(true),
+            false,
+        ),
+    ];
+    for (name, change, moves) in changes {
+        let mut window = WindowWithAMouse::with_the_theme();
+        window.window.office().change_reduce_motion(false);
+        window.window.focus(false);
+        change(&mut window.window);
+        window.frames(3);
+        let transition = window.window.app.world().resource::<Tokens>().transition;
+        assert_eq!(!transition.is_zero(), moves, "{name}");
+
+        // The panel too, and in the end nothing asks for another frame.
+        window.window.office().show_panel(Panel::Settings);
+        window.frames(1);
+        let first = window.place_of(texts::SETTINGS).min.x;
+        let limit = Instant::now() + Duration::from_secs(10);
+        thread::sleep(PANEL_SLIDES);
+        window.frames(1);
+        while window.egui().has_requested_repaint() {
+            assert!(Instant::now() < limit, "{name}: it never rests");
+            thread::sleep(Duration::from_millis(5));
+            window.frames(1);
+        }
+        let last = window.place_of(texts::SETTINGS).min.x;
+        assert_eq!(first > last + 10.0, moves, "{name}: {first} to {last}");
     }
 }

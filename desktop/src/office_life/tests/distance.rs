@@ -161,6 +161,35 @@ fn a_change_of_the_team_makes_nobody_who_leaves_disappear() {
     }
 }
 
+/// Until then the room is whole, and who goes out would walk through the boxes.
+#[test]
+fn a_room_has_no_boxes_before_it_is_taken_apart() {
+    let mut office = TestOffice::new(OfficeFacts {
+        is_running: false,
+        ..working_team(4, 1)
+    });
+    office.after(0);
+    office.after(15_000);
+    office.after(2_500);
+    let room = Role::Implementer(4);
+    let sites = |scene: &Scene| {
+        let of_all = scene.stations.iter();
+        of_all
+            .filter(|station| station.occupancy == Occupancy::BuildingSite)
+            .count()
+    };
+    let first = office.change(|facts| facts.implementers.truncate(1));
+    assert_eq!(station(&first, room).occupancy, Occupancy::Free);
+
+    let mut has_begun = false;
+    for scene in office.frames_until_rest() {
+        let somebody_leaves = scene.characters.len() > 1;
+        assert!(!somebody_leaves || sites(&scene) == 0);
+        has_begun |= sites(&scene) > 0;
+    }
+    assert!(has_begun);
+}
+
 /// The room is still there for them, and is only taken apart after that.
 #[test]
 fn who_is_called_back_after_the_team_got_smaller_finds_the_way() {

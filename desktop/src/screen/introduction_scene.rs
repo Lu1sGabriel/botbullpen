@@ -28,7 +28,6 @@ use crate::pixel_art::{
     OfficeDrawing, PAIR, Picture, PixelImage, PlacedPicture, StreetComposer,
     below_a_pixel_of_the_monitor, mixed_light, place_on_the_screen, sky_pictures,
 };
-use crate::user_settings::UserSettings;
 
 /// What is seen of the art around the orchestrator, in pairs of pixels from the middle of the desk: left, top, right and
 /// bottom.
@@ -38,8 +37,8 @@ const AROUND_THE_ORCHESTRATOR: [i32; 4] = [-34, -58, 58, 26];
 const LEAST_HEIGHT_OF_THE_SKY: i32 = 100;
 
 /// What the invented office shows in this step. Its people may have the drawn balloons, and never words: no agent told
-/// anything there.
-pub(super) fn facts_of(introduction: &Introduction, settings: &UserSettings) -> OfficeFacts {
+/// anything there. Whether they move, and have balloons, is as in the office of the user.
+pub(super) fn facts_of(introduction: &Introduction, office: &OfficeFacts) -> OfficeFacts {
     let orchestrator = situation_in(introduction);
     let is_all_done = introduction.step() == IntroductionStep::End
         && introduction.rows().iter().all(SetupRow::is_ready);
@@ -53,8 +52,8 @@ pub(super) fn facts_of(introduction: &Introduction, settings: &UserSettings) -> 
         rejected_by: Vec::new(),
         // With nothing more to wait for, the team would go home.
         may_be_corrected: true,
-        has_less_movement: settings.reduce_motion,
-        has_balloons: settings.show_balloons,
+        has_less_movement: office.has_less_movement,
+        has_balloons: office.has_balloons,
     }
 }
 
@@ -382,11 +381,13 @@ fn mixed(below: Color32, [red, green, blue, alpha]: [u8; 4], placed: &PlacedPict
 mod tests {
     use std::time::{Duration, Instant};
 
+    use jiff::Timestamp;
     use jiff::civil::time;
 
     use super::*;
     use crate::office_life::{Moment, OfficeLife, StreetLife, StreetMoment, building_outline};
     use crate::office_state::OfficeState;
+    use crate::user_settings::UserSettings;
 
     /// The left half of the picture is light and the other is dark, and no pixel has twice the width of another.
     #[test]
@@ -410,7 +411,8 @@ mod tests {
                 ..UserSettings::default()
             });
             office.begin_introduction(Instant::now());
-            let facts = facts_of(office.introduction().unwrap(), office.settings());
+            let of_the_user = OfficeFacts::of(&office, Timestamp::now());
+            let facts = facts_of(office.introduction().unwrap(), &of_the_user);
             assert_eq!(facts.has_less_movement, reduce_motion);
             assert_eq!(facts.has_balloons, show_balloons);
         }
@@ -424,11 +426,13 @@ mod tests {
         office.begin_introduction(start);
         let mut life = OfficeLife::default();
         for second in 0..600 {
-            let facts = facts_of(office.introduction().unwrap(), office.settings());
+            let of_the_user = OfficeFacts::of(&office, Timestamp::now());
+            let facts = facts_of(office.introduction().unwrap(), &of_the_user);
             let moment = Moment {
                 now: start + Duration::from_secs(second),
                 time_of_day: time(12, 0, 0, 0),
                 is_minimized: false,
+                is_stopped_for_now: false,
             };
             let scene = life.update(facts, &moment);
             assert_eq!(scene.characters.len(), 3, "after {second} s");
@@ -458,6 +462,7 @@ mod tests {
                 now,
                 time_of_day: time(hour, 0, 0, 0),
                 is_minimized: false,
+                is_stopped_for_now: false,
             };
             let scene = OfficeLife::default().update(facts, &moment);
             let still = StreetMoment {

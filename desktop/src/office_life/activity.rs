@@ -142,6 +142,12 @@ impl Walk {
         }
     }
 
+    /// From the beginning, and that much later.
+    fn put_off(&mut self, by: Duration) {
+        self.since += by;
+        self.already_walked = Duration::ZERO;
+    }
+
     /// From the same point, on the way back.
     fn turned_back(self, clock: Duration) -> Self {
         Self {
@@ -468,6 +474,22 @@ impl Activity {
                 walk,
             } => Some(walk),
             _ => None,
+        }
+    }
+
+    /// When this person gets up to go home.
+    pub(super) fn start_of_leaving(&self) -> Option<Duration> {
+        self.walk_out().map(|walk| walk.since)
+    }
+
+    /// Who already got up stands in the own room again. It does nothing to anybody else.
+    pub(super) fn leave_later(&mut self, by: Duration) {
+        if let Self::Walking {
+            errand: Errand::Leave,
+            walk,
+        } = self
+        {
+            walk.put_off(by);
         }
     }
 

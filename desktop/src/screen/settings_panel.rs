@@ -11,7 +11,7 @@ use botbullpen::presentation::agent_name;
 use super::UserAction;
 use super::check_panel::result_of_agent;
 use super::panel_parts::{
-    add_button, explanation, first_row, one_of, scrolling, text_field, title, warning,
+    add_button, explanation, first_row, one_of, one_of_named, scrolling, text_field, title, warning,
 };
 use super::pixel_frame::PixelButton;
 use super::style_cards::one_of_the_styles;
@@ -26,6 +26,18 @@ const THEMES: [(ThemeChoice, &str); 3] = [
     (ThemeChoice::Dark, texts::DARK_THEME),
 ];
 const MOVEMENTS: [(bool, &str); 2] = [(false, texts::WHOLE_MOVEMENT), (true, texts::LESS_MOVEMENT)];
+const IN_ANOTHER_PROGRAM: [(bool, &str, &str); 2] = [
+    (
+        false,
+        texts::ANIMATIONS_GO_ON,
+        texts::ANIMATIONS_GO_ON_IN_ANOTHER_PROGRAM,
+    ),
+    (
+        true,
+        texts::ANIMATIONS_STOP,
+        texts::ANIMATIONS_STOP_IN_ANOTHER_PROGRAM,
+    ),
+];
 const BALLOONS: [(bool, &str); 2] = [
     (true, texts::BALLOONS_ARE_SHOWN),
     (false, texts::BALLOONS_ARE_HIDDEN),
@@ -104,6 +116,12 @@ fn appearance(ui: &mut Ui, office: &OfficeState, tokens: &Tokens, actions: &mut 
     if let Some(is_reduced) = one_of(ui, &MOVEMENTS, settings.reduce_motion, tokens) {
         actions.push(UserAction::ReduceMotion(is_reduced));
     }
+    title(ui, texts::IN_ANOTHER_PROGRAM);
+    let do_stop = settings.stop_animations_in_another_program;
+    if let Some(do_stop) = one_of_named(ui, IN_ANOTHER_PROGRAM, do_stop, tokens) {
+        actions.push(UserAction::StopAnimationsInAnotherProgram(do_stop));
+    }
+    explanation(ui, texts::IN_ANOTHER_PROGRAM_EXPLAINED, tokens);
     title(ui, texts::BALLOONS);
     if let Some(are_shown) = one_of(ui, &BALLOONS, settings.show_balloons, tokens) {
         actions.push(UserAction::ShowBalloons(are_shown));

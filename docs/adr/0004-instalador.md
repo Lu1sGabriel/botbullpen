@@ -39,7 +39,7 @@ O que ele custa:
 | Desinstalar pergunta pelas configurações, com "Não" já escolhido. A silenciosa nunca apaga | Elas não têm cópia |
 | As imagens são desenhadas na hora pelo exemplo `package_files`, e não ficam no repositório | Mostram sempre a arte de hoje. Só o ícone fica, porque o programa não compila sem ele |
 | Só instala no Windows 10 ou mais novo (`MinVersion=10.0`) | É o mais antigo que o Rust 1.101 aceita. Sem essa linha, o Inno Setup aceitaria o Windows 7, e o programa não abriria |
-| Sem assinatura digital | Um certificado custa dinheiro (na Microsoft, a partir de US$ 9,99 por mês). Sem ela o SmartScreen avisa: o README diz o que a pessoa vê |
+| Sem assinatura digital | Um certificado custa dinheiro (na Microsoft, a partir de US$ 9,99 por mês). Sem ela o SmartScreen avisa: `docs/guia.md` diz o que a pessoa vê |
 
 ## Abrir em um Windows limpo
 Do jeito de costume, o Rust faz um `.exe` que pede a `VCRUNTIME140.dll`, do Visual C++ da Microsoft. O Windows não a traz: em um
@@ -116,7 +116,7 @@ está sempre à vista. Entregar o ícone que está dentro do `.exe`, que tem tod
 
 ## Avisos de licença
 O ADR 0003 dizia que faltava este arquivo. O exemplo `package_files` lê `cargo metadata` e junta os textos que cada pacote
-traz, mais os das fontes do `epaint_default_fonts`. O da biblioteca padrão do Rust é o que vem com o compilador.
+traz, mais os das fontes do `epaint_default_fonts` e os das duas de `desktop/fonts/`. O da biblioteca padrão do Rust é o que vem com o compilador.
 
 - São 330 pacotes. **20 não trazem o texto da licença**, e o arquivo diz quais são, com a licença
   declarada e o endereço. O texto da Apache-2.0, que dezesseis deles aceitam, está em outros pacotes. Os outros são dois MIT-0 e um BSL-1.0, que não

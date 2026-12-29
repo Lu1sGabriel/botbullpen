@@ -15,6 +15,7 @@
 //! - `--hour 21:30`: the hour in the office, instead of the one of the computer;
 //! - `--day-in 60`: a whole day passes in that many seconds, from that hour;
 //! - `--less-movement`: as the user can choose in the settings;
+//! - `--stop-in-another-program`: the same, for when the user is in another program;
 //! - `--run`: starts a run by itself, with agents that work for minutes;
 //! - `--pace 10`: with `--run`, how many seconds the agents wait before each message;
 //! - `--everybody works` or `--everybody walks`: all the team at the same time, which no run does. No agent runs;
@@ -30,6 +31,8 @@
 //! - `--introduction-pictures <folder>`: goes through the introduction by itself and saves an image of each step;
 //! - `--film <folder>`: plays a whole run by itself, then a larger team and "Parar tudo", saves 8 images for
 //!   each second and closes;
+//! - `--interface-film <folder>`, with `--film-of painel`, `ampliar`, `configuracoes`, `botao`, `menu`, `avisos`, `estado` or
+//!   `pedido`: the movements of the interface;
 //! - `--measure`: tells how many frames were drawn in 60 seconds, and closes.
 //!
 //! It never reads or writes the settings of the user.
@@ -41,6 +44,7 @@
 
 mod demo_agents;
 mod demo_film;
+mod demo_movements;
 mod demo_screenshots;
 mod demo_setup;
 
@@ -116,6 +120,7 @@ struct Options {
     /// In how many seconds a day passes.
     day_in: Option<f64>,
     has_less_movement: bool,
+    stops_in_another_program: bool,
     is_full_screen: bool,
     is_run: bool,
     pace: Option<Duration>,
@@ -131,6 +136,8 @@ struct Options {
     has_introduction: bool,
     introduction: Option<PathBuf>,
     film: Option<PathBuf>,
+    interface_film: Option<PathBuf>,
+    film_of: String,
     is_measure: bool,
 }
 
@@ -152,6 +159,7 @@ impl Options {
                         style.ok_or("--style precisa de startup, corporate ou gamer")?;
                 }
                 "--less-movement" => options.has_less_movement = true,
+                "--stop-in-another-program" => options.stops_in_another_program = true,
                 "--full-screen" => options.is_full_screen = true,
                 "--run" => options.is_run = true,
                 "--pace" => {
@@ -191,6 +199,15 @@ impl Options {
                 "--film" => {
                     let folder = arguments.next().ok_or("--film precisa de uma pasta")?;
                     options.film = Some(folder.into());
+                }
+                "--interface-film" => {
+                    let folder = arguments
+                        .next()
+                        .ok_or("--interface-film precisa de uma pasta")?;
+                    options.interface_film = Some(folder.into());
+                }
+                "--film-of" => {
+                    options.film_of = arguments.next().ok_or("--film-of precisa de um nome")?;
                 }
                 "--panels" => {
                     let folder = arguments.next().ok_or("--panels precisa de uma pasta")?;
@@ -233,6 +250,7 @@ impl Options {
             &self.results,
             &self.settings,
             &self.film,
+            &self.interface_film,
             &self.introduction,
         ];
         self.size.is_some()
@@ -283,7 +301,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         agents = demo_screenshots::slow_to_stop(agents);
     }
 
-    let exit = open_window(&options, &project, Arc::clone(&agents));
+    let exit = open_window(&options, &project, Arc::clone(&agents))?;
 
     // The window can close by force, and the project has to be there until the last agent leaves it.
     let closed = Instant::now();
@@ -301,6 +319,7 @@ fn settings(project: &DemoProject, options: &Options) -> UserSettings {
     let mut settings = project.settings();
     settings.theme = options.theme;
     settings.reduce_motion = options.has_less_movement;
+    settings.stop_animations_in_another_program = options.stops_in_another_program;
     settings.full_screen = options.is_full_screen;
     settings.office_style = options.style;
     if let Some((implementers, reviewers)) = options.team {
@@ -322,7 +341,11 @@ fn settings(project: &DemoProject, options: &Options) -> UserSettings {
     settings
 }
 
-fn open_window(options: &Options, project: &DemoProject, agents: AgentFactory) -> AppExit {
+fn open_window(
+    options: &Options,
+    project: &DemoProject,
+    agents: AgentFactory,
+) -> Result<AppExit, Box<dyn Error>> {
     let mut app = App::new();
     app.add_plugins(ScreenPlugin {
         data_folder: Some(project.data_folder().to_owned()),
@@ -383,13 +406,16 @@ fn open_window(options: &Options, project: &DemoProject, agents: AgentFactory) -
     if let Some(folder) = &options.settings {
         demo_screenshots::play_settings(&mut app, folder.clone());
     }
+    if let Some(folder) = &options.interface_film {
+        demo_movements::play(&mut app, folder.clone(), &options.film_of)?;
+    }
     if let Some(folder) = &options.introduction {
         demo_screenshots::play_introduction(&mut app, folder.clone());
     }
     if options.is_measure {
         app.add_systems(Last, count_frames);
     }
-    app.run()
+    Ok(app.run())
 }
 
 fn time_of_day(options: &Options) -> TimeOfDay {

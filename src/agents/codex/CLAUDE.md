@@ -83,7 +83,7 @@ arquivo não: ele só faz as mudanças que mostra.
 - Tarefa só de leitura roda sem os hooks do usuário (`features.hooks=false`) e sem o programa do `notify` (`notify=[]`): os dois
   rodam **fora da proteção** e poderiam escrever. Isso também desliga um hook que protege o usuário.
 - Tarefa que edita mantém os hooks. Um `PermissionRequest` do usuário responde antes de nós e pode permitir **sem clique**. A
-  janela e o README dizem isso.
+  janela e `docs/limites.md` dizem isso.
 
 ## Cuidados
 - **Nunca envie `cwd` no `thread/start`.** Com ele, o Codex marca o projeto como confiável nas configurações do usuário e

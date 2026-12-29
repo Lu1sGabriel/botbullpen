@@ -13,12 +13,18 @@ placas e todos os textos.
 - `escape_key.rs`: o que Esc faz com o painel, e para onde o foco do teclado vai depois.
 - `window_icon.rs`: o ícone da janela, no tamanho exato da barra de título e da barra de tarefas em cada escala.
 - `theme.rs`: cores, espaços, durações e fontes dos dois temas.
+- `lettering.rs`: qual fonte e qual tamanho cada texto tem: o que se lê (`reading_font`), um nome (`name_font`) e o título de um
+  painel (`title_font`). Também monta a lista de fontes do egui, com os dois arquivos de `desktop/fonts/`.
 - `top_bar.rs`, `request_bar.rs`, `notice_strip.rs`: as barras e a faixa de avisos. A barra do pedido também é onde se
   prepara uma correção e onde fica "Ver resultado", a volta ao resultado que foi fechado.
-- `living_office.rs`: guarda o `OfficeLife`, dá a ele os fatos, a hora e se a janela está minimizada, e marca o despertador
-  para o próximo quadro. `TimeOfDay` é a hora do céu, que a demonstração troca.
+- `living_office.rs`: guarda o `OfficeLife`, dá a ele os fatos, a hora e se a janela está minimizada, procura uma tela cheia por
+  cima dela, e marca o despertador para o próximo quadro. `TimeOfDay` é a hora do céu, que a demonstração troca.
 - `frame_alarm.rs`: o despertador: uma thread que dorme até a hora do próximo quadro e acorda a janela uma vez. A hora é a
   primeira entre a da cena e a de "Permitir" poder ser liberado (`set_the_alarm`).
+- `when_to_animate.rs`: se o escritório se mexe (`animation`) e o que é uma tela cheia que cobre o monitor (`is_covered_by`). Só
+  regras, com uma tabela de casos.
+- `window_in_front.rs`: pergunta ao Windows qual janela está na frente e o lugar de um monitor. O único `unsafe` do programa
+  (ADR 0005).
 - `frames_until_drawn.rs`: pede outro quadro enquanto a placa de vídeo ainda não consegue desenhar tudo.
 - `minimized_window.rs`: solta as imagens da janela enquanto ela está minimizada.
 - `renderer_without_a_window.rs`: só para testes: o desenho de verdade do Bevy em uma imagem, sem janela.
@@ -34,12 +40,15 @@ placas e todos os textos.
   (`OfficeView`). Pinta cada imagem na primeira vez e guarda. Solta as do estilo anterior, as do
   céu de outra hora e as de quem saiu da vista. A luz fica na cor do quadrado, e não no material: assim uma sala escura usa
   o mesmo material das outras.
-- `enlarged_office.rs` e `sharp_pixels.wgsl`: o escritório nos tamanhos em que um pixel da arte não é um número inteiro de pixels
-  do monitor. Nos outros, nada disso existe.
+- `enlarged_office.rs` e `sharp_pixels.wgsl`: o escritório nos tamanhos ímpares a partir de 3, em que um pixel da arte é um pixel
+  do monitor e meio, ou dois e meio. Nos outros, nada disso existe: nem no tamanho 1, em que ele é meio pixel. Nesses tamanhos
+  ímpares o escritório só anda de par em par, também quando o painel chega ou sai (`PixelSize::step`).
 - `pixel_frame.rs`: a cara de jogo do que é do egui: a moldura (`pixel_frame`), a borda das barras, o canto cortado de um
   campo e o botão que afunda (`PixelButton`).
 - `side_panel.rs`: o lugar do painel, ao lado do escritório ou no lugar dele (ampliado), com "Ampliar" e "Fechar". Cada
   tipo de painel desenha o próprio conteúdo.
+- `panel_slide.rs`: como o painel entra, sai, cresce sobre o escritório e volta, e como o conteúdo de outra aba chega.
+- `moved_drawing.rs`: as peças de todo movimento da interface: quanto falta, mover só o desenho e não aceitar clique enquanto isso.
 - `check_panel.rs`: a conferência: cada programa e a pasta, com o que foi achado e o que fazer. Instalar, atualizar e
   entrar levam a "Preparar os programas", nunca a um terminal.
 - `introduction.rs`: a introdução, no lugar do escritório: prepara os programas em cinco passos. `introduction_jobs.rs` roda as
@@ -64,7 +73,8 @@ placas e todos os textos.
 - `permission_card.rs`: o pedido de permissão. `request_rows.rs` diz onde cada linha dele quebra, uma vez por largura.
 - `mouse_clicks_on_allow.rs`: o que o mouse fez com "Permitir", e contra qual cartão isso é julgado. É a única entrada que
   pode permitir algo.
-- `zoom_that_fits_the_window.rs`: o zoom da janela toda com Ctrl e `+`, `-` ou `0`, com o limite do tamanho da janela.
+- `zoom_that_fits_the_window.rs`: o zoom da janela toda. Uma janela grande já tem letras maiores (125% ao maximizar em um monitor de
+  2560x1440), até o usuário escolher outro com Ctrl e `+` ou `-`; Ctrl e `0` volta ao da janela. O tamanho da janela é o limite.
 - `mouse_after_zoom.rs`: corrige o lugar do mouse parado quando o zoom ou a escala do monitor muda.
 - `scroll_keys.rs`: a rolagem pelo teclado, que o egui não tem.
 - `dialogs.rs`: o aviso da primeira execução, o fechamento durante uma execução, a troca de projeto com trabalho reprovado e
@@ -103,6 +113,64 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   quadro: o Bevy aplica nessa ordem. Sem o segundo pedido, o Windows voltaria ao tamanho de antes, que pode ser o pequeno.
 - 1280x800 é o tamanho de quando o usuário restaura a janela. Quem precisa de um tamanho exato (fotos e medida da
   demonstração) pede `set_maximized(false)` no `Startup`, antes de o pedido chegar ao sistema.
+
+### Letras
+- Todo texto pede a fonte a `lettering.rs`, nunca um `FontId::proportional` direto. Diff, comando e código ficam na monoespaçada.
+- Quem escolheu foi o usuário: Jersey 10 em placa, botão e título, Atkinson Hyperlegible Next no que se lê. O que falta nas duas,
+  como os ícones, vem das fontes do egui. Na Jersey 10 falta também algum sinal, e por isso a Atkinson vem logo depois dela.
+- Os testes desenham com as letras de verdade (`dress`, no começo de cada quadro): uma largura que passa neles passa na tela.
+- O tamanho nítido depende da escala, então a largura de um texto também: a placa é conferida em 100, 125, 150, 175 e 200%.
+- O ícone do estado fica ao lado do nome, e não das palavras do estado: "Precisa de você" usa toda a largura da placa de um
+  revisor. Ela não pode crescer: as mesas deles ficam a 64 pixels da arte, e na menor janela o escritório já usa a largura toda.
+- Uma fonte de quadradinhos só é nítida quando cada um tem um número inteiro de pixels do monitor. `Letters::size` escolhe esse
+  tamanho se ele muda até 16% do pedido. Mais que isso, um nome não caberia na placa: fica o tamanho pedido, de borda suave.
+- O `strong()` do egui só muda a cor. O peso de uma fonte variável é escolhido em `FontTweak::coords`; sem isso vale o padrão do
+  arquivo, que costuma ser o mais fino de todos.
+
+### Movimento da interface
+- Só o desenho se move. O painel já tem o lugar, a largura e as quebras de linha finais no primeiro quadro, e o escritório é
+  medido uma vez só. Animar a largura mudaria a ampliação da arte no meio do caminho.
+- Os tempos ficam em `theme.rs`. São estes:
+
+  | O que | Movimento | Tempo |
+  |---|---|---|
+  | Painel que chega ou sai | A borda esquerda vem do fim da janela | 180 ms |
+  | Painel ampliado e de volta | A borda esquerda vai até o fim, e volta | 200 ms |
+  | Conteúdo de outra aba | Sobe 10 pontos | 140 ms |
+  | Botão | A cor do mouse e a volta do clique | 120 ms |
+  | Menu do projeto e caixa do modo | Desce 6 pontos e aparece (o egui já faz aparecer) | 120 ms |
+  | Dica do mouse | Só aparece, pelo egui | 120 ms |
+  | Diálogo | Sobe 8 pontos, e o fundo escurece junto | 160 ms |
+  | "Salvo" e "Copiado" | Sobe 12 pontos; ao sair, só desaparece | 180 e 120 ms |
+  | Faixa de aviso | Sai de trás da barra de cima | 180 ms |
+  | Estado na placa | O texto troca na hora; o fundo acende e assenta | 200 ms |
+  | Botão novo da barra do pedido | Acende com a cor do mouse | 160 ms |
+
+- O tema claro ou escuro troca na hora: no meio do caminho o texto perderia contraste.
+- Durante o movimento nenhum clique vale no que se move (`take_the_clicks`): o botão que se vê ainda não está onde o clique
+  cairia. As abas ficam paradas e aceitam o clique. A exceção é o menu: ele é uma camada só dele, e o egui move a camada com os
+  cliques (`set_transform_layer`), então o clique vale onde a linha é vista.
+- O painel ampliado chega sobre o último desenho do escritório, que já não é uma tela viva. Na volta, o desenho do painel é mais
+  estreito do que o lugar que ele deixa, e o resto tem a cor do painel.
+- "Salvo" e "Copiado" sobem de trás do fim do próprio lugar e nunca são desenhados fora dele: embaixo há botões.
+- A faixa de aviso já tem a altura final no primeiro quadro, e o escritório é medido uma vez. Um segundo aviso toma o lugar do
+  primeiro sem movimento.
+- A luz do estado da placa (`PlateColors::lit`) e a do botão novo (`ButtonColors::hovered`) são conferidas no teste de contraste
+  com o texto que fica por cima.
+- O lugar de um painel que ocupa tudo (a introdução) não desliza, porque atrás dele não há nada desenhado. Quando ela vem de
+  outro painel aberto, como em "Preparar os programas", só o conteúdo sobe, como o de qualquer aba. Um painel que some sem ser
+  fechado, como o de uma pessoa retirada, some direto.
+- Com um pedido de permissão esperando, ou com "Menos movimento", nada se move, e um movimento que começou antes acaba na hora.
+  Para o pedido, `everything` dá a todos `Tokens::without_movement`. Só a rolagem do escritório até quem pede continua suave, e a
+  dica do mouse continua aparecendo aos poucos: os dois usam o tempo do estilo do egui.
+- Também para quando o escritório para (janela coberta, ou "Parar as animações") e com a janela minimizada. Quem decide é
+  `when_to_animate.rs`: a interface só lê `LivingOffice::has_less_movement`, que chega a ela em `Tokens::transition`.
+- O painel que sai é só o desenho do último quadro dele: não tem botão, foco nem leitor de tela.
+- Quem anima pede o próximo quadro só enquanto o movimento dura. Depois a janela volta a dormir. Um teste confere.
+- As palavras do botão escolhido ficam na linha dos vizinhos. Quem diz que ele está escolhido é a cor (`ButtonColors::down`),
+  e um teste confere que ela se distingue da cor dos outros nos dois temas.
+- Um botão afunda no mesmo quadro do clique; só a volta e a cor levam tempo. A área do clique não muda. O cartão de permissão usa
+  botões `still`, sem animação.
 
 ### Fechar o painel
 - Um clique em quem está aberto, na placa, na mesa ou andando, fecha. No escritório vazio, fecha só o painel de uma pessoa: o
@@ -170,7 +238,9 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   mais estreita (uma data longe tem o ano e fica sem a hora), e um teste mede as letras de verdade.
 - A coluna inteira (placa e mesa) é o clique e o foco de uma pessoa, também quando ela não está no escritório. Quem anda ou
   faz uma pausa também recebe clique onde é visto, sem foco.
-- O botão "+ Mais um" fica sobre a sala livre de cada lado, no lugar da placa (`OfficeMap::free_rooms`).
+- A sala livre de cada lado tem uma placa como as outras, "Sala livre" e "+ Revisor" (`OfficeMap::free_rooms`,
+  `plate_of_a_free_room`). Ela é o botão. Durante a execução ela continua igual, com as letras mais claras, e diz ao passar o
+  mouse por que não dá.
 - Quem passa a precisar do usuário, ou então quem está aberto no painel, é trazido para a vista uma vez, e de novo se a
   largura mudar. A altura não conta: um aviso que aparece não pode puxar a vista. Quem acabou de entrar na
   equipe também, para o usuário ver a sala ser montada. Depois disso a vista é do usuário.
@@ -235,6 +305,50 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - O que se mexe sozinho no escritório e na rua é a exceção, e só no ritmo que `Scene::next_frame` e
   `StreetScene::next_frame` pedem: a cada quadro `living_office` marca o `frame_alarm`, que chama o mesmo `Wake` das execuções. Minimizada, o pedido é `None`, e nada
   acorda a janela. A volta de minimizada já é um evento da janela, e desenha um quadro com a hora nova.
+- Perder o foco não para nada: o usuário deixa o escritório no segundo monitor. `when_to_animate.rs` decide, nesta ordem:
+
+  | Situação | O que acontece | O que acorda a janela |
+  |---|---|---|
+  | Minimizada | Nada se mexe | O Windows avisa a volta |
+  | "Menos movimento" | Tudo parado, e o céu muda por minuto. Depois do fim, a equipe some sem despedida | O minuto |
+  | Em outro programa, com a opção de parar ligada | O mesmo, mas ninguém vai embora | O foco que volta, ou o minuto |
+  | Uma tela cheia de outro programa cobre o monitor | Tudo parado, ninguém vai embora, e um quadro por segundo para olhar se ela acabou | O despertador |
+  | Todo o resto, também atrás de uma janela maximizada | Se mexe | A cena |
+
+  - O Windows não avisa quando uma tela cheia começa ou termina, então a janela olha (`look_for_a_full_screen`), no máximo uma vez
+    por segundo (`BETWEEN_LOOKS`), e só em um quadro que já ia ser desenhado. Coberta, só isso marca o despertador: nem a cena, nem a rua.
+  - Uma decisão só para tudo o que se mexe: escritório, rua, céu, balões, o escritório da introdução e as transições do egui leem
+    `has_less_movement` depois de `live` o decidir (`LivingOffice::has_less_movement`). Nada do que é desenhado lê `reduce_motion`
+    direto. O teste das transições do egui está em `tests/mouse_after_zoom.rs`, a única janela de teste com o egui de verdade.
+  - Coberta, a cena recebe também `is_minimized`, para não pedir quadro. E todos ficam no próprio lugar, porque o que está desenhado
+    tem até um segundo quando a tela cheia acaba, e quem estivesse no caminho pularia na frente do usuário.
+  - Uma parada que acaba (`Animation::is_stopped_for_now`: a tela cheia, ou a opção com outro programa na frente) nunca faz alguém
+    sumir. Quem estava indo embora volta para o próprio lugar, e a despedida recomeça, com os 15 s dela, quando o escritório volta a
+    se mexer. "Menos movimento" não acaba, então vale mais que as duas: com ele, também sob uma tela cheia, a equipe some sem despedida.
+  - Nunca chame `size()` nem `name()` de um `MonitorHandle` do winit 0.30: se o monitor saiu entre duas chamadas, o programa cai.
+    Use `place_of_monitor`, que nesse caso devolve `None`. Sem resposta do Windows, nada está coberto e as animações seguem.
+  - O tempo entre os olhares e o que é uma tela cheia são fixos no código: são mecanismo. A opção é do usuário.
+  - Parado na frente do usuário é igual a "Menos movimento", e não uma cena congelada: a execução continua desenhando quadros, e
+    quem parasse no meio de um andar pularia a cada mensagem.
+  - Pedido, erro e fim acordam a janela pelo `Wake` da execução, que não passa por nada disso (`tests/when_nobody_looks.rs`).
+  - Medido em 27/12/2026, na demonstração em 1280x800, com a equipe de 5+5 em repouso e a de 25+25 com todos trabalhando
+    (`--team 25x25 --everybody works`). Processador, com um núcleo igual a 100 %:
+
+    | Situação | Vulkan, repouso | Vulkan, trabalho | DirectX 12, repouso | DirectX 12, trabalho | Quadros por segundo |
+    |---|---|---|---|---|---|
+    | Com o foco | 0,2 % | 4,1 % | 0,2 % | 3,4 % | 0,2 em repouso, 7 no trabalho |
+    | Sem o foco | 0,3 % | 4,4 % | 0,2 % | 3,4 % | os mesmos |
+    | Coberta por uma tela cheia | 0,6 % | 1,1 % | 0,4 % | 0,7 % | 1 |
+    | Sem o foco, com a opção de parar | 0,2 % | 0,2 % | 0,1 % | 0,1 % | nenhum em 15 s |
+    | Minimizada | 0,1 % | 0,2 % | 0,1 % | 0,1 % | nenhum em 15 s |
+
+  - Em repouso, a cena à vista desenha um quadro a cada 5 s. Por isso, coberta e em repouso, a janela gasta um pouco mais do que à
+    vista: é o preço de perceber em um segundo que a tela cheia acabou.
+  - Para medir, não tire foto da janela com `PrintWindow`: cada foto manda uma mensagem que a acorda, e ela parece se mexer sob a
+    tela cheia. Copie da tela.
+  - Limites: só a janela da frente conta. Um filme em tela cheia em um monitor, com o usuário trabalhando no outro, não é
+    percebido, e o escritório se mexe atrás dele. Com a janela entre dois monitores, vale o que tem a maior parte dela. O Explorer em
+    tela cheia não conta.
 - O padrão do Bevy é para um jogo grande, e `render_settings.rs` o troca. Medido em 26/12/2026, na demonstração parada, em
   1280x800, com uma RTX 4060 Ti e 28 processadores:
 
@@ -302,6 +416,8 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - A faixa de avisos tem um `Id` por aviso: um clique que começou em um não fecha outro que tomou o lugar dele.
 
 ### Introdução
+- Em uma janela grande, cada passo fica junto e no meio (`place_of_a_step`), com os botões perto da lista. Só as boas-vindas usam
+  tudo, para o escritório ser grande.
 - Abre sozinha só no primeiro uso (há pasta de dados, e o arquivo não existe nela) ou quando o programa fechou no meio dela.
   Depois, "Preparar os programas", nas configurações, leva a ela.
 - `UserAction::InstallPrograms`, `InstallAgain`, `UpdateProgram` e `ReplaceProgram` são as únicas ações que levam a uma
@@ -390,4 +506,4 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   tuplas. `Resource`, `Component` e `Message` podem ser derivados.
 - Dentro de `ui.input(|input| ...)` não chame nada do `Context`: o egui espera por ele mesmo e a janela trava.
 - O `EventLoopProxyWrapper` não é `Clone`: clone o que está dentro.
-- O Bevy não avisa que a janela foi minimizada, e no Windows não dá para saber que outra a cobriu.
+- O Bevy não avisa que a janela foi minimizada, nem que outra a cobriu.

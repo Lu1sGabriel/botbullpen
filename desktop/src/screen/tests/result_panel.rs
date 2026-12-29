@@ -115,7 +115,7 @@ impl DrawnWindow {
     }
 }
 
-fn ended(outcome: RunOutcome, evidence: Evidence) -> DrawnWindow {
+pub(super) fn ended(outcome: RunOutcome, evidence: Evidence) -> DrawnWindow {
     let mut window = started();
     window.end(outcome, evidence, None);
     window

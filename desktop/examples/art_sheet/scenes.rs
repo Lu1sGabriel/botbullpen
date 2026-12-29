@@ -48,6 +48,7 @@ impl Office {
             now: self.now,
             time_of_day: self.time_of_day,
             is_minimized: false,
+            is_stopped_for_now: false,
         };
         self.life.update(self.facts.clone(), &moment)
     }
@@ -70,6 +71,7 @@ pub fn scene_of(facts: OfficeFacts, time_of_day: Time) -> Scene {
         now: Instant::now(),
         time_of_day,
         is_minimized: false,
+        is_stopped_for_now: false,
     };
     OfficeLife::default().update(facts, &moment)
 }

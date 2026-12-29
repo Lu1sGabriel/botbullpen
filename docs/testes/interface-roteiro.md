@@ -70,7 +70,7 @@ cargo run --release -p botbullpen-desktop --example demo
   não liga nada. "Ligar os conectores" liga, e a barra de cima mostra "Conectores ligados".
 - [ ] **3.4** Clique em "Desligados". → O aviso some da barra, sem pergunta.
 - [ ] **3.5** Na barra de cima, troque para "Manual" e volte para "Automático". → O nome do modo muda.
-- [ ] **3.6** Clique em "+ Mais um implementador", sobre a sala livre. → A sala passa a ser do Implementador 2, com a placa
+- [ ] **3.6** Clique na placa "Sala livre, + Implementador". → A sala passa a ser do Implementador 2, com a placa
   dele, e outra sala livre é montada ao lado. Ninguém está na sala ainda: ele chega quando tiver trabalho.
 - [ ] **3.7** Clique no Implementador 2, em "Ajustes" e em "Gemini". → A placa dele passa a dizer Gemini.
 - [ ] **3.8** Clique em "Remover o implementador 2". → A sala fica livre de novo, com o botão, e a última é desmontada.
@@ -85,6 +85,15 @@ cargo run --release -p botbullpen-desktop --example demo
 - [ ] **3.13** Abra as configurações e clique no céu. Depois aperte Esc. → O clique não fecha. Esc fecha.
 - [ ] **3.14** Em "Escritório", escolha cada um dos três. → O escritório muda na hora, sem ninguém sair do lugar, e a
   miniatura parece com ele. Feche e abra o programa: o escolhido continua. Repita durante uma execução.
+- [ ] **3.15** Durante uma execução, deixe a janela em um monitor e trabalhe em outro programa, no outro monitor. → As pessoas
+  continuam se mexendo.
+- [ ] **3.16** Abra um jogo, um filme ou o navegador em tela cheia (F11) **no outro** monitor. → O escritório continua se mexendo.
+  Agora abra em tela cheia **no mesmo** monitor da janela e feche. → Em até 2 segundos o escritório está se mexendo de novo.
+- [ ] **3.17** Na engrenagem, em "Quando você estiver em outro programa", clique em "Parar as animações", e depois clique em outro
+  programa. → As pessoas e as nuvens param. Clique na janela: voltam a se mexer. Deixe em "Continuar as animações".
+- [ ] **3.18** Com "Parar as animações" ligada, espere o fim de uma execução aprovada. Quando alguém acenar ou sair andando (uns 15
+  segundos depois), clique em outro programa. → Quem ainda se via está na própria mesa, e ninguém some. Volte. → Em uns 15 segundos a
+  despedida recomeça. Repita com "Continuar as animações" e uma tela cheia sobre a janela no lugar do outro programa.
 
 ### 4. Execução
 
@@ -119,7 +128,7 @@ A execução para no Implementador 1, que levanta a mão. Há dois pedidos segui
 
 - [ ] **6.1** Espere o fim. → O painel diz "Reprovado", com duas listas do que ninguém revisou. O Revisor 2 dorme na mesa,
   com "Limite esgotado".
-- [ ] **6.2** Passe pelas abas Diff, Plano, Revisões e Resumo do implementador. → Cada uma tem texto. No Diff, o que
+- [ ] **6.2** Passe pelas abas Diff, Plano, Revisões e Resumo. → Cada uma tem texto. No Diff, o que
   entrou tem `+` e fundo verde, e o que saiu, `-` e fundo vermelho.
 - [ ] **6.3** Clique em "Ampliar", "Reduzir", "Fechar" e "Ver resultado". → O painel cresce, volta, some e reaparece.
 - [ ] **6.4** Clique em "Copiar" e cole em outro programa. → O texto da aba inteiro.
@@ -224,6 +233,21 @@ A execução para no Implementador 1, que levanta a mão. Há dois pedidos segui
   Remove-Item Env:WGPU_BACKEND
   cargo run --release -p botbullpen-desktop --example demo
   ```
+
+Os passos 8.15 a 8.20 são os movimentos da tela. Cada um dura menos de um quarto de segundo, e o texto já pode ser lido desde o
+começo.
+
+- [ ] **8.15** Clique em uma pessoa, em "Ampliar", em "Reduzir" e em "Fechar". → O painel entra pela direita, cresce até a
+  esquerda, volta e sai. Atrás dele aparece o escritório, sem nenhum pedaço vazio.
+- [ ] **8.16** Clique no projeto e depois no modo, na barra de cima. → Cada menu desce um pouco e aparece. Pare o mouse sobre o
+  modo. → A dica aparece sem andar.
+- [ ] **8.17** Repita o 3.3. → A pergunta sobe um pouco, e o fundo escurece junto. Cancele, troque o tema e espere. → As cores
+  trocam de uma vez, e "Salvo" sobe no canto e depois só desaparece.
+- [ ] **8.18** Repita o 6.11. → O aviso sai de trás da barra de cima. O escritório muda de lugar uma vez só.
+- [ ] **8.19** Comece uma execução e olhe as placas. → Quando o estado muda, as palavras trocam na hora, e o fundo delas acende
+  e apaga. No fim, feche o painel do resultado. → "Ver resultado" acende ao aparecer.
+- [ ] **8.20** Repita o 8.15 com um pedido de permissão esperando, e depois com "Menos movimento". → Nada se move: tudo já
+  aparece no lugar.
 
 ### 9. Só com o teclado
 
@@ -342,8 +366,8 @@ Gere o arquivo com `pwsh installer/build.ps1`. Ele fica em `target/installer`.
 No Windows 11, com a tela em 100 %. O mouse e o teclado foram simulados, com mensagens enviadas só para a janela da
 demonstração. "Passou" quer dizer que o resultado foi visto na janela.
 
-Foram duas compilações da demonstração, com `--release`: a do commit `d84f613`, nos passos 2.1, 2.2, 2.6 e 3.1 a 3.4, e a do
-`b0f1cf8`, nos outros. Entre os dois commits só mudou um teste. O que veio depois do `b0f1cf8` não foi visto aqui.
+Foram duas compilações da demonstração, com `--release`: a do commit `1e5614c`, nos passos 2.1, 2.2, 2.6 e 3.1 a 3.4, e a do
+`9c3d19f`, nos outros. Entre os dois commits só mudou um teste. O que veio depois do `9c3d19f` não foi visto aqui.
 
 | Passos | Resultado | Observação |
 |---|---|---|
