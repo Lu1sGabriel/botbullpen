@@ -16,6 +16,8 @@ pub(super) struct Stance {
     pub(super) near_arm: [Spot; 3],
     pub(super) far_arm: [Spot; 3],
     pub(super) arms: Arms,
+    /// The near one and the far one.
+    pub(super) hands: [Hand; 2],
     pub(super) legs: Legs,
     pub(super) held: Option<Held>,
     pub(super) mood: Mood,
@@ -28,7 +30,16 @@ pub(super) enum Arms {
     Usual,
     BehindTheHead,
     OverTheHead,
-    /// The hands lie on the keys, whatever the direction of the arms is.
+}
+
+/// Each pose says it. The direction of the arm does not: a wide body and a narrow one hold the same mug with other angles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Hand {
+    /// It rests, or holds something, and goes on in the direction of the arm.
+    Closed,
+    /// With the fingers up, for everybody to see it.
+    Open,
+    /// It lies on the keys, whatever the direction of the arm is.
     OnTheKeys,
 }
 
@@ -84,6 +95,7 @@ const STANDING: Stance = Stance {
     near_arm: [NEAR_SHOULDER, (-7.0, -15.6), (-6.0, -10.8)],
     far_arm: [FAR_SHOULDER, (6.7, -16.2), (6.1, -11.6)],
     arms: Arms::Usual,
+    hands: [Hand::Closed; 2],
     legs: Legs::OnFoot([NEAR_LEG, FAR_LEG]),
     held: None,
     mood: Mood::Calm,
@@ -115,6 +127,7 @@ impl Stance {
                     (-9.4, -23.4),
                     (if is_second { -12.6 } else { -9.0 }, -31.4),
                 ],
+                hands: [Hand::Open, Hand::Closed],
                 ..STANDING
             },
             // The other hand than the one that asks for something, lower and with a smile: it has to be another picture.
@@ -124,6 +137,7 @@ impl Stance {
                     (10.8, -20.4),
                     (if is_second { 14.4 } else { 11.0 }, -26.6),
                 ],
+                hands: [Hand::Closed, Hand::Open],
                 mood: Mood::Happy,
                 ..STANDING
             },
@@ -168,6 +182,7 @@ impl Stance {
                 near_arm: [NEAR_SHOULDER, (-8.2, -13.0), (-6.6, -20.4 + breath)],
                 far_arm: [(6.4, -18.0), (11.0, -14.0), (9.4, -21.4 + breath)],
                 arms: Arms::OverTheHead,
+                hands: [Hand::Open; 2],
                 mood: Mood::Worried,
                 legs: Legs::Seated { feet: [7.0, 8.0] },
                 ..SEATED
@@ -217,7 +232,7 @@ fn typing(is_second: bool) -> Stance {
         body: (1.0, 2.0),
         near_arm: [(-4.3, -19.4), (-8.4, -17.4), (-14.0, -21.0 + near)],
         far_arm: [(-2.6, -20.6), (-6.0, -21.0), (-9.4, -24.2 + far)],
-        arms: Arms::OnTheKeys,
+        hands: [Hand::OnTheKeys; 2],
         legs: SEATED_FROM_BEHIND,
         ..STANDING
     }
@@ -251,6 +266,7 @@ fn celebrating(index: usize) -> Stance {
             ([-12.2, -10.0][index], -31.6),
         ],
         far_arm: [FAR_SHOULDER, (10.6, -24.4), ([12.4, 10.4][index], -32.4)],
+        hands: [Hand::Open; 2],
         legs: Legs::OnFoot([leg(NEAR_LEG, -1.0), leg(FAR_LEG, 1.0)]),
         mood: Mood::Happy,
         confetti: Some(index),

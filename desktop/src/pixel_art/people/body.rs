@@ -2,7 +2,7 @@
 //! covers them.
 
 use super::looks::{BodyShape, Bottom, HairStyle, Top};
-use super::stances::{LegOnFoot, Mood, Stance};
+use super::stances::{Hand, LegOnFoot, Mood, Stance};
 use super::{Drawing, View};
 use crate::pixel_art::brush::{
     Brush, ROUND, SOFT, Spot, in_the_shadow, keep_over, put_with_edge, shade,
@@ -273,7 +273,7 @@ impl Drawing {
         &mut self,
         body: Brush,
         [shoulder, elbow, wrist]: [Spot; 3],
-        is_on_the_keys: bool,
+        hand: Hand,
         is_far: bool,
     ) {
         let thick = self.look.body.measures().arm;
@@ -308,15 +308,11 @@ impl Drawing {
         let (dx, dy) = (wrist.0 - elbow.0, wrist.1 - elbow.1);
         let length = dx.hypot(dy).max(0.1);
         let (dx, dy) = (dx / length, dy / length);
-        let hand = self.hand(
-            body,
-            wrist,
-            if is_on_the_keys {
-                ON_THE_KEYS
-            } else {
-                (dx, dy)
-            },
-        );
+        let hand = match hand {
+            Hand::Closed => self.closed_hand(body, wrist, (dx, dy)),
+            Hand::Open => self.open_hand(body, wrist, (dx, dy)),
+            Hand::OnTheKeys => self.closed_hand(body, wrist, ON_THE_KEYS),
+        };
         put_with_edge(&mut arm, &hand, Tone::Shade);
         let end_of_the_sleeve = match sleeve {
             Sleeve::Long => Some((wrist.0 - dx * 1.5, wrist.1 - dy * 1.5)),
@@ -348,40 +344,47 @@ impl Drawing {
         put_with_edge(&mut self.canvas, &arm, Tone::Line);
     }
 
-    fn hand(&self, body: Brush, wrist: Spot, (dx, dy): Spot) -> Canvas {
+    fn open_hand(&self, body: Brush, wrist: Spot, direction: Spot) -> Canvas {
         let skin = self.look.skin;
-        let mut hand = self.canvas.another();
-        let palm = (wrist.0 + dx * 1.7, wrist.1 + dy * 1.7);
-        body.limb(&mut hand, wrist, palm, (1.25, 1.45), skin.base());
-        let is_open = dy < -0.6;
-        if is_open {
-            // For everybody to see it: one pixel for each finger, and one between them, where the line around goes.
-            for (side, long) in [(-1.5, 2.8), (-0.5, 3.6), (0.5, 3.6), (1.5, 2.8)] {
-                let x = palm.0 + side;
-                body.wire(&mut hand, &[(x, palm.1), (x, palm.1 - long)], skin.base());
-            }
-            let thumb = (palm.0 + 2.2, palm.1 - 0.4);
-            body.limb(&mut hand, palm, thumb, (0.6, 0.45), skin.base());
-        } else {
-            let thumb = (
-                palm.0 - dy * 1.2 + dx * 0.2,
-                palm.1 + dx.abs() * 0.8 + dy * 0.2,
-            );
-            body.limb(&mut hand, wrist, thumb, (0.6, 0.55), skin.base());
+        let (mut hand, palm) = self.palm(body, wrist, direction);
+        // For everybody to see it: one pixel for each finger, and one between them, where the line around goes.
+        for (side, long) in [(-1.5, 2.8), (-0.5, 3.6), (0.5, 3.6), (1.5, 2.8)] {
+            let x = palm.0 + side;
+            body.wire(&mut hand, &[(x, palm.1), (x, palm.1 - long)], skin.base());
         }
+        let thumb = (palm.0 + 2.2, palm.1 - 0.4);
+        body.limb(&mut hand, palm, thumb, (0.6, 0.45), skin.base());
         shade(&mut hand, SOFT);
-        if !is_open {
-            // Two lines are enough to tell the fingers.
-            for side in [-0.45, 0.45] {
-                let (x, y) = (palm.0 - dy * side, palm.1 + dx * side);
-                body.line(
-                    &mut hand,
-                    &[(x, y), (x + dx * 1.3, y + dy * 1.3)],
-                    skin.shade(),
-                );
-            }
+        hand
+    }
+
+    fn closed_hand(&self, body: Brush, wrist: Spot, (dx, dy): Spot) -> Canvas {
+        let skin = self.look.skin;
+        let (mut hand, palm) = self.palm(body, wrist, (dx, dy));
+        let thumb = (
+            palm.0 - dy * 1.2 + dx * 0.2,
+            palm.1 + dx.abs() * 0.8 + dy * 0.2,
+        );
+        body.limb(&mut hand, wrist, thumb, (0.6, 0.55), skin.base());
+        shade(&mut hand, SOFT);
+        // Two lines are enough to tell the fingers.
+        for side in [-0.45, 0.45] {
+            let (x, y) = (palm.0 - dy * side, palm.1 + dx * side);
+            body.line(
+                &mut hand,
+                &[(x, y), (x + dx * 1.3, y + dy * 1.3)],
+                skin.shade(),
+            );
         }
         hand
+    }
+
+    /// In a layer of its own, and where its middle is.
+    fn palm(&self, body: Brush, wrist: Spot, (dx, dy): Spot) -> (Canvas, Spot) {
+        let mut hand = self.canvas.another();
+        let palm = (wrist.0 + dx * 1.7, wrist.1 + dy * 1.7);
+        body.limb(&mut hand, wrist, palm, (1.25, 1.45), self.look.skin.base());
+        (hand, palm)
     }
 
     pub(super) fn torso(&mut self, view: View, body: Brush, is_seated: bool) {

@@ -22,7 +22,7 @@ pub use self::look_choices::{LookClash, LookPart};
 use self::looks::VARIED;
 pub use self::looks::{Accessory, Beard, BodyShape, Bottom, Glasses, HairStyle, PersonLook, Top};
 pub(super) use self::neighbours::{LOOKS_OF_NEIGHBOURS, cyclist, light_of_a_cyclist, neighbour};
-use self::stances::{Arms, Legs, Mood, SEATED_FROM_BEHIND, Stance};
+use self::stances::{Arms, Hand, Legs, Mood, SEATED_FROM_BEHIND, Stance};
 pub use self::team_looks::TeamLooks;
 use super::brush::Brush;
 use super::canvas::{Canvas, PixelImage};
@@ -202,8 +202,8 @@ impl Drawing {
         let body = feet.moved(stance.body);
         let head = body.moved(stance.head);
         let [near_arm, far_arm] = self.arms_of(stance);
+        let [near_hand, far_hand] = stance.hands;
         let is_over_the_head = stance.arms == Arms::OverTheHead;
-        let are_on_the_keys = stance.arms == Arms::OnTheKeys;
         let is_arm_below = stance.arms == Arms::BehindTheHead
             || (view == View::Back && self.look.hair_style.is_over_the_back());
 
@@ -217,21 +217,21 @@ impl Drawing {
             Legs::Hidden => {}
         }
         if !is_over_the_head {
-            self.arm(body, far_arm, are_on_the_keys, true);
+            self.arm(body, far_arm, far_hand, true);
         }
         self.torso(view, body, matches!(stance.legs, Legs::Seated { .. }));
         if is_arm_below {
-            self.arm(body, near_arm, are_on_the_keys, false);
+            self.arm(body, near_arm, near_hand, false);
         }
         self.head(view, head, stance.mood);
         if view == View::Front {
             self.held(body, stance);
         }
         if !is_arm_below {
-            self.arm(body, near_arm, are_on_the_keys, false);
+            self.arm(body, near_arm, near_hand, false);
         }
         if is_over_the_head {
-            self.arm(body, far_arm, are_on_the_keys, false);
+            self.arm(body, far_arm, far_hand, false);
         }
         self.outline();
         if stance.mood == Mood::Worried {
@@ -257,7 +257,7 @@ impl Drawing {
         self.arm(
             brush,
             [(-6.5, -19.0), (-14.0, -16.4), (-18.4, -19.4)],
-            true,
+            Hand::OnTheKeys,
             true,
         );
         // The face looks to the other side, so the place of the head is mirrored too.
@@ -282,7 +282,7 @@ impl Drawing {
         self.arm(
             brush,
             [(-3.0, -18.0), (-8.6, -15.0), (-14.6, -16.4)],
-            true,
+            Hand::OnTheKeys,
             false,
         );
         self.outline();

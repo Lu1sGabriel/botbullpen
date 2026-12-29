@@ -37,6 +37,8 @@ Para uma pose nova ser só alguns pontos e valer para todos, com qualquer corpo,
 - Toda opção oferecida muda alguma coisa no desenho da pessoa. A que não mudaria fica escondida (`shows`) ou apagada (`clash`), e
   um teste confere isso.
 - O casaco longo é aberto: a saia é desenhada antes dele, e aparece na abertura.
+- A pose diz se cada mão está aberta (`Stance::hands`), e nunca o ângulo do braço: ele muda com a largura do corpo. Só acenar,
+  levantar a mão, comemorar e pôr as mãos na cabeça têm mão aberta. Quem segura algo nunca tem.
 - O desenho olha para baixo à direita (frente) ou para cima à esquerda (costas). As outras duas direções são o espelho dos
   lugares, e não da imagem: a luz continua vindo da esquerda.
 - O que fica sobre o rosto (barba, óculos) entra sem linha em volta: a linha já cobriu os olhos.

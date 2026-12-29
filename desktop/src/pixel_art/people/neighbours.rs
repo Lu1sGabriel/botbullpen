@@ -3,7 +3,7 @@
 //! dark, so that they stay behind the people who work.
 
 use super::looks::{Accessory, Beard, BodyShape, Bottom, Glasses, HairStyle, PersonLook, Top};
-use super::stances::{Arms, Legs, Mood, Stance};
+use super::stances::{Arms, Hand, Legs, Mood, Stance};
 use super::{Drawing, View, view_of};
 use crate::office_life::{Direction, Pose};
 use crate::pixel_art::PAIR;
@@ -269,6 +269,7 @@ pub(in crate::pixel_art) fn cyclist(number: usize, facing: Direction, frame: u8)
         near_arm: bent((-5.1, -20.4), handle(true)),
         far_arm: bent((4.9, -20.6), handle(false)),
         arms: Arms::Usual,
+        hands: [Hand::Closed; 2],
         legs: Legs::Hidden,
         held: None,
         mood: Mood::Calm,

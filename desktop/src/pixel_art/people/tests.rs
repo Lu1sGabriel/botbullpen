@@ -66,6 +66,26 @@ fn drawn(canvas: &Canvas) -> HashSet<Pixel> {
     canvas.positions().filter(is_drawn).collect()
 }
 
+/// How many open hands are seen: four fingers of one pixel, with one pixel of line between them.
+fn open_hands(canvas: &Canvas, skin: Material) -> usize {
+    let is_open_at = |(x, y): &Pixel| {
+        (0..7).all(|step| {
+            let ink = canvas.get(x + step, *y);
+            let is_a_finger = step % 2 == 0;
+            ink.is_some_and(|ink| ink.material == skin && (ink.tone != Tone::Line) == is_a_finger)
+        })
+    };
+    let mut columns: Vec<i32> = canvas
+        .positions()
+        .filter(is_open_at)
+        .map(|(x, _)| x)
+        .collect();
+    columns.sort_unstable();
+    // The rows of one hand are close to each other.
+    columns.dedup_by(|next, last| *next - *last < 10);
+    columns.len()
+}
+
 /// Everything that touches it, also at a corner, taken out of the other ones.
 fn taken_with(start: Pixel, places: &mut HashSet<Pixel>) -> HashSet<Pixel> {
     places.remove(&start);
@@ -428,6 +448,36 @@ fn no_hair_goes_through_a_hat() {
                 if hair == HairStyle::Curls {
                     assert!(hairs.len() > 60, "{hat:?} {view:?}: {}", hairs.len());
                 }
+            }
+        }
+    }
+}
+
+/// The angle of an arm changes with the width of the body, and the hand does not: nobody covers the mug with the fingers up.
+#[test]
+fn only_who_waves_or_worries_has_open_hands_in_every_body() {
+    let somebody = PersonLook {
+        hair_style: HairStyle::Bald,
+        beard: Beard::None,
+        ..PersonLook::of(Role::Implementer(2))
+    };
+    for look in somebody.with_each(LookPart::Body) {
+        for pose in Pose::ALL {
+            let expected = match pose {
+                Pose::RaisingHand | Pose::SayingGoodbye => 1,
+                Pose::Celebrating | Pose::HoldingHead => 2,
+                _ => 0,
+            };
+            for (facing, frame) in every_image_of(pose) {
+                let stance = Stance::of(pose, view_of(facing), frame);
+                assert!(stance.held.is_none() || expected == 0, "{pose:?}");
+                let canvas = draw(look, pose, facing, frame).canvas;
+                let seen = open_hands(&canvas, look.skin);
+                assert_eq!(
+                    seen, expected,
+                    "{:?} {pose:?} {facing:?} {frame}",
+                    look.body
+                );
             }
         }
     }
