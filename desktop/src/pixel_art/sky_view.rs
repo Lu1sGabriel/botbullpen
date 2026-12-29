@@ -257,6 +257,7 @@ impl Picture {
             height: self.height.unsigned_abs(),
             anchor,
             rgba: self.rgba,
+            enlarged: 1,
         }
     }
 }

@@ -40,6 +40,9 @@ placas e todos os textos.
   (`OfficeView`). Pinta cada imagem na primeira vez e guarda. Solta as do estilo anterior, as do
   céu de outra hora e as de quem saiu da vista. A luz fica na cor do quadrado, e não no material: assim uma sala escura usa
   o mesmo material das outras.
+- `enlarged_office.rs` e `sharp_pixels.wgsl`: o escritório nos tamanhos ímpares a partir de 3, em que um pixel da arte é um pixel
+  do monitor e meio, ou dois e meio. Nos outros, nada disso existe: nem no tamanho 1, em que ele é meio pixel. Nesses tamanhos
+  ímpares o escritório só anda de par em par, também quando o painel chega ou sai (`PixelSize::step`).
 - `pixel_frame.rs`: a cara de jogo do que é do egui: a moldura (`pixel_frame`), a borda das barras, o canto cortado de um
   campo e o botão que afunda (`PixelButton`).
 - `side_panel.rs`: o lugar do painel, ao lado do escritório ou no lugar dele (ampliado), com "Ampliar" e "Fechar". Cada
@@ -200,9 +203,26 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   resultado". Nunca para algo que permite ou começa.
 
 ### Escritório
-- Cada pixel da arte é um número inteiro de pixels do monitor, e a origem também cai em um inteiro, com qualquer escala do
-  Windows. A imagem usa `ImageSampler::nearest`. Sem isso aparecem emendas entre as casas.
-- A ampliação é a maior com que o escritório inteiro cabe, e nunca menos de 2 pontos por pixel: menos que isso, os textos
+- Cada par de pixels da arte é um número inteiro de pixels do monitor (`PixelSize::physical`), e a origem também cai em um
+  inteiro, com qualquer escala do Windows. A imagem usa `ImageSampler::nearest`. Sem isso aparecem emendas entre as casas.
+- **Tamanho par (2, 4, 6):** o pixel da arte também é inteiro, e a câmera da janela vê os quadrados direto.
+- **Tamanho 1:** também direto. Aparece quando a equipe não cabe no tamanho 2 e um ponto tem meio pixel do monitor ou menos:
+  com o Windows em 100%, a interface diminuída até 50% ou menos (Ctrl e `-`). Os dois pixels de um par têm a mesma cor, então
+  um pixel do monitor mostra o par certo. Com o shader, a câmera veria só metade da janela em cada lado, e três quartos do
+  escritório virariam listras (`is_drawn_directly`). Uma arte com detalhe de um pixel perderia parte dele neste tamanho:
+  antes dela, ele precisa de uma redução com média.
+- **Tamanho ímpar a partir de 3 (3, 5):** o pixel da arte tem 1,5 ou 2,5 pixels do monitor. A câmera desenha a cena menor,
+  com um ponto por pixel da arte, e o shader a amplia antes de o egui desenhar: um pixel do monitor em cima de dois da arte recebe
+  a parte de cada um. Sem isso, metade dos pixels da arte sairia com o dobro da largura da outra metade.
+  - O filtro da placa não serve: ele conta em poucos degraus, e um teste viu 13 no lugar de 8.
+  - Nenhuma textura nova: o Bevy já dá duas do tamanho da janela para cada câmera, e o shader lê de uma e escreve na outra
+    (`FullscreenMaterial`). Não troque por uma segunda câmera com uma imagem: no DirectX 12 ela ocupou 15 MB de RAM a
+    mais, e 24 MB na placa.
+  - Enquanto o shader compila, a câmera vê a cena como no tamanho par (`ShaderIsReady`). Sem isso o escritório apareceria
+    pequeno, no canto da janela, por alguns quadros.
+  - O escritório, a rua e o céu ficam na mesma grade de pares, que começa no canto do espaço (`first_pixel_of`,
+    `put_in_the_street`). Fora dela, os pixels misturados mudariam a cada passo da rolagem.
+- A ampliação é a maior com que o escritório inteiro cabe, e nunca menos de 2 pontos por par de pixels: menos que isso, os textos
   não cabem nas placas. Ela depende só do espaço e da equipe (`height_at_rest`), nunca do que acontece na execução: os
   pixels não podem mudar de tamanho na frente do usuário. O que não cabe rola: roda, arrastar, barras, setas (sem foco em nada) e Tab.
 - As placas ficam acima das paredes do fundo, onde só há céu e, longe, a rua, cada uma na própria coluna da tela. As colunas não se tocam:
@@ -254,6 +274,8 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - O mesmo vale para as letras do egui: a imagem delas muda em `EguiPostUpdateSet::PostProcessOutput`, e `add_drawing` pede que
   isso venha antes de `AssetEventSystems`. Sem a ordem, um pedido de permissão podia ficar com letras faltando até o próximo
   quadro. O `bevy_egui` 0.43.2 não a pede (issue 513 dele): quando uma versão nova pedir, tire a nossa.
+- As imagens que estão na tela ao mesmo tempo ficam abaixo de 10 MB, em 2560x1280
+  (`the_pictures_on_the_screen_at_one_time_take_little_memory`). O número não cresce com a equipe, porque só o que é visto conta.
 - A cena só mostra. O cartão de um pedido de permissão nunca depende dela, e nada se mexe em volta dele.
 
 ### Cara de jogo
@@ -283,7 +305,7 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   sistema: ele pode voltar ao mesmo lugar sem movimento nenhum. Um teste disso tem de passar pelas mensagens da janela,
   como em `tests/mouse_after_zoom.rs`: um `egui::Event` pronto não mostra o defeito.
 - O egui conta em pontos, e o Bevy em pixels lógicos: com zoom os dois são diferentes. `pixel_scene.rs` faz a
-  conta (`units_of_a_pixel`).
+  conta (`units_of_a_pair`).
 
 ### Quadros
 - A janela só desenha quando algo acontece. Quem muda o estado depois do desenho pede outro quadro
@@ -366,6 +388,8 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   DirectX 12 isso fechava o programa quando a janela voltava ([bevy#23399](https://github.com/bevyengine/bevy/issues/23399)).
   `minimized_window` as solta antes de `create_surfaces`. Quando o Bevy tiver a correção
   ([bevy#27230](https://github.com/bevyengine/bevy/pull/27230)), tire o arquivo e faça o passo 1.5 do roteiro no DirectX 12.
+  - Solta também o que o shader do tamanho ímpar guarda (`FullscreenMaterialBindGroup`): ele lê e escreve nas duas texturas da
+    câmera, e com ele ali elas ficavam na memória. Antes de tirar o arquivo, confira se a correção do Bevy solta isso também.
 
 - O `WinitSettings` fica fixo em `reactive_low_power(60 s)`. Mudar a espera a cada quadro faria o winit desenhar um quadro a
   mais por mudança, e o padrão de aplicativo desenha a cada 5 s e a cada movimento do mouse fora da janela.
@@ -419,7 +443,8 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   Ninguém nele tem balão com palavras, porque nenhum agente contou nada ali; os desenhados seguem a opção "Balões".
   Ele fica na rua, no estilo escolhido. Ali ninguém passa: cada carro faria a figura toda ser refeita em cada quadro.
 - O Bevy desenha atrás do egui, e a figura fica dentro de um painel. Por isso ela é montada na memória e vira uma textura do
-  egui, refeita só quando algo nela muda.
+  egui, refeita só quando algo nela muda. No tamanho ímpar ela já é montada do tamanho do monitor (`on_the_monitor`), com a
+  mesma mistura do shader: a da luz, e não a dos números de cada cor.
 - `Esc` sai da introdução como de qualquer painel, e o foco vai para a engrenagem. Uma instalação continua.
 - Um Codex antigo aparece como "Pronto" aqui: a introdução só atualiza o Claude. Quem recusa a versão é a conferência.
 - O que o instalador escreveu só aparece em "Detalhes", com `agent_text`, e nunca vai para o registro.

@@ -26,7 +26,7 @@ pub fn paint_with(
     origin: (i32, i32),
     passers: Vec<Passer>,
 ) -> Stage {
-    let mut stage = Stage::new(width, height);
+    let mut stage = Stage::of_the_art(width, height);
     let horizon = (origin.1 + HORIZON).max(0);
     let sky = (width.unsigned_abs(), horizon.unsigned_abs());
     draw(&mut stage, style, sky_pictures(&scene.sky, sky), (0, 0));

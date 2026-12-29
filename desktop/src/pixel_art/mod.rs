@@ -13,6 +13,7 @@ mod common_furniture;
 mod composition;
 mod desks;
 mod drawing_order;
+mod enlarged_pixels;
 mod executive_furniture;
 mod floor_lights;
 mod furniture;
@@ -38,6 +39,7 @@ pub use canvas::PixelImage;
 pub use composition::{
     OfficeDrawing, PlacedPicture, office_pictures, place_on_the_screen, sky_pictures,
 };
+pub use enlarged_pixels::{below_a_pixel_of_the_monitor, mixed_light};
 pub use floor_lights::FloorLight;
 pub use people::{PersonPicture, height_of_head, over_a_table, person, screen_light_on_person};
 pub use picture::{PartOfTheChair, PartOfThePerson, Picture, Thing};
@@ -50,6 +52,11 @@ pub use sky_view::{
 pub use street::{StreetComposer, StreetPicture, StreetPictures, place_of_somebody};
 pub use style_sample::style_sample;
 
-/// How wide a tile of the floor is on the screen. It is twice as wide as high.
+/// Every place is counted in pairs of pixels of the art, and never in single ones: who walks always moves by whole pairs.
+/// Where a pixel of the art is not a whole number of pixels of the monitor, a step of one pixel would change which ones
+/// are mixed, and the whole person would shimmer.
+pub const PAIR: i32 = 2;
+
+/// How wide a tile of the floor is on the screen, in pairs: 64 pixels of the art. It is twice as wide as high.
 pub const TILE_WIDTH: i32 = 32;
 pub const TILE_HEIGHT: i32 = 16;

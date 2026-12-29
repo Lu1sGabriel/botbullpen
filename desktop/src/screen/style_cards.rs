@@ -1,15 +1,15 @@
 //! The styles of the office to choose from, each one with a small picture of it.
 
 use bevy_egui::egui::{
-    Color32, ColorImage, CursorIcon, Id, Image, Sense, TextureHandle, TextureOptions, Ui, Vec2,
-    vec2,
+    Color32, ColorImage, CursorIcon, Id, Image, Sense, TextureFilter, TextureHandle,
+    TextureOptions, Ui, Vec2, vec2,
 };
 
 use super::panel_parts::add_button;
 use super::pixel_frame::{FRAME_WIDTH, FrameColors, PixelButton, pixel_frame};
 use super::theme::Tokens;
 use crate::office_style::OfficeStyle;
-use crate::pixel_art::style_sample;
+use crate::pixel_art::{PAIR, style_sample};
 use crate::texts;
 
 const HEIGHT_OF_A_NAME: f32 = 32.0;
@@ -38,9 +38,11 @@ pub(super) fn one_of_the_styles(
 /// Whether it was clicked.
 fn card(ui: &mut Ui, style: OfficeStyle, is_chosen: bool, tokens: &Tokens) -> bool {
     let sample = sample_of(ui, style);
-    // A whole number of pixels of the monitor for each one of the art, as in the office.
+    // A whole number of pixels of the monitor for each pair of the art, as in the office.
     let pixels_per_point = ui.pixels_per_point();
-    let picture = sample.size_vec2() * pixels_per_point.round().max(1.0) / pixels_per_point;
+    #[expect(clippy::cast_precision_loss, reason = "it is a small number")]
+    let pairs = sample.size_vec2() / PAIR as f32;
+    let picture = pairs * pixels_per_point.round().max(1.0) / pixels_per_point;
     let frame = picture + Vec2::splat(2.0 * FRAME_WIDTH);
     let whole = vec2(frame.x, frame.y + GAP + HEIGHT_OF_A_NAME);
     ui.allocate_ui(whole, |ui| {
@@ -93,9 +95,12 @@ fn sample_of(ui: &Ui, style: OfficeStyle) -> TextureHandle {
             })
             .collect(),
     );
-    let texture = ui
-        .ctx()
-        .load_texture(name_of(style), image, TextureOptions::NEAREST);
+    let options = TextureOptions {
+        // In a monitor without scale each pixel has a whole pair, and this is the middle of it.
+        minification: TextureFilter::Linear,
+        ..TextureOptions::NEAREST
+    };
+    let texture = ui.ctx().load_texture(name_of(style), image, options);
     ui.data_mut(|data| data.insert_temp(id, texture.clone()));
     texture
 }

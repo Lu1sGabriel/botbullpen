@@ -4,7 +4,7 @@ use botbullpen::orchestration::Role;
 use botbullpen_desktop::office_life::{Balloon, Direction, ObjectKind, Pose, RoomKind, Screen};
 use botbullpen_desktop::office_style::OfficeStyle;
 use botbullpen_desktop::pixel_art::{
-    PartOfTheChair, PartOfThePerson, Picture, PixelImage, RoomLook, Thing, height_of_head, person,
+    PartOfTheChair, PartOfThePerson, Picture, PixelImage, RoomLook, Thing, height_of_head,
     style_sample,
 };
 
@@ -26,7 +26,7 @@ struct Sheet {
 impl Sheet {
     fn new(style: OfficeStyle, width: i32, height: i32) -> Self {
         Self {
-            stage: Stage::new(width, height),
+            stage: Stage::of_the_art(width, height),
             style,
         }
     }
@@ -103,8 +103,23 @@ impl Sheet {
     }
 }
 
-fn body(role: Role, pose: Pose, facing: Direction, frame: u8) -> PixelImage {
-    person(role, pose, facing, frame).body
+/// Without the furniture.
+fn put_body(
+    stage: &mut Stage,
+    (role, pose, facing, frame): (Role, Pose, Direction, u8),
+    at: (i32, i32),
+) {
+    let picture = Picture::Person {
+        role,
+        pose,
+        facing,
+        frame,
+        part: PartOfThePerson::Body,
+    };
+    // They are the same in every style.
+    if let Some(image) = picture.paint(OfficeStyle::default()) {
+        put_image(stage, &image, at);
+    }
 }
 
 /// Both frames of everybody who sits, to be seen very large: here the smallest cut between a body and its legs is seen.
@@ -221,14 +236,17 @@ pub fn poses(style: OfficeStyle) -> Stage {
                 let x = 24 + group * 144 + i32::from(frame) * 34;
                 let role = Role::Implementer(2 + row);
                 let y = 340 + 66 * i32::try_from(row).unwrap_or(0);
-                put_image(&mut stage, &body(role, pose, *facing, frame), (x, y));
+                put_body(&mut stage, (role, pose, *facing, frame), (x, y));
             }
         }
     }
     for (index, facing) in (0..).zip(Pose::Standing.directions()) {
         for (group, role) in (0..).zip(roles) {
-            let image = body(role, Pose::Standing, *facing, 0);
-            put_image(&mut stage, &image, (24 + index * 34 + group * 144, 480));
+            put_body(
+                &mut stage,
+                (role, Pose::Standing, *facing, 0),
+                (24 + index * 34 + group * 144, 480),
+            );
         }
     }
     stage
@@ -236,7 +254,7 @@ pub fn poses(style: OfficeStyle) -> Stage {
 
 /// Everybody who has a beard, with each of the faces.
 pub fn beards() -> Stage {
-    let mut stage = Stage::new(300, 210);
+    let mut stage = Stage::of_the_art(300, 210);
     let poses = [
         Pose::Standing,
         Pose::Celebrating,
@@ -247,8 +265,11 @@ pub fn beards() -> Stage {
     let roles = [Role::Implementer(4), Role::Reviewer(2), Role::Reviewer(7)];
     for (row, role) in (0..).zip(roles) {
         for (column, pose) in (0..).zip(poses) {
-            let image = body(role, pose, pose.directions()[0], 0);
-            put_image(&mut stage, &image, (30 + column * 56, 60 + row * 68));
+            put_body(
+                &mut stage,
+                (role, pose, pose.directions()[0], 0),
+                (30 + column * 56, 60 + row * 68),
+            );
         }
     }
     stage
@@ -256,12 +277,15 @@ pub fn beards() -> Stage {
 
 /// A team of 1 + 7 + 7, from the front and from behind.
 pub fn people() -> Stage {
-    let mut stage = Stage::new(290, 190);
+    let mut stage = Stage::of_the_art(290, 190);
     let mut row_of = |roles: Vec<Role>, y: i32| {
         for (index, role) in (0..).zip(roles) {
             for (offset, facing) in [(0, Direction::SouthEast), (90, Direction::NorthWest)] {
-                let image = body(role, Pose::Standing, facing, 0);
-                put_image(&mut stage, &image, (20 + index * 36, y + offset / 2));
+                put_body(
+                    &mut stage,
+                    (role, Pose::Standing, facing, 0),
+                    (20 + index * 36, y + offset / 2),
+                );
             }
         }
     };

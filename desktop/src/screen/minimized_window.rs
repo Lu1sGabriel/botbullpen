@@ -6,12 +6,16 @@
 //! comes back.
 //!
 //! It is <https://github.com/bevyengine/bevy/issues/23399>. This file can go when the Bevy in use has the correction
-//! (<https://github.com/bevyengine/bevy/pull/27230>) and step 1.5 of the script passes on DirectX 12 without it.
+//! (<https://github.com/bevyengine/bevy/pull/27230>) and step 1.5 of the script passes on DirectX 12 without it,
+//! and when Bevy also lets go of what [`SharpPixels`] holds.
 
+use bevy::core_pipeline::fullscreen_material::FullscreenMaterialBindGroup;
 use bevy::prelude::*;
 use bevy::render::camera::ExtractedCamera;
 use bevy::render::view::{ViewDepthStencilTexture, ViewTarget, create_surfaces};
 use bevy::render::{Render, RenderApp, RenderSystems};
+
+use super::enlarged_office::SharpPixels;
 
 pub(super) fn add_minimized_window(app: &mut App) {
     let Some(render_app) = app.get_sub_app_mut(RenderApp) else {
@@ -26,31 +30,60 @@ pub(super) fn add_minimized_window(app: &mut App) {
     );
 }
 
-/// Bevy makes both again in the next frame in which the camera draws.
+/// Bevy makes them again in the next frame in which the camera draws. The shader that enlarges the office holds both
+/// textures of the camera, and with it left there they would stay in the memory.
 fn release_the_images_of_a_camera_that_does_not_draw(
     mut commands: Commands,
     cameras: Query<Entity, (With<ViewTarget>, Without<ExtractedCamera>)>,
 ) {
     for camera in &cameras {
-        commands
-            .entity(camera)
-            .remove::<(ViewTarget, ViewDepthStencilTexture)>();
+        commands.entity(camera).remove::<(
+            ViewTarget,
+            ViewDepthStencilTexture,
+            FullscreenMaterialBindGroup<SharpPixels>,
+        )>();
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
     use std::time::Instant;
 
     use bevy::render::render_resource::PipelineCache;
+    use bevy::window::PrimaryWindow;
+    use bevy_egui::egui::{Pos2, Rect, vec2};
 
     use super::*;
+    use crate::screen::enlarged_office::add_enlarged_office;
+    use crate::screen::office_map::PixelSize;
+    use crate::screen::pixel_scene::OfficeView;
     use crate::screen::renderer_without_a_window::{
         AppAloneWithTheDriver, DEADLINE, app_that_draws_in_an_image,
     };
 
     fn app_with_a_camera_that_draws() -> AppAloneWithTheDriver {
+        after_the_first_frames(app_that_draws_in_an_image())
+    }
+
+    /// Its camera needs the shader that enlarges the office.
+    fn app_with_an_office_of_an_odd_size() -> AppAloneWithTheDriver {
         let mut app = app_that_draws_in_an_image();
+        add_enlarged_office(&mut app, Arc::new(|| {}));
+        app.insert_resource(OfficeView {
+            space: Rect::from_min_size(Pos2::ZERO, vec2(64.0, 64.0)),
+            pixel: PixelSize {
+                physical: 3,
+                points: 3.0,
+            },
+            origin: Pos2::ZERO,
+            top_of_the_sky: 0.0,
+        });
+        app.world_mut().spawn((Window::default(), PrimaryWindow));
+        after_the_first_frames(app)
+    }
+
+    fn after_the_first_frames(mut app: AppAloneWithTheDriver) -> AppAloneWithTheDriver {
         add_minimized_window(&mut app);
         app.finish();
         app.cleanup();
@@ -91,6 +124,30 @@ mod tests {
         cameras.single_mut(app.world_mut()).unwrap().is_active = true;
         app.update();
         assert_eq!(holders(&mut app), (1, 1));
+    }
+
+    /// The shader reads one texture of the camera and writes in the other, so it holds both.
+    #[test]
+    fn a_camera_that_does_not_draw_leaves_nothing_with_the_shader_of_the_office() {
+        fn shaders_that_hold_images(app: &mut App) -> usize {
+            let world = app.sub_app_mut(RenderApp).world_mut();
+            let mut holders =
+                world.query_filtered::<(), With<FullscreenMaterialBindGroup<SharpPixels>>>();
+            holders.iter(world).count()
+        }
+
+        let mut app = app_with_an_office_of_an_odd_size();
+        assert_eq!(shaders_that_hold_images(&mut app), 1);
+        let mut cameras = app.world_mut().query::<&mut Camera>();
+
+        cameras.single_mut(app.world_mut()).unwrap().is_active = false;
+        app.update();
+        assert_eq!(shaders_that_hold_images(&mut app), 0);
+        assert_eq!(holders(&mut app), (0, 0));
+
+        cameras.single_mut(app.world_mut()).unwrap().is_active = true;
+        app.update();
+        assert_eq!(shaders_that_hold_images(&mut app), 1);
     }
 
     /// Without the order it could run too late and nobody would see it here. So this asks for the wrong one: Bevy has to

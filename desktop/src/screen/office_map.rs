@@ -12,15 +12,15 @@ use bevy_egui::egui::{Pos2, Rect, Vec2, pos2, vec2};
 use botbullpen::orchestration::Role;
 
 use crate::office_life::{GridPoint, GridRect, Scene, Station};
-use crate::pixel_art::{FOUNDATION_HEIGHT, TILE_HEIGHT, TILE_WIDTH, place_on_the_screen};
+use crate::pixel_art::{FOUNDATION_HEIGHT, PAIR, TILE_HEIGHT, TILE_WIDTH, place_on_the_screen};
 
 /// Around the whole office.
 const MARGIN: f32 = 5.0;
 /// Of the plate of a free room, which adds a person.
 pub(super) const HEIGHT_OF_A_FREE_PLATE: f32 = 46.0;
 
-/// Half of the width of a column, in pixels of the art. The desks of two reviewers are 64 pixels from each other, and
-/// the ones of two implementers 80.
+/// Half of the width of a column, in pairs of pixels of the art. The desks of two reviewers are 64 pairs from each other,
+/// and the ones of two implementers 80.
 const HALF_COLUMN_OF_A_REVIEWER: i32 = 31;
 const HALF_COLUMN_OF_A_ROOM: i32 = 38;
 /// How far the middle of a column is from the farthest tile of its station, for the desk and who waits to be inside.
@@ -36,10 +36,10 @@ const PLAIN_TOP_OF_A_WALL: i32 = 4;
 /// How far the walls go out of the tiles.
 const OUTSIDE: i32 = 4;
 
-/// How large one pixel of the art is.
+/// How large a pair of pixels of the art is. Every place and size of this file is counted in pairs.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct PixelSize {
-    /// In pixels of the monitor. It is a whole number, or some pixels of the art would be larger than others.
+    /// In pixels of the monitor. It is a whole number, or some pairs would be larger than others.
     pub(super) physical: u32,
     /// The same, in points of egui.
     pub(super) points: f32,
@@ -53,6 +53,36 @@ impl PixelSize {
         #[expect(clippy::cast_precision_loss, reason = "it is a small number")]
         let points = physical as f32 / pixels_per_point;
         Self { physical, points }
+    }
+
+    /// Whether the camera sees the office as it is on the monitor. Or else each pixel of the art gets one pixel of the
+    /// monitor and a half, or two and a half, and the office has to be enlarged.
+    ///
+    /// Smaller than a pair, there is nothing to enlarge: both pixels of a pair have the same color, and one pixel of the
+    /// monitor shows it.
+    pub(super) fn is_drawn_directly(self) -> bool {
+        let pair = PAIR.unsigned_abs();
+        self.physical < pair || self.physical.is_multiple_of(pair)
+    }
+
+    /// The least that the office may move, in points. Between two pixels of the monitor every line of the art would be
+    /// blurred. An enlarged office moves by whole pairs: some pixels of the monitor have a part of two pixels of the art,
+    /// and on another place of the grid they would change in each step.
+    pub(super) fn step(self) -> f32 {
+        if self.is_drawn_directly() {
+            #[expect(clippy::cast_precision_loss, reason = "it is a small number")]
+            let pixels = self.physical as f32;
+            self.points / pixels
+        } else {
+            self.points
+        }
+    }
+
+    /// The first whole pixel of the monitor in that place, from the corner of the window.
+    pub(super) fn first_pixel_of(self, place: Rect) -> Vec2 {
+        #[expect(clippy::cast_precision_loss, reason = "it is a small number")]
+        let pixels_per_point = self.physical as f32 / self.points;
+        (place.min.to_vec2() * pixels_per_point).floor()
     }
 
     /// The largest one with which the whole office is seen, or else the smallest one that can be read, and then the
@@ -249,7 +279,8 @@ fn middle_and_half_of_a_column(role: Role) -> (i32, i32) {
     }
 }
 
-/// How far the floor and the walls go, from the tile `(0, 0)`, in pixels of the art: left, top, right and bottom.
+/// How far the floor and the walls go, from the tile `(0, 0)`, in pairs of pixels of the art: left, top, right and
+/// bottom.
 pub(super) fn floor_of(bounds: GridRect) -> [i32; 4] {
     let (right, front) = (bounds.right(), bounds.front());
     [
