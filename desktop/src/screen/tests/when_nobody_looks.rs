@@ -53,10 +53,6 @@ impl Agent for ObedientAgent {
     }
 }
 
-fn is_working(window: &mut TestWindow) -> bool {
-    window.office().status_of(Role::Orchestrator) == DeskStatus::Working
-}
-
 /// The orchestrator types, which moves about six times in a second, and nothing else is about to happen.
 fn at_work() -> TestWindow {
     let mut window = TestWindow::new(0);
@@ -66,7 +62,7 @@ fn at_work() -> TestWindow {
 }
 
 fn quiet(window: &mut TestWindow) {
-    window.run_until(is_working);
+    window.run_until_the_agent_works();
     window.settle();
     // "Salvo" also sets the alarm, to leave the screen.
     window.app.insert_resource(Toasts::default());
@@ -85,9 +81,7 @@ fn wakes_of_the_scene_in(window: &mut TestWindow, time: Duration) -> usize {
 fn without_the_focus_the_office_moves_as_before() {
     let mut window = at_work();
     window.focus(false);
-    let wakes = wakes_of_the_scene_in(&mut window, A_WHILE);
-    assert!((3..=9).contains(&wakes), "{wakes}");
-    assert!(!window.stands_still());
+    window.assert_it_moves_by_itself();
 }
 
 #[test]
@@ -101,8 +95,9 @@ fn under_a_full_screen_the_window_only_looks_whether_it_ended() {
 
     // No message of Windows tells that it ended: what wakes the window is its own next look.
     window.cover_with_a_full_screen(false);
-    let wakes = window.wakes_in(Duration::from_millis(2_500));
-    assert!(wakes >= 5, "{wakes}");
+    window.wait_for_wakes(1);
+    window.frame();
+    window.assert_it_moves_by_itself();
 }
 
 /// It is the only thing that wakes the window, also when nobody works: the user may close the full screen at any moment.
@@ -218,8 +213,7 @@ fn with_the_setting_the_office_stands_still_until_the_user_comes_back() {
 
     window.focus(true);
     window.frame();
-    assert!(!window.stands_still());
-    assert!(window.wakes_in(A_WHILE) >= 3);
+    window.assert_it_moves_by_itself();
 }
 
 /// The alarm of the scene does nothing here, so only the run itself can wake the window.

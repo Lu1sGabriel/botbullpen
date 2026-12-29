@@ -41,6 +41,14 @@ pub(super) struct Person {
     has_a_request_out_of_sight: bool,
 }
 
+pub(super) fn id_of(role: Role) -> Id {
+    Id::new(match role {
+        Role::Orchestrator => ("person", 0, 0),
+        Role::Implementer(number) => ("person", 1, number),
+        Role::Reviewer(number) => ("person", 2, number),
+    })
+}
+
 /// Everybody, in the order in which they work.
 pub(super) fn people(office: &OfficeState) -> Vec<Person> {
     office
@@ -110,11 +118,7 @@ impl Person {
 
     /// The same one in every frame.
     pub(super) fn id(&self) -> Id {
-        Id::new(match self.role {
-            Role::Orchestrator => ("person", 0, 0),
-            Role::Implementer(number) => ("person", 1, number),
-            Role::Reviewer(number) => ("person", 2, number),
-        })
+        id_of(self.role)
     }
 
     pub(super) fn tooltip(&self, ui: &mut Ui) {

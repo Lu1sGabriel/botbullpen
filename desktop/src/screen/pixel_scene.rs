@@ -885,6 +885,46 @@ mod tests {
         }
     }
 
+    /// A panel that comes makes the space narrower in each frame, and the moon and the clouds go to the side. On another
+    /// place of the grid of the office, their pixels would change in each frame at an odd size.
+    #[test]
+    fn the_sky_moves_by_whole_pairs_while_a_panel_comes() {
+        let night = time(2, 30, 0, 0);
+        let corner = pos2(0.0, 56.0);
+        for physical in 2_u8..=5 {
+            let pair = f32::from(physical);
+            let mut scene = TestScene::new();
+            let mut lefts_of_the_moon = Vec::new();
+            for width in [1024.0, 910.4, 817.3, 744.7, 573.0] {
+                let mut view = scene.app.world_mut().resource_mut::<OfficeView>();
+                *view = OfficeView {
+                    space: Rect::from_min_size(corner, vec2(width, 480.0)),
+                    pixel: PixelSize {
+                        physical: physical.into(),
+                        points: pair,
+                    },
+                    origin: corner + vec2(150.0, 90.0) * pair,
+                    top_of_the_sky: corner.y,
+                };
+                scene.show(1, night);
+                let moon = scene.places(|picture| picture == Picture::Moon);
+                assert_eq!(moon.len(), 1);
+                lefts_of_the_moon.push(moon[0].left());
+                let sky = scene.places(|picture| {
+                    picture.sky_colors().is_some()
+                        || matches!(picture, Picture::Moon | Picture::Stars)
+                });
+                for place in sky {
+                    let pairs = (place.min - corner) / pair;
+                    let far = (pairs - pairs.round()).abs().max_elem();
+                    assert!(far < 0.01, "{place} with {physical} in {width}");
+                }
+            }
+            let goes_left = |lefts: &[f32]| lefts[1] < lefts[0];
+            assert!(lefts_of_the_moon.windows(2).all(goes_left));
+        }
+    }
+
     /// What a drawing of today and one with the double of the pixels take on the window. This is what lets the art be drawn
     /// again one picture at a time.
     #[test]

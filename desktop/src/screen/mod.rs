@@ -75,6 +75,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bevy::app::{PanicHandlerPlugin, PluginGroupBuilder};
+use bevy::asset::AssetEventSystems;
 use bevy::ecs::system::NonSendMarker;
 use bevy::log::{Level, LogPlugin};
 use bevy::prelude::*;
@@ -84,7 +85,7 @@ use bevy::winit::{
     EventLoopProxyWrapper, UpdateMode, WINIT_WINDOWS, WinitSettings, WinitUserEvent,
 };
 use bevy_egui::egui::{self, LayerId, Ui, UiBuilder};
-use bevy_egui::{EguiContexts, EguiPlugin, EguiPrimaryContextPass};
+use bevy_egui::{EguiContexts, EguiPlugin, EguiPostUpdateSet, EguiPrimaryContextPass};
 
 pub use agent_text::agent_text;
 pub use introduction_jobs::SetupSource;
@@ -183,6 +184,14 @@ fn add_drawing(app: &mut App) {
             draw_screen,
         )
             .chain(),
+    );
+    // The letters that a frame uses for the first time have to get to the graphics card in this same frame. Without this
+    // order Bevy may tell about them only in the next one, which may be seconds away: a permission request would have
+    // letters missing until then. It can go when a version of bevy_egui brings it:
+    // https://github.com/vladbat00/bevy_egui/issues/513
+    app.configure_sets(
+        PostUpdate,
+        EguiPostUpdateSet::PostProcessOutput.before(AssetEventSystems),
     );
 }
 
@@ -355,6 +364,7 @@ fn everything(
         tokens
     };
     seen_panel::remember_what_is_seen(ui, office);
+    office_view::remember_new_states(ui, office);
     escape_key::close_the_panel(ui, office, over.dialog.is_some(), actions);
     top_bar::top_bar(ui, office, tokens, actions);
     notice_strip::notice_strip(ui, office, tokens, actions);
