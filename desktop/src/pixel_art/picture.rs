@@ -167,9 +167,20 @@ impl Picture {
     /// `PixelImage::enlarged` with it.
     fn is_still_of_the_old_size(self) -> bool {
         match self {
-            Self::Shadow { .. }
+            Self::Chair { .. }
+            | Self::Shadow { .. }
             | Self::LightOnTheFloor { .. }
             | Self::SunOnTheFloor { .. } => false,
+            Self::Thing(Thing::Object { kind, .. }) | Self::LightOf(Thing::Object { kind, .. }) => {
+                !matches!(
+                    kind,
+                    ObjectKind::Chair { .. }
+                        | ObjectKind::Armchair { .. }
+                        | ObjectKind::MeetingChair { .. }
+                        | ObjectKind::Sofa { .. }
+                        | ObjectKind::SoftSeat(_)
+                )
+            }
             _ => true,
         }
     }
