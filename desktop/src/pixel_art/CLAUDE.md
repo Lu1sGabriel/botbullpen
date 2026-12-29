@@ -10,8 +10,8 @@ imagens em memória (`PixelImage`, RGBA). Sem Bevy, sem arquivo e sem biblioteca
 - `palette.rs`: as únicas cores. O desenho diz o material e a luz (`Ink`), nunca a cor.
 - `canvas.rs`: onde se desenha: grades de letras, espelho, luz do alto à esquerda, contorno.
 - `isometric.rs`: caixas em 2:1. `a` vai para baixo à direita, `b` para baixo à esquerda, `h` para cima.
-- `people/`: `stances.rs` são as poses (pontos das juntas), `grids.rs` as cabeças, os cabelos e as roupas, `looks.rs`
-  quem usa o quê, e `mod.rs` monta tudo (tem o próprio `CLAUDE.md`).
+- `brush.rs`: formas lisas em 64x32 (membros, manchas, linhas) e a luz delas. As medidas são em pares, com fração.
+- `people/`: as pessoas, em camadas: corpo, roupa, rosto, cabelo e acessório (tem o próprio `CLAUDE.md`).
 - `shapes.rs`: o que os móveis têm em comum: caixas, contorno, peças redondas (`paint_turned`, `paint_ball`) e peças que
   viram para os quatro lados (`Turn`).
 - `furniture.rs`: o que ocupa uma casa, e `object`, que conhece o desenho de tudo. Os desenhos têm um arquivo por assunto:
@@ -22,11 +22,15 @@ imagens em memória (`PixelImage`, RGBA). Sem Bevy, sem arquivo e sem biblioteca
 - `shell.rs`: o prédio: paredes, janelas, portas, pisos e a base baixa.
 - `floor_lights.rs`: o sol, a luz das lâmpadas e a sombra no chão.
 - `balloons.rs` e `signs.rs`: o que conta um estado, igual em todo estilo.
-- `style_sample.rs`: a miniatura de cada estilo, para as configurações.
-- `picture.rs`: `Picture`, o nome de cada imagem, e `paint`, que a faz.
+- `style_sample.rs`: a miniatura de cada estilo, para as configurações. `portraits.rs`: uma pessoa sozinha, e o detalhe de cada
+  opção, para a tela da aparência.
+- `picture.rs`: `Picture`, o nome de cada imagem, `paint_for`, que a faz para uma equipe com aquelas aparências, e `paint`, para quem
+  não escolheu nada.
 - `drawing_order.rs`: o que fica atrás do quê.
+- `table_ahead.rs`: até onde o tampo de uma mesa cobre quem senta de costas nela.
 - `enlarged_pixels.rs`: a mistura de cores de quem monta a figura na memória, onde um pixel da arte não é um número inteiro de
-  pixels do monitor. O escritório da janela faz a mesma conta na placa de vídeo.
+  pixels do monitor. O escritório da janela faz a mesma conta na placa de vídeo. `at_half_the_size` reduz uma figura nova para o
+  tamanho 1, onde cada pixel do monitor tem quatro da arte: a média do que está desenhado neles.
 - `program_icon.rs`: o ícone do programa, com uma grade para cada tamanho pequeno. Reduzir um grande borraria os olhos. Em um
   tamanho entre dois, o menor fica no meio.
 - `sky_view.rs`: o céu em camadas, a cidade, e a névoa e as árvores distantes onde o chão acaba.
@@ -44,9 +48,10 @@ Para o escritório ter arte própria, que se revisa no diff, e para trocar pele,
 - **Um desenho novo tem 64x32 pixels em cada casa do chão.** Os lugares (`PlacedPicture::at`, `SeenPart`, a rua, o
   horizonte) são contados em pares de pixels (`PAIR`), nunca em um só: a casa tem 32x16 pares. Assim quem anda sempre anda
   um número par de pixels, e não treme onde o pixel da arte não é um número inteiro de pixels do monitor.
-- **Alguns desenhos ainda são do tamanho antigo**, com a metade dos pixels em cada lado. Quem diz isso é só
-  `Picture::is_still_of_the_old_size`, e `paint` anota em `PixelImage::enlarged`. A imagem continua pequena na memória: o
-  quadrado dela é que é posto com o dobro do tamanho. Dobrar os pixels na memória custaria quatro vezes mais.
+- **Alguns desenhos ainda são do tamanho antigo**, com a metade dos pixels em cada lado: o prédio, a rua, os jogos, a árvore, a
+  cabine e o que fica na parede. Quem diz isso é só `Picture::is_still_of_the_old_size`, e `paint` anota em `PixelImage::enlarged`. A imagem
+  continua pequena na memória: o quadrado dela é que é posto com o dobro do tamanho. Dobrar os pixels na memória custaria quatro
+  vezes mais.
 - Para redesenhar uma figura em 2x: desenhe com o dobro dos pixels, com a âncora no pixel novo, e tire a figura daquela função. As
   outras não mudam, e as duas ficam lado a lado. Com a última, a função e o campo `enlarged` saem.
 - No tamanho novo o contorno tem um pixel e fica em cada peça, não só em volta do conjunto (`add_outlined`). Canto redondo é
@@ -73,7 +78,9 @@ Para o escritório ter arte própria, que se revisa no diff, e para trocar pele,
 - Quem senta tem o quadril no assento, os dois pés no chão e as duas pernas ligadas ao corpo, abaixo da camisa. A cadeira vira
   com a pessoa. Os testes de `people` conferem cada pose, quadro e direção.
 - Quem senta de costas numa mesa tem as pernas debaixo dela: elas e o assento vêm antes da mesa, e o corpo sem as pernas depois
-  (`PartOfThePerson::OverATable`).
+  (`PartOfThePerson::OverATable`). O pé da mesa fica mais longe que a coxa e o assento: o que o tampo não cobre é desenhado de
+  novo depois dela (`TableAhead`). Cada mesa diz onde o tampo acaba, com as medidas do próprio desenho (`end_of_the_long_table`,
+  `end_of_the_round_table`, `end_of_the_executive_desk`), e um teste confere.
 - Móvel pode cobrir as pernas de quem está de pé, nunca a cabeça: um teste confere cada casa onde alguém fica.
 - Móvel comprido declara o chão que ocupa (`Footprint`): um número só de profundidade não basta.
 - As janelas são vazias: o que está atrás é desenhado antes, por outro módulo. Nada do prédio passa da borda do piso.
@@ -89,7 +96,7 @@ Para o escritório ter arte própria, que se revisa no diff, e para trocar pele,
 - Só o céu e a cidade têm cor fora da paleta, porque elas se misturam com a hora.
 - Cores opostas misturadas dão cinza: o azul do dia só chega ao laranja passando por um lilás (`SKIES`). Um teste confere
   cada minuto em que há sol.
-- Balão novo: um caso em `Balloon` (e em `Balloon::ALL`) e um sinal de até 11 x 10 em `balloons.rs`. Nenhum tem palavra.
+- Balão novo: um caso em `Balloon` (e em `Balloon::ALL`) e um sinal em `balloons.rs`, com até 11 pares de largura. Nenhum tem palavra.
 - Pose nova: um caso em `Stance::of`. Objeto novo: um caso em `object`, com os três estilos, e outro em
   `every_object`, nos testes. Estilo novo: um caso em `OfficeStyle::ALL`, e o compilador mostra o que falta.
 - Grade com linha de outra largura ou letra sem cor para o programa na compilação de desenvolvimento, e portanto o teste.

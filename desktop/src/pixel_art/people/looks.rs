@@ -1,64 +1,186 @@
-//! Who looks like what. It depends only on the role, so that a person is the same on every day.
+//! Who looks like what, layer by layer: the body, the clothes, the face, the hair and an accessory. Every option goes with
+//! every other one, and [`HairStyle::fits_under_a_hat`] tells the only exception.
+//!
+//! What a role looks like depends only on it, so that a person is the same on every day. The user may choose another look:
+//! see [`super::look_choices`]. The names of the options are stored in the settings file, so none of them can change.
 
 use botbullpen::orchestration::Role;
+use serde::Serialize;
 
-use super::grids::{
-    BLAZER_BACK, BLAZER_FRONT, BOB_BACK, BOB_FRONT, BUN_BACK, BUN_FRONT, CARDIGAN_BACK,
-    CARDIGAN_FRONT, CROPPED_BACK, CROPPED_FRONT, CURLS_BACK, CURLS_FRONT, HOODIE_BACK,
-    HOODIE_FRONT, LONG_BACK, LONG_FRONT, PONYTAIL_BACK, PONYTAIL_FRONT, Placed, QUIFF_BACK,
-    QUIFF_FRONT, Rows, SCARF_BACK, SCARF_FRONT, TOUSLED_BACK, TOUSLED_FRONT, View,
-};
 use crate::pixel_art::palette::{Ink, Material};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum HairStyle {
-    Tousled,
-    Long,
-    Curls,
-    Bun,
-    Cropped,
-    Ponytail,
-    Scarf,
-    Bob,
-    Quiff,
-    /// Only in the street: with the hair that is seen below it.
-    Hat {
-        front: Placed,
-        back: Placed,
-    },
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+pub enum BodyShape {
+    Slim,
+    Medium,
+    Curvy,
+    Broad,
+    Round,
 }
 
-/// The clothes tell what somebody does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Clothes {
+/// Half of the width at the shoulders, at the waist and at the hips, and the radius of the arms and of the legs.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Measures {
+    pub(super) shoulders: f32,
+    pub(super) waist: f32,
+    pub(super) hips: f32,
+    pub(super) arm: f32,
+    pub(super) leg: f32,
+}
+
+impl BodyShape {
+    pub(super) const ALL: [Self; 5] = [
+        Self::Slim,
+        Self::Medium,
+        Self::Curvy,
+        Self::Broad,
+        Self::Round,
+    ];
+
+    pub(super) fn measures(self) -> Measures {
+        let [shoulders, waist, hips, arm, leg] = match self {
+            Self::Slim => [4.6, 3.9, 4.0, 1.45, 1.75],
+            Self::Medium => [5.2, 4.6, 4.7, 1.6, 2.0],
+            Self::Curvy => [4.9, 4.2, 5.5, 1.55, 2.3],
+            Self::Broad => [6.2, 5.2, 5.0, 1.9, 2.15],
+            Self::Round => [5.8, 7.0, 6.3, 1.8, 2.4],
+        };
+        Measures {
+            shoulders,
+            waist,
+            hips,
+            arm,
+            leg,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+pub enum HairStyle {
+    Bald,
+    Cropped,
+    Tousled,
+    Quiff,
+    Curls,
+    Bob,
+    Long,
+    Ponytail,
+    Bun,
+    Braids,
+    Dreads,
+    /// Around the head and the neck, in the color of the accent.
+    Scarf,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+pub enum Beard {
+    None,
+    Stubble,
+    Moustache,
+    Full,
+}
+
+impl Beard {
+    pub(super) const ALL: [Self; 4] = [Self::None, Self::Stubble, Self::Moustache, Self::Full];
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+pub enum Glasses {
+    None,
+    Round,
+    Square,
+}
+
+impl Glasses {
+    pub(super) const ALL: [Self; 3] = [Self::None, Self::Round, Self::Square];
+}
+
+/// Over the body. The first three tell what an agent does, and nobody in the street wears them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+pub enum Top {
     Blazer,
     Hoodie,
     Cardigan,
-    /// Only in the street, for nobody there to look like an agent.
-    Casual(Casual),
+    /// With something printed on it, in the color of the accent.
+    PrintedTee,
+    Tee,
+    /// With the stripes in the color of the accent.
+    StripedShirt,
+    Shirt,
+    Sweater,
+    Dungarees,
+    /// Long, and open over what is under it.
+    Coat,
+    /// Its skirt is the bottom, with a belt and a hem in the color of the accent.
+    Dress,
 }
 
-/// The grids go over the torso, and down over the legs if they are longer than it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct Casual {
-    pub(super) front: Rows,
-    pub(super) back: Rows,
-    pub(super) has_short_sleeves: bool,
+impl Top {
+    pub(super) const ALL: [Self; 11] = [
+        Self::Blazer,
+        Self::Hoodie,
+        Self::Cardigan,
+        Self::PrintedTee,
+        Self::Tee,
+        Self::StripedShirt,
+        Self::Shirt,
+        Self::Sweater,
+        Self::Dungarees,
+        Self::Coat,
+        Self::Dress,
+    ];
+
+    /// The cloth of the top is also the one around the legs.
+    #[must_use]
+    pub fn is_one_piece(self) -> bool {
+        matches!(self, Self::Dungarees | Self::Dress)
+    }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct PersonLook {
-    pub(super) skin: Material,
-    pub(super) hair: Material,
-    pub(super) hair_style: HairStyle,
-    pub(super) has_beard: bool,
-    pub(super) has_glasses: bool,
-    pub(super) clothes: Clothes,
-    pub(super) top: Material,
-    pub(super) under: Material,
-    pub(super) accent: Material,
-    pub(super) pants: Material,
-    pub(super) shoes: Material,
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+pub enum Bottom {
+    Trousers,
+    Shorts,
+    Skirt,
+}
+
+impl Bottom {
+    pub(super) const ALL: [Self; 3] = [Self::Trousers, Self::Shorts, Self::Skirt];
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+pub enum Accessory {
+    None,
+    Headphones,
+    /// Its peak goes to the front.
+    Cap,
+    SunHat,
+    Earrings,
+    Badge,
+    /// Two straps in front, and the whole bag behind.
+    Backpack,
+}
+
+/// How somebody looks. Any other look is one of these with other options.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+pub struct PersonLook {
+    pub body: BodyShape,
+    pub skin: Material,
+    pub hair_style: HairStyle,
+    pub hair: Material,
+    pub beard: Beard,
+    pub glasses: Glasses,
+    pub clothes: Top,
+    pub top: Material,
+    /// What is seen of the shirt below the clothes.
+    pub under: Material,
+    pub accent: Material,
+    pub bottom: Bottom,
+    pub pants: Material,
+    pub shoes: Material,
+    pub accessory: Accessory,
+    /// The color of the chair where they work. `None` is the one of the style of the office.
+    pub chair: Option<Material>,
 }
 
 /// Somebody without the clothes of the role.
@@ -67,8 +189,8 @@ struct Face {
     skin: Material,
     hair: Material,
     style: HairStyle,
-    has_beard: bool,
-    has_glasses: bool,
+    beard: Beard,
+    glasses: Glasses,
 }
 
 const fn face(skin: Material, hair: Material, style: HairStyle) -> Face {
@@ -76,21 +198,21 @@ const fn face(skin: Material, hair: Material, style: HairStyle) -> Face {
         skin,
         hair,
         style,
-        has_beard: false,
-        has_glasses: false,
+        beard: Beard::None,
+        glasses: Glasses::None,
     }
 }
 
 const fn with_beard(face: Face) -> Face {
     Face {
-        has_beard: true,
+        beard: Beard::Full,
         ..face
     }
 }
 
 const fn with_glasses(face: Face) -> Face {
     Face {
-        has_glasses: true,
+        glasses: Glasses::Round,
         ..face
     }
 }
@@ -204,41 +326,256 @@ const CARDIGANS: [[Material; 5]; 4] = [
     ],
 ];
 
+/// People who share no hair, and who together show every option of every layer. No role looks like them.
+pub(super) const VARIED: [PersonLook; 12] = {
+    let first = PersonLook {
+        body: BodyShape::Broad,
+        skin: Material::Bronze,
+        hair_style: HairStyle::Dreads,
+        hair: Material::Raven,
+        beard: Beard::Stubble,
+        glasses: Glasses::None,
+        clothes: Top::Hoodie,
+        top: Material::Lavender,
+        under: Material::Linen,
+        accent: Material::Berry,
+        bottom: Bottom::Shorts,
+        pants: Material::Ocean,
+        shoes: Material::Mustard,
+        accessory: Accessory::None,
+        chair: None,
+    };
+    [
+        first,
+        PersonLook {
+            body: BodyShape::Curvy,
+            hair_style: HairStyle::Braids,
+            hair: Material::Chestnut,
+            beard: Beard::None,
+            glasses: Glasses::Round,
+            clothes: Top::Blazer,
+            top: Material::Navy,
+            accent: Material::Coral,
+            bottom: Bottom::Skirt,
+            pants: Material::Slate,
+            shoes: Material::Coral,
+            accessory: Accessory::Earrings,
+            ..first
+        },
+        PersonLook {
+            body: BodyShape::Round,
+            skin: Material::Umber,
+            hair_style: HairStyle::Curls,
+            beard: Beard::None,
+            clothes: Top::PrintedTee,
+            top: Material::Mustard,
+            accent: Material::Coral,
+            bottom: Bottom::Trousers,
+            pants: Material::Denim,
+            shoes: Material::Linen,
+            accessory: Accessory::Cap,
+            ..first
+        },
+        PersonLook {
+            body: BodyShape::Slim,
+            skin: Material::Honey,
+            hair_style: HairStyle::Long,
+            hair: Material::Copper,
+            beard: Beard::None,
+            clothes: Top::Sweater,
+            top: Material::Pine,
+            accent: Material::Mustard,
+            bottom: Bottom::Skirt,
+            pants: Material::Leather,
+            shoes: Material::Linen,
+            ..first
+        },
+        PersonLook {
+            body: BodyShape::Medium,
+            skin: Material::Amber,
+            hair_style: HairStyle::Quiff,
+            hair: Material::Chestnut,
+            beard: Beard::Full,
+            clothes: Top::Shirt,
+            top: Material::Mint,
+            bottom: Bottom::Trousers,
+            pants: Material::Slate,
+            shoes: Material::Leather,
+            accessory: Accessory::Badge,
+            ..first
+        },
+        PersonLook {
+            body: BodyShape::Round,
+            skin: Material::Umber,
+            hair_style: HairStyle::Scarf,
+            beard: Beard::None,
+            clothes: Top::Coat,
+            top: Material::Lagoon,
+            bottom: Bottom::Trousers,
+            pants: Material::Plum,
+            ..first
+        },
+        PersonLook {
+            body: BodyShape::Slim,
+            skin: Material::Porcelain,
+            hair_style: HairStyle::Bob,
+            hair: Material::Berry,
+            beard: Beard::None,
+            glasses: Glasses::Square,
+            clothes: Top::Dungarees,
+            top: Material::Denim,
+            under: Material::Mustard,
+            accent: Material::Glow,
+            bottom: Bottom::Trousers,
+            pants: Material::Denim,
+            shoes: Material::Coral,
+            ..first
+        },
+        PersonLook {
+            skin: Material::Porcelain,
+            hair_style: HairStyle::Bald,
+            hair: Material::Silver,
+            beard: Beard::Moustache,
+            glasses: Glasses::Square,
+            clothes: Top::Cardigan,
+            top: Material::Clay,
+            accent: Material::Mint,
+            bottom: Bottom::Trousers,
+            pants: Material::Slate,
+            shoes: Material::Leather,
+            ..first
+        },
+        PersonLook {
+            body: BodyShape::Medium,
+            skin: Material::Honey,
+            hair_style: HairStyle::Ponytail,
+            beard: Beard::None,
+            clothes: Top::Tee,
+            top: Material::Coral,
+            accent: Material::Lagoon,
+            pants: Material::Denim,
+            shoes: Material::Linen,
+            accessory: Accessory::Backpack,
+            ..first
+        },
+        PersonLook {
+            body: BodyShape::Medium,
+            skin: Material::Amber,
+            hair_style: HairStyle::Cropped,
+            hair: Material::Chestnut,
+            beard: Beard::None,
+            clothes: Top::StripedShirt,
+            top: Material::Paper,
+            accent: Material::Ocean,
+            bottom: Bottom::Trousers,
+            pants: Material::Birch,
+            shoes: Material::Leather,
+            accessory: Accessory::Headphones,
+            ..first
+        },
+        PersonLook {
+            body: BodyShape::Curvy,
+            skin: Material::Umber,
+            hair_style: HairStyle::Bun,
+            hair: Material::Wheat,
+            beard: Beard::None,
+            clothes: Top::Dungarees,
+            top: Material::Berry,
+            accent: Material::Glow,
+            bottom: Bottom::Skirt,
+            pants: Material::Berry,
+            shoes: Material::Linen,
+            accessory: Accessory::Earrings,
+            ..first
+        },
+        PersonLook {
+            body: BodyShape::Medium,
+            skin: Material::Porcelain,
+            hair_style: HairStyle::Tousled,
+            hair: Material::Silver,
+            beard: Beard::None,
+            clothes: Top::PrintedTee,
+            top: Material::Lagoon,
+            accent: Material::Mustard,
+            pants: Material::Stone,
+            shoes: Material::Berry,
+            accessory: Accessory::SunHat,
+            ..first
+        },
+    ]
+};
+
 impl HairStyle {
-    pub(super) fn rows(self, view: View) -> Placed {
-        let (front, back) = match self {
-            Self::Tousled => (TOUSLED_FRONT, TOUSLED_BACK),
-            Self::Long => (LONG_FRONT, LONG_BACK),
-            Self::Curls => (CURLS_FRONT, CURLS_BACK),
-            Self::Bun => (BUN_FRONT, BUN_BACK),
-            Self::Cropped => (CROPPED_FRONT, CROPPED_BACK),
-            Self::Ponytail => (PONYTAIL_FRONT, PONYTAIL_BACK),
-            Self::Scarf => (SCARF_FRONT, SCARF_BACK),
-            Self::Bob => (BOB_FRONT, BOB_BACK),
-            Self::Quiff => (QUIFF_FRONT, QUIFF_BACK),
-            Self::Hat { front, back } => (front, back),
-        };
-        match view {
-            View::Front => front,
-            View::Back => back,
-        }
-    }
+    pub(super) const ALL: [Self; 12] = [
+        Self::Bald,
+        Self::Cropped,
+        Self::Tousled,
+        Self::Quiff,
+        Self::Curls,
+        Self::Bob,
+        Self::Long,
+        Self::Ponytail,
+        Self::Bun,
+        Self::Braids,
+        Self::Dreads,
+        Self::Scarf,
+    ];
 
     /// It falls over the shoulders, so it is in front of the arm for who looks from behind.
     pub(super) fn is_over_the_back(self) -> bool {
-        matches!(self, Self::Long | Self::Scarf | Self::Ponytail)
+        matches!(
+            self,
+            Self::Long | Self::Ponytail | Self::Scarf | Self::Braids | Self::Dreads
+        )
     }
 
     pub(super) fn shows_the_ear(self) -> bool {
-        !matches!(self, Self::Long | Self::Scarf | Self::Bob)
+        !matches!(self, Self::Long | Self::Scarf | Self::Bob | Self::Dreads)
+    }
+
+    /// The scarf covers it, and a bald head has none.
+    #[must_use]
+    pub fn is_of_hair(self) -> bool {
+        !matches!(self, Self::Bald | Self::Scarf)
+    }
+
+    /// A hat would go through the bun, or over the knot of the scarf. Who offers the choice never offers the two together.
+    pub(super) fn fits_under_a_hat(self) -> bool {
+        !matches!(self, Self::Bun | Self::Scarf)
+    }
+}
+
+impl Beard {
+    /// The others are only a shadow on the skin.
+    #[must_use]
+    pub fn is_of_hair(self) -> bool {
+        matches!(self, Self::Moustache | Self::Full)
+    }
+}
+
+impl Accessory {
+    pub(super) const ALL: [Self; 7] = [
+        Self::None,
+        Self::Headphones,
+        Self::Cap,
+        Self::SunHat,
+        Self::Earrings,
+        Self::Badge,
+        Self::Backpack,
+    ];
+
+    pub(super) fn is_a_hat(self) -> bool {
+        matches!(self, Self::Cap | Self::SunHat)
     }
 }
 
 impl PersonLook {
-    pub(super) fn of(role: Role) -> Self {
+    /// The one that a role has when the user chose nothing.
+    #[must_use]
+    pub fn of(role: Role) -> Self {
         let (clothes, [top, under, accent, pants, shoes], face) = match role {
             Role::Orchestrator => (
-                Clothes::Blazer,
+                Top::Blazer,
                 [
                     Material::Plum,
                     Material::Linen,
@@ -252,7 +589,7 @@ impl PersonLook {
             Role::Implementer(number) => {
                 let index = number.saturating_sub(1);
                 (
-                    Clothes::Hoodie,
+                    Top::Hoodie,
                     HOODIES[index % HOODIES.len()],
                     FACES[index % FACES.len()][0],
                 )
@@ -260,78 +597,70 @@ impl PersonLook {
             Role::Reviewer(number) => {
                 let index = number.saturating_sub(1);
                 (
-                    Clothes::Cardigan,
+                    Top::Cardigan,
                     CARDIGANS[index % CARDIGANS.len()],
                     FACES[index % FACES.len()][1],
                 )
             }
         };
         Self {
+            body: BodyShape::Medium,
             skin: face.skin,
-            hair: face.hair,
             hair_style: face.style,
-            has_beard: face.has_beard,
-            has_glasses: face.has_glasses,
+            hair: face.hair,
+            beard: face.beard,
+            glasses: face.glasses,
             clothes,
             top,
             under,
             accent,
+            bottom: Bottom::Trousers,
             pants,
             shoes,
+            accessory: Accessory::None,
+            chair: None,
         }
     }
 
-    pub(super) fn clothes_detail(&self, view: View) -> &'static [&'static str] {
-        match (self.clothes, view) {
-            (Clothes::Blazer, View::Front) => BLAZER_FRONT,
-            (Clothes::Blazer, View::Back) => BLAZER_BACK,
-            (Clothes::Hoodie, View::Front) => HOODIE_FRONT,
-            (Clothes::Hoodie, View::Back) => HOODIE_BACK,
-            (Clothes::Cardigan, View::Front) => CARDIGAN_FRONT,
-            (Clothes::Cardigan, View::Back) => CARDIGAN_BACK,
-            (Clothes::Casual(casual), View::Front) => casual.front,
-            (Clothes::Casual(casual), View::Back) => casual.back,
+    /// As it is drawn: what is over the legs comes with a dress and with dungarees.
+    pub(super) fn worn(self) -> Self {
+        if !self.clothes.is_one_piece() {
+            return self;
+        }
+        Self {
+            pants: self.top,
+            bottom: if self.clothes == Top::Dress {
+                Bottom::Skirt
+            } else {
+                self.bottom
+            },
+            ..self
         }
     }
 
-    /// What covers the arm below the elbow.
-    pub(super) fn lower_sleeve(&self) -> Material {
+    /// The hat stays in the closet when the hair does not fit under it.
+    pub(super) fn wears_a_hat(&self) -> bool {
+        self.accessory.is_a_hat() && self.hair_style.fits_under_a_hat()
+    }
+
+    /// The sleeves of the dungarees are of the shirt below them.
+    pub(super) fn sleeve(&self) -> Material {
         match self.clothes {
-            Clothes::Casual(casual) if casual.has_short_sleeves => self.skin,
+            Top::Dungarees => self.under,
             _ => self.top,
         }
     }
 
-    pub(super) fn ink_of(&self, letter: char) -> Option<Ink> {
-        let material = match letter.to_ascii_lowercase() {
-            's' => self.skin,
-            'h' => self.hair,
-            't' => self.top,
-            'u' => self.under,
-            'a' => self.accent,
-            'p' => self.pants,
-            'f' => self.shoes,
-            'w' => Material::Paper,
-            'c' => Material::Linen,
-            'g' => return Some(self.glasses()),
-            'e' => return Some(Material::Raven.line()),
-            'b' => return Some(self.skin.shade()),
-            'm' => return Some(self.skin.deep()),
-            'y' => return Some(Material::Mustard.base()),
-            'k' => return Some(Material::CodePink.base()),
-            'd' => return Some(Material::Mist.light()),
-            'o' => return Some(Material::Paper.shade()),
-            _ => return None,
-        };
-        Some(if letter.is_ascii_uppercase() {
-            material.shade()
-        } else {
-            material.base()
-        })
+    /// What is around the head, and falls from it.
+    pub(super) fn hair_or_scarf(&self) -> Material {
+        match self.hair_style {
+            HairStyle::Scarf => self.accent,
+            _ => self.hair,
+        }
     }
 
     /// Never as dark as the eyes, or they look like sunglasses.
-    fn glasses(&self) -> Ink {
+    pub(super) fn frame_of_the_glasses(&self) -> Ink {
         match self.skin {
             Material::Bronze | Material::Umber => Material::Mustard.base(),
             _ => Material::Ocean.shade(),

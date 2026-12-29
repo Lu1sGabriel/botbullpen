@@ -35,6 +35,8 @@ pub(super) struct Drawn {
     pub(super) fills: Vec<(Rect, Color32)>,
     /// Everything that an accessibility tool finds, by its name, or by its words when it is only text.
     pub(super) nodes: Vec<(String, NodeId, Node)>,
+    /// Who has the focus of the keyboard.
+    focus: Option<NodeId>,
     /// What this frame put in the clipboard.
     pub(super) copied: Vec<String>,
 }
@@ -93,6 +95,11 @@ impl DrawnScreen {
         self.context.has_requested_repaint()
     }
 
+    /// How many pictures are in the memory of the graphics card, or on the way to it.
+    pub(super) fn pictures(&self) -> usize {
+        self.context.tex_manager().read().num_allocated()
+    }
+
     /// Two frames: the first one of a new area only measures it.
     pub(super) fn drawn(&self, mut draw: impl FnMut(&mut Ui, &Tokens)) -> Drawn {
         self.frame(Vec::new(), &mut draw);
@@ -148,6 +155,7 @@ impl Drawn {
             })
             .collect();
         let update = output.platform_output.accesskit_update.iter();
+        drawn.focus = update.clone().map(|update| update.focus).next();
         drawn.nodes = update
             .flat_map(|update| &update.nodes)
             .map(|(id, node)| {
@@ -208,6 +216,14 @@ impl Drawn {
             Shape::Rect(rect) => self.boxes.push(rect.rect.intersect(visible)),
             _ => {}
         }
+    }
+
+    /// Of the control that the keyboard would use now.
+    pub(super) fn name_of_the_focus(&self) -> Option<&str> {
+        let focus = self.focus?;
+        let mut nodes = self.nodes.iter();
+        let (name, _, _) = nodes.find(|(_, id, _)| *id == focus)?;
+        Some(name)
     }
 
     /// The control with this name.

@@ -14,6 +14,7 @@ use botbullpen::orchestration::RunSettings;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::office_style::OfficeStyle;
+use crate::pixel_art::TeamLooks;
 
 const FILE_NAME: &str = "settings.json";
 
@@ -24,8 +25,8 @@ const FILE_NAME: &str = "settings.json";
 /// stays within [`LARGEST_FILE_BYTES`]. Otherwise an older program takes a good file for a damaged one.
 ///
 /// 2: `full_screen`. 3: `office_style`, `codex_path` and the agent Codex. 4: `show_balloons`,
-/// `is_introduction_unfinished` and `stop_animations_in_another_program`.
-const CURRENT_VERSION: u32 = 4;
+/// `is_introduction_unfinished` and `stop_animations_in_another_program`. 5: `looks`.
+const CURRENT_VERSION: u32 = 5;
 
 /// Far more than any real file, whose largest texts are the instructions of the agents.
 const LARGEST_FILE_BYTES: usize = 1024 * 1024;
@@ -65,6 +66,9 @@ pub struct UserSettings {
     pub office_style: OfficeStyle,
     /// The agent of each role, and also the mode and the connectors.
     pub team: RunSettings,
+    /// How each one of the team looks. It is read apart, because it needs the team: see [`stored_looks`].
+    #[serde(skip_deserializing)]
+    pub looks: TeamLooks,
     /// At most 8, the newest first, without repetition: see [`remember_project`](Self::remember_project).
     pub recent_projects: Vec<PathBuf>,
     /// The projects where the user already accepted the notice about what is sent to the agents.
@@ -90,6 +94,7 @@ impl Default for UserSettings {
             full_screen: false,
             office_style: OfficeStyle::default(),
             team: RunSettings::default(),
+            looks: TeamLooks::default(),
             recent_projects: Vec::new(),
             informed_projects: Vec::new(),
             claude_path: None,
@@ -298,11 +303,23 @@ fn parse(content: &[u8]) -> StoredFile {
         return StoredFile::Damaged;
     };
     settings.version = CURRENT_VERSION;
+    settings.looks = stored_looks(content, &settings.team);
     // The file may have more projects than the limit, or the same one twice.
     for project in mem::take(&mut settings.recent_projects).into_iter().rev() {
         settings.remember_project(project);
     }
     StoredFile::Usable(Box::new(settings))
+}
+
+/// As with the style, a look that this program does not know never costs the user the other choices.
+fn stored_looks(content: &[u8], team: &RunSettings) -> TeamLooks {
+    #[derive(Deserialize)]
+    struct StoredLooks {
+        #[serde(default)]
+        looks: serde_json::Value,
+    }
+    serde_json::from_slice::<StoredLooks>(content)
+        .map_or_default(|stored| TeamLooks::read(&stored.looks, team))
 }
 
 /// Renames the damaged file to `settings.broken.json`, or to the first name with a number that is free: an
@@ -336,10 +353,11 @@ fn new_file_path(folder: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use botbullpen::agents::{AgentKind, AgentMode};
-    use botbullpen::orchestration::SettingsError;
+    use botbullpen::orchestration::{Role, SettingsError};
     use serde_json::{Value, json};
 
     use super::*;
+    use crate::pixel_art::PersonLook;
     use crate::test_folder::TestFolder;
 
     #[test]
@@ -369,6 +387,9 @@ mod tests {
             is_introduction_unfinished: true,
             ..UserSettings::default()
         };
+        for role in [Role::Orchestrator, Role::Reviewer(1)] {
+            settings.looks.choose(role, PersonLook::by_chance(role, 9));
+        }
         settings.team.mode = AgentMode::Manual;
         settings.team.implementers_use_mcp_servers = true;
         settings.remember_project(PathBuf::from("C:/projects/ação"));
@@ -706,6 +727,80 @@ mod tests {
         assert_eq!(load_json(&before), LoadedSettings::Found(expected));
     }
 
+    /// Everybody keeps the look of before.
+    #[test]
+    fn a_file_of_the_fourth_version_opens_with_everything_that_it_has() {
+        let before = json!({
+            "version": 4,
+            "theme": "Dark",
+            "stop_animations_in_another_program": true,
+            "show_balloons": false,
+            "office_style": "GamerStudio",
+            "team": {"mode": "Manual"},
+            "recent_projects": ["C:/projects/site"],
+            "informed_projects": ["C:/projects/site"],
+            "is_introduction_unfinished": true,
+        });
+        let project = PathBuf::from("C:/projects/site");
+        let mut expected = UserSettings {
+            theme: ThemeChoice::Dark,
+            stop_animations_in_another_program: true,
+            show_balloons: false,
+            office_style: OfficeStyle::GamerStudio,
+            looks: TeamLooks::default(),
+            recent_projects: vec![project.clone()],
+            informed_projects: vec![project],
+            is_introduction_unfinished: true,
+            ..UserSettings::default()
+        };
+        expected.team.mode = AgentMode::Manual;
+        assert_eq!(load_json(&before), LoadedSettings::Found(expected));
+    }
+
+    #[test]
+    fn a_strange_look_costs_the_user_nothing_else() {
+        let role = Role::Implementer(1);
+        let look = PersonLook::by_chance(role, 4);
+        let mut stored = serde_json::to_value(look).unwrap();
+        stored["shoes"] = json!("Glass");
+        let looks = json!({"implementers": [stored], "reviewers": 3, "robots": [1]});
+        let read = load_json(&json!({"version": 5, "theme": "Dark", "looks": looks}));
+        let LoadedSettings::Found(settings) = read else {
+            panic!("{read:?}");
+        };
+        assert_eq!(settings.theme, ThemeChoice::Dark);
+        let expected = PersonLook {
+            shoes: PersonLook::of(role).shoes,
+            ..look
+        };
+        assert_eq!(settings.looks.of(role), expected);
+        for looks in [json!(null), json!("all"), json!([[[]]])] {
+            let read = load_json(&json!({"version": 5, "theme": "Dark", "looks": looks}));
+            let expected = UserSettings {
+                theme: ThemeChoice::Dark,
+                ..UserSettings::default()
+            };
+            assert_eq!(read, LoadedSettings::Found(expected));
+        }
+    }
+
+    /// Only names of options: nothing about the user or the agents.
+    #[test]
+    fn the_file_tells_a_look_only_with_names_of_options() {
+        let role = Role::Orchestrator;
+        let mut settings = UserSettings::default();
+        settings.looks.choose(role, PersonLook::by_chance(role, 1));
+        let stored = serde_json::to_value(&settings).unwrap();
+        let look = stored["looks"]["orchestrator"].as_object().unwrap();
+        assert_eq!(look.len(), 15);
+        assert!(look.values().all(|part| {
+            part.is_null()
+                || part
+                    .as_str()
+                    .is_some_and(|name| name.chars().all(char::is_alphabetic))
+        }));
+    }
+
     /// So that the program of an older version leaves it alone, as `a_file_of_a_newer_version_stays_as_it_is` shows of
     /// this one: it would lose the newer choices when it writes.
     #[test]
@@ -713,7 +808,7 @@ mod tests {
         let folder = TestFolder::new();
         save(folder.path(), &UserSettings::default()).unwrap();
         let stored: Value = serde_json::from_str(&stored_text(folder.path())).unwrap();
-        assert_eq!(stored["version"], 4);
+        assert_eq!(stored["version"], 5);
     }
 
     #[test]

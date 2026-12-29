@@ -15,6 +15,7 @@ use jiff::{Timestamp, ZonedDateTime};
 use super::Office;
 use super::frame_alarm::FrameAlarm;
 use super::introduction_scene::facts_of;
+use super::look_panel::BEAT as BEAT_OF_THE_LOOK;
 use super::pixel_scene::OfficeView;
 use super::program_checks::ProgramChecks;
 use super::settings_saving::keep_the_settings;
@@ -28,6 +29,7 @@ use crate::office_life::{
 use crate::office_state::{OfficeState, Panel, ProjectChoice};
 use crate::office_style::OfficeStyle;
 use crate::permission_queue::WhenToAllow;
+use crate::pixel_art::TeamLooks;
 use crate::settings_keeper::SettingsKeeper;
 
 /// How long a full screen that began or ended can stay unnoticed: nothing tells the window, so it has to look.
@@ -57,9 +59,11 @@ pub(super) struct LivingOffice {
     introduction: Option<OfficeOfTheIntroduction>,
     /// The one of the settings in this frame.
     pub(super) style: OfficeStyle,
+    /// The ones of the settings in this frame.
+    pub(super) looks: TeamLooks,
     /// Of the interface: the setting, or that the user is where nothing should move, or that nobody sees the window.
     pub(super) has_less_movement: bool,
-    next_frame: Option<Instant>,
+    pub(super) next_frame: Option<Instant>,
     /// When the office of this frame was updated, before anything of it was drawn.
     updated_at: Option<Instant>,
 }
@@ -75,6 +79,7 @@ impl LivingOffice {
             scene,
             street,
             style: self.style,
+            looks: &self.looks,
         })
     }
 }
@@ -85,6 +90,7 @@ pub(super) struct ShownOffice<'a> {
     pub(super) scene: &'a Scene,
     pub(super) street: &'a StreetScene,
     pub(super) style: OfficeStyle,
+    pub(super) looks: &'a TeamLooks,
 }
 
 struct OfficeOfTheIntroduction {
@@ -257,9 +263,11 @@ fn live(
         OfficeOfTheIntroduction::follow(before, facts, &moment)
     });
     // The other one is behind the panel, and catches up when it is seen again.
+    let of_the_look = (matches!(office.0.panel(), Panel::Look { .. }) && !is_street_still)
+        .then_some(BEAT_OF_THE_LOOK);
     let waits = match &living.introduction {
-        Some(introduction) => [introduction.scene.next_frame, None],
-        None => [scene.next_frame, street.next_frame],
+        Some(introduction) => [introduction.scene.next_frame, None, None],
+        None => [scene.next_frame, street.next_frame, of_the_look],
     };
     living.next_frame = if animation == Animation::WaitsForTheFullScreen {
         Some(full_screen.next_look(now))
@@ -270,6 +278,7 @@ fn live(
     living.updated_at = Some(now);
     living.scene = Some(scene);
     living.style = settings.office_style;
+    living.looks.clone_from(&settings.looks);
 }
 
 /// The first of the things that change only because of the time: the scene, a permission request that was on the screen

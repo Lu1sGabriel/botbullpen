@@ -1,6 +1,7 @@
 //! Cars, the bus and the bicycle. Each one is a model that looks to its front, so its lights, its doors and its wheels are
 //! right whatever its direction.
 
+use super::shadows::with_shadow;
 use super::voxels::{from_the_middle, only_what_gives_light, turned};
 use crate::office_life::{Direction, StreetArea};
 use crate::pixel_art::canvas::Canvas;
@@ -332,6 +333,11 @@ pub(in crate::pixel_art) fn bicycle(to: Direction, frame: u8) -> Canvas {
             }
         })
     })
+}
+
+pub(in crate::pixel_art) fn bicycle_with_its_shadow(to: Direction, frame: u8) -> Canvas {
+    let (long, wide) = SIZE_OF_A_BICYCLE;
+    with_shadow(bicycle(to, frame), to, (long, wide - 3))
 }
 
 /// A thin line between two points.

@@ -32,7 +32,9 @@ use self::painter::{LightOfTheHour, StreetPainter};
 use self::plants::Tree;
 use self::shadows::{shadows_in, with_shadow};
 use self::vehicles::{CARS, Car, SIZE_OF_A_BICYCLE, SIZE_OF_A_CAR, SIZE_OF_THE_BUS, ground_of};
-pub(super) use self::vehicles::{HANDLEBAR, PEDALS, SEAT_OF_THE_BICYCLE, bicycle};
+pub(super) use self::vehicles::{
+    HANDLEBAR, PEDALS, SEAT_OF_THE_BICYCLE, bicycle, bicycle_with_its_shadow,
+};
 pub(super) use self::voxels::only_what_gives_light;
 use super::canvas::PixelImage;
 use super::composition::PlacedPicture;
@@ -168,10 +170,7 @@ impl StreetPicture {
             Kind::LightsOfACar(car, to) => vehicles::lights_of_a_car(car, to),
             Kind::Bus(to) => with_shadow(vehicles::bus(to), to, SIZE_OF_THE_BUS),
             Kind::LightsOfTheBus(to) => vehicles::lights_of_the_bus(to),
-            Kind::Cyclist { number, to, frame } => {
-                let (long, wide) = SIZE_OF_A_BICYCLE;
-                with_shadow(cyclist(number, to, frame), to, (long, wide - 3))
-            }
+            Kind::Cyclist { number, to, frame } => cyclist(number, to, frame),
             Kind::LightOfACyclist { number, to, frame } => light_of_a_cyclist(number, to, frame),
             Kind::Neighbour { number, to, frame } => neighbour(number, to, frame),
             Kind::Dog { coat, to, frame } => {
@@ -196,6 +195,14 @@ impl StreetPicture {
             *frame = 0;
         }
         Self(kind)
+    }
+
+    /// Whether somebody of the street is in it, on foot or on a bicycle.
+    pub(super) fn has_somebody(self) -> bool {
+        matches!(
+            self.0,
+            Kind::Neighbour { .. } | Kind::Cyclist { .. } | Kind::LightOfACyclist { .. }
+        )
     }
 
     #[must_use]

@@ -9,6 +9,7 @@
 
 mod balloons;
 mod bicycle_and_printer;
+mod brush;
 mod canvas;
 mod composition;
 mod contents_of_the_screens;
@@ -27,6 +28,7 @@ mod palette;
 mod people;
 mod picture;
 mod plants;
+mod portraits;
 mod program_icon;
 mod rugs;
 mod seats;
@@ -39,6 +41,7 @@ mod standing_lights;
 mod storage_furniture;
 mod street;
 mod style_sample;
+mod table_ahead;
 mod tables;
 #[cfg(test)]
 mod tests;
@@ -51,8 +54,17 @@ pub use composition::{
 };
 pub use enlarged_pixels::{below_a_pixel_of_the_monitor, mixed_light};
 pub use floor_lights::FloorLight;
-pub use people::{PersonPicture, height_of_head, over_a_table, person, screen_light_on_person};
+pub use palette::Material;
+pub use people::{
+    Accessory, Beard, BodyShape, Bottom, Glasses, HairStyle, LookClash, LookPart, PersonLook,
+    PersonPicture, TeamLooks, Top, VARIED_PEOPLE, height_of_head, over_a_table, person,
+    screen_light_on_person, varied_person,
+};
 pub use picture::{PartOfTheChair, PartOfThePerson, Picture, Thing};
+pub use portraits::{
+    HEIGHT_OF_A_PORTRAIT, Portrait, SIDE_OF_A_CLOSEUP, WIDTH_OF_A_PORTRAIT, closeup,
+    color_of_the_chair, portrait, tones_of,
+};
 pub use program_icon::{PROGRAM_ICON_SIZES, program_icon};
 pub use shell::{Carpet, FOUNDATION_HEIGHT, Ground, RoomLook};
 pub use sky_view::{
@@ -61,6 +73,7 @@ pub use sky_view::{
 };
 pub use street::{StreetComposer, StreetPicture, StreetPictures, place_of_somebody};
 pub use style_sample::style_sample;
+pub use table_ahead::TableAhead;
 
 /// Every place is counted in pairs of pixels of the art, and never in single ones: who walks always moves by whole pairs.
 /// Where a pixel of the art is not a whole number of pixels of the monitor, a step of one pixel would change which ones

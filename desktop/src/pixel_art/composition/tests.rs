@@ -12,7 +12,11 @@ use crate::office_life::{
 };
 use crate::office_state::OutcomeKind;
 use crate::pixel_art::drawing_order::TILE;
-use crate::pixel_art::{FOUNDATION_HEIGHT, PAIR, PartOfTheChair, PartOfThePerson, PixelImage};
+use crate::pixel_art::palette::Ink;
+use crate::pixel_art::people::TeamLooks;
+use crate::pixel_art::{
+    FOUNDATION_HEIGHT, Material, PAIR, PartOfTheChair, PartOfThePerson, PersonLook, PixelImage,
+};
 
 const NOON: Time = time(12, 0, 0, 0);
 const NIGHT: Time = time(22, 0, 0, 0);
@@ -698,7 +702,9 @@ fn a_table_is_over_the_legs_of_everybody_who_sits_at_it() {
                 object_of(placed.picture) == Some(table.kind) && is_at(table.tile)(placed)
             });
             let legs = pictures.iter().rposition(|placed| match placed.picture {
-                Picture::Person { part, .. } => part != PartOfThePerson::OverATable,
+                Picture::Person { part, .. } => {
+                    matches!(part, PartOfThePerson::BelowTheSeat | PartOfThePerson::Body)
+                }
                 _ => false,
             });
             assert!(legs.unwrap() < the_table, "{style:?} {who:?}: legs over it");
@@ -729,6 +735,161 @@ fn a_table_is_over_the_legs_of_everybody_who_sits_at_it() {
                     "{style:?} {at:?}"
                 );
             }
+        }
+    }
+}
+
+/// What the top of a table is made of, for its legs to be told from it.
+fn top_of(table: ObjectKind, style: OfficeStyle) -> Material {
+    match (table, style) {
+        (ObjectKind::RoundTable, OfficeStyle::Startup) => Material::Chalk,
+        (ObjectKind::RoundTable, OfficeStyle::Corporate) => Material::Fog,
+        (ObjectKind::RoundTable, OfficeStyle::GamerStudio) => Material::Pearl,
+        (_, OfficeStyle::Startup) => Material::Birch,
+        (_, OfficeStyle::Corporate) => Material::Espresso,
+        (_, OfficeStyle::GamerStudio) => Material::Foam,
+    }
+}
+
+/// The lowest place of the top in each column, with the line around it, in pixels of the art.
+fn end_of_the_top(kind: ObjectKind, style: OfficeStyle, at: (i32, i32)) -> HashMap<i32, i32> {
+    if kind == ObjectKind::ExecutiveDesk {
+        // Its front has the same gold, so this is the line that its two edges make: 16 and 44 pixels from the middle, the
+        // thickness of the top below its 28, and the line.
+        let (x, y) = (at.0 * PAIR, at.1 * PAIR);
+        let edge = |across: i32| (30 - across).min(across + 87).div_euclid(2) - 24;
+        return (-60..30)
+            .map(|across| (x + across, y + edge(across) + 1))
+            .collect();
+    }
+    let wood = top_of(kind, style);
+    let table = Picture::Thing(Thing::Object { kind, look: 0 });
+    let table = table.paint(style).unwrap();
+    let of_the_wood = [wood.light(), wood.base(), wood.shade(), wood.deep()].map(Ink::rgba);
+    let mut ends = HashMap::new();
+    for ((x, y), color) in table.pixels_at(at) {
+        if of_the_wood.contains(&color) {
+            let end = ends.entry(x).or_insert(y);
+            *end = y.max(*end);
+        }
+    }
+    // The line around it, and below the round one its edge, which is of another material.
+    let below = if kind == ObjectKind::RoundTable { 3 } else { 1 };
+    for end in ends.values_mut() {
+        *end += below;
+    }
+    ends
+}
+
+/// Who could sit with a table before them and the back to the screen, with the chair and the table.
+fn seats_before_a_table(scene: &Scene) -> Vec<(Character, ObjectKind, Object)> {
+    let seat = |chair: &Object| {
+        let ObjectKind::MeetingChair {
+            facing: facing @ (Direction::NorthWest | Direction::NorthEast),
+            ..
+        } = chair.kind
+        else {
+            return None;
+        };
+        let ahead = chair.tile.next_to(facing);
+        let table = scene.objects.iter().find(|object| {
+            let is_a_table = matches!(
+                object.kind,
+                ObjectKind::MeetingTable | ObjectKind::RoundTable | ObjectKind::ExecutiveDesk
+            );
+            is_a_table && object.kind.tiles_from(object.tile).contains(ahead)
+        })?;
+        let who = Character {
+            at: chair.tile.into(),
+            facing,
+            pose: Pose::Sitting,
+            balloon: None,
+            ..scene.characters[0]
+        };
+        Some((who, chair.kind, *table))
+    };
+    scene.objects.iter().filter_map(seat).collect()
+}
+
+/// The legs of a table are farther than the thighs and the chair of who sits before it, and its top is closer than the
+/// knees. At every seat with a table before it, in every style, with looks by chance.
+#[test]
+fn no_leg_of_a_table_is_over_who_sits_before_it() {
+    let mut tables = HashSet::new();
+    for style in OfficeStyle::ALL {
+        let mut scene = scene(&team(3, 3), NOON);
+        for (who, chair, table) in seats_before_a_table(&scene) {
+            tables.insert(table.kind);
+            scene.characters = vec![who];
+            let pictures = office_pictures(&scene, style);
+            for seed in 0..6 {
+                let mut looks = TeamLooks::default();
+                looks.choose(who.role, PersonLook::by_chance(who.role, seed));
+                let case = format!("{style:?} {:?} {:?} {seed}", table.kind, who.at);
+                assert_the_legs_are_behind(&pictures, (style, &looks), (who, chair, table), &case);
+            }
+        }
+    }
+    assert_eq!(tables.len(), 3, "{tables:?}");
+}
+
+fn assert_the_legs_are_behind(
+    pictures: &[PlacedPicture],
+    (style, looks): (OfficeStyle, &TeamLooks),
+    (who, chair, table): (Character, ObjectKind, Object),
+    case: &str,
+) {
+    let solid = |picture: Picture, at: (i32, i32)| -> HashSet<(i32, i32)> {
+        let image = picture.paint_for(style, looks);
+        let pixels = image.iter().flat_map(|image| image.pixels_at(at));
+        let pixels = pixels.filter(|(_, color)| color[3] > 200);
+        pixels.map(|(place, _)| place).collect()
+    };
+    let here = place_on_the_screen(who.at);
+    let person = |part| Picture::Person {
+        role: who.role,
+        pose: who.pose,
+        facing: who.facing,
+        frame: who.frame,
+        part,
+    };
+    let of_the_chair = |part| Picture::Chair { kind: chair, part };
+    let both = |one: Picture, other: Picture| &solid(one, here) | &solid(other, here);
+    let lap_and_seat = both(
+        person(PartOfThePerson::Body),
+        of_the_chair(PartOfTheChair::Below),
+    );
+    let over_the_top = both(
+        person(PartOfThePerson::OverATable),
+        of_the_chair(PartOfTheChair::Above),
+    );
+    let the_table = position(pictures, |placed| {
+        object_of(placed.picture) == Some(table.kind) && is_at(table.tile)(placed)
+    });
+    let after: HashSet<_> = pictures[the_table + 1..]
+        .iter()
+        .filter(|placed| {
+            let is_of_who_sits = matches!(
+                placed.picture,
+                Picture::Chair { .. } | Picture::Person { .. }
+            );
+            is_of_who_sits && placed.at == here
+        })
+        .flat_map(|placed| solid(placed.picture, here))
+        .collect();
+    let place = pictures[the_table].at;
+    let ends = end_of_the_top(table.kind, style, place);
+    for spot in solid(pictures[the_table].picture, place) {
+        let end = |x: i32| ends.get(&x).copied().unwrap_or(i32::MIN);
+        let is_beside_the_top = [-PAIR, PAIR]
+            .iter()
+            .any(|beside| spot.1 <= end(spot.0 + beside));
+        if spot.1 <= end(spot.0) {
+            let is_right = !after.contains(&spot) || over_the_top.contains(&spot);
+            assert!(is_right, "{case}: over the top at {spot:?}");
+        } else if !is_beside_the_top {
+            let is_right = after.contains(&spot) || !lap_and_seat.contains(&spot);
+            assert!(is_right, "{case}: a leg at {spot:?}");
         }
     }
 }
@@ -840,15 +1001,18 @@ fn every_picture_of_every_state_is_in_every_style() {
             for placed in office_pictures(&scene(&facts, time), style) {
                 let may_be_empty = match placed.picture {
                     // Most things give no light, and not every style has every carpet. Nothing of a chair is there
-                    // from that side, or nobody has the legs there.
+                    // from that side, or nobody has the legs there, or the table covers all of it.
                     Picture::LightOf(_)
                     | Picture::Carpet { .. }
                     | Picture::Chair {
-                        part: PartOfTheChair::Above,
+                        part: PartOfTheChair::Above | PartOfTheChair::BelowBefore(_),
                         ..
                     }
                     | Picture::Person {
-                        part: PartOfThePerson::BelowTheSeat,
+                        part:
+                            PartOfThePerson::BelowTheSeat
+                            | PartOfThePerson::BelowTheSeatBefore(_)
+                            | PartOfThePerson::BodyBefore(_),
                         ..
                     } => true,
                     Picture::Thing(Thing::Object {

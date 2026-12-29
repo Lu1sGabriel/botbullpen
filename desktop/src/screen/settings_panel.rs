@@ -10,6 +10,7 @@ use botbullpen::presentation::agent_name;
 
 use super::UserAction;
 use super::check_panel::result_of_agent;
+use super::look_panel::look_button;
 use super::panel_parts::{
     add_button, explanation, first_row, one_of, one_of_named, scrolling, text_field, title, warning,
 };
@@ -18,6 +19,7 @@ use super::style_cards::one_of_the_styles;
 use super::theme::Tokens;
 use crate::office_state::{OfficeState, SettingsKeeping};
 use crate::texts;
+use crate::texts::looks as words;
 use crate::user_settings::ThemeChoice;
 
 const THEMES: [(ThemeChoice, &str); 3] = [
@@ -136,6 +138,21 @@ fn appearance(ui: &mut Ui, office: &OfficeState, tokens: &Tokens, actions: &mut 
     if let Some(style) = one_of_the_styles(ui, settings.office_style, tokens) {
         actions.push(UserAction::ChangeOfficeStyle(style));
     }
+    looks(ui, office, tokens, actions);
+}
+
+/// One button for each person of the team, also during a run: it is only a drawing.
+fn looks(ui: &mut Ui, office: &OfficeState, tokens: &Tokens, actions: &mut Vec<UserAction>) {
+    title(ui, words::LOOKS);
+    ui.horizontal_wrapped(|ui| {
+        for role in office.roles() {
+            let text = texts::role_title(role);
+            let name = words::change_the_look_of(&text);
+            let button = PixelButton::new(&text, tokens).name(&name);
+            look_button(ui, role, button, actions);
+        }
+    });
+    explanation(ui, words::LOOKS_EXPLAINED, tokens);
 }
 
 fn programs(ui: &mut Ui, office: &mut OfficeState, tokens: &Tokens, actions: &mut Vec<UserAction>) {

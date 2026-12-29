@@ -19,9 +19,9 @@ use crate::office_state::OutcomeKind;
 use crate::office_style::OfficeStyle;
 use crate::pixel_art::canvas::Canvas;
 use crate::pixel_art::composition::office_pictures;
-use crate::pixel_art::height_of_head;
 use crate::pixel_art::palette::{Ink, Tone};
 use crate::pixel_art::picture::{PartOfThePerson, Picture};
+use crate::pixel_art::{PAIR, height_of_head};
 
 const NOON: Time = time(12, 0, 0, 0);
 const DUSK: Time = time(18, 0, 0, 0);
@@ -565,10 +565,12 @@ fn the_office_is_between_what_is_behind_it_and_what_is_before_it() {
     }
 }
 
-/// The highest pixel that is seen of each column, from the anchor.
+/// The highest place that is seen of each column, from the anchor and in pairs.
 fn roof_of(image: &PixelImage) -> Vec<(i32, i32)> {
     let width = usize::try_from(image.width).unwrap();
-    let from_the_anchor = |place: usize, anchor| i32::try_from(place).unwrap() - anchor;
+    let pixels = PAIR / image.enlarged.cast_signed();
+    let from_the_anchor =
+        |place: usize, anchor: i32| (i32::try_from(place).unwrap() - anchor).div_euclid(pixels);
     (0..width)
         .filter_map(|column| {
             let (all, _) = image.rgba.as_chunks::<4>();
@@ -1015,15 +1017,13 @@ fn who_comes_and_leaves_is_hidden_behind_a_house_at_the_two_ends() {
     assert_eq!(ends, 4);
 }
 
-/// The pixels on the screen that are of that picture alone.
+/// The pixels of the art that are of that picture alone.
 fn places_of(placed: &PlacedPicture) -> HashSet<(i32, i32)> {
     let image = placed.picture.paint(OfficeStyle::default()).unwrap();
-    let (left, top) = (placed.at.0 - image.anchor.0, placed.at.1 - image.anchor.1);
-    let width = image.width.cast_signed();
-    (0..)
-        .zip(image.rgba.as_chunks::<4>().0)
+    let pixels = image.pixels_at(placed.at);
+    pixels
         .filter(|(_, pixel)| pixel[3] == u8::MAX)
-        .map(|(index, _)| (left + index % width, top + index / width))
+        .map(|(place, _)| place)
         .collect()
 }
 

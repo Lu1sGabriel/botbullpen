@@ -91,11 +91,31 @@ impl IsoBox {
             }
         }
     }
+    /// The last row where one of its two sides is, in a column that has one.
+    pub(super) fn lowest_row_at(&self, x: i32) -> i32 {
+        let of_the_left = x + 2 * self.b.end - 1;
+        let of_the_right = 2 * self.a.end - x - 2;
+        of_the_left.min(of_the_right).div_euclid(2) - self.h.start
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::shapes::{canvas_for, cuboid};
     use super::*;
+
+    #[test]
+    fn the_lowest_row_is_the_last_one_that_is_painted() {
+        let shape = cuboid(-5..9, -4..13, 3..7);
+        let mut canvas = canvas_for(shape.a.clone(), shape.b.clone(), 0..7);
+        shape.paint(&mut canvas, Material::Birch);
+        for x in shape.a.start - shape.b.end..shape.a.end - shape.b.start - 1 {
+            let is_seen =
+                |(across, down): &(i32, i32)| *across == x && canvas.get(*across, *down).is_some();
+            let last = canvas.positions().filter(is_seen).map(|(_, y)| y).max();
+            assert_eq!(last, Some(shape.lowest_row_at(x)), "{x}");
+        }
+    }
 
     /// Only the part of the canvas around the box is visited, and nothing of the box is outside of it.
     #[test]

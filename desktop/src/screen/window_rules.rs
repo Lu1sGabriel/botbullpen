@@ -33,10 +33,11 @@ use super::toasts::{Toast, Toasts};
 use super::{AgentSource, Office, only_when_something_happens};
 use crate::agent_factory::{FindAgents, real_agents};
 use crate::office_state::{
-    BridgeEvent, CancelRun, CloseAnswer, NoticeAction, OfficeState, Panel, PersonTab,
+    BridgeEvent, CancelRun, CloseAnswer, LookTab, NoticeAction, OfficeState, Panel, PersonTab,
     ProjectChoice, ResultTab, StartOrder, StartRefusal,
 };
 use crate::office_style::OfficeStyle;
+use crate::pixel_art::PersonLook;
 use crate::run_bridge::RunHandle;
 use crate::settings_keeper::{Leaving, SettingsKeeper};
 use crate::user_settings::ThemeChoice;
@@ -87,6 +88,14 @@ pub enum UserAction {
     /// Or back to a maximized window.
     FullScreen(bool),
     ChangeOfficeStyle(OfficeStyle),
+    /// Opens the panel where the user chooses how somebody looks.
+    OpenLook(Role),
+    OpenLookTab(Role, LookTab),
+    /// Only the drawing of that panel changes: the office waits for "Salvar".
+    DraftLook(Role, PersonLook),
+    SaveLook(Role),
+    /// Without saving it.
+    LeaveLook(Role),
     /// Opens the notice of what they cost and reach. Only its answer turns them on.
     AskForConnectors,
     TurnConnectorsOn,
@@ -428,6 +437,11 @@ pub(super) fn apply_actions(
             UserAction::ShowBalloons(are_shown) => office.change_show_balloons(are_shown),
             UserAction::FullScreen(is_full) => office.change_full_screen(is_full),
             UserAction::ChangeOfficeStyle(style) => office.change_office_style(style),
+            UserAction::OpenLook(role) => office.open_look(role),
+            UserAction::OpenLookTab(role, tab) => office.show_panel(Panel::Look { role, tab }),
+            UserAction::DraftLook(role, look) => office.draft_look(role, look),
+            UserAction::SaveLook(role) => office.save_look(role),
+            UserAction::LeaveLook(role) => office.leave_the_look(role),
             UserAction::AskForConnectors if office.is_running() => {}
             UserAction::AskForConnectors => dialog.0 = Some(Dialog::Connectors),
             UserAction::TurnConnectorsOn => {

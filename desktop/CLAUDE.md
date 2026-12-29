@@ -86,12 +86,14 @@ Separado do núcleo para os testes dele não compilarem o Bevy (ADR 0003).
   projeto perguntaria sem parar.
 - Ao mudar o formato de um jeito que a versão anterior perderia dados, aumente `CURRENT_VERSION`. Um campo novo já
   é um desses casos: a versão anterior o ignora ao ler e o apaga ao gravar. A versão 2 tem `full_screen`, a 3
-  tem o estilo do escritório e o Codex, e a 4 tem `show_balloons`, `is_introduction_unfinished` e
-  `stop_animations_in_another_program`. Um programa da versão 1 trata um arquivo da 2 como de versão mais nova: abre com o padrão
+  tem o estilo do escritório e o Codex, a 4 tem `show_balloons`, `is_introduction_unfinished` e
+  `stop_animations_in_another_program`, e a 5 tem `looks`, a aparência de cada pessoa. Um programa da versão 1 trata um arquivo da 2 como de versão mais nova: abre com o padrão
   e não grava nada.
 - Em toda versão futura, `version` continua um número inteiro no primeiro nível, e o arquivo continua com até
   1 MiB. Sem isso, uma versão antiga trata um arquivo bom como estragado.
 - Nada de pedido, texto de agente, senha ou token no arquivo.
+- A aparência é lida à parte (`stored_looks`): uma opção que o programa não conhece volta ao padrão só naquela parte, e nunca
+  custa as outras escolhas. Quem não está na equipe não é lido.
 
 ### Quando as configurações são gravadas
 - Só o `SettingsKeeper` grava, e há um caminho só: `follow` compara `settings()` com o que está no arquivo. Quem muda uma

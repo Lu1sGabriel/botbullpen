@@ -352,7 +352,10 @@ impl RoomNow<'_> {
         } else {
             (
                 ObjectKind::Desk,
-                ObjectKind::Chair { facing },
+                ObjectKind::Chair {
+                    facing,
+                    role: self.role,
+                },
                 ObjectKind::Computer(screen),
                 place.desk,
             )

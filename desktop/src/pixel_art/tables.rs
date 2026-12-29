@@ -20,12 +20,12 @@ const WIDE: (i32, i32) = (-28, 26);
 
 /// With what somebody left on it.
 pub(super) fn meeting_table(style: OfficeStyle) -> Art {
+    let plate = long_plate();
     let (wood, metal) = match style {
         OfficeStyle::Startup => (Material::Birch, Material::Ebony),
         OfficeStyle::Corporate => (Material::Espresso, Material::Steel),
         OfficeStyle::GamerStudio => (Material::Foam, Material::Ebony),
     };
-    let plate = cuboid(LONG.0..LONG.1, WIDE.0..WIDE.1, TOP - 4..TOP);
     let mut table = canvas_for(plate.a.clone(), plate.b.clone(), 0..48);
     if style == OfficeStyle::Startup {
         for a in [-4, LONG.1 - 10] {
@@ -64,6 +64,26 @@ pub(super) fn meeting_table(style: OfficeStyle) -> Art {
         is_seen.then(|| Material::Magenta.base())
     });
     Art::with_glow(table, light)
+}
+
+fn long_plate() -> IsoBox {
+    cuboid(LONG.0..LONG.1, WIDE.0..WIDE.1, TOP - 4..TOP)
+}
+
+/// The last row of its top in that column, with the line around it.
+pub(super) fn end_of_the_long_table(x: i32) -> i32 {
+    let is_cut = (x - LONG.1 + WIDE.1).abs() <= CUT;
+    let last = if is_cut {
+        end_of_the_cut_corner()
+    } else {
+        long_plate().lowest_row_at(x)
+    };
+    last + 1
+}
+
+/// The last row of the side that goes across the screen.
+fn end_of_the_cut_corner() -> i32 {
+    (LONG.1 + WIDE.1 - CUT).div_euclid(2) - TOP + 4
 }
 
 fn lay_what_somebody_left(table: &mut Canvas, style: OfficeStyle) {
@@ -129,7 +149,7 @@ fn edge_of_the_plate(wood: Material, h: i32) -> Ink {
 /// Where a corner is cut, the side of the plate goes across the screen.
 fn corners_of_the_plate(layer: &mut Canvas, wood: Material) {
     for x in LONG.1 - WIDE.1 - CUT..=LONG.1 - WIDE.1 + CUT {
-        let bottom = (LONG.1 + WIDE.1 - CUT).div_euclid(2) - TOP;
+        let bottom = end_of_the_cut_corner() - 4;
         for down in 0..=4 {
             if layer.get(x, bottom + down).is_none() {
                 layer.set(
@@ -452,10 +472,23 @@ fn control(table: &mut Canvas, (a, b): (i32, i32)) {
     });
 }
 
+const HEIGHT_OF_THE_ROUND_TABLE: i32 = 19;
+const HALF_OF_THE_ROUND_TABLE: i32 = 15;
+
+/// The last row of its top in that column, with the line around it. Beside it, as at its side.
+pub(super) fn end_of_the_round_table(x: i32) -> i32 {
+    let half = HALF_OF_THE_ROUND_TABLE;
+    let deep = (0..half)
+        .take_while(|down| is_in_the_round((x, *down), half))
+        .count();
+    // The first row below the round, three pixels lower.
+    i32::try_from(deep).unwrap_or(half) - HEIGHT_OF_THE_ROUND_TABLE + 3
+}
+
 /// On one leg, with a cup on it.
 pub(super) fn round_table(style: OfficeStyle) -> Canvas {
-    const HEIGHT: i32 = 19;
-    const HALF: i32 = 15;
+    const HEIGHT: i32 = HEIGHT_OF_THE_ROUND_TABLE;
+    const HALF: i32 = HALF_OF_THE_ROUND_TABLE;
     let (top, edge, metal) = match style {
         OfficeStyle::Startup => (Material::Chalk, Material::Birch, Material::Ebony),
         OfficeStyle::Corporate => (Material::Fog, Material::Steel, Material::Steel),

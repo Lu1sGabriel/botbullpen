@@ -4,45 +4,45 @@
 use std::cell::Cell;
 use std::collections::HashSet;
 
+use botbullpen::orchestration::Role;
+
+use super::body::{SIDE, SeatedLeg, on_the_chair};
+use super::look_choices::{is_seen_on_the_seat, shoe_is_seen_before};
+use super::looks::Bottom;
 use super::tests::everybody;
 use super::*;
 use crate::office_life::{ObjectKind, Screen};
 use crate::office_style::OfficeStyle;
 use crate::pixel_art::PAIR;
+use crate::pixel_art::desks::DESK_HEIGHT;
 use crate::pixel_art::furniture::object;
 use crate::pixel_art::seats::{Seat, armchair, meeting_chair, office_chair};
-use crate::pixel_art::shapes::canvas;
 
-/// The furniture has two pixels where the people still have one, and this is only one of the two.
-fn of_the_size_of_the_people(furniture: &Canvas) -> Canvas {
-    let mut halved = canvas();
-    for (x, y) in halved.positions() {
-        if let Some(ink) = furniture.get(x * PAIR, y * PAIR) {
-            halved.set(x, y, ink);
-        }
-    }
-    halved
-}
+type Pixel = (i32, i32);
 
 /// The desk is one tile before the chair.
-const DESK: Point = (-16, -8);
-/// How many rows of trousers are between the seat and the shoe, and how wide they are.
-const LEAST_SHIN: i32 = 3;
+const DESK: Pixel = (-16 * PAIR, -8 * PAIR);
+/// How many rows of the leg are seen between the knee and the shoe.
+const LEAST_SHIN: usize = 5;
+/// With the line around it.
+const HEIGHT_OF_A_SHOE: i32 = 7;
 
 /// What is seen at each place, and whether it is of the person.
 struct OnTheChair {
     name: String,
-    is_person: HashSet<Point>,
+    is_person: HashSet<Pixel>,
     picture: Canvas,
     look: PersonLook,
-    view: View,
-    feet: [i32; 2],
+    /// The near one and the far one.
+    legs: [SeatedLeg; 2],
+    /// From behind, who has a break rests an arm on the thigh.
+    has_an_arm_on_the_thigh: bool,
 }
 
 impl OnTheChair {
     fn of(
         (style, desk): (OfficeStyle, &Canvas),
-        role: Role,
+        (name, look): (&str, PersonLook),
         pose: Pose,
         facing: Direction,
         frame: u8,
@@ -54,18 +54,18 @@ impl OnTheChair {
         } else {
             desk.clone()
         };
-        let Seat { below, above } = match role {
+        let Seat { below, above } = match name {
             _ if is_on_a_break => meeting_chair(style, facing, 0),
-            Role::Orchestrator => armchair(style, facing),
-            _ => office_chair(style, facing),
+            _ if name.starts_with("Orchestrator") => armchair(style, facing, look.chair),
+            _ => office_chair(style, facing, look.chair),
         };
-        let person = draw(role, pose, facing, frame);
+        let person = draw(look, pose, facing, frame);
         let mut is_person = HashSet::new();
         let layers = [
             (&person.below, true),
-            (&of_the_size_of_the_people(&below), false),
+            (&below, false),
             (&person.canvas, true),
-            (&of_the_size_of_the_people(&above), false),
+            (&above, false),
         ];
         for (layer, is_of_the_person) in layers {
             for at in put_at(&mut picture, layer, (0, 0)) {
@@ -76,65 +76,80 @@ impl OnTheChair {
                 }
             }
         }
-        let view = match facing {
-            Direction::NorthWest | Direction::NorthEast => View::Back,
-            Direction::SouthEast | Direction::SouthWest => View::Front,
-        };
+        let view = view_of(facing);
         let legs = if pose == Pose::Sleeping && view == View::Back {
-            Legs::Seated {
-                feet: FEET_OF_A_SLEEPER,
-            }
+            SEATED_FROM_BEHIND
         } else {
             Stance::of(pose, view, frame).legs
         };
-        let Legs::Seated { feet } = legs else {
+        let Legs::Seated { feet: [near, far] } = legs else {
             panic!("{pose:?} has no legs on a chair");
         };
         // The other two directions are the mirror, and the places of the legs are the ones before it.
-        if matches!(facing, Direction::SouthWest | Direction::NorthEast) {
-            picture = mirrored(&picture);
+        if person.brush.is_mirrored {
+            picture = picture.mirrored();
             is_person = is_person.into_iter().map(|(x, y)| (-x - 1, y)).collect();
         }
         Self {
-            name: format!("{style:?} {role:?} {pose:?} {facing:?} {frame}"),
+            name: format!("{style:?} {name} {pose:?} {facing:?} {frame}"),
             is_person,
             picture,
-            look: person.look,
-            view,
-            feet,
+            look: look.worn(),
+            legs: [
+                SeatedLeg::of(view, SIDE, near),
+                SeatedLeg::of(view, -SIDE, far),
+            ],
+            has_an_arm_on_the_thigh: pose == Pose::Sitting && view == View::Back,
         }
     }
 
     /// Without the line around the person.
-    fn is_of(&self, at: Point, material: Material) -> bool {
+    fn is_of(&self, at: Pixel, materials: &[Material]) -> bool {
         self.is_person.contains(&at)
             && self
                 .picture
                 .get(at.0, at.1)
-                .is_some_and(|ink| ink.material == material && ink.tone != Tone::Line)
+                .is_some_and(|ink| materials.contains(&ink.material) && ink.tone != Tone::Line)
+    }
+
+    /// What covers a leg: the trousers, or the skin and a sock.
+    fn of_the_leg(&self) -> Vec<Material> {
+        match self.look.bottom {
+            Bottom::Trousers => vec![self.look.pants],
+            Bottom::Shorts | Bottom::Skirt => {
+                vec![self.look.pants, self.look.skin, Material::Paper]
+            }
+        }
+    }
+
+    fn of_the_shoe(&self) -> [Material; 2] {
+        [self.look.shoes, Material::Linen]
     }
 
     /// Every place where a shoe is seen. Above the feet the same color may be of the shirt or of the hair.
-    fn shoes(&self) -> Vec<Point> {
-        let [near, far] = self.feet;
-        let ground = [(SIDE, near), (-SIDE, far)]
-            .map(|(side, foot)| on_the_chair(self.view, side, foot, 0).1);
-        let top = ground[0].min(ground[1]) - 3;
+    fn shoes(&self) -> Vec<Pixel> {
+        let grounds = self.legs.map(|leg| pixel(leg.foot).1);
+        let top = grounds[0].min(grounds[1]) - 6;
         self.is_person
             .iter()
             .copied()
-            .filter(|at| at.1 >= top && self.is_of(*at, self.look.shoes))
+            .filter(|at| at.1 >= top && self.is_of(*at, &[self.look.shoes]))
             .collect()
     }
 
-    /// Everything of trousers and shoes that is joined to that place.
-    fn joined_to(&self, start: Point) -> HashSet<Point> {
+    /// Everything of the legs that is joined to that place. The line of the shoe is a part of it.
+    fn joined_to(&self, start: Pixel) -> HashSet<Pixel> {
+        let mut materials = self.of_the_leg();
+        materials.extend(self.of_the_shoe());
+        let is_leg = |at: Pixel| {
+            let ink = self.picture.get(at.0, at.1);
+            self.is_person.contains(&at) && ink.is_some_and(|ink| materials.contains(&ink.material))
+        };
         let mut joined = HashSet::from([start]);
         let mut open = vec![start];
         while let Some((x, y)) = open.pop() {
             for next in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)] {
-                let is_leg = self.is_of(next, self.look.pants) || self.is_of(next, self.look.shoes);
-                if is_leg && joined.insert(next) {
+                if is_leg(next) && joined.insert(next) {
                     open.push(next);
                 }
             }
@@ -143,19 +158,13 @@ impl OnTheChair {
     }
 }
 
-fn mirrored(picture: &Canvas) -> Canvas {
-    let mut mirrored = picture.another();
-    for (x, y) in picture.positions() {
-        if let Some(ink) = picture.get(x, y) {
-            mirrored.set(-x - 1, y, ink);
-        }
-    }
-    mirrored
+fn pixel(spot: (f32, f32)) -> Pixel {
+    Brush::new(false).pixel(spot)
 }
 
-fn put_at(picture: &mut Canvas, layer: &Canvas, (dx, dy): Point) -> Vec<Point> {
+fn put_at(picture: &mut Canvas, layer: &Canvas, (dx, dy): Pixel) -> Vec<Pixel> {
     let mut painted = Vec::new();
-    for (x, y) in layer.positions() {
+    for (x, y) in layer.positions_of_the_drawing() {
         if let Some(ink) = layer.get(x, y) {
             let at = (x + dx, y + dy);
             picture.set(at.0, at.1, ink);
@@ -166,23 +175,50 @@ fn put_at(picture: &mut Canvas, layer: &Canvas, (dx, dy): Point) -> Vec<Point> {
 }
 
 fn desk_of(style: OfficeStyle) -> Canvas {
-    let mut picture = Canvas::new(128, 128, (64, 90));
+    let mut picture = Canvas::new(256, 256, (128, 180));
     let screen = Screen::Lines { frame: 0 };
     for kind in [ObjectKind::Desk, ObjectKind::Computer(screen)] {
-        let furniture = object(style, kind, 0).unwrap().image;
-        put_at(&mut picture, &of_the_size_of_the_people(&furniture), DESK);
+        let furniture = object(style, &TeamLooks::default(), kind, 0).unwrap();
+        put_at(&mut picture, &furniture.image, DESK);
     }
     picture
+}
+
+/// Some of the looks that the user can put together. Only the ones whose legs have colors of their own: the checks know a
+/// leg by its color.
+fn who_chose_a_look() -> impl Iterator<Item = (String, PersonLook)> {
+    let looks = |role: Role| {
+        (0..)
+            .map(move |seed| {
+                let name = format!("{role:?} of {seed}");
+                (name, PersonLook::by_chance(role, seed))
+            })
+            .filter(|(_, look)| {
+                let worn = look.worn();
+                let above = [worn.top, worn.under, worn.accent, worn.hair];
+                worn.pants != worn.shoes
+                    && !above.contains(&worn.pants)
+                    && !above.contains(&worn.shoes)
+            })
+            .take(6)
+    };
+    looks(Role::Orchestrator).chain(looks(Role::Implementer(1)))
 }
 
 fn for_everybody_on_a_chair(check: impl Fn(&OnTheChair)) {
     for style in OfficeStyle::ALL {
         let desk = desk_of(style);
-        for role in everybody() {
+        for (name, look) in everybody().chain(who_chose_a_look()) {
             for pose in Pose::ALL.into_iter().filter(|pose| pose.is_seated()) {
                 for facing in pose.directions() {
                     for frame in 0..pose.frames() {
-                        check(&OnTheChair::of((style, &desk), role, pose, *facing, frame));
+                        check(&OnTheChair::of(
+                            (style, &desk),
+                            (&name, look),
+                            pose,
+                            *facing,
+                            frame,
+                        ));
                     }
                 }
             }
@@ -190,23 +226,42 @@ fn for_everybody_on_a_chair(check: impl Fn(&OnTheChair)) {
     }
 }
 
-/// From the shoe up: some rows of trousers, as wide as a leg, and then the thigh, that goes on to over the seat.
+/// From the shoe up: some rows of the leg, as wide as it is, and then the thigh, that goes on to over the seat.
 #[test]
 fn the_closer_leg_is_seen_whole_from_the_seat_to_the_shoe() {
     for_everybody_on_a_chair(|seated| {
         let name = &seated.name;
-        let (x, ground) = on_the_chair(seated.view, SIDE, seated.feet[0], 0);
-        let is_shoe = |y: i32| (x - 2..x + 2).any(|x| seated.is_of((x, y), seated.look.shoes));
-        let top_of_the_shoe = (ground - 4..=ground).find(|y| is_shoe(*y));
-        let top_of_the_shoe = top_of_the_shoe.unwrap_or_else(|| panic!("{name}: no shoe is seen"));
-        for y in top_of_the_shoe - LEAST_SHIN..top_of_the_shoe {
-            let trousers = (x - 4..x + 5).filter(|x| seated.is_of((*x, y), seated.look.pants));
-            assert!(trousers.count() >= 3, "{name}: the shin is cut at {y}");
-        }
-        let leg = seated.joined_to((x, top_of_the_shoe));
-        let is_on_the_seat = (-1..HALF_SEAT)
-            .map(|forward| on_the_chair(seated.view, SIDE, forward, THIGH))
-            .any(|(x, y)| (y - 1..y + 3).any(|y| leg.contains(&(x, y))));
+        let [near, _] = seated.legs;
+        let (x, ground) = pixel(near.foot);
+        let shoe = (ground - HEIGHT_OF_A_SHOE..=ground)
+            .flat_map(|y| (x - 4..x + 4).map(move |x| (x, y)))
+            .find(|at| seated.is_of(*at, &[seated.look.shoes]))
+            .unwrap_or_else(|| panic!("{name}: no shoe is seen"));
+        let of_the_leg = seated.of_the_leg();
+        // Up to the knee. The arm of the chair may cover the lower part.
+        let rows = (pixel(near.knee).1..ground - HEIGHT_OF_A_SHOE).filter(|y| {
+            let across = (x - 8..x + 10).filter(|x| seated.is_of((*x, *y), &of_the_leg));
+            across.count() >= 3
+        });
+        let rows = rows.count();
+        assert!(
+            rows >= LEAST_SHIN,
+            "{name}: only {rows} rows of the shin are seen"
+        );
+        let leg = seated.joined_to(shoe);
+        let (hip, knee) = (near.hip, near.knee);
+        let parts = if seated.has_an_arm_on_the_thigh {
+            [0.9; 4]
+        } else {
+            [0.3, 0.45, 0.6, 0.75]
+        };
+        let is_on_the_seat = parts
+            .map(|part| {
+                let along = |from: f32, to: f32| from + (to - from) * part;
+                pixel((along(hip.0, knee.0), along(hip.1, knee.1)))
+            })
+            .iter()
+            .any(|at| leg.contains(at));
         assert!(
             is_on_the_seat,
             "{name}: the leg does not come from the seat"
@@ -220,14 +275,53 @@ fn no_shoe_is_seen_without_its_leg() {
     for_everybody_on_a_chair(|seated| {
         let shoes = seated.shoes();
         assert!(!shoes.is_empty(), "{}: no shoe is seen", seated.name);
+        let of_the_leg = seated.of_the_leg();
+        let mut joined = HashSet::new();
         for shoe in shoes {
+            if joined.contains(&shoe) {
+                continue;
+            }
             let leg = seated.joined_to(shoe);
             let rows: HashSet<i32> = leg
                 .iter()
-                .filter(|at| seated.is_of(**at, seated.look.pants))
+                .filter(|at| seated.is_of(**at, &of_the_leg))
                 .map(|at| at.1)
                 .collect();
-            assert!(rows.len() >= 6, "{}: a loose shoe at {shoe:?}", seated.name);
+            assert!(
+                rows.len() >= 8,
+                "{}: a loose shoe at {shoe:?}, with {} rows",
+                seated.name,
+                rows.len()
+            );
+            joined.extend(leg);
+        }
+    });
+}
+
+/// Who types or sleeps at a desk has the legs below it: nothing of them is over its top.
+#[test]
+fn no_leg_is_over_the_top_of_the_desk() {
+    // The edge of the desk that is closer to the chair, before the middle of it.
+    const EDGE: f32 = 9.0;
+    let top = f32::from(i16::try_from(DESK_HEIGHT).unwrap());
+    for_everybody_on_a_chair(|seated| {
+        let is_at_the_desk =
+            seated.name.contains("Typing NorthWest") || seated.name.contains("Sleeping NorthWest");
+        if !is_at_the_desk {
+            return;
+        }
+        let edge_at = |side: f32| pixel(on_the_chair(View::Back, side, (EDGE, top)));
+        for side in (-7..=23_i16).map(f32::from) {
+            let (x, y) = edge_at(side);
+            // Up to here is only the top of the desk, and farther up may be the arm.
+            for at in (y - 6..y).map(|y| (x, y)) {
+                assert!(
+                    !seated.is_of(at, &[seated.look.pants, seated.look.shoes])
+                        || seated.look.pants == seated.look.top,
+                    "{}: a leg over the desk at {at:?}",
+                    seated.name
+                );
+            }
         }
     });
 }
@@ -236,10 +330,12 @@ fn no_shoe_is_seen_without_its_leg() {
 #[test]
 fn no_dark_spot_is_in_the_trousers() {
     for_everybody_on_a_chair(|seated| {
+        let pants = [seated.look.pants];
         for (x, y) in seated.is_person.iter().copied() {
             let around = [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)];
-            let is_spot = !seated.is_of((x, y), seated.look.pants)
-                && around.iter().all(|at| seated.is_of(*at, seated.look.pants));
+            let ink = seated.picture.get(x, y);
+            let is_spot = ink == Some(seated.look.pants.line())
+                && around.iter().all(|at| seated.is_of(*at, &pants));
             assert!(!is_spot, "{}: a spot at {:?}", seated.name, (x, y));
         }
     });
@@ -249,26 +345,21 @@ fn no_dark_spot_is_in_the_trousers() {
 /// the leg would seem to end at the trousers.
 #[test]
 fn no_shoe_melts_into_a_dark_chair_or_desk() {
-    // Up to the base of `Walnut`, which is close to the shoes of `Leather`.
-    const DARK: i32 = 125;
-    // On the screen 39 (`Leather` before `Walnut`) is one dark spot, and 43 (before the side of an orange chair) is a shoe.
-    const LEAST_DISTANCE: i32 = 41;
     let compared = Cell::new(0);
     for_everybody_on_a_chair(|seated| {
-        let shoe = seated.look.shoes.base();
         for (x, y) in seated.shoes() {
             // The line is one pixel wide, so this reaches what is right behind it.
             let around = (y - 2..=y + 2).flat_map(|y| (x - 2..=x + 2).map(move |x| (x, y)));
             let behind = around
                 .filter(|at| !seated.is_person.contains(at))
                 .filter_map(|(x, y)| seated.picture.get(x, y))
-                .filter(|ink| ink.tone != Tone::Line && light_of(*ink) < DARK);
+                .filter(|ink| ink.tone != Tone::Line);
             for ink in behind {
                 compared.set(compared.get() + 1);
-                let distance = distance(shoe, ink);
+                let shoes = seated.look.shoes;
                 assert!(
-                    distance >= LEAST_DISTANCE,
-                    "{}: only {distance} from {shoe:?} to {ink:?}",
+                    shoe_is_seen_before(shoes, ink),
+                    "{}: {shoes:?} before {ink:?}",
                     seated.name
                 );
             }
@@ -280,40 +371,22 @@ fn no_shoe_melts_into_a_dark_chair_or_desk() {
 /// Trousers of the color of the seat are a leg that nobody sees.
 #[test]
 fn no_trousers_have_the_color_of_the_chair() {
-    // What is before the seat is the closer leg, and it is of the base tone.
-    const LEAST_DISTANCE: i32 = 50;
     for style in OfficeStyle::ALL {
-        for role in everybody() {
+        for role in super::tests::every_role() {
             let chair = match role {
-                Role::Orchestrator => armchair(style, Direction::NorthWest),
-                _ => office_chair(style, Direction::NorthWest),
+                Role::Orchestrator => armchair(style, Direction::NorthWest, None),
+                _ => office_chair(style, Direction::NorthWest, None),
             };
             // The top of the seat, and the side that is closer to who looks at the screen.
-            let near_edge = HALF_SEAT;
-            for (side, h) in [(0, SEAT_HEIGHT), (near_edge, SEAT_HEIGHT - 2)] {
-                let (x, y) = on_the_chair(View::Back, side, 3, h);
-                let seat = chair.below.get(x * PAIR, y * PAIR).unwrap();
+            for (side, h) in [(0.0, 9.0), (7.0, 7.0)] {
+                let (x, y) = pixel(on_the_chair(View::Back, side, (3.0, h)));
+                let seat = chair.below.get(x, y).unwrap();
                 let pants = PersonLook::of(role).pants;
-                let distance = distance(pants.base(), seat);
                 assert!(
-                    distance >= LEAST_DISTANCE,
-                    "{style:?} {role:?}: only {distance} from {pants:?} to {seat:?}"
+                    is_seen_on_the_seat(pants, seat),
+                    "{style:?} {role:?}: {pants:?} on {seat:?}"
                 );
             }
         }
     }
-}
-
-fn distance(one: Ink, other: Ink) -> i32 {
-    let (one, other) = (one.rgba(), other.rgba());
-    (0..3)
-        .map(|index| (i32::from(one[index]) - i32::from(other[index])).pow(2))
-        .sum::<i32>()
-        .isqrt()
-}
-
-/// From 0 to 255, as the eye sees it: green counts the most.
-fn light_of(ink: Ink) -> i32 {
-    let [red, green, blue, _] = ink.rgba().map(i32::from);
-    (red * 3 + green * 6 + blue) / 10
 }

@@ -14,6 +14,7 @@ Recebe o que o núcleo conta (`receive`) e o que o usuário faz, e decide o que 
 - `checks.rs`: as verificações dos programas, do Git e da pasta.
 - `introduction.rs`: a introdução: os passos, o que se sabe de cada programa, a fila das instalações e os logins.
 - `team.rs`: a equipe, o projeto e as configurações.
+- `look_draft.rs`: a aparência que o usuário está montando para alguém (`LookDraft`).
 - `project_choice.rs`: os passos da escolha de outro projeto (`ProjectChoice`).
 - `settings_file.rs`: o que o usuário precisa saber do arquivo das configurações, e o que chega tarde dele.
 - `tests/`: uma sequência de eventos por teste, separadas por assunto.
@@ -42,6 +43,9 @@ Para testar, sem abrir uma janela, cada sequência que o usuário ou o núcleo p
   um pedido, ele fica fechado, com "Precisa de você" na mesa, até um clique ou até outro pedido ser o atual. Fechar nunca
   responde a um pedido (`put_away`).
 - A equipe só muda por `team.rs`, e nunca durante uma execução.
+- A aparência pode mudar durante uma execução: é só o desenho, e não toca na equipe nem nos agentes. O rascunho só vale depois de
+  `save_look`. Há um para cada pessoa, e ele fica guardado se um pedido ou a aparência de outra pessoa tomar o painel, ou se o painel
+  fechar. Só sai com "Salvar" ou "Cancelar". Quando alguém sai da equipe, a aparência e o rascunho seguem a pessoa, com o número novo.
 - Um projeto novo só toma o lugar do anterior depois de conferido, e a escolha e uma execução nunca acontecem juntas: cada
   uma recusa a outra. Uma pasta só é recusada por um problema certo.
 - Com trabalho reprovado que ainda pode ser corrigido, a troca espera uma confirmação (`NeedsConfirmation`): ela perde esse

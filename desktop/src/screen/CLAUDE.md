@@ -38,7 +38,8 @@ placas e todos os textos.
 - `speech_balloons.rs`: os balões com palavras. Só pinta: quem fala e até quando é do `office_life`.
 - `pixel_scene.rs`: a parte do Bevy: põe a lista de `pixel_art` em quadrados (`Mesh2d`), no lugar que `office_view` disse
   (`OfficeView`). Pinta cada imagem na primeira vez e guarda. Solta as do estilo anterior, as do
-  céu de outra hora e as de quem saiu da vista. A luz fica na cor do quadrado, e não no material: assim uma sala escura usa
+  céu de outra hora, as de quem saiu da vista e as poses que ninguém tem mais. No tamanho 1 as figuras em 64x32 são reduzidas
+  pela média (`PixelImage::at_half_the_size`): entrar nele ou sair dele pinta tudo de novo. A luz fica na cor do quadrado, e não no material: assim uma sala escura usa
   o mesmo material das outras.
 - `enlarged_office.rs` e `sharp_pixels.wgsl`: o escritório nos tamanhos ímpares a partir de 3, em que um pixel da arte tem
   um número e meio de pixels do monitor, como 1,5 ou 2,5. Nos outros, nada disso existe: nem no tamanho 1, em que ele é meio
@@ -56,6 +57,9 @@ placas e todos os textos.
   coordena a equipe reagindo a cada passo.
 - `settings_panel.rs`: o que o usuário escolhe para o programa inteiro. `style_cards.rs`: a escolha do estilo do escritório,
   com a miniatura de cada um.
+- `look_panel.rs`: a aparência de uma pessoa: ela à esquerda, de pé e na cadeira, e as opções à direita. As imagens são feitas
+  quando aparecem, e só as que estão na tela ficam na memória: `forget_the_look` solta tudo quando o painel fecha. Em uma janela
+  pequena com muito zoom há só uma pessoa, com um pixel e meio do monitor para cada um da arte (`with_doubled_pixels`).
 - `panel_parts.rs`: as partes comuns dos painéis: a primeira linha, a rolagem, títulos, avisos, campos e botões.
 - `program_checks.rs`: roda as conferências em outras threads. `CheckSource` diz quem responde.
 - `project_menu.rs`: o botão do projeto, na barra de cima, e o menu dele. `project_picker.rs`: a janela de pastas do sistema
@@ -200,8 +204,14 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - Esc faz uma coisa por vez: diálogo, menu, campo com o foco (só perde o foco) e, por último, o painel, de qualquer tipo. O
   egui tira o foco antes de o quadro começar, então `remember_the_field` guarda no quadro anterior se havia um campo. Uma tecla
   segurada só vale uma vez.
+- A pessoa do painel da aparência se mexe seis vezes por segundo (`look_panel::BEAT`), e só com ele aberto. Com menos movimento, ou
+  com um pedido na tela, ela fica parada.
+- Cada parte da aparência tem o próprio id (`push_id`): o motivo de uma opção apagada aparece e some com uma escolha, e sem isso o
+  teclado perderia o lugar nas partes de baixo.
+- Uma opção que não combina aparece apagada, com o motivo embaixo e no nome que o leitor de tela diz. A escolhida tem um ✔, e não só
+  outra cor.
 - Depois de Esc, o foco vai para o que abre aquele painel: a pessoa, a engrenagem (configurações e conferência) ou "Ver
-  resultado". Nunca para algo que permite ou começa.
+  resultado". "Salvar" e "Cancelar" da aparência fazem o mesmo pelo botão que a abriu (`give_the_focus_back_after`). Nunca para algo que permite ou começa.
 
 ### Escritório
 - Cada par de pixels da arte é um número inteiro de pixels do monitor (`PixelSize::physical`), e a origem também cai em um

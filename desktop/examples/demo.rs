@@ -8,6 +8,7 @@
 //! - `--light` or `--dark`: the theme, instead of the one of the system;
 //! - `--large-team`: three implementers and three reviewers;
 //! - `--team 5x4`: that many implementers and reviewers;
+//! - `--looks`: everybody with a look by chance, as the user can choose in the settings;
 //! - `--style corporate`: how the office looks: `startup`, `corporate` or `gamer`;
 //! - `--size 1024x640`: the size of the window;
 //! - `--scale 1.25`: the scale of Windows, instead of the one of the monitor;
@@ -55,7 +56,7 @@ use std::error::Error;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use std::{env, process, thread};
+use std::{env, iter, process, thread};
 
 use bevy::app::AppExit;
 use bevy::diagnostic::FrameCount;
@@ -67,6 +68,7 @@ use botbullpen_desktop::agent_factory::AgentFactory;
 use botbullpen_desktop::failure_log::hide_text_of_panics;
 use botbullpen_desktop::office_state::{BridgeEvent, Phase};
 use botbullpen_desktop::office_style::OfficeStyle;
+use botbullpen_desktop::pixel_art::PersonLook;
 use botbullpen_desktop::screen::{AgentSource, Office, ScreenPlugin, TimeOfDay, UserAction};
 use botbullpen_desktop::user_settings::{LoadedSettings, ThemeChoice, UserSettings};
 use jiff::civil::Time as Hour;
@@ -116,6 +118,7 @@ struct Options {
     has_large_team: bool,
     /// How many implementers and reviewers.
     team: Option<(usize, usize)>,
+    has_looks: bool,
     style: OfficeStyle,
     size: Option<Vec2>,
     scale: Option<f32>,
@@ -161,6 +164,7 @@ impl Options {
                     options.style =
                         style.ok_or("--style precisa de startup, corporate ou gamer")?;
                 }
+                "--looks" => options.has_looks = true,
                 "--less-movement" => options.has_less_movement = true,
                 "--stop-in-another-program" => options.stops_in_another_program = true,
                 "--full-screen" => options.is_full_screen = true,
@@ -348,7 +352,24 @@ fn settings(project: &DemoProject, options: &Options) -> UserSettings {
         team.reviewers.push(team.reviewers[0].clone());
         team.implementers_use_mcp_servers = true;
     }
+    if options.has_looks {
+        choose_looks(&mut settings);
+    }
     settings
+}
+
+/// The same ones every time.
+fn choose_looks(settings: &mut UserSettings) {
+    let implementers = (1..=settings.team.implementers.len()).map(Role::Implementer);
+    let reviewers = (1..=settings.team.reviewers.len()).map(Role::Reviewer);
+    let everybody = iter::once(Role::Orchestrator)
+        .chain(implementers)
+        .chain(reviewers);
+    for (seed, role) in (1..).zip(everybody) {
+        settings
+            .looks
+            .choose(role, PersonLook::by_chance(role, seed));
+    }
 }
 
 fn open_window(

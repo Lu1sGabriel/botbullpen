@@ -6,9 +6,8 @@ use std::io;
 use std::path::PathBuf;
 
 use botbullpen::agents::AgentMode;
-use botbullpen::orchestration::Role;
 
-use super::{NoticeAction, OfficeState, Panel};
+use super::{NoticeAction, OfficeState};
 use crate::clean_text::{CleanMessage, CleanText};
 use crate::texts;
 use crate::user_settings::UserSettings;
@@ -109,13 +108,7 @@ impl OfficeState {
 
     fn forget_the_roles_that_left(&mut self) {
         let roles = self.roles();
-        let still_there = |role: Role| roles.contains(&role).then_some(role);
-        self.desks.renumber(still_there);
-        if let Panel::Person { role, .. } = self.panel
-            && still_there(role).is_none()
-        {
-            self.close_panel();
-        }
+        self.renumber_the_roles(|role| roles.contains(&role).then_some(role));
     }
 }
 
