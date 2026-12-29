@@ -7,8 +7,7 @@ use std::time::Instant;
 use jiff::civil::{Time, time};
 
 use super::composition::office_pictures;
-use super::floors::{Carpet, Ground};
-use super::shell::RoomLook;
+use super::floors::Ground;
 use super::street::StreetComposer;
 use super::{EndOfALowWall, Picture, PixelImage, PlacedPicture, Thing, blended};
 use crate::office_life::{
@@ -295,69 +294,129 @@ fn the_end_of_a_low_wall_does_not_cut_the_foot_of_the_desk_behind_it() {
     }
 }
 
-/// How far the color is from a grey, from 0 to 1.
-fn strength_of(color: [u8; 3]) -> f32 {
-    let [least, most] = [color.iter().min(), color.iter().max()]
-        .map(|part| part.map_or(0.0, |part| f32::from(*part)));
-    if most == 0.0 {
-        0.0
-    } else {
-        (most - least) / most
-    }
+/// How far the color is from the grey of the same light, to each side: nothing for a grey, and the same for a dark blue as
+/// for a pale one.
+fn tint_of(color: [f32; 3]) -> [f32; 3] {
+    let grey = color.iter().sum::<f32>() / 3.0;
+    color.map(|part| (part - grey) / grey.max(1.0))
 }
 
-/// The rug of the orchestrator is purple by night too, and wood is not grey.
-#[test]
-fn the_light_of_a_lamp_keeps_the_color_of_the_floor() {
-    for style in OfficeStyle::ALL {
-        let pictures = office_pictures(&scene_of(1, 1, NIGHT), style);
-        let is_fine = |picture: Picture| {
-            matches!(
-                picture,
-                Picture::Floor {
-                    ground: Ground::Orchestrator,
-                    ..
-                } | Picture::Carpet {
-                    carpet: Carpet::Room(RoomLook::Orchestrator),
-                    ..
-                }
-            )
-        };
-        let (mut before, mut after) = (0.0, 0.0);
-        let mut light_of_the_floor = 0.0;
-        for floor in pictures.iter().filter(|placed| is_fine(placed.picture)) {
-            light_of_the_floor = floor.light[0];
-            let mut colors = seen_pixels(&floor.picture.paint(style).unwrap(), floor.at);
-            colors.retain(|_, pixel| pixel[3] == u8::MAX);
-            let lights = pictures
-                .iter()
-                .filter(|placed| matches!(placed.picture, Picture::LightOnTheFloor { .. }));
-            let mut seen: HashMap<(i32, i32), [u8; 3]> = colors
-                .iter()
-                .map(|(place, [red, green, blue, _])| {
-                    let color = blended([0; 3], [*red, *green, *blue], floor.light, 1.0);
-                    (*place, color)
-                })
-                .collect();
-            for light in lights {
-                let image = light.picture.paint(style).unwrap();
-                for (place, [red, green, blue, opacity]) in seen_pixels(&image, light.at) {
-                    if let Some(color) = seen.get_mut(&place) {
-                        let opacity = f32::from(opacity) / 255.0 * light.opacity;
-                        *color = blended(*color, [red, green, blue], light.light, opacity);
-                    }
-                }
-            }
-            for (place, [red, green, blue, _]) in colors {
-                before += strength_of([red, green, blue]);
-                after += strength_of(seen[&place]);
+fn strength_of(tint: [f32; 3]) -> f32 {
+    tint.iter().map(|part| part * part).sum::<f32>().sqrt()
+}
+
+/// 1 for the same color, whatever its strength, and 0 or less for one that nobody would call by the same name.
+fn likeness_of(one: [f32; 3], other: [f32; 3]) -> f32 {
+    let product: f32 = one.iter().zip(other).map(|(one, other)| one * other).sum();
+    product / (strength_of(one) * strength_of(other)).max(f32::EPSILON)
+}
+
+/// The floors and the carpets that have a color of their own to keep.
+fn has_a_color_to_keep(picture: Picture) -> bool {
+    matches!(
+        picture,
+        Picture::Floor {
+            ground: Ground::Orchestrator,
+            ..
+        } | Picture::Carpet { .. }
+    )
+}
+
+/// One light on the floor, by the place of its pixels.
+struct LightThere {
+    pixels: HashMap<(i32, i32), [u8; 4]>,
+    light: [f32; 3],
+    opacity: f32,
+}
+
+fn lights_on_the_floor(pictures: &[PlacedPicture], style: OfficeStyle) -> Vec<LightThere> {
+    pictures
+        .iter()
+        .filter(|placed| matches!(placed.picture, Picture::LightOnTheFloor { .. }))
+        .map(|placed| LightThere {
+            pixels: seen_pixels(&placed.picture.paint(style).unwrap(), placed.at),
+            light: placed.light,
+            opacity: placed.opacity,
+        })
+        .collect()
+}
+
+/// What the window shows of each color of a picture: the color, the sum of what is seen in its place, and how many pixels.
+fn seen_by_color(
+    floor: &PlacedPicture,
+    lights: &[LightThere],
+    style: OfficeStyle,
+) -> HashMap<[u8; 3], ([f32; 3], f32)> {
+    let mut by_color: HashMap<[u8; 3], ([f32; 3], f32)> = HashMap::new();
+    let Some(image) = floor.picture.paint(style) else {
+        return by_color;
+    };
+    for (place, [red, green, blue, opacity]) in seen_pixels(&image, floor.at) {
+        if opacity < u8::MAX {
+            continue;
+        }
+        let painted = [red, green, blue];
+        let mut seen = blended([0; 3], painted, floor.light, 1.0);
+        for one in lights {
+            if let Some([red, green, blue, opacity]) = one.pixels.get(&place) {
+                let opacity = f32::from(*opacity) / 255.0 * one.opacity;
+                seen = blended(seen, [*red, *green, *blue], one.light, opacity);
             }
         }
-        assert!(before > 0.0, "{style:?}: there is no floor");
-        assert!(after > before * 0.75, "{style:?}: {after} of {before}");
-        assert!(
-            light_of_the_floor > 0.85,
-            "{style:?}: the lamp gives no light"
-        );
+        let (sum, count) = by_color.entry(painted).or_default();
+        for (sum, part) in sum.iter_mut().zip(seen) {
+            *sum += f32::from(part);
+        }
+        *count += 1.0;
+    }
+    by_color
+}
+
+/// A blue carpet is blue by night too, and so is a green one green. The light of a lamp may only make a color a little
+/// weaker or warmer.
+#[test]
+fn the_light_of_a_lamp_keeps_the_color_of_the_floor() {
+    /// With less than this between its parts a color is almost a grey, and any light changes its name.
+    const LEAST_COLOR: u8 = 24;
+    /// Only what takes that part of a picture, and not one thread of a rug.
+    const LEAST_SHARE: f32 = 0.05;
+    for style in OfficeStyle::ALL {
+        for hour in [NOON, NIGHT] {
+            let pictures = office_pictures(&scene_of(2, 3, hour), style);
+            let lights = lights_on_the_floor(&pictures, style);
+            let mut looked_at = 0;
+            for floor in pictures
+                .iter()
+                .filter(|placed| has_a_color_to_keep(placed.picture))
+            {
+                let by_color = seen_by_color(floor, &lights, style);
+                let whole: f32 = by_color.values().map(|(_, count)| count).sum();
+                for (painted, (sum, count)) in by_color {
+                    let before = tint_of(painted.map(f32::from));
+                    let after = tint_of(sum.map(|sum| sum / count));
+                    let has_color = painted.iter().max().unwrap() - painted.iter().min().unwrap()
+                        >= LEAST_COLOR;
+                    if count < whole * LEAST_SHARE || !has_color {
+                        continue;
+                    }
+                    looked_at += 1;
+                    let (likeness, kept) = (
+                        likeness_of(before, after),
+                        strength_of(after) / strength_of(before),
+                    );
+                    assert!(
+                        likeness > 0.85 && kept > 0.5,
+                        "{style:?} at {hour}: {painted:?} of {:?} is seen as {:?}",
+                        floor.picture,
+                        sum.map(|sum| (sum / count).round())
+                    );
+                }
+                let is_lit = matches!(floor.picture, Picture::Floor { .. });
+                if hour == NIGHT && is_lit {
+                    assert!(floor.light[0] > 0.85, "{style:?}: the lamp gives no light");
+                }
+            }
+            assert!(looked_at > 2, "{style:?}: there is no floor");
+        }
     }
 }

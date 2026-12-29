@@ -225,14 +225,16 @@ impl Composer<'_> {
         }
         let is_weaker = is_games && !is_dark;
         // The floor below already has their light: this one only tells where each lamp is, and a strong one would hide the
-        // colors of the floor. The tubes of the studio of games give it their own color.
+        // colors of the floor. The more the color of the lamp is another one, the sooner it does. The tubes of the studio of
+        // games give the floor their own color, and less of it where the rug of the orchestrator is.
         let style = self.style;
         let opacity_of = |light: FloorLight| match (style, light) {
             (OfficeStyle::GamerStudio, FloorLight::Room(RoomLook::Orchestrator)) => 0.2,
             (_, FloorLight::Room(RoomLook::Orchestrator)) => 0.12,
-            (OfficeStyle::GamerStudio, _) if is_weaker => 1.0,
-            (OfficeStyle::GamerStudio, _) => 0.6,
-            _ => 0.35,
+            (OfficeStyle::GamerStudio, _) if is_weaker => 0.75,
+            (OfficeStyle::GamerStudio, _) => 0.45,
+            (OfficeStyle::Corporate, _) => 0.25,
+            (OfficeStyle::Startup, _) => 0.15,
         };
         let mut place = |light, area: GridRect, center| {
             let picture = Picture::LightOnTheFloor {

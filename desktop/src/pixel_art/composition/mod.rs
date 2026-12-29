@@ -291,10 +291,10 @@ pub(super) fn light_on_people(light: [f32; 3]) -> [f32; 3] {
 /// layer over them would make all of them the same grey. By day it changes nothing.
 fn light_below_a_lamp(style: OfficeStyle, light: [f32; 3]) -> [f32; 3] {
     let lamp = match style {
-        OfficeStyle::Startup => [1.0, 0.93, 0.84],
+        OfficeStyle::Startup => [1.0, 0.98, 0.97],
         OfficeStyle::Corporate => [0.94, 0.97, 1.0],
         // The tubes on the walls are weaker than a lamp.
-        OfficeStyle::GamerStudio => [0.92, 0.86, 0.96],
+        OfficeStyle::GamerStudio => [0.92, 0.89, 0.96],
     };
     let mut parts = light.into_iter().zip(lamp);
     [(); 3].map(|()| parts.next().map_or(1.0, |(hour, lamp)| hour.max(lamp)))

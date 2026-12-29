@@ -72,6 +72,8 @@ Para o escritório ter arte própria, que se revisa no diff, e para trocar pele,
 - **A luz de uma lâmpada no piso é um número que multiplica a cor dele** (`Lighting::BelowALamp`), e por isso o tapete continua
   roxo e a madeira, marrom. `LightOnTheFloor` por cima só diz onde está cada lâmpada, e é fraca: uma camada clara e
   forte sobre um piso escuro deixa tudo do mesmo cinza, porque a placa de vídeo mistura luz, e não os números de sRGB.
+  Um tapete azul continua azul e um verde, verde, nos três estilos, de dia e de noite: um teste compara o tom de cada
+  tapete. Luz amarela apaga o azul primeiro, então a da lâmpada quente é quase branca.
 - A ordem de desenho está só em `composition/` e `drawing_order.rs`. A janela e o exemplo `art_sheet` seguem a mesma lista.
 
 ## Regras
