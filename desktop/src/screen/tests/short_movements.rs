@@ -166,6 +166,22 @@ fn a_click_on_a_notice_that_still_opens_does_nothing() {
     assert!(window.window.office().notice().is_none());
 }
 
+/// Every point that the notice takes is one less for the request in the smallest window.
+#[test]
+fn a_long_notice_over_a_permission_request_has_60_points_of_words() {
+    let mut window = running();
+    let _asked = window.ask(Role::Orchestrator, "Bash", "ls");
+    let reason = RunFailure::Other("a line of an error\n".repeat(200));
+    window.window.office().start_failed(run_failure(&reason));
+    assert!(window.window.office().current_request().is_some());
+    window.show();
+    let bar = window.drawn.place_of(AUTOMATIC).unwrap().bottom();
+    let mut boxes = window.drawn.boxes.iter();
+    let strip =
+        boxes.find(|area| area.width() >= LEAST_SIZE.x && area.top() > bar && area.height() > 50.0);
+    assert_eq!(strip.unwrap().height(), 60.0 + 8.0 + 12.0);
+}
+
 #[test]
 fn a_notice_is_in_its_place_at_once_over_a_permission_request() {
     let mut window = that_moves(running());
