@@ -127,6 +127,10 @@ pub const PANEL_GROWS: Duration = Duration::from_millis(200);
 pub const CONTENT_ARRIVES: Duration = Duration::from_millis(140);
 /// A dialog rises to its place.
 pub const DIALOG_RISES: Duration = Duration::from_millis(160);
+/// The short words about what the user did rise to their place.
+pub const TOAST_RISES: Duration = Duration::from_millis(180);
+/// They only fade.
+pub const TOAST_LEAVES: Duration = Duration::from_millis(120);
 /// A button answers to the mouse. It goes down at once, and this is the time to come back.
 pub const BUTTON_ANSWERS: Duration = Duration::from_millis(120);
 
