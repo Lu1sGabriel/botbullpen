@@ -1,13 +1,15 @@
-//! What opens or changes with a short movement: the menus, the notice and the state of a person. Each one is readable and in its
-//! place at once, and only its drawing arrives.
+//! What opens or changes with a short movement: the menus, the notice, the state of a person and a new button. Each one is
+//! readable and in its place at once, and only its drawing arrives.
 
 use bevy_egui::egui::{Color32, vec2};
-use botbullpen::orchestration::RunFailure;
+use botbullpen::orchestration::{RunFailure, RunOutcome};
 use botbullpen::presentation::run_failure;
 
 use super::panel_slide::{FRAMES_OF_A_MOVEMENT, closed, that_moves};
 use super::permission_card::{WHO, running};
+use super::result_panel::{ended, evidence, unreviewed};
 use super::*;
+use crate::office_state::ResultTab;
 
 /// The button of the mode, and the other choice in its menu.
 const AUTOMATIC: &str = "Modo automático";
@@ -176,4 +178,27 @@ fn nobody_lights_up_while_a_permission_request_waits() {
     let colors = window.colors_behind_in_the_next_frames(working);
     assert_ne!(colors, []);
     assert!(colors.iter().all(|color| *color == fill), "{colors:?}");
+}
+
+#[test]
+fn only_a_new_button_of_the_bar_lights_up() {
+    let common = tokens(ActualTheme::Light, false).common;
+    let mut window = that_moves(ended(RunOutcome::Approved(unreviewed(1)), evidence()));
+    // Each time that it comes.
+    for _ in 0..2 {
+        window
+            .window
+            .office()
+            .show_panel(Panel::Result(ResultTab::Diff));
+        window.wait_for_the_end_of_a_movement();
+        window.window.office().show_panel(Panel::Closed);
+        window.frame(Vec::new());
+        let first = window.drawn.color_behind(texts::SEE_RESULT).unwrap();
+        assert_ne!(first, common.fill);
+        let start = window.drawn.color_behind(texts::START);
+        let colors = window.colors_behind_in_the_next_frames(texts::SEE_RESULT);
+        assert_eq!(colors[FRAMES_OF_A_MOVEMENT - 1], common.fill);
+        assert_eq!(start, window.drawn.color_behind(texts::START));
+        assert!(!window.screen.wants_another_frame());
+    }
 }

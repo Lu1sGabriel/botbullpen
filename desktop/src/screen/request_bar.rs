@@ -248,7 +248,9 @@ fn blocking_refusal(office: &OfficeState) -> Option<StartRefusal> {
 }
 
 fn start(tokens: &Tokens) -> PixelButton<'_> {
-    PixelButton::new(texts::START, tokens).padding(vec2(22.0, 12.0))
+    PixelButton::new(texts::START, tokens)
+        .padding(vec2(22.0, 12.0))
+        .lights_up_when_new()
 }
 
 /// The ones below "Começar" have their place also before they are there, so that the field keeps its width.
@@ -280,6 +282,7 @@ fn buttons(
         PixelButton::new(text, tokens)
             .small()
             .fills(vec2(width, HEIGHT_OF_ANOTHER_BUTTON))
+            .lights_up_when_new()
     };
     if is_correcting && ui.add(another(texts::GIVE_UP_CORRECTION)).clicked() {
         actions.push(UserAction::CancelCorrection);

@@ -5,12 +5,15 @@ use bevy_egui::egui::emath::GuiRounding;
 use bevy_egui::egui::emath::easing::quadratic_out;
 use bevy_egui::egui::text::{LayoutJob, TextFormat};
 use bevy_egui::egui::{
-    Align, Align2, Color32, CursorIcon, Painter, Pos2, Rect, Response, Sense, Shape, Ui, Vec2,
+    Align, Align2, Color32, CursorIcon, Id, Painter, Pos2, Rect, Response, Sense, Shape, Ui, Vec2,
     Widget, WidgetInfo, WidgetType, vec2,
 };
 
 use super::lettering::name_font;
-use super::theme::{BUTTON_ANSWERS, ButtonColors, SMALL_TEXT_SIZE, TEXT_SIZE, Tokens};
+use super::moved_drawing::left_to_go;
+use super::theme::{
+    BUTTON_ANSWERS, ButtonColors, NEW_BUTTON_LIGHTS_UP, SMALL_TEXT_SIZE, TEXT_SIZE, Tokens,
+};
 
 /// How thick each line is, in points.
 const LINE: f32 = 2.0;
@@ -193,6 +196,7 @@ pub(super) struct PixelButton<'a> {
     is_selected: bool,
     /// Flat, and it never sinks.
     is_still: bool,
+    lights_up_when_new: bool,
     sense: Sense,
 }
 
@@ -209,6 +213,7 @@ impl<'a> PixelButton<'a> {
             least_width: 0.0,
             is_selected: false,
             is_still: false,
+            lights_up_when_new: false,
             sense: Sense::click(),
         }
     }
@@ -267,6 +272,14 @@ impl<'a> PixelButton<'a> {
         }
     }
 
+    /// In the first moment it has the color that the mouse gives.
+    pub(super) fn lights_up_when_new(self) -> Self {
+        Self {
+            lights_up_when_new: true,
+            ..self
+        }
+    }
+
     /// It takes no focus and answers to no click of egui: who draws it follows the mouse.
     pub(super) fn without_clicks(self) -> Self {
         Self {
@@ -307,6 +320,11 @@ impl PixelButton<'_> {
                 .animate_bool_with_time_and_easing(id, is_so, time, quadratic_out)
         };
         let lit = animate("lit", response.hovered(), time);
+        let lit = if self.lights_up_when_new {
+            lit.max(self.light_when_new(ui))
+        } else {
+            lit
+        };
         let is_pressed = response.is_pointer_button_down_on();
         let down = |name, is_down| animate(name, is_down, if is_down { 0.0 } else { time });
         [
@@ -314,6 +332,29 @@ impl PixelButton<'_> {
             down("down", is_pressed || self.is_selected),
             down("words down", is_pressed),
         ]
+    }
+}
+
+impl PixelButton<'_> {
+    /// From 1 to 0, since the first frame after one without it.
+    fn light_when_new(&self, ui: &Ui) -> f32 {
+        let (now, frame) = (ui.input(|input| input.time), ui.ctx().cumulative_pass_nr());
+        let came = ui.data_mut(|data| {
+            // Another button may have been in the same place.
+            let id = Id::new(("came", self.text));
+            let (last_frame, came) = data.get_temp_mut_or(id, (0, now));
+            if *last_frame + 1 < frame {
+                *came = now;
+            }
+            *last_frame = frame;
+            *came
+        });
+        left_to_go(
+            ui,
+            came,
+            self.tokens.time_of(NEW_BUTTON_LIGHTS_UP),
+            quadratic_out,
+        )
     }
 }
 

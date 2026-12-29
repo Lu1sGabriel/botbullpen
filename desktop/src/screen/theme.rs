@@ -135,6 +135,8 @@ pub const TOAST_LEAVES: Duration = Duration::from_millis(120);
 pub const NOTICE_OPENS: Duration = Duration::from_millis(180);
 /// Behind the state of a person, when it changes. The words change at once.
 pub const STATE_LIGHTS_UP: Duration = Duration::from_millis(200);
+/// A button that was not in the bar before.
+pub const NEW_BUTTON_LIGHTS_UP: Duration = Duration::from_millis(160);
 /// A button answers to the mouse. It goes down at once, and this is the time to come back.
 pub const BUTTON_ANSWERS: Duration = Duration::from_millis(120);
 
