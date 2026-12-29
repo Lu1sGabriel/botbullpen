@@ -62,7 +62,7 @@ impl Drawing {
         // The far leg is in the shadow of the closer one.
         self.leg_on_foot(view, body, (hip + 0.4, -13.0), far, true);
         self.leg_on_foot(view, body, (-hip + 0.1, -13.0), near, false);
-        self.skirt(body);
+        self.cloth_over_the_legs(body);
     }
 
     fn leg_on_foot(&mut self, view: View, body: Brush, hip: Spot, leg: LegOnFoot, is_far: bool) {

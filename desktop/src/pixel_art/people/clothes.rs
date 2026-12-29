@@ -450,15 +450,30 @@ impl Drawing {
         }
     }
 
-    /// Over both legs of who stands. A coat is as long as a skirt, and open.
-    pub(super) fn skirt(&mut self, body: Brush) {
-        let look = self.look;
-        let hips = look.body.measures().hips;
-        let is_coat = look.clothes == Top::Coat;
-        let cloth = if is_coat { look.top } else { look.pants };
-        if look.bottom != Bottom::Skirt && !is_coat {
-            return;
+    /// Over both legs of who stands. A coat is as long as a skirt, and open: a skirt is seen below it.
+    pub(super) fn cloth_over_the_legs(&mut self, body: Brush) {
+        if self.look.bottom == Bottom::Skirt {
+            let mut skirt = self.skirt(body, self.look.pants);
+            if self.look.clothes == Top::Dress {
+                let hips = self.look.body.measures().hips;
+                let hem = [(-hips - 2.0, -5.6), (hips * 0.3, -5.0), (hips + 2.2, -6.4)];
+                body.line(&mut skirt, &hem, self.look.accent.base());
+            }
+            put_with_edge(&mut self.canvas, &skirt, Tone::Line);
         }
+        if self.look.clothes == Top::Coat {
+            let mut tail = self.skirt(body, self.look.top);
+            let mut opening = self.canvas.another();
+            let front = [(1.0, -13.8), (2.0, -13.8), (3.2, -3.0), (0.2, -3.0)];
+            body.polygon(&mut opening, &front, self.look.top.base());
+            tail.cut_out(&opening);
+            put_with_edge(&mut self.canvas, &tail, Tone::Line);
+        }
+    }
+
+    /// In a layer of its own.
+    fn skirt(&self, body: Brush, cloth: Material) -> Canvas {
+        let hips = self.look.body.measures().hips;
         let mut skirt = self.canvas.another();
         let outline = [
             (-hips + 0.2, -13.6),
@@ -475,17 +490,7 @@ impl Drawing {
             let fold = [(hips * from, -10.5), (hips * to, -4.4)];
             body.line(&mut skirt, &fold, cloth.shade());
         }
-        if look.clothes == Top::Dress {
-            let hem = [(-hips - 2.0, -5.6), (hips * 0.3, -5.0), (hips + 2.2, -6.4)];
-            body.line(&mut skirt, &hem, look.accent.base());
-        }
-        if is_coat {
-            let mut opening = self.canvas.another();
-            let front = [(1.0, -13.8), (2.0, -13.8), (3.2, -3.0), (0.2, -3.0)];
-            body.polygon(&mut opening, &front, cloth.base());
-            skirt.cut_out(&opening);
-        }
-        put_with_edge(&mut self.canvas, &skirt, Tone::Line);
+        skirt
     }
 }
 

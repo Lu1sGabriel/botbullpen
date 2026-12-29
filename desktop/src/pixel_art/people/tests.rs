@@ -26,6 +26,13 @@ const VIEWS: [(View, Direction); 2] = [
     (View::Back, Direction::NorthWest),
 ];
 
+const EVERY_SIDE: [Direction; 4] = [
+    Direction::SouthEast,
+    Direction::SouthWest,
+    Direction::NorthEast,
+    Direction::NorthWest,
+];
+
 /// Every role that looks different.
 pub(super) fn every_role() -> impl Iterator<Item = Role> {
     std::iter::once(Role::Orchestrator)
@@ -503,5 +510,80 @@ fn the_varied_people_show_every_option_and_no_role() {
         assert!(every_role().all(|role| PersonLook::of(role) != look));
         let has_a_hat = matches!(look.accessory, Accessory::Cap | Accessory::SunHat);
         assert_eq!(look.wears_a_hat(), has_a_hat);
+    }
+}
+
+fn standing(look: PersonLook, facing: Direction) -> Canvas {
+    draw(look, Pose::Standing, facing, 0).canvas
+}
+
+/// The skirt is of a color that nothing else has.
+#[test]
+fn a_skirt_is_seen_below_every_top() {
+    let with_a_skirt = PersonLook {
+        bottom: Bottom::Skirt,
+        pants: Material::Berry,
+        ..PersonLook::of(Role::Implementer(1))
+    };
+    for body in with_a_skirt.with_each(LookPart::Body) {
+        for look in body.with_each(LookPart::Top) {
+            for facing in EVERY_SIDE {
+                let canvas = standing(look, facing);
+                let is_skirt = |(x, y): &Pixel| {
+                    let ink = canvas.get(*x, *y);
+                    ink.is_some_and(|ink| {
+                        ink.material == look.worn().pants && ink.tone != Tone::Line
+                    })
+                };
+                let count = canvas.positions().filter(is_skirt).count();
+                assert!(count >= 20, "{look:?} {facing:?}: only {count}");
+            }
+        }
+    }
+}
+
+/// From the waist to the feet: another top never takes away what a shirt leaves there, and the cloth has no hole.
+#[test]
+fn no_top_leaves_a_hole_over_the_legs() {
+    const WAIST: i32 = -13 * PAIR;
+    const WHERE_THE_LEGS_PART: i32 = -11 * PAIR;
+    let somebody = PersonLook {
+        pants: Material::Berry,
+        ..PersonLook::of(Role::Implementer(1))
+    };
+    let looks = somebody
+        .with_each(LookPart::Body)
+        .into_iter()
+        .flat_map(|look| look.with_each(LookPart::Bottom))
+        .flat_map(|look| look.with_each(LookPart::Top));
+    for look in looks {
+        let worn = look.worn();
+        let in_a_shirt = PersonLook {
+            clothes: Top::Tee,
+            ..worn
+        };
+        for facing in EVERY_SIDE {
+            let [canvas, reference] = [look, in_a_shirt].map(|look| standing(look, facing));
+            for (x, y) in drawn(&reference).into_iter().filter(|(_, y)| *y >= WAIST) {
+                let ink = canvas.get(x, y);
+                assert!(ink.is_some(), "{look:?} {facing:?}: a hole at {x}, {y}");
+            }
+            let is_cloth = |x: &i32, y: i32| {
+                let ink = canvas.get(*x, y);
+                ink.is_some_and(|ink| [worn.pants, worn.top].contains(&ink.material))
+            };
+            let rows = match worn.bottom {
+                Bottom::Skirt => WAIST..0,
+                Bottom::Trousers | Bottom::Shorts => WAIST..WHERE_THE_LEGS_PART,
+            };
+            for y in rows {
+                let first = (-60..60).find(|x| is_cloth(x, y));
+                let last = (-60..60).rev().find(|x| is_cloth(x, y));
+                if let (Some(first), Some(last)) = (first, last) {
+                    let hole = (first..last).find(|x| canvas.get(*x, y).is_none());
+                    assert_eq!(hole, None, "{look:?} {facing:?} in row {y}");
+                }
+            }
+        }
     }
 }
