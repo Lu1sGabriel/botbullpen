@@ -1,18 +1,19 @@
-//! What stands on one tile: plants, shelves, lights, the water, and what only one style has. And [`object`], which knows
-//! the drawing of every thing of the office.
+//! [`object`], which knows the drawing of every thing of the office, and [`seat`], which knows the two parts of a chair. The
+//! drawings are in one file for each subject. Only the cabinet of games is still here, in the old size.
 
 use super::bicycle_and_printer::{bicycle, printer};
-use super::common_furniture::{low_table, meeting_table, standing_board};
 use super::desks::{computer, desk};
 use super::executive_furniture::{credenza, executive_desk, keepsake, laptop, piece_of_honour};
 use super::kitchen::{kitchenette, water};
-use super::leisure_furniture::{game_table, phone_booth, round_table, tree};
+use super::leisure_furniture::{game_table, phone_booth, tree};
 use super::palette::Material;
 use super::plants::{plant, planter};
 use super::seats::{Seat, armchair, meeting_chair, office_chair, sofa, soft_seat};
-use super::shapes::{Art, Turn, canvas, cuboid, cycle, on_screen};
+use super::shapes::{Art, Turn, canvas, cycle, on_screen};
+use super::standing_board::standing_board;
 use super::standing_lights::standing_light;
 use super::storage_furniture::storage;
+use super::tables::{low_table, meeting_table, round_table};
 use super::wall_decorations::{lamp, task_board, wall_piece};
 use crate::office_life::ObjectKind;
 use crate::office_style::OfficeStyle;

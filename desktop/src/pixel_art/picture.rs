@@ -190,6 +190,10 @@ impl Picture {
                         | ObjectKind::Curio { .. }
                         | ObjectKind::WaterCooler
                         | ObjectKind::Kitchenette
+                        | ObjectKind::MeetingTable
+                        | ObjectKind::RoundTable
+                        | ObjectKind::LowTable
+                        | ObjectKind::StandingBoard
                 );
                 !is_new || (matches!(kind, ObjectKind::Curio { .. }) && is_the_arcade)
             }
