@@ -226,6 +226,22 @@ fn a_panel_that_closed_leaves_as_a_drawing_that_nobody_can_use() {
     assert!(!window.sees_text(texts::SETTINGS));
 }
 
+/// The sun, the moon and the clouds are in a part of its width.
+#[test]
+fn the_sky_goes_with_the_panel() {
+    let mut window = closed();
+    let mut widths = vec![window.view.space.width()];
+    window.window.office().show_panel(Panel::Settings);
+    for _ in 0..FRAMES_OF_A_MOVEMENT {
+        window.frame(Vec::new());
+        widths.push(window.view.space.width());
+    }
+    let whole_way = widths[0] - widths[FRAMES_OF_A_MOVEMENT];
+    assert!(whole_way > 300.0, "{widths:?}");
+    let is_a_step = |pair: &[f32]| (0.0..whole_way / 3.0).contains(&(pair[0] - pair[1]));
+    assert!(widths.windows(2).all(is_a_step), "{widths:?}");
+}
+
 /// The left side of the panel goes to the end of the window and back, and nothing is ever empty between the two.
 #[test]
 fn a_panel_grows_over_the_office_and_shrinks_back() {

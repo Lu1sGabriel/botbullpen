@@ -154,6 +154,7 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   primeiro sem movimento.
 - A luz do estado da placa (`PlateColors::lit`) e a do botão novo (`ButtonColors::hovered`) são conferidas no teste de contraste
   com o texto que fica por cima.
+- O céu é medido pelo que o painel ainda não cobriu: o sol, a lua e as nuvens andam com a borda dele e não pulam no fim.
 - O lugar de um painel que ocupa tudo (a introdução) não desliza, porque atrás dele não há nada desenhado. Quando ela vem de
   outro painel aberto, como em "Preparar os programas", só o conteúdo sobe, como o de qualquer aba. Um painel que some sem ser
   fechado, como o de uma pessoa retirada, some direto.

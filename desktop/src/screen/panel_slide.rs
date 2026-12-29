@@ -201,11 +201,11 @@ impl PanelSlide {
         draw(ui, view);
         if self.movement.is_there() {
             let by = vec2(self.movement.office(ui, view), 0.0);
-            // What the panel did not cover yet, or not anymore.
-            view.space = self.whole_space;
-            view.origin += by;
-            // The panel was drawn before, and nothing goes over it.
+            // What the panel did not cover yet, or not anymore. It was drawn before, and nothing goes over it. The sky is
+            // measured by this space too, so the sun and the moon go with the edge of the panel.
             let seen = self.whole_space.with_max_x(self.now.left);
+            view.space = seen;
+            view.origin += by;
             move_drawing(ui, begin, next_shape(ui), by, Clip::Is(seen));
             take_the_clicks(ui, place, "office that moves");
         }
