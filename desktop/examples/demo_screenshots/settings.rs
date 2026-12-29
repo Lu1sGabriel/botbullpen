@@ -16,8 +16,9 @@ use botbullpen::agents::{AgentError, AgentKind, CODEX_MINIMUM_VERSION, CancelTok
 use botbullpen::orchestration::Role;
 use botbullpen::program_check::{AgentCheck, CheckStatus, ProgramCheck};
 use botbullpen_desktop::office_state::{
-    CheckState, OfficeState, OutcomeKind, ProjectChoice, SettingsTrouble,
+    CheckState, LookTab, OfficeState, OutcomeKind, ProjectChoice, SettingsTrouble,
 };
+use botbullpen_desktop::pixel_art::{HairStyle, PersonLook};
 use botbullpen_desktop::screen::{CheckSource, Office, UserAction};
 use botbullpen_desktop::user_settings::UserSettings;
 
@@ -107,6 +108,7 @@ pub(super) fn steps() -> Vec<Step> {
     let mut steps = steps_of_the_project();
     steps.extend(steps_of_the_check());
     steps.extend(steps_of_the_settings());
+    steps.extend(steps_of_the_look());
     steps.extend(steps_of_the_file());
     steps.extend(steps_with_rejected_work());
     steps
@@ -304,6 +306,73 @@ fn steps_of_the_settings() -> Vec<Step> {
         Step {
             name: "configuracoes-com-zoom",
             begin: |world| zoom(world, LARGE_ZOOM),
+            is_ready: |_| true,
+        },
+    ]
+}
+
+const WHO: Role = Role::Implementer(1);
+
+fn steps_of_the_look() -> Vec<Step> {
+    vec![
+        Step {
+            name: "aparencia-corpo",
+            begin: |world| {
+                zoom(world, 1.0);
+                act(world, UserAction::OpenLook(WHO));
+            },
+            is_ready: |_| true,
+        },
+        Step {
+            name: "aparencia-cabelo",
+            begin: |world| act(world, UserAction::OpenLookTab(WHO, LookTab::Hair)),
+            is_ready: |_| true,
+        },
+        Step {
+            name: "aparencia-rosto",
+            begin: |world| act(world, UserAction::OpenLookTab(WHO, LookTab::Face)),
+            is_ready: |_| true,
+        },
+        Step {
+            name: "aparencia-roupa",
+            begin: |world| act(world, UserAction::OpenLookTab(WHO, LookTab::Clothes)),
+            is_ready: |_| true,
+        },
+        Step {
+            name: "aparencia-extras-com-coque",
+            begin: |world| {
+                let look = PersonLook {
+                    hair_style: HairStyle::Bun,
+                    ..PersonLook::of(WHO)
+                };
+                act(world, UserAction::DraftLook(look));
+                act(world, UserAction::OpenLookTab(WHO, LookTab::Extras));
+            },
+            is_ready: |_| true,
+        },
+        Step {
+            name: "aparencia-sorteada-ampliada",
+            begin: |world| {
+                act(world, UserAction::DraftLook(PersonLook::by_chance(WHO, 5)));
+                act(world, UserAction::OpenLookTab(WHO, LookTab::Hair));
+                act(world, UserAction::EnlargePanel(true));
+            },
+            is_ready: |_| true,
+        },
+        Step {
+            name: "aparencia-com-zoom",
+            begin: |world| {
+                act(world, UserAction::EnlargePanel(false));
+                zoom(world, LARGE_ZOOM);
+            },
+            is_ready: |_| true,
+        },
+        Step {
+            name: "aparencia-salva",
+            begin: |world| {
+                zoom(world, 1.0);
+                act(world, UserAction::SaveLook);
+            },
             is_ready: |_| true,
         },
     ]
