@@ -92,7 +92,7 @@ pub use introduction_jobs::SetupSource;
 pub use living_office::TimeOfDay;
 pub use program_checks::{CheckSource, CheckedPlaces};
 pub use theme::{ActualTheme, Tokens, tokens};
-pub use window_rules::UserAction;
+pub use window_rules::{UserAction, show_the_question_before_closing};
 
 use self::enlarged_office::add_enlarged_office;
 use self::folder_opening::FolderOpening;
