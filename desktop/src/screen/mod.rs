@@ -14,6 +14,7 @@ mod dialogs;
 mod diff_view;
 #[cfg(test)]
 mod drawn_screen;
+mod enlarged_office;
 mod escape_key;
 mod folder_opening;
 mod frame_alarm;
@@ -87,6 +88,7 @@ pub use program_checks::{CheckSource, CheckedPlaces};
 pub use theme::{ActualTheme, Tokens, tokens};
 pub use window_rules::UserAction;
 
+use self::enlarged_office::add_enlarged_office;
 use self::folder_opening::FolderOpening;
 use self::frames_until_drawn::add_frames_until_drawn;
 use self::living_office::{LivingOffice, ShownOffice, add_living_office};
@@ -140,6 +142,7 @@ impl Plugin for ScreenPlugin {
         add_drawing(app);
         add_pixel_scene(app);
         let wake = wake_of(app);
+        add_enlarged_office(app, Arc::clone(&wake));
         add_frames_until_drawn(app, Arc::clone(&wake));
         let (office, keeper) = open_office(
             self.data_folder.clone(),
