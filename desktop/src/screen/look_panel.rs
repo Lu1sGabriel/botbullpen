@@ -148,7 +148,11 @@ pub(super) fn look_panel(
         scrolling(ui, words::tab_name(tab), tokens, |ui| {
             for part in parts_of(tab) {
                 if look.shows(*part) {
-                    options(ui, *part, &shown, &mut textures, actions);
+                    // An explanation comes or goes with a choice. Without an id of its own for each part, the buttons
+                    // below it would be other ones, and the keyboard would lose its place.
+                    ui.push_id(part, |ui| {
+                        options(ui, *part, &shown, &mut textures, actions);
+                    });
                 }
             }
         });

@@ -206,6 +206,8 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - A pessoa do painel da aparência se mexe seis vezes por segundo (`look_panel::BEAT`), e só com ele aberto. Com menos movimento, ou
   com um pedido na tela, ela fica parada.
 - Uma opção que não combina aparece apagada, com o motivo embaixo e no nome que o leitor de tela diz. A escolhida tem um ✔, e não só
+- Cada parte da aparência tem o próprio id (`push_id`): o motivo de uma opção apagada aparece e some com uma escolha, e sem isso o
+  teclado perderia o lugar nas partes de baixo.
   outra cor.
 - Depois de Esc, o foco vai para o que abre aquele painel: a pessoa, a engrenagem (configurações e conferência) ou "Ver
   resultado". "Salvar" e "Cancelar" da aparência fazem o mesmo pelo botão que a abriu (`give_the_focus_back_after`). Nunca para algo que permite ou começa.

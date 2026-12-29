@@ -1,11 +1,12 @@
 //! The panel where the user chooses how somebody looks, with the mouse and the keyboard.
 
+use bevy_egui::egui::accesskit::{Action, ActionRequest, TreeId};
 use bevy_egui::egui::{Vec2, vec2};
 
 use super::permission_card::running;
 use super::*;
 use crate::office_state::LookTab;
-use crate::pixel_art::{HairStyle, LookPart, PersonLook};
+use crate::pixel_art::{HairStyle, LookPart, Material, PersonLook, Top};
 use crate::screen::drawn_screen::LEAST_WINDOW;
 use crate::texts::looks as words;
 
@@ -134,6 +135,54 @@ fn every_option_is_offered_by_name_and_only_what_works_can_be_chosen() {
         .sum();
     assert_eq!(count, offered);
     assert!(count_of_the_off > 2, "{count_of_the_off}");
+}
+
+/// An explanation above comes or goes with some of them.
+#[test]
+fn the_keyboard_stays_on_the_option_that_it_chose() {
+    let usual = PersonLook::of(WHO);
+    let on_a_colored_chair = PersonLook {
+        chair: Some(Material::Mint),
+        clothes: Top::Dress,
+        ..usual
+    };
+    let mut window = with_the_panel(vec2(1400.0, 1000.0));
+    let mut count = 0;
+    for look in [usual, on_a_colored_chair] {
+        assert_eq!(look.clash(WHO), None);
+        for tab in TABS {
+            window.window.act(UserAction::DraftLook(WHO, look));
+            window.tab(tab);
+            for part in LookPart::IN_ORDER {
+                for option in look.with_each(part) {
+                    if option == look || option.clash(WHO).is_some() {
+                        continue;
+                    }
+                    window.window.act(UserAction::DraftLook(WHO, look));
+                    window.frame(Vec::new());
+                    let name = words::option_name(part, &option, None);
+                    let Some((button, _)) = window.drawn.node(&name) else {
+                        continue;
+                    };
+                    window.frame(vec![Event::AccessKitActionRequest(ActionRequest {
+                        action: Action::Focus,
+                        target_tree: TreeId::ROOT,
+                        target_node: button,
+                        data: None,
+                    })]);
+                    window.press(Key::Enter);
+                    window.frame(Vec::new());
+                    assert_eq!(window.draft(), option, "{name}");
+                    let focused = window.drawn.name_of_the_focus();
+                    // The name of the part may depend on the choice.
+                    let name = words::option_name(part, &option, None);
+                    assert_eq!(focused, Some(name.as_str()));
+                    count += 1;
+                }
+            }
+        }
+    }
+    assert!(count > 130, "{count}");
 }
 
 /// The buttons and the tabs are always whole: only the options scroll.
