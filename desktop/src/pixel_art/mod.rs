@@ -18,6 +18,8 @@ mod enlarged_pixels;
 mod executive_furniture;
 mod floor_lights;
 mod furniture;
+#[cfg(test)]
+mod furniture_tests;
 mod isometric;
 mod kitchen;
 mod leisure_furniture;
