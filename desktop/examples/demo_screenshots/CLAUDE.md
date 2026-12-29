@@ -11,6 +11,9 @@ fecha. `--introduction-pictures <pasta>` faz o mesmo com a introdução (`introd
 demonstração só abre maximizada quando ninguém pede fotos, tamanho ou medida. `--with-result` só abre o painel com o
 maior diff e fica parado, para medir o processador.
 
+Quem pede fotos ou filme abre a janela sem o foco do Windows, para não atrapalhar quem usa o computador. Por isso o
+"Permitir" aparece desabilitado nas fotos: ele só vale com a janela em foco. Está certo assim.
+
 O passo `permissao-nao-cabe` usa zoom de 1,4: só em 1024x640 o cartão deixa de caber. O `permissao-caso-mais-cheio`
 é o contrário: o cartão mais alto que existe, que em 1024x640 sem zoom tem de caber inteiro (use com `--large-team`).
 
