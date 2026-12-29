@@ -10,6 +10,8 @@
 mod back_walls;
 mod balloons;
 mod bicycle_and_printer;
+#[cfg(test)]
+mod building_tests;
 mod canvas;
 mod composition;
 mod contents_of_the_screens;
