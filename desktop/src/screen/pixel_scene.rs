@@ -427,6 +427,7 @@ fn transform_of(place: Rect, corner_of_window: Vec2, order: usize) -> Transform 
 mod tests {
     use std::time::Instant;
 
+    use bevy::math::Vec2 as BevyVec2;
     use bevy::mesh::VertexAttributeValues;
     use bevy::render::render_asset::RenderAssetPlugin;
     use bevy::shader::Shader;
@@ -831,6 +832,59 @@ mod tests {
             assert_eq!(first.size(), vec2(64.0, 32.0) * scale);
             // The next tile to the right starts where this one ends.
             assert_eq!(place(&new, (32, 0)).left_top(), first.right_top());
+        }
+    }
+
+    /// Of the pictures that are on the screen in one moment, each one once.
+    fn megabytes_on_the_screen(implementers: usize, reviewers: usize, size: BevyVec2) -> f64 {
+        let mut scene = TestScene::new();
+        let mut view = scene.app.world_mut().resource_mut::<OfficeView>();
+        view.space = Rect::from_min_size(Pos2::ZERO, vec2(size.x, size.y));
+        view.origin = pos2(size.x / 2.0, 200.0);
+        scene.show_facts(
+            OfficeFacts {
+                orchestrator: Situation::Working,
+                implementers: vec![Situation::Working; implementers],
+                reviewers: vec![Situation::Working; reviewers],
+                is_running: true,
+                outcome: None,
+                rejected_by: Vec::new(),
+                may_be_corrected: false,
+                has_less_movement: false,
+                has_balloons: true,
+            },
+            // The lamps are on, and give light to the floor and the street.
+            time(22, 0, 0, 0),
+        );
+        scene.draw();
+        let used = scene.materials_in_use();
+        let materials = scene.app.world().resource::<Assets<ColorMaterial>>();
+        let images = scene.app.world().resource::<Assets<Image>>();
+        let bytes: u32 = used
+            .into_iter()
+            .map(|material| {
+                let texture = materials.get(material).unwrap().texture.as_ref().unwrap();
+                let size = images.get(texture).unwrap().size();
+                size.x * size.y * 4
+            })
+            .sum();
+        f64::from(bytes) / f64::from(1 << 20)
+    }
+
+    /// A picture with the double of the pixels takes four times the memory, and the redraw is done one by one: this is where
+    /// it is seen that one of them, such as a piece of the ground, became too large.
+    #[test]
+    fn the_pictures_on_the_screen_at_one_time_take_little_memory() {
+        const MOST: f64 = 10.0;
+        for size in [BevyVec2::new(1920.0, 850.0), BevyVec2::new(2560.0, 1280.0)] {
+            for (implementers, reviewers) in [(1, 2), (5, 4), (25, 25), (50, 50)] {
+                let megabytes = megabytes_on_the_screen(implementers, reviewers, size);
+                println!("1+{implementers}+{reviewers} in {size}: {megabytes:.2} MB");
+                assert!(
+                    megabytes < MOST,
+                    "1+{implementers}+{reviewers}: {megabytes} MB"
+                );
+            }
         }
     }
 
