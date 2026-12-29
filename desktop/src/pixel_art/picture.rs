@@ -167,7 +167,7 @@ impl Picture {
     /// `PixelImage::enlarged` with it.
     fn is_still_of_the_old_size(self) -> bool {
         match self {
-            Self::Person { .. } | Self::ScreenLightOnPerson { .. } => false,
+            Self::Person { .. } | Self::ScreenLightOnPerson { .. } | Self::Balloon(_) => false,
             Self::Street(picture) => !picture.has_somebody(),
             _ => true,
         }
