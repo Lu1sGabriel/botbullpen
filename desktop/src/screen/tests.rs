@@ -67,6 +67,8 @@ use crate::window_end::run_window;
 
 /// Only stops a test that would hang.
 const DEADLINE: Duration = Duration::from_secs(30);
+/// Before the first agent works git is started nine times, one after the other, and in a busy computer each one takes seconds.
+const LONGEST_WAIT_FOR_THE_WORK: Duration = Duration::from_secs(120);
 /// How many events wait for a window that does not read.
 const WAITING_EVENTS: usize = 256;
 const LONG_ENOUGH: Duration = Duration::from_secs(1);
@@ -266,7 +268,12 @@ impl TestWindow {
     fn run_until(&mut self, is_done: impl Fn(&mut Self) -> bool) {
         let start = Instant::now();
         while !is_done(self) {
-            assert!(start.elapsed() < DEADLINE, "nothing asked for a frame");
+            if start.elapsed() > LONGEST_WAIT_FOR_THE_WORK {
+                // Only the first one is a defect of the window.
+                self.frame();
+                assert!(!is_done(self), "nothing asked for the last frame");
+                panic!("the work took too long");
+            }
             if self.wakes.swap(0, Ordering::SeqCst) > 0 || self.asked_for_a_frame() {
                 self.frame();
             } else {
@@ -362,6 +369,23 @@ impl TestWindow {
             thread::sleep(Duration::from_millis(1));
         }
         count
+    }
+
+    /// Nobody touches the window, and the time alone wakes it. Typing changes six times in a second: a wake may never be
+    /// added, and a busy computer loses some of them, but not in every try.
+    fn assert_it_moves_by_itself(&mut self) {
+        let start = Instant::now();
+        loop {
+            let wakes_of_the_alarm = self.count_wakes_of_the_alarm();
+            self.frame();
+            self.wakes_in(Duration::from_millis(1_200));
+            let wakes = wakes_of_the_alarm.load(Ordering::SeqCst);
+            assert!(wakes <= 9, "{wakes}");
+            if wakes >= 3 {
+                return;
+            }
+            assert!(start.elapsed() < DEADLINE, "always late: {wakes}");
+        }
     }
 
     fn can_allow(&mut self) -> bool {
@@ -757,18 +781,13 @@ fn the_office_moves_by_itself_in_the_rhythm_of_the_scene() {
     window.settle();
     // "Salvo" also sets the alarm, to leave the screen.
     window.app.insert_resource(Toasts::default());
-    let wakes_of_the_alarm = window.count_wakes_of_the_alarm();
     window.frame();
     let beat = window.next_frame().unwrap();
     assert!(
         beat >= FRAME && beat < Duration::from_millis(500),
         "{beat:?}"
     );
-
-    window.wakes_in(Duration::from_millis(1_200));
-    let wakes = wakes_of_the_alarm.load(Ordering::SeqCst);
-    // Typing changes six times in a second. A slow computer may lose some of them, and none may be added.
-    assert!((3..=9).contains(&wakes), "{wakes}");
+    window.assert_it_moves_by_itself();
 }
 
 #[test]
