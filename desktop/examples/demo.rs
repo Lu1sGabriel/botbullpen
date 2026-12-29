@@ -35,6 +35,9 @@
 //!   `pedido`: the movements of the interface;
 //! - `--measure`: tells how many frames were drawn in 60 seconds, and closes.
 //!
+//! With the pictures, the films, `--measure` and `--with-result` the window opens without the focus of the system and never
+//! asks for it: nobody uses the mouse there, and whoever is at the computer goes on writing in another program.
+//!
 //! It never reads or writes the settings of the user.
 
 #![expect(
@@ -256,6 +259,11 @@ impl Options {
         pictures.into_iter().any(Option::is_some)
     }
 
+    /// Whether nobody is going to use the window: it only shows itself to a file or to a measure.
+    fn is_without_the_user(&self) -> bool {
+        self.takes_pictures() || self.is_measure || self.has_result
+    }
+
     /// Whatever has to be compared with another time needs the same size.
     fn has_fixed_size(&self) -> bool {
         self.size.is_some() || self.scale.is_some() || self.is_measure || self.takes_pictures()
@@ -360,7 +368,7 @@ fn open_window(
         },
         setup: demo_setup::invented_setup(),
     });
-    if options.takes_pictures() {
+    if options.is_without_the_user() {
         // Whoever uses the computer goes on writing in another program. A system of `Startup` would be too late: the window
         // is already there.
         let world = app.world_mut();

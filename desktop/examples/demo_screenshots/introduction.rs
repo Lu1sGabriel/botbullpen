@@ -2,12 +2,11 @@
 //! [`demo_setup`](crate::demo_setup).
 
 use bevy::prelude::*;
-use bevy::window::{PrimaryWindow, WindowCloseRequested};
 use botbullpen::agent_installation::{SetupProgram, recipe_of};
 use botbullpen_desktop::office_state::{
     InstallProgress, Introduction, IntroductionStep, OfficeState, SignInProgress,
 };
-use botbullpen_desktop::screen::UserAction;
+use botbullpen_desktop::screen::{UserAction, show_the_question_before_closing};
 
 use super::{Step, act};
 use crate::demo_setup::find_what_is_rare;
@@ -103,10 +102,7 @@ fn steps_of_the_installation() -> Vec<Step> {
             name: "introducao-10-fechar-no-meio",
             begin: |world| {
                 act(world, UserAction::PreparePrograms);
-                let mut windows = world.query_filtered::<Entity, With<PrimaryWindow>>();
-                if let Ok(window) = windows.single(world) {
-                    world.write_message(WindowCloseRequested { window });
-                }
+                show_the_question_before_closing(world);
             },
             is_ready: |_| true,
         },
