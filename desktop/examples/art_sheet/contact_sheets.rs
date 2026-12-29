@@ -4,8 +4,8 @@ use botbullpen::orchestration::Role;
 use botbullpen_desktop::office_life::{Balloon, Direction, ObjectKind, Pose, RoomKind, Screen};
 use botbullpen_desktop::office_style::OfficeStyle;
 use botbullpen_desktop::pixel_art::{
-    Ground, PartOfTheChair, PartOfThePerson, Picture, PixelImage, RoomLook, Thing, VARIED_PEOPLE,
-    height_of_head, style_sample, varied_person,
+    Carpet, Ground, PartOfTheChair, PartOfThePerson, Picture, PixelImage, RoomLook, Thing,
+    VARIED_PEOPLE, height_of_head, style_sample, varied_person,
 };
 
 use crate::stage::{FULL_LIGHT, Stage};
@@ -416,6 +416,79 @@ pub fn work_places(style: OfficeStyle) -> Stage {
         };
         sheet.put(shadow, at);
         sheet.put_object(kind, 0, at);
+    }
+    sheet.stage
+}
+
+/// What everybody uses and what only the orchestrator has, each thing on the floor with its shadow: where something hangs
+/// over its tiles, or does not reach the floor, is seen.
+pub fn furniture(style: OfficeStyle) -> Stage {
+    const CELL: (i32, i32) = (92, 96);
+    const COLUMNS: i32 = 6;
+    let mut sheet = Sheet::new(style, CELL.0 * COLUMNS, CELL.1 * 4);
+    let (front, side) = (Direction::SouthEast, Direction::SouthWest);
+    let long_to_the_right = (-16, -8);
+    let long_to_the_left = (16, -8);
+    let in_the_middle = (0, 0);
+    // Where its farthest tile is, from the middle of the cell, and the part of the floor that it takes.
+    let things = [
+        (ObjectKind::Plant, in_the_middle, (6, 6)),
+        (ObjectKind::Storage { facing: side }, in_the_middle, (6, 6)),
+        (ObjectKind::Storage { facing: front }, in_the_middle, (6, 6)),
+        (
+            ObjectKind::StandingLight { is_on: false },
+            in_the_middle,
+            (6, 6),
+        ),
+        (
+            ObjectKind::StandingLight { is_on: true },
+            in_the_middle,
+            (6, 6),
+        ),
+        (ObjectKind::WaterCooler, in_the_middle, (6, 6)),
+        (ObjectKind::Kitchenette, long_to_the_right, (40, 6)),
+        (ObjectKind::MeetingTable, long_to_the_right, (38, 9)),
+        (ObjectKind::StandingBoard, long_to_the_right, (26, 5)),
+        (ObjectKind::Planter, long_to_the_left, (5, 39)),
+        (ObjectKind::LowTable, in_the_middle, (7, 7)),
+        (ObjectKind::RoundTable, in_the_middle, (6, 6)),
+        (ObjectKind::Curio { facing: side }, in_the_middle, (6, 6)),
+        (ObjectKind::Curio { facing: front }, in_the_middle, (6, 6)),
+        (ObjectKind::Credenza, long_to_the_left, (7, 23)),
+        (ObjectKind::Keepsake, in_the_middle, (6, 6)),
+        (ObjectKind::PieceOfHonour, (0, 30), (-7, -7)),
+        (ObjectKind::ExecutiveDesk, long_to_the_left, (8, 22)),
+    ];
+    let place = |index: i32| (index % COLUMNS * CELL.0 + 46, index / COLUMNS * CELL.1 + 62);
+    for (index, (kind, (across, down), (a, b))) in (0..).zip(things) {
+        let (x, y) = place(index);
+        let at = (x + across, y + down);
+        sheet.put_floor((x, y));
+        if a > 0 {
+            let shadow = Picture::Shadow {
+                a: (-6, a + 4),
+                b: (-6, b + 1),
+            };
+            sheet.put(shadow, at);
+        }
+        sheet.put_object(kind, 0, at);
+    }
+    let boss = [
+        (Pose::Typing, 0),
+        (Pose::Reading, 0),
+        (Pose::Resting, 0),
+        (Pose::HoldingHead, 0),
+        (Pose::HoldingHead, 1),
+        (Pose::Sleeping, 0),
+    ];
+    for (index, (pose, frame)) in (18..).zip(boss) {
+        let (x, y) = place(index);
+        let rug = Picture::Carpet {
+            carpet: Carpet::Room(RoomLook::Orchestrator),
+            size: (4, 3),
+        };
+        sheet.put(rug, (x - 8, y - 20));
+        sheet.put_pose(Role::Orchestrator, pose, frame, (x, y));
     }
     sheet.stage
 }

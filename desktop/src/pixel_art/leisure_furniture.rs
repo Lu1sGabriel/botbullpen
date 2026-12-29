@@ -1,5 +1,5 @@
-//! What makes a part of the common area different from the one beside it: the table of a game, a tree, a booth to talk
-//! without disturbing anybody and a small round table.
+//! What makes a part of the common area different from the one beside it: the table of a game, a tree and a booth to
+//! talk without disturbing anybody.
 
 use std::ops::Range;
 
@@ -291,31 +291,4 @@ pub(super) fn phone_booth(style: OfficeStyle, turn: Turn) -> Art {
         }
     });
     Art::with_glow(booth, light)
-}
-
-/// With a cup on it.
-pub(super) fn round_table(style: OfficeStyle) -> Canvas {
-    let (top, metal) = match style {
-        OfficeStyle::Startup => (Material::Chalk, Material::Ebony),
-        OfficeStyle::Corporate => (Material::Fog, Material::Steel),
-        OfficeStyle::GamerStudio => (Material::Pearl, Material::Ebony),
-    };
-    let mut table = canvas();
-    table.fill(-1, -8, 2, 9, metal.base());
-    table.fill(-4, 0, 8, 2, metal.shade());
-    let plate = [
-        "....tttttt....",
-        ".tttttttttttt.",
-        "tttttttttttttt",
-        "tttttttttttttt",
-        ".tttttttttttt.",
-        "....tttttt....",
-    ];
-    add_grid(&mut table, &plate, (-7, -12), |_| Some(top.base()));
-    let cup = ["ccc.", "cccc", "ccc."];
-    add_grid(&mut table, &cup, (-2, -13), |_| {
-        Some(Material::Coral.base())
-    });
-    table.outline();
-    table
 }

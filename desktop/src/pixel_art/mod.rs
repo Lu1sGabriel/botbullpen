@@ -8,9 +8,9 @@
 //! after a picture is mirrored, in [`canvas`].
 
 mod balloons;
+mod bicycle_and_printer;
 mod brush;
 mod canvas;
-mod common_furniture;
 mod composition;
 mod contents_of_the_screens;
 mod desks;
@@ -19,21 +19,30 @@ mod enlarged_pixels;
 mod executive_furniture;
 mod floor_lights;
 mod furniture;
+#[cfg(test)]
+mod furniture_tests;
 mod isometric;
+mod kitchen;
 mod leisure_furniture;
 mod palette;
 mod people;
 mod picture;
+mod plants;
 mod portraits;
 mod program_icon;
+mod rugs;
 mod seats;
 mod shapes;
 mod shell;
 mod signs;
 mod sky_view;
+mod standing_board;
+mod standing_lights;
+mod storage_furniture;
 mod street;
 mod style_sample;
 mod table_ahead;
+mod tables;
 #[cfg(test)]
 mod tests;
 mod wall_decorations;

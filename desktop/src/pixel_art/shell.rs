@@ -9,7 +9,8 @@ use std::ops::Range;
 use super::canvas::Canvas;
 use super::isometric::IsoBox;
 use super::palette::{Ink, Material, Tone};
-use super::shapes::{Art, add_box, canvas_for, cuboid, cycle, length_of, paint_sides};
+use super::rugs::rug;
+use super::shapes::{Art, add_box, canvas_for, cuboid, cycle, in_pixels, length_of, paint_sides};
 use super::signs::padlock;
 use crate::office_life::{AreaKind, Direction, RoomKind};
 use crate::office_style::OfficeStyle;
@@ -495,6 +496,9 @@ pub(super) fn carpet(
     (width, depth): (u8, u8),
 ) -> Option<Canvas> {
     let (a, b) = (length_of(width), length_of(depth));
+    if let Some(rug) = rug(style, carpet, (in_pixels(&a), in_pixels(&b))) {
+        return Some(rug);
+    }
     let (last_a, last_b) = (a.end - 1, b.end - 1);
     let mut picture = canvas_for(a.clone(), b.clone(), 0..0);
     let ink_of = |a: i32, b: i32| {
@@ -503,16 +507,6 @@ pub(super) fn carpet(
             |width: i32| a + 8 < width || b + 8 < width || a > last_a - width || b > last_b - width;
         let squares = |dark: Ink, light: Ink| Some(if is_even { dark } else { light });
         match (style, carpet) {
-            // A thick rug with a border of gold.
-            (_, Carpet::Room(RoomLook::Orchestrator)) => match () {
-                () if is_edge(3) => None,
-                () if is_edge(5) => Some(Material::Plum.deep()),
-                () if is_edge(7) => Some(Material::Mustard.base()),
-                () if (a + b).rem_euclid(12) == 0 && (a - b).rem_euclid(12) == 0 => {
-                    Some(Material::Mustard.shade())
-                }
-                () => Some(Material::Plum.shade()),
-            },
             (OfficeStyle::Startup, Carpet::Room(room)) => {
                 let pale = colors_of(room).1;
                 squares(pale.shade(), pale.base())
@@ -523,30 +517,14 @@ pub(super) fn carpet(
             (OfficeStyle::Startup, Carpet::OfEverybody(AreaKind::Lounge)) => {
                 squares(Material::Sage.shade(), Material::Sage.base())
             }
-            (OfficeStyle::Startup, Carpet::OfEverybody(AreaKind::Library)) => match () {
-                () if is_edge(8) => None,
-                () if is_edge(10) => Some(Material::Butter.shade()),
-                () => Some(Material::Butter.base()),
-            },
             (OfficeStyle::Startup, Carpet::OfEverybody(AreaKind::Talk)) => {
                 squares(Material::Blush.shade(), Material::Blush.base())
             }
-            (OfficeStyle::Corporate, Carpet::OfEverybody(AreaKind::Library)) => match () {
-                () if is_edge(8) => None,
-                () if is_edge(10) => Some(Material::Slate.base()),
-                () => Some(Material::Slate.shade()),
-            },
             // A low lawn, for the plants.
             (_, Carpet::OfEverybody(AreaKind::Garden)) => match () {
                 () if is_edge(6) => None,
                 () if is_edge(8) => Some(border_of_the_lawn(style)),
                 () => Some(lawn(a, b)),
-            },
-            (OfficeStyle::GamerStudio, Carpet::OfEverybody(AreaKind::Games)) => match () {
-                () if is_edge(3) => None,
-                () if is_edge(5) => Some(Material::Cyan.deep()),
-                () if (a * 2 + b).rem_euclid(16) == 0 => Some(Material::Navy.deep()),
-                () => Some(Material::Navy.line()),
             },
             (OfficeStyle::Corporate, Carpet::OfEverybody(AreaKind::Lounge)) => {
                 let line = if is_even { a + 8 } else { b + 8 };
@@ -556,13 +534,6 @@ pub(super) fn carpet(
                     Material::Navy.light()
                 })
             }
-            // A line of the color of its lights.
-            (OfficeStyle::GamerStudio, Carpet::OfEverybody(AreaKind::Lounge)) => match () {
-                () if is_edge(3) => None,
-                () if is_edge(5) => Some(Material::Magenta.deep()),
-                () if (a + b) % 8 == 0 || (a - b) % 8 == 0 => Some(Material::Plum.deep()),
-                () => Some(Material::Plum.line()),
-            },
             _ => None,
         }
     };

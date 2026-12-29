@@ -754,12 +754,12 @@ fn top_of(table: ObjectKind, style: OfficeStyle) -> Material {
 /// The lowest place of the top in each column, with the line around it, in pixels of the art.
 fn end_of_the_top(kind: ObjectKind, style: OfficeStyle, at: (i32, i32)) -> HashMap<i32, i32> {
     if kind == ObjectKind::ExecutiveDesk {
-        // Its front is of the same wood, so this is the line that the edge makes: 8 units before the middle, and 12 over
-        // the floor.
-        let row_of = |column: i32| at.1 - 4 + (at.0 - column).div_euclid(2);
-        let end_at = |x: i32| row_of(x.div_euclid(PAIR)) * PAIR + PAIR - 1;
-        return (-60..60)
-            .map(|x| (at.0 * PAIR + x, end_at(at.0 * PAIR + x)))
+        // Its front has the same gold, so this is the line that its two edges make: 16 and 44 pixels from the middle, the
+        // thickness of the top below its 28, and the line.
+        let (x, y) = (at.0 * PAIR, at.1 * PAIR);
+        let edge = |across: i32| (30 - across).min(across + 87).div_euclid(2) - 24;
+        return (-60..30)
+            .map(|across| (x + across, y + edge(across) + 1))
             .collect();
     }
     let wood = top_of(kind, style);
@@ -773,8 +773,10 @@ fn end_of_the_top(kind: ObjectKind, style: OfficeStyle, at: (i32, i32)) -> HashM
             *end = y.max(*end);
         }
     }
+    // The line around it, and below the round one its edge, which is of another material.
+    let below = if kind == ObjectKind::RoundTable { 3 } else { 1 };
     for end in ends.values_mut() {
-        *end += PAIR;
+        *end += below;
     }
     ends
 }

@@ -59,6 +59,7 @@ fn every_object() -> Vec<ObjectKind> {
         ObjectKind::ExecutiveDesk,
         ObjectKind::PieceOfHonour,
         ObjectKind::Keepsake,
+        ObjectKind::Credenza,
     ];
     for wall in on_the_back_walls {
         objects.extend([false, true].map(|is_on| ObjectKind::Lamp { is_on, wall }));
@@ -88,7 +89,7 @@ fn every_object() -> Vec<ObjectKind> {
             .into_iter()
             .chain(lines)
             .chain(smoke)
-            .map(ObjectKind::Computer),
+            .flat_map(|screen| [ObjectKind::Computer(screen), ObjectKind::Laptop(screen)]),
     );
     objects
 }

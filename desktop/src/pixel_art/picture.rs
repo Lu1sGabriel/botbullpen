@@ -7,6 +7,7 @@ use super::desks::screen_light_on_desk;
 use super::floor_lights::{FloorLight, light_on_the_floor, shadow, sun_on_the_floor};
 use super::furniture::{object, seat};
 use super::people::{TeamLooks, over_a_table, person, screen_light_on_person};
+use super::rugs::is_a_rug;
 use super::shapes::Art;
 use super::shell::{
     Carpet, Ground, RoomLook, back_wall, carpet, door_front, door_leaf, doormat, entrance, floor,
@@ -169,7 +170,7 @@ impl Picture {
     #[must_use]
     pub fn paint_for(self, style: OfficeStyle, looks: &TeamLooks) -> Option<PixelImage> {
         let mut image = self.drawn(style, looks)?;
-        if self.is_still_of_the_old_size() {
+        if self.is_still_of_the_old_size(style) {
             image.enlarged = PAIR.unsigned_abs();
         }
         match self.table_ahead() {
@@ -198,7 +199,7 @@ impl Picture {
     /// Whether it still has one pixel where the art of today has four. This is the only place that says it: a picture that is
     /// drawn again, with 64x32 pixels in each tile, leaves the list here. With the last one this function goes away, and
     /// `PixelImage::enlarged` with it.
-    fn is_still_of_the_old_size(self) -> bool {
+    fn is_still_of_the_old_size(self, style: OfficeStyle) -> bool {
         match self {
             Self::Person { .. }
             | Self::ScreenLightOnPerson { .. }
@@ -209,8 +210,10 @@ impl Picture {
             | Self::LightOnTheFloor { .. }
             | Self::SunOnTheFloor { .. } => false,
             Self::Street(picture) => !picture.has_somebody(),
+            Self::Carpet { carpet, .. } => !is_a_rug(style, carpet),
             Self::Thing(Thing::Object { kind, .. }) | Self::LightOf(Thing::Object { kind, .. }) => {
-                !matches!(
+                let is_the_arcade = style == OfficeStyle::GamerStudio;
+                let is_new = matches!(
                     kind,
                     ObjectKind::Desk
                         | ObjectKind::Computer(_)
@@ -219,7 +222,24 @@ impl Picture {
                         | ObjectKind::MeetingChair { .. }
                         | ObjectKind::Sofa { .. }
                         | ObjectKind::SoftSeat(_)
-                )
+                        | ObjectKind::Plant
+                        | ObjectKind::Planter
+                        | ObjectKind::Storage { .. }
+                        | ObjectKind::StandingLight { .. }
+                        | ObjectKind::Curio { .. }
+                        | ObjectKind::WaterCooler
+                        | ObjectKind::Kitchenette
+                        | ObjectKind::MeetingTable
+                        | ObjectKind::RoundTable
+                        | ObjectKind::LowTable
+                        | ObjectKind::StandingBoard
+                        | ObjectKind::ExecutiveDesk
+                        | ObjectKind::Laptop(_)
+                        | ObjectKind::Credenza
+                        | ObjectKind::Keepsake
+                        | ObjectKind::PieceOfHonour
+                );
+                !is_new || (matches!(kind, ObjectKind::Curio { .. }) && is_the_arcade)
             }
             _ => true,
         }
