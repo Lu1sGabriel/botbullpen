@@ -1,7 +1,7 @@
 //! The panel that comes and goes: what moves is only a drawing, nothing moves under a permission request, and the
 //! window sleeps again at the end.
 
-use bevy_egui::egui::vec2;
+use bevy_egui::egui::{MouseWheelUnit, TouchPhase, Vec2, vec2};
 use botbullpen::orchestration::RunOutcome;
 
 use super::permission_card::{WHO, running};
@@ -50,6 +50,22 @@ impl DrawnWindow {
         for _ in 0..FRAMES_OF_A_MOVEMENT {
             self.frame(Vec::new());
         }
+    }
+
+    fn scroll_the_office(&mut self, by: Vec2) {
+        let middle = self.view.space.center();
+        self.frame(vec![
+            Event::PointerMoved(middle),
+            Event::MouseWheel {
+                unit: MouseWheelUnit::Point,
+                delta: by,
+                phase: TouchPhase::Move,
+                modifiers: Modifiers::NONE,
+            },
+        ]);
+        // egui gives the way in parts.
+        self.wait_for_the_end_of_a_movement();
+        self.wait_for_the_end_of_a_movement();
     }
 
     pub(super) fn lefts_in_the_next_frames(&mut self, words: &str) -> Vec<f32> {
@@ -365,16 +381,28 @@ fn the_window_sleeps_again_after_the_movement() {
 /// of the grid its lines would change in each frame, and the plates would leave the walls.
 #[test]
 fn an_office_of_an_odd_size_goes_to_its_place_by_whole_pairs_with_its_plates() {
-    for (scale, physical) in [(1.0, 2), (1.5, 3), (2.0, 4), (2.5, 5)] {
+    let sizes = [(1.0, 2), (1.5, 3), (2.0, 4), (2.5, 5)];
+    let cases = sizes
+        .into_iter()
+        .flat_map(|size| [(size, false), (size, true)]);
+    for ((scale, physical), is_large) in cases {
         let mut window = closed();
         window.screen.scale = scale;
         window.show();
+        if is_large {
+            for _ in 0..6 {
+                window.window.act(UserAction::AddImplementer);
+                window.window.act(UserAction::AddReviewer);
+            }
+        }
         window.wait_for_the_end_of_a_movement();
+        let corner = window.view.space.min;
         let who = texts::role_title(Role::Orchestrator);
         let mut plate_from_the_office = Vec::new();
-        // The office moves when the panel comes and goes, and stands still behind one that grows or shrinks.
+        // The office moves when the panel comes and goes, and stands still behind one that grows or shrinks. A large one
+        // is scrolled to its end beside the panel, and only comes back when there is space again.
         let clicks = [
-            (None, true),
+            (None, !is_large),
             (Some(texts::ENLARGE), false),
             (Some(texts::REDUCE), false),
             (Some(texts::CLOSE), true),
@@ -390,6 +418,7 @@ fn an_office_of_an_odd_size_goes_to_its_place_by_whole_pairs_with_its_plates() {
                 window.frame(Vec::new());
                 let view = window.view;
                 assert_eq!(view.pixel.physical, physical);
+                assert_eq!(view.space.min, corner);
                 let step = if physical % 2 == 0 {
                     1.0 / scale
                 } else {
@@ -404,7 +433,11 @@ fn an_office_of_an_odd_size_goes_to_its_place_by_whole_pairs_with_its_plates() {
                 places.push(view.origin.x);
             }
             let has_moved = (places[0] - places[FRAMES_OF_A_MOVEMENT - 1]).abs() > f32::EPSILON;
-            assert_eq!(has_moved, moves, "{physical}, {button:?}");
+            assert_eq!(has_moved, moves, "{physical}, {button:?}, {is_large}");
+            if is_large && button.is_none() {
+                window.scroll_the_office(vec2(-3_000.3, -21.7));
+                assert!(window.view.origin.x < places[0] - 100.0);
+            }
         }
         assert_stands_still(&plate_from_the_office);
     }
