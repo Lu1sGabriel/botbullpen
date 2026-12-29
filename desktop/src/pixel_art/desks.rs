@@ -464,22 +464,21 @@ fn phone(art: &mut Art) {
         base.paint(layer, fog);
         base.paint_top(layer, |a, b| {
             let (down, along) = (a - base.a.start, base.b.end - 1 - b);
-            let is_display = down < 3 && (6..13).contains(&along);
-            let is_key = down >= 3 && down % 2 == 0 && along % 2 == 0 && (6..13).contains(&along);
+            // Only the places where both are even, or both are odd, are seen.
+            let is_key = matches!(down, 3 | 5) && matches!(along, 4 | 8 | 12);
             Some(match () {
-                () if is_display => Material::Mint.deep(),
                 () if is_key => fog.line(),
                 () if a == base.a.end - 1 || b == base.b.end - 1 => fog.light(),
                 () => fog.base(),
             })
         });
     });
-    // The part for the hand lies across it.
+    // The part for the hand lies across it, behind the keys: thick at the ear and at the mouth, and thin between them.
     stand(art, |layer| {
-        for a in [6..8, 11..13] {
-            cuboid(a, 39..43, TOP + 2..TOP + 4).paint(layer, black);
+        cuboid(6..8, 31..43, TOP + 3..TOP + 5).paint(layer, black);
+        for b in [31..34, 40..43] {
+            cuboid(6..9, b, TOP + 2..TOP + 5).paint(layer, black);
         }
-        cuboid(6..13, 40..42, TOP + 3..TOP + 5).paint(layer, black);
     });
 }
 
