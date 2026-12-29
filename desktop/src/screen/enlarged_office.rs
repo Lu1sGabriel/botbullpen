@@ -77,7 +77,7 @@ struct ShaderIsReady(Arc<AtomicBool>);
 /// The camera of the window has it only while the office needs it.
 #[derive(Component, ExtractComponent, ShaderType, Debug, Clone, Copy, Default, PartialEq)]
 #[extract_app(RenderApp)]
-struct SharpPixels {
+pub(super) struct SharpPixels {
     /// Of the space of the office, in pixels of the monitor from the corner of the window. It is whole.
     corner: Vec2,
     /// How many pixels of the monitor each one of the art gets, on each side.

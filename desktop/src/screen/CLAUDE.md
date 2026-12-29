@@ -266,6 +266,8 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   DirectX 12 isso fechava o programa quando a janela voltava ([bevy#23399](https://github.com/bevyengine/bevy/issues/23399)).
   `minimized_window` as solta antes de `create_surfaces`. Quando o Bevy tiver a correção
   ([bevy#27230](https://github.com/bevyengine/bevy/pull/27230)), tire o arquivo e faça o passo 1.5 do roteiro no DirectX 12.
+  - Solta também o que o shader do tamanho ímpar guarda (`FullscreenMaterialBindGroup`): ele lê e escreve nas duas texturas da
+    câmera, e com ele ali elas ficavam na memória. Antes de tirar o arquivo, confira se a correção do Bevy solta isso também.
 
 - O `WinitSettings` fica fixo em `reactive_low_power(60 s)`. Mudar a espera a cada quadro faria o winit desenhar um quadro a
   mais por mudança, e o padrão de aplicativo desenha a cada 5 s e a cada movimento do mouse fora da janela.
