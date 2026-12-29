@@ -290,6 +290,12 @@ fn receive_events(
     redraw.write(RequestRedraw);
 }
 
+/// Puts on the screen the question of [`answer_close_request`] without bringing the window to the front, which takes the
+/// focus from the program where the user is writing. Only for the demonstration, which goes through the screens by itself.
+pub fn show_the_question_before_closing(world: &mut World) {
+    world.resource_mut::<OpenDialog>().0 = Some(Dialog::CloseDuringRun);
+}
+
 fn answer_close_request(
     mut requests: MessageReader<WindowCloseRequested>,
     window: Single<Entity, With<PrimaryWindow>>,

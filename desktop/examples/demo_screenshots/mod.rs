@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
 use bevy::render::view::window::screenshot::{Screenshot, ScreenshotCaptured};
-use bevy::window::{PrimaryWindow, RequestRedraw, WindowCloseRequested};
+use bevy::window::RequestRedraw;
 use botbullpen::agents::{
     Agent, AgentError, AgentEvent, AgentTask, CancelToken, QuotaWindow, ResetTime, WindowKind,
 };
@@ -29,7 +29,7 @@ use botbullpen::orchestration::{Role, RunEvent, RunFailure};
 use botbullpen::presentation::run_failure;
 use botbullpen_desktop::agent_factory::AgentFactory;
 use botbullpen_desktop::office_state::{BridgeEvent, DeskStatus, OfficeState};
-use botbullpen_desktop::screen::{Office, UserAction};
+use botbullpen_desktop::screen::{Office, UserAction, show_the_question_before_closing};
 
 pub const REQUEST: &str = "Crie uma página de contato com nome, e-mail e mensagem.\nUse o mesmo visual das outras \
      páginas e avise quando o envio falhar.";
@@ -185,12 +185,8 @@ fn every_screen() -> Vec<Step> {
         },
         Step {
             name: "08-fechar",
-            begin: |world| {
-                let mut windows = world.query_filtered::<Entity, With<PrimaryWindow>>();
-                if let Ok(window) = windows.single(world) {
-                    world.write_message(WindowCloseRequested { window });
-                }
-            },
+            // Not with a `WindowCloseRequested`: its answer takes the focus of the system.
+            begin: show_the_question_before_closing,
             is_ready: |_| true,
         },
         Step {
