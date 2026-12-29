@@ -68,7 +68,8 @@ use crate::window_end::run_window;
 /// Only stops a test that would hang.
 const DEADLINE: Duration = Duration::from_secs(30);
 /// Before the first agent works git is started nine times, one after the other, and in a busy computer each one takes seconds.
-const LONGEST_WAIT_FOR_THE_WORK: Duration = Duration::from_secs(120);
+/// Only for that: the alarm of the scene draws a frame each minute, and would hide one that nobody asked for.
+const LONGEST_WAIT_FOR_THE_FIRST_AGENT: Duration = Duration::from_secs(120);
 /// How many events wait for a window that does not read.
 const WAITING_EVENTS: usize = 256;
 const LONG_ENOUGH: Duration = Duration::from_secs(1);
@@ -266,9 +267,19 @@ impl TestWindow {
 
     /// Draws a frame only when something asks for it, as winit does, until `is_done`.
     fn run_until(&mut self, is_done: impl Fn(&mut Self) -> bool) {
+        self.run_until_within(DEADLINE, is_done);
+    }
+
+    fn run_until_the_agent_works(&mut self) {
+        self.run_until_within(LONGEST_WAIT_FOR_THE_FIRST_AGENT, |window| {
+            window.office().status_of(Role::Orchestrator) == DeskStatus::Working
+        });
+    }
+
+    fn run_until_within(&mut self, longest: Duration, is_done: impl Fn(&mut Self) -> bool) {
         let start = Instant::now();
         while !is_done(self) {
-            if start.elapsed() > LONGEST_WAIT_FOR_THE_WORK {
+            if start.elapsed() > longest {
                 // Only the first one is a defect of the window.
                 self.frame();
                 assert!(!is_done(self), "nothing asked for the last frame");
@@ -372,20 +383,27 @@ impl TestWindow {
     }
 
     /// Nobody touches the window, and the time alone wakes it. Typing changes six times in a second: a wake may never be
-    /// added, and a busy computer loses some of them, but not in every try.
+    /// added, and a busy computer loses some of them, but not in every try. How soon the next frame is asked for does not
+    /// depend on the computer, and has no second try.
     fn assert_it_moves_by_itself(&mut self) {
-        let start = Instant::now();
-        loop {
+        let mut wakes_of_each_try = Vec::new();
+        for _ in 0..3 {
             let wakes_of_the_alarm = self.count_wakes_of_the_alarm();
             self.frame();
+            let beat = self.next_frame().unwrap();
+            assert!(
+                beat >= FRAME && beat < Duration::from_millis(500),
+                "{beat:?}"
+            );
             self.wakes_in(Duration::from_millis(1_200));
             let wakes = wakes_of_the_alarm.load(Ordering::SeqCst);
             assert!(wakes <= 9, "{wakes}");
             if wakes >= 3 {
                 return;
             }
-            assert!(start.elapsed() < DEADLINE, "always late: {wakes}");
+            wakes_of_each_try.push(wakes);
         }
+        panic!("too few wakes: {wakes_of_each_try:?}");
     }
 
     fn can_allow(&mut self) -> bool {
@@ -565,6 +583,7 @@ fn make_repository(folder: &Path) {
 fn a_burst_of_events_arrives_without_any_input() {
     let mut window = TestWindow::new(300);
     window.start();
+    window.run_until_the_agent_works();
     window.run_until(|window| window.received_texts() == 300);
 }
 
@@ -615,6 +634,7 @@ fn the_first_run_in_a_project_asks_before() {
 fn stop_all_ends_the_run() {
     let mut window = TestWindow::new(3);
     window.start();
+    window.run_until_the_agent_works();
     window.run_until(|window| window.received_texts() == 3);
 
     window.act(UserAction::StopAll);
@@ -659,6 +679,7 @@ fn closing_during_a_run_asks_and_then_waits_for_the_end() {
         ends_after_cancel: Mutex::new(Some(ends_after_cancel)),
     });
     window.start();
+    window.run_until_the_agent_works();
     window.run_until(|window| window.received_texts() == 1);
 
     window.click_on_the_x();
@@ -777,16 +798,10 @@ fn what_the_user_chooses_reaches_the_state() {
 fn the_office_moves_by_itself_in_the_rhythm_of_the_scene() {
     let mut window = TestWindow::new(0);
     window.start();
-    window.run_until(|window| window.office().status_of(Role::Orchestrator) == DeskStatus::Working);
+    window.run_until_the_agent_works();
     window.settle();
     // "Salvo" also sets the alarm, to leave the screen.
     window.app.insert_resource(Toasts::default());
-    window.frame();
-    let beat = window.next_frame().unwrap();
-    assert!(
-        beat >= FRAME && beat < Duration::from_millis(500),
-        "{beat:?}"
-    );
     window.assert_it_moves_by_itself();
 }
 
@@ -802,7 +817,7 @@ fn an_office_at_rest_sleeps_for_seconds() {
 fn the_words_of_an_agent_are_only_in_the_office_of_the_user() {
     let mut window = TestWindow::new(0);
     window.start();
-    window.run_until(|window| window.office().status_of(Role::Orchestrator) == DeskStatus::Working);
+    window.run_until_the_agent_works();
     window.office().receive(BridgeEvent::Run(RunEvent::Agent {
         role: Role::Orchestrator,
         event: AgentEvent::Text("The plan is ready.".to_owned()),
@@ -824,7 +839,7 @@ fn the_words_of_an_agent_are_only_in_the_office_of_the_user() {
 fn a_minimized_window_is_never_woken_by_the_scene() {
     let mut window = TestWindow::new(0);
     window.start();
-    window.run_until(|window| window.office().status_of(Role::Orchestrator) == DeskStatus::Working);
+    window.run_until_the_agent_works();
     window.settle();
     // "Salvo" also sets the alarm, to leave the screen.
     window.app.insert_resource(Toasts::default());

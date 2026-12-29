@@ -53,10 +53,6 @@ impl Agent for ObedientAgent {
     }
 }
 
-fn is_working(window: &mut TestWindow) -> bool {
-    window.office().status_of(Role::Orchestrator) == DeskStatus::Working
-}
-
 /// The orchestrator types, which moves about six times in a second, and nothing else is about to happen.
 fn at_work() -> TestWindow {
     let mut window = TestWindow::new(0);
@@ -66,7 +62,7 @@ fn at_work() -> TestWindow {
 }
 
 fn quiet(window: &mut TestWindow) {
-    window.run_until(is_working);
+    window.run_until_the_agent_works();
     window.settle();
     // "Salvo" also sets the alarm, to leave the screen.
     window.app.insert_resource(Toasts::default());
@@ -99,7 +95,8 @@ fn under_a_full_screen_the_window_only_looks_whether_it_ended() {
 
     // No message of Windows tells that it ended: what wakes the window is its own next look.
     window.cover_with_a_full_screen(false);
-    window.run_until(|window| window.next_frame().is_some());
+    window.wait_for_wakes(1);
+    window.frame();
     window.assert_it_moves_by_itself();
 }
 

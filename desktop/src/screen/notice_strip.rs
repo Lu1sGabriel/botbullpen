@@ -78,6 +78,8 @@ pub(super) fn notice_strip(
                         ScrollArea::vertical()
                             .id_salt("words")
                             .max_height(most_height)
+                            // Without it the least of egui, which is 64, wins over the 60 of a request.
+                            .min_scrolled_height(most_height)
                             .auto_shrink([false, true])
                             .show(ui, |ui| clean_message(ui, notice, tokens));
                     });
