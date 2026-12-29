@@ -1,6 +1,7 @@
 //! What stands on one tile: plants, shelves, lights, the water, and what only one style has. And [`object`], which knows
 //! the drawing of every thing of the office.
 
+use super::bicycle_and_printer::{bicycle, printer};
 use super::canvas::Canvas;
 use super::common_furniture::{kitchenette, low_table, meeting_table, standing_board};
 use super::desks::{computer, desk};
@@ -9,7 +10,9 @@ use super::leisure_furniture::{game_table, phone_booth, round_table, tree};
 use super::palette::Material;
 use super::plants::{plant, planter};
 use super::seats::{Seat, armchair, meeting_chair, office_chair, sofa, soft_seat};
-use super::shapes::{Art, Turn, add_box, add_grid, canvas, cuboid, cycle, on_screen};
+use super::shapes::{Art, Turn, add_grid, canvas, cuboid, cycle, on_screen};
+use super::standing_lights::standing_light;
+use super::storage_furniture::storage;
 use super::wall_decorations::{lamp, task_board, wall_piece};
 use crate::office_life::ObjectKind;
 use crate::office_style::OfficeStyle;
@@ -63,197 +66,6 @@ pub(super) fn seat(style: OfficeStyle, kind: ObjectKind) -> Option<Seat> {
             Some(meeting_chair(style, facing, i32::from(number)))
         }
         _ => None,
-    }
-}
-
-fn storage(style: OfficeStyle, turn: Turn) -> Art {
-    match style {
-        OfficeStyle::Startup => cubes(turn).into(),
-        OfficeStyle::Corporate => filing_cabinet(turn).into(),
-        OfficeStyle::GamerStudio => trophies(turn),
-    }
-}
-
-/// Two rows of open cubes, with a plant on top.
-fn cubes(turn: Turn) -> Canvas {
-    const INSIDE: [Material; 4] = [
-        Material::Tangerine,
-        Material::Chalk,
-        Material::Lime,
-        Material::Ocean,
-    ];
-    let mut cubes = canvas();
-    let shape = turn.cuboid(-7..7, -7..7, 0..25);
-    let wood = Material::Birch;
-    shape.paint(&mut cubes, wood);
-    turn.paint_front(&shape, &mut cubes, |along, h| {
-        let (across, up) = (along % 7, h % 12);
-        if across == 0 || along == 13 || up == 0 || h == 24 {
-            return Some(wood.base());
-        }
-        let cube = along / 7 + h / 12 * 2;
-        let is_full = (up < 7 && across > 1) || (cube % 3 == 0 && up < 9);
-        Some(if is_full {
-            cycle(&INSIDE, cube).base()
-        } else {
-            wood.line()
-        })
-    });
-    // Its closed side.
-    turn.paint_flank(&shape, &mut cubes, |along, h| {
-        let is_edge = along == -7 || along == 6 || h == 0 || h == 24;
-        Some(if is_edge { wood.shade() } else { wood.base() })
-    });
-    let plant = [
-        "g..g..g..g",
-        "gg.gg.gg.g",
-        ".gggggggg.",
-        "gggggggggg",
-        "g.gggggg.g",
-        "..wwwwww..",
-        "..wwwwww..",
-        "...wwww...",
-    ];
-    add_grid(&mut cubes, &plant, (-6, -31), |letter| {
-        Some(if letter == 'g' {
-            Material::Foliage.base()
-        } else {
-            Material::Chalk.base()
-        })
-    });
-    cubes.outline();
-    cubes
-}
-
-/// Three drawers of metal, and a folder on top.
-fn filing_cabinet(turn: Turn) -> Canvas {
-    let mut cabinet = canvas();
-    let shape = turn.cuboid(-7..6, -6..6, 0..27);
-    let metal = Material::Steel;
-    shape.paint(&mut cabinet, metal);
-    turn.paint_front(&shape, &mut cabinet, |along, h| {
-        let is_handle = (3..8).contains(&along);
-        Some(match (h - 1).rem_euclid(9) {
-            8 => metal.line(),
-            4 if is_handle => Material::Graphite.line(),
-            5 if is_handle => Material::Fog.light(),
-            _ => metal.base(),
-        })
-    });
-    let folder = turn.cuboid(-5..1, -4..3, 27..28);
-    add_box(&mut cabinet, &folder, Material::Paper);
-    cabinet.outline();
-    cabinet
-}
-
-/// Open shelves with cups that were won and small toys, lit from below.
-fn trophies(turn: Turn) -> Art {
-    const THINGS: [(i32, i32, Material); 6] = [
-        (2, 2, Material::Mustard),
-        (2, -4, Material::Cyan),
-        (12, 3, Material::Coral),
-        (12, -3, Material::Mustard),
-        (22, 2, Material::Mint),
-        (22, -4, Material::Pearl),
-    ];
-    let mut shelf = canvas();
-    let shape = turn.cuboid(-6..6, -7..7, 0..32);
-    let foam = Material::Foam;
-    shape.paint(&mut shelf, foam);
-    turn.paint_front(&shape, &mut shelf, |along, h| {
-        let is_board = h % 10 < 2 || along == 0 || along == 13 || h == 31;
-        Some(if is_board { foam.light() } else { foam.line() })
-    });
-    for (h, side, color) in THINGS {
-        let (a, b) = turn.point(5, side);
-        let (x, y) = on_screen(a, b, h);
-        let thing = if color == Material::Mustard {
-            ["mmmm", "mmmm", ".mm.", ".mm.", "mmmm"]
-        } else {
-            [".mm.", "mmmm", "mmmm", ".mm.", "mmmm"]
-        };
-        add_grid(&mut shelf, &thing, (x - 2, y - 4), |_| Some(color.base()));
-    }
-    shelf.outline();
-    let mut light = shelf.another();
-    turn.light_front(&shape, &mut light, |along, h| {
-        (h % 10 == 1 && h > 9 && (1..13).contains(&along)).then(|| Material::Cyan.base())
-    });
-    Art::with_glow(shelf, light)
-}
-
-fn standing_light(style: OfficeStyle, is_on: bool, look: i32) -> Art {
-    let mut lamp = canvas();
-    let mut light = canvas();
-    match style {
-        // A shade of cloth on three legs.
-        OfficeStyle::Startup => {
-            let wood = Material::Birch;
-            for step in 0..24 {
-                let away = 6 - step / 4;
-                lamp.fill(-away - 1, 3 - step, 2, 1, wood.shade());
-                lamp.fill(away - 1, 3 - step, 2, 1, wood.base());
-            }
-            lamp.fill(-1, -27, 2, 24, wood.deep());
-            let shade = [
-                "...mmmmmmmm...",
-                "..mmmmmmmmmm..",
-                "..mmmmmmmmmm..",
-                "..mmmmmmmmmm..",
-                ".mmmmmmmmmmmm.",
-                ".mmmmmmmmmmmm.",
-                ".mmmmmmmmmmmm.",
-                "mmmmmmmmmmmmmm",
-                "mmmmmmmmmmmmmm",
-                "mmmmmmmmmmmmmm",
-                "..mmmmmmmmmm..",
-            ];
-            let place = (-7, -39);
-            add_grid(&mut lamp, &shade, place, |_| Some(Material::Chalk.base()));
-            lamp.outline();
-            light.grid(&shade, place, |letter| {
-                (letter == 'm').then(|| Material::Glow.base())
-            });
-            light.fill(-6, -39 + 9, 12, 1, Material::Glow.shade());
-        }
-        // A thin column of metal with a plate of light at the top.
-        OfficeStyle::Corporate => {
-            let foot = ["..ssssss..", "ssssssssss", "ssssssssss", "..ssssss.."];
-            add_grid(&mut lamp, &foot, (-5, -2), |_| {
-                Some(Material::Graphite.base())
-            });
-            lamp.fill(-1, -42, 2, 42, Material::Graphite.base());
-            lamp.fill(-1, -42, 1, 42, Material::Graphite.light());
-            let plate = ["ssssssssssss", "ssssssssssss", ".ssssssssss."];
-            add_grid(&mut lamp, &plate, (-6, -44), |_| {
-                Some(Material::Graphite.base())
-            });
-            lamp.outline();
-            light.fill(-5, -45, 10, 1, Material::Paper.light());
-            light.fill(-4, -46, 8, 1, Material::CoolLight.light());
-        }
-        // A tube of light, which is never off.
-        OfficeStyle::GamerStudio => {
-            let (tube, shine) = cycle(
-                &[
-                    (Material::Magenta, Material::MagentaLight),
-                    (Material::Cyan, Material::CyanLight),
-                ],
-                look,
-            );
-            let foot = ["..ffff..", "ffffffff", "ffffffff", "..ffff.."];
-            add_grid(&mut lamp, &foot, (-4, -2), |_| Some(Material::Foam.base()));
-            lamp.fill(-1, -44, 3, 43, tube.shade());
-            lamp.outline();
-            light.fill(-3, -44, 7, 42, shine.deep());
-            light.fill(-1, -44, 1, 42, tube.light());
-            light.fill(0, -44, 2, 42, tube.base());
-        }
-    }
-    let is_on = is_on || style == OfficeStyle::GamerStudio;
-    Art {
-        image: lamp,
-        glow: is_on.then_some(light),
     }
 }
 
@@ -341,84 +153,6 @@ fn curio(style: OfficeStyle, turn: Turn) -> Art {
         OfficeStyle::Corporate => printer(turn),
         OfficeStyle::GamerStudio => arcade(turn),
     }
-}
-
-/// It is parked along the wall, so its side is what is seen. It is longer than its tile, and the one beside it is free.
-fn bicycle(turn: Turn) -> Canvas {
-    /// The two wheels, the saddle and the handlebar.
-    const FRAME: [((i32, i32), (i32, i32)); 6] = [
-        ((-7, 6), (-3, 15)),
-        ((-3, 15), (6, 15)),
-        ((1, 6), (-3, 15)),
-        ((-7, 6), (1, 6)),
-        ((1, 6), (6, 15)),
-        ((6, 18), (9, 6)),
-    ];
-    let mut bicycle = canvas();
-    let shape = turn.cuboid(-3..-2, -21..9, 0..26);
-    turn.paint_front(&shape, &mut bicycle, |along, h| {
-        let along = along - 14;
-        for wheel in [-7, 9] {
-            // Doubled, for the middle to be between two pixels.
-            let (x, y) = (2 * (along - wheel) - 1, 2 * (h - 6) - 1);
-            match x * x + y * y {
-                ..6 => return Some(Material::Steel.light()),
-                106..=170 => return Some(Material::Ebony.base()),
-                _ => {}
-            }
-        }
-        let is_frame = FRAME
-            .iter()
-            .any(|(from, to)| is_near_the_line((along, h), *from, *to));
-        let is_saddle = (17..=18).contains(&h) && (-6..=-1).contains(&along);
-        let is_handlebar = h == 19 && (5..=9).contains(&along);
-        match () {
-            () if is_frame => Some(Material::Tangerine.base()),
-            () if is_saddle || is_handlebar => Some(Material::Ebony.shade()),
-            () => None,
-        }
-    });
-    bicycle
-}
-
-fn is_near_the_line((x, y): (i32, i32), from: (i32, i32), to: (i32, i32)) -> bool {
-    let (dx, dy) = (to.0 - from.0, to.1 - from.1);
-    let length = dx * dx + dy * dy;
-    let along = (x - from.0) * dx + (y - from.1) * dy;
-    let across = (x - from.0) * dy - (y - from.1) * dx;
-    (0..=length).contains(&along) && across * across * 3 <= length * 2
-}
-
-/// It stands on the floor, with paper that comes out at its front.
-fn printer(turn: Turn) -> Art {
-    let mut printer = canvas();
-    let (body, dark) = (Material::Fog, Material::Graphite);
-    let low = turn.cuboid(-7..7, -6..6, 0..14);
-    low.paint(&mut printer, body);
-    turn.paint_front(&low, &mut printer, |along, h| {
-        Some(match h {
-            0 => body.line(),
-            _ if h % 6 == 0 => body.deep(),
-            _ if h % 6 == 3 && (4..9).contains(&along) => dark.base(),
-            _ => body.base(),
-        })
-    });
-    turn.cuboid(-7..5, -6..6, 14..17).paint(&mut printer, dark);
-    let head = turn.cuboid(-8..7, -7..7, 17..23);
-    head.paint(&mut printer, body);
-    let glass = turn.cuboid(-6..3, -4..5, 23..23);
-    glass.paint_top(&mut printer, |_, _| Some(body.shade()));
-    printer.outline();
-    let mut sheet = printer.another();
-    let paper = turn.cuboid(3..10, -3..4, 15..15);
-    paper.paint_top(&mut sheet, |_, _| Some(Material::Paper.light()));
-    printer.put(&sheet, true);
-    let mut light = printer.another();
-    turn.light_front(&head, &mut light, |along, h| {
-        let is_screen = (2..6).contains(&along) && (19..21).contains(&h);
-        is_screen.then(|| Material::CodeGreen.base())
-    });
-    Art::with_glow(printer, light)
 }
 
 /// A cabinet of games: a wall of bricks, a ball and a paddle. Its colors and the game are its own.

@@ -156,7 +156,7 @@ impl Picture {
     #[must_use]
     pub fn paint(self, style: OfficeStyle) -> Option<PixelImage> {
         let mut image = self.drawn(style)?;
-        if self.is_still_of_the_old_size() {
+        if self.is_still_of_the_old_size(style) {
             image.enlarged = PAIR.unsigned_abs();
         }
         Some(image)
@@ -165,7 +165,7 @@ impl Picture {
     /// Whether it still has one pixel where the art of today has four. This is the only place that says it: a picture that is
     /// drawn again, with 64x32 pixels in each tile, leaves the list here. With the last one this function goes away, and
     /// `PixelImage::enlarged` with it.
-    fn is_still_of_the_old_size(self) -> bool {
+    fn is_still_of_the_old_size(self, style: OfficeStyle) -> bool {
         match self {
             Self::Chair { .. }
             | Self::ScreenLightOnDesk
@@ -173,6 +173,7 @@ impl Picture {
             | Self::LightOnTheFloor { .. }
             | Self::SunOnTheFloor { .. } => false,
             Self::Thing(Thing::Object { kind, .. }) | Self::LightOf(Thing::Object { kind, .. }) => {
+                let is_the_arcade = style == OfficeStyle::GamerStudio;
                 let is_new = matches!(
                     kind,
                     ObjectKind::Desk
@@ -184,8 +185,11 @@ impl Picture {
                         | ObjectKind::SoftSeat(_)
                         | ObjectKind::Plant
                         | ObjectKind::Planter
+                        | ObjectKind::Storage { .. }
+                        | ObjectKind::StandingLight { .. }
+                        | ObjectKind::Curio { .. }
                 );
-                !is_new
+                !is_new || (matches!(kind, ObjectKind::Curio { .. }) && is_the_arcade)
             }
             _ => true,
         }

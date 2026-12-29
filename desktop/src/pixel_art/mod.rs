@@ -8,6 +8,7 @@
 //! after a picture is mirrored, in [`canvas`].
 
 mod balloons;
+mod bicycle_and_printer;
 mod canvas;
 mod common_furniture;
 mod composition;
@@ -30,6 +31,8 @@ mod shapes;
 mod shell;
 mod signs;
 mod sky_view;
+mod standing_lights;
+mod storage_furniture;
 mod street;
 mod style_sample;
 #[cfg(test)]
