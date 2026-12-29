@@ -118,6 +118,8 @@ const TRANSITION: Duration = Duration::from_millis(240);
 
 /// The panel beside the office comes or goes.
 pub const PANEL_SLIDES: Duration = Duration::from_millis(180);
+/// The panel takes the place of the office, or gives it back.
+pub const PANEL_GROWS: Duration = Duration::from_millis(200);
 /// What is below the tabs of a panel, when another one is chosen.
 pub const CONTENT_ARRIVES: Duration = Duration::from_millis(140);
 /// A button answers to the mouse. It goes down at once, and this is the time to come back.
@@ -256,7 +258,15 @@ const fn color(code: u32) -> Color32 {
 }
 
 impl Tokens {
-    /// In seconds. Zero when the user asked for less movement.
+    #[must_use]
+    pub fn without_movement(&self) -> Self {
+        Self {
+            transition: Duration::ZERO,
+            ..self.clone()
+        }
+    }
+
+    /// In seconds. Zero when nothing moves.
     #[must_use]
     pub fn time_of(&self, movement: Duration) -> f32 {
         if self.transition.is_zero() {

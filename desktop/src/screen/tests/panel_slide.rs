@@ -12,20 +12,20 @@ use crate::screen::drawn_screen::LEAST_WINDOW;
 use crate::screen::theme::{ActualTheme, tokens};
 
 /// More than the longest movement, in frames of 1/60 of a second.
-const FRAMES_OF_A_MOVEMENT: usize = 20;
+pub(super) const FRAMES_OF_A_MOVEMENT: usize = 20;
 
 fn assert_stands_still(lefts: &[f32]) {
     let is_still = |left: &f32| (left - lefts[0]).abs() < 0.01;
     assert!(lefts.iter().all(is_still), "{lefts:?}");
 }
 
-fn that_moves(mut window: DrawnWindow) -> DrawnWindow {
+pub(super) fn that_moves(mut window: DrawnWindow) -> DrawnWindow {
     window.screen.tokens = tokens(ActualTheme::Light, false);
     window.show();
     window
 }
 
-fn closed() -> DrawnWindow {
+pub(super) fn closed() -> DrawnWindow {
     that_moves(DrawnWindow::new(TestWindow::new(0)))
 }
 
@@ -39,14 +39,14 @@ impl DrawnWindow {
     }
 
     /// Inside of a button, where it takes a click.
-    fn corner_of(&self, button: &str) -> Pos2 {
+    pub(super) fn corner_of(&self, button: &str) -> Pos2 {
         let bounds = self.drawn.node(button).unwrap().1.bounds().unwrap();
         #[expect(clippy::cast_possible_truncation, reason = "a place in the window")]
         let corner = Pos2::new(bounds.x0 as f32, bounds.y0 as f32);
         corner + vec2(5.0, 5.0)
     }
 
-    fn wait_for_the_end_of_a_movement(&mut self) {
+    pub(super) fn wait_for_the_end_of_a_movement(&mut self) {
         for _ in 0..FRAMES_OF_A_MOVEMENT {
             self.frame(Vec::new());
         }
@@ -226,6 +226,60 @@ fn a_panel_that_closed_leaves_as_a_drawing_that_nobody_can_use() {
     assert!(!window.sees_text(texts::SETTINGS));
 }
 
+/// The left side of the panel goes to the end of the window and back, and nothing is ever empty between the two.
+#[test]
+fn a_panel_grows_over_the_office_and_shrinks_back() {
+    let mut window = closed();
+    window.window.office().show_panel(Panel::Settings);
+    window.wait_for_the_end_of_a_movement();
+    let beside = window.left_of(texts::SETTINGS);
+
+    let who = texts::role_title(Role::Orchestrator);
+    assert!(window.sees_text(&who));
+
+    window.click(texts::ENLARGE);
+    assert!(window.window.office().is_panel_enlarged());
+    assert!(window.left_of(texts::SETTINGS) > 50.0);
+    // The part of the office that is still seen has its plates.
+    assert!(window.sees_text(&who));
+    let lefts = window.lefts_in_the_next_frames(texts::SETTINGS);
+    let whole = lefts[FRAMES_OF_A_MOVEMENT - 1];
+    assert!(whole < 50.0 && whole < beside, "{lefts:?}");
+    assert!(lefts.is_sorted_by(|one, next| one >= next), "{lefts:?}");
+    assert!(!window.sees_text(&who));
+    assert!(!window.screen.wants_another_frame());
+
+    let end_of_the_window = Pos2::new(LEAST_WINDOW.x - 3.0, 400.0);
+    window.click(texts::REDUCE);
+    let mut lefts = vec![window.left_of(texts::SETTINGS)];
+    let panel = window.screen.tokens.panel;
+    for _ in 0..FRAMES_OF_A_MOVEMENT {
+        let mut fills = window.drawn.fills.iter();
+        let is_filled =
+            fills.any(|(area, color)| *color == panel && area.contains(end_of_the_window));
+        assert!(is_filled, "{lefts:?}");
+        window.frame(Vec::new());
+        lefts.push(window.left_of(texts::SETTINGS));
+    }
+    assert!(lefts[0] < beside - 50.0, "{lefts:?}");
+    assert!(lefts.is_sorted(), "{lefts:?}");
+    assert!((lefts[FRAMES_OF_A_MOVEMENT] - beside).abs() < 0.01);
+}
+
+#[test]
+fn a_click_while_the_panel_grows_or_shrinks_does_nothing() {
+    let mut window = closed();
+    window.window.office().show_panel(Panel::Settings);
+    window.wait_for_the_end_of_a_movement();
+    for button in [texts::ENLARGE, texts::REDUCE] {
+        window.click(button);
+        let close = window.corner_of(texts::CLOSE);
+        window.click_at(close);
+        assert_eq!(window.window.office().panel(), Panel::Settings, "{button}");
+        window.wait_for_the_end_of_a_movement();
+    }
+}
+
 /// The user can only answer what does not move.
 #[test]
 fn nothing_moves_while_a_permission_request_waits() {
@@ -260,6 +314,11 @@ fn with_less_movement_the_panel_is_in_its_place_at_once() {
     window.window.office().show_panel(Panel::Settings);
     let lefts = window.lefts_in_the_next_frames(texts::SETTINGS);
     assert_stands_still(&lefts);
+    for button in [texts::ENLARGE, texts::REDUCE] {
+        window.click(button);
+        let lefts = window.lefts_in_the_next_frames(texts::SETTINGS);
+        assert_stands_still(&lefts);
+    }
 }
 
 #[test]

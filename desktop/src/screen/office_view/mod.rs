@@ -8,6 +8,7 @@ mod name_plates;
 mod scrolling;
 
 use bevy_egui::egui::scroll_area::{DragScroll, ScrollSource};
+use bevy_egui::egui::style::ScrollAnimation;
 use bevy_egui::egui::{
     Align2, CentralPanel, CursorIcon, Frame, Id, Pos2, Rect, ScrollArea, Sense, Ui, Vec2, vec2,
 };
@@ -64,11 +65,13 @@ pub(super) fn office(
         } else {
             scroll_bars_over_the_sky()
         };
+        let no_animation = ScrollAnimation::none();
         ScrollArea::both()
             .id_salt("office")
             .auto_shrink(false)
-            // While the panel comes or goes, the office already has a movement.
-            .animated(!tokens.transition.is_zero() && !panel_slide::is_moving(ui))
+            // While the panel comes or goes, the office already has a movement. A permission request does not stop it:
+            // it is how the user sees where the one who asks is.
+            .animated(ui.style().scroll_animation != no_animation && !panel_slide::is_moving(ui))
             .scroll_source(ScrollSource {
                 drag: DragScroll::Always,
                 ..ScrollSource::default()
