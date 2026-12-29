@@ -15,6 +15,7 @@ use bevy::input::{ButtonState, InputPlugin};
 use bevy::math::DVec2;
 use bevy::shader::Shader;
 use bevy::window::{CursorEntered, CursorLeft, CursorMoved, WindowEvent};
+use bevy_egui::egui::TextStyle;
 use bevy_egui::input::EguiContextPointerPosition;
 use bevy_egui::{EguiContext, EguiFullOutput, EguiPostUpdateSet};
 
@@ -22,7 +23,8 @@ use super::permission_card::Asked;
 use super::*;
 use crate::permission_queue::LEAST_TIME_ON_SCREEN;
 use crate::screen::drawn_screen::LEAST_WINDOW;
-use crate::screen::theme::PANEL_SLIDES;
+use crate::screen::lettering::title_font;
+use crate::screen::theme::{PANEL_SLIDES, TITLE_SIZE};
 
 const WHO: Role = Role::Orchestrator;
 const BUTTONS: [&str; 2] = [texts::DENY, texts::ALLOW];
@@ -678,6 +680,15 @@ fn a_click_counts_where_the_mouse_is_after_the_window_was_minimized() {
         window.click();
         assert_eq!(asked.answer(), Some(Decision::Deny), "{before}");
     }
+}
+
+/// egui knows a new font one frame after it receives it, and what was dressed before would stay with the common one.
+#[test]
+fn a_heading_has_the_letters_of_a_title() {
+    let mut window = WindowWithAMouse::new();
+    let context = window.egui();
+    let heading = context.global_style().text_styles[&TextStyle::Heading].clone();
+    assert_eq!(heading, title_font(&context, TITLE_SIZE));
 }
 
 /// As the office does. It is here because only this window has the egui of the program.

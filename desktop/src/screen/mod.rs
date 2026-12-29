@@ -263,10 +263,10 @@ fn choose_theme(
         None => system_theme(entity),
     };
     let wanted = tokens(theme, living.has_less_movement);
-    let has_new_scale = lettering::has_a_new_scale(context);
+    let has_other_letters = lettering::has_other_letters(context);
     if is_first_frame {
         prepare(context);
-    } else if *current == wanted && !has_new_scale {
+    } else if *current == wanted && !has_other_letters {
         return Ok(());
     }
     context.set_theme(theme.of_egui());
