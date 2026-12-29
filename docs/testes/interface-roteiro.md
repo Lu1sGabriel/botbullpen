@@ -185,6 +185,10 @@ A execução para no Implementador 1, que levanta a mão. Há dois pedidos segui
   Remove-Item Env:WGPU_BACKEND
   ```
 
+  Repita em um monitor de 2560x1440, com a janela maximizada e a equipe normal (sem `--large-team`), ou com `--size 1000x640
+  --scale 1.5`: ali cada par de pixels da arte ocupa 3 do monitor, e um shader amplia o escritório. Role, abra e feche um
+  painel, minimize e volte. → As linhas têm todas a mesma grossura, nada treme e nada fica preto.
+
   Este passo é necessário porque nenhum teste automático desenha na placa de vídeo. O Bevy 0.20 usa o wgpu 30, que tem um
   defeito no DirectX 12: as imagens trocam de lugar. O programa desvia dele, e a correção (do naga) está no wgpu 31.
 - [ ] **8.9** Abra com "Menos movimento" ligado (comando abaixo) e não mexa no mouse. → O escritório inteiro aparece sozinho.
