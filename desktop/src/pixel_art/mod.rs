@@ -49,7 +49,7 @@ pub use canvas::PixelImage;
 pub use composition::{
     OfficeDrawing, PlacedPicture, office_pictures, place_on_the_screen, sky_pictures,
 };
-pub use enlarged_pixels::{below_a_pixel_of_the_monitor, mixed_light};
+pub use enlarged_pixels::{below_a_pixel_of_the_monitor, blended, mixed_light};
 pub use floor_lights::FloorLight;
 pub use people::{PersonPicture, height_of_head, over_a_table, person, screen_light_on_person};
 pub use picture::{PartOfTheChair, PartOfThePerson, Picture, Thing};

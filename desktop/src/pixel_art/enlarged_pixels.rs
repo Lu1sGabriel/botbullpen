@@ -21,9 +21,31 @@ pub fn mixed_light(colors: [[u8; 3]; 4]) -> [u8; 3] {
     })
 }
 
+/// A pixel over another one. `light` multiplies its colors, and `opacity` goes from 0 to 1. The graphics card mixes the light
+/// of the two, so something pale over something dark is seen much more than in the middle of their numbers.
+#[must_use]
+pub fn blended(below: [u8; 3], above: [u8; 3], light: [f32; 3], opacity: f32) -> [u8; 3] {
+    let is_as_painted = opacity >= 1.0 && light.iter().all(|part| *part >= 1.0);
+    if is_as_painted {
+        return above;
+    }
+    let mut channels = below.into_iter().zip(above).zip(light);
+    [(); 3].map(|()| {
+        channels.next().map_or(0, |((below, above), light)| {
+            let below = light_of(below);
+            let above = light_of(above) * light_of_part(light);
+            number_of(below + (above - below) * opacity)
+        })
+    })
+}
+
 /// From 0 to 1, for a number of sRGB.
 fn light_of(number: u8) -> f32 {
-    let part = f32::from(number) / 255.0;
+    light_of_part(f32::from(number) / 255.0)
+}
+
+/// The same for a number of sRGB that is written from 0 to 1.
+fn light_of_part(part: f32) -> f32 {
     if part <= 0.040_45 {
         part / 12.92
     } else {
@@ -61,6 +83,17 @@ mod tests {
     fn half_white_and_half_black_has_half_of_the_light() {
         let (white, black) = ([255; 3], [0; 3]);
         assert_eq!(mixed_light([white, black, black, white]), [188; 3]);
+    }
+
+    #[test]
+    fn half_of_something_white_over_black_has_half_of_the_light() {
+        assert_eq!(blended([0; 3], [255; 3], [1.0; 3], 0.5), [188; 3]);
+        let red = [200, 40, 90];
+        assert_eq!(blended([9; 3], red, [1.0; 3], 1.0), red);
+        assert_eq!(blended(red, [255; 3], [1.0; 3], 0.0), red);
+        // The light multiplies the number, and not only the light of it.
+        let half = blended([0; 3], [200; 3], [0.5; 3], 1.0);
+        assert!((95..=108).contains(&half[0]), "{half:?}");
     }
 
     #[test]
