@@ -234,8 +234,8 @@ começo.
 - [ ] **8.18** Repita o 6.11. → O aviso sai de trás da barra de cima. O escritório muda de lugar uma vez só.
 - [ ] **8.19** Comece uma execução e olhe as placas. → Quando o estado muda, as palavras trocam na hora, e o fundo delas acende
   e apaga. No fim, feche o painel do resultado. → "Ver resultado" acende ao aparecer.
-- [ ] **8.20** Repita o 8.15 com um pedido de permissão esperando, e depois com "Menos movimento". → Nada se move: tudo já
-  aparece no lugar.
+- [ ] **8.20** Repita o 8.15 com um pedido de permissão esperando. → O painel já aparece no lugar. Só o escritório rola até quem
+  pede. Repita com "Menos movimento". → Nada se move, nem o escritório.
 
 ### 9. Só com o teclado
 
