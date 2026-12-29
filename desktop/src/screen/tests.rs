@@ -754,6 +754,10 @@ fn the_office_moves_by_itself_in_the_rhythm_of_the_scene() {
     let mut window = TestWindow::new(0);
     window.start();
     window.run_until(|window| window.office().status_of(Role::Orchestrator) == DeskStatus::Working);
+    window.settle();
+    // "Salvo" also sets the alarm, to leave the screen.
+    window.app.insert_resource(Toasts::default());
+    let wakes_of_the_alarm = window.count_wakes_of_the_alarm();
     window.frame();
     let beat = window.next_frame().unwrap();
     assert!(
@@ -761,7 +765,8 @@ fn the_office_moves_by_itself_in_the_rhythm_of_the_scene() {
         "{beat:?}"
     );
 
-    let wakes = window.wakes_in(Duration::from_millis(1_200));
+    window.wakes_in(Duration::from_millis(1_200));
+    let wakes = wakes_of_the_alarm.load(Ordering::SeqCst);
     // Typing changes six times in a second. A slow computer may lose some of them, and none may be added.
     assert!((3..=9).contains(&wakes), "{wakes}");
 }
