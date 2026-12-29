@@ -180,9 +180,9 @@ fn color_name(color: Material) -> &'static str {
     }
 }
 
-/// Below the options of a part where some cannot be chosen.
+/// Below the options of a part of this look where some cannot be chosen.
 #[must_use]
-pub fn why_some_are_off(clash: LookClash, part: LookPart) -> &'static str {
+pub fn why_some_are_off(clash: LookClash, part: LookPart, look: &PersonLook) -> &'static str {
     match (clash, part) {
         (LookClash::NoHatOverThisHair, LookPart::Accessory) => {
             "Boné e chapéu não cabem com o coque nem com o lenço."
@@ -194,6 +194,14 @@ pub fn why_some_are_off(clash: LookClash, part: LookPart) -> &'static str {
         (LookClash::NoEarringsBelowThisHair, _) => "Os cabelos apagados cobrem os brincos.",
         (LookClash::ColorOfTheChair, LookPart::Chair) => {
             "As cores apagadas somem com a roupa de agora."
+        }
+        // Another top brings back what the dress or the dungarees hide.
+        (LookClash::ColorOfTheChair, LookPart::Top) if look.clothes.is_one_piece() => {
+            match look.bottom {
+                Bottom::Trousers => "Com elas, a calça some na cor da cadeira.",
+                Bottom::Shorts => "Com elas, o short some na cor da cadeira.",
+                Bottom::Skirt => "Com elas, a saia some na cor da cadeira.",
+            }
         }
         (LookClash::ColorOfTheChair, LookPart::Top) => "As peças apagadas somem na cor da cadeira.",
         (LookClash::ColorOfTheChair, _) => "As cores apagadas somem na cor da cadeira.",
@@ -223,6 +231,38 @@ mod tests {
     use botbullpen::orchestration::Role;
 
     use super::*;
+
+    /// The dress itself is seen. What is lost with another top is what the dress hides.
+    #[test]
+    fn the_reason_names_what_is_lost_over_the_chair() {
+        let role = Role::Reviewer(1);
+        let dress = PersonLook {
+            clothes: Top::Dress,
+            top: Material::Mint,
+            pants: Material::Stone,
+            ..PersonLook::of(role)
+        };
+        let reason_of = |look: PersonLook| {
+            assert_eq!(look.clash(role), None);
+            let mut options = look.with_each(LookPart::Top).into_iter();
+            let clash = options.find_map(|look| look.clash(role)).unwrap();
+            why_some_are_off(clash, LookPart::Top, &look)
+        };
+        assert_eq!(
+            reason_of(dress),
+            "Com elas, a calça some na cor da cadeira."
+        );
+        let of_the_color_of_the_chair = PersonLook {
+            chair: Some(Material::Mint),
+            clothes: Top::Tee,
+            pants: Material::Denim,
+            ..dress
+        };
+        assert_eq!(
+            reason_of(of_the_color_of_the_chair),
+            "As peças apagadas somem na cor da cadeira."
+        );
+    }
 
     #[test]
     fn every_option_of_a_part_has_its_own_name() {

@@ -131,7 +131,8 @@ impl Top {
     ];
 
     /// The cloth of the top is also the one around the legs.
-    pub(super) fn is_one_piece(self) -> bool {
+    #[must_use]
+    pub fn is_one_piece(self) -> bool {
         matches!(self, Self::Dungarees | Self::Dress)
     }
 }

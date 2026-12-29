@@ -354,7 +354,7 @@ fn options(
         }
     });
     for clash in why_some_are_off {
-        explanation(ui, words::why_some_are_off(clash, part), tokens);
+        explanation(ui, words::why_some_are_off(clash, part, &look), tokens);
     }
 }
 
