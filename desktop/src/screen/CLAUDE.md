@@ -153,6 +153,8 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - A faixa de aviso já tem a altura final no primeiro quadro, e o escritório é medido uma vez. Ela não é um `Panel` do egui: ele
   cortaria o primeiro quadro por uma altura que só aprende ali. Um segundo aviso toma o lugar do
   primeiro sem movimento.
+- A placa acende quando o estado muda, e não quando ela volta a ser vista. Por isso `remember_new_states` roda em todo quadro,
+  também com o painel ampliado, que não deixa o escritório ser desenhado.
 - A luz do estado da placa (`PlateColors::lit`) e a do botão novo (`ButtonColors::hovered`) são conferidas no teste de contraste
   com o texto que fica por cima.
 - O céu é medido pelo que o painel ainda não cobriu: o sol, a lua e as nuvens andam com a borda dele e não pulam no fim.

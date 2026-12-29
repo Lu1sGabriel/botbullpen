@@ -361,6 +361,7 @@ fn everything(
         tokens
     };
     seen_panel::remember_what_is_seen(ui, office);
+    office_view::remember_new_states(ui, office);
     escape_key::close_the_panel(ui, office, over.dialog.is_some(), actions);
     top_bar::top_bar(ui, office, tokens, actions);
     notice_strip::notice_strip(ui, office, tokens, actions);

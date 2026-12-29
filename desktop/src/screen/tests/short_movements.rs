@@ -207,6 +207,23 @@ fn nobody_lights_up_while_a_permission_request_waits() {
     assert!(colors.iter().all(|color| *color == fill), "{colors:?}");
 }
 
+/// The light is for the moment of the change, and not for when the plate is seen again.
+#[test]
+fn a_state_that_changed_behind_the_panel_does_not_light_up_later() {
+    let finished = texts::desk_status(&DeskStatus::Finished);
+    let fill = tokens(ActualTheme::Light, false).plate.fill;
+    let mut window = that_moves(running());
+    window.window.office().show_panel(Panel::Settings);
+    window.window.act(UserAction::EnlargePanel(true));
+    window.wait_for_the_end_of_a_movement();
+    window.receive(WHO, AgentEvent::Finished);
+    window.wait_for_the_end_of_a_movement();
+    window.window.act(UserAction::EnlargePanel(false));
+    let colors = window.colors_behind_in_the_next_frames(finished);
+    assert_ne!(colors, []);
+    assert!(colors.iter().all(|color| *color == fill), "{colors:?}");
+}
+
 #[test]
 fn only_a_new_button_of_the_bar_lights_up() {
     let common = tokens(ActualTheme::Light, false).common;
