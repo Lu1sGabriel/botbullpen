@@ -84,7 +84,8 @@ Para o escritório ter arte própria, que se revisa no diff, e para trocar pele,
   (`PartOfThePerson::OverATable`).
 - Móvel pode cobrir as pernas de quem está de pé, nunca a cabeça: um teste confere cada casa onde alguém fica.
 - Móvel comprido declara o chão que ocupa (`Footprint`): um número só de profundidade não basta.
-- As janelas são vazias: o que está atrás é desenhado antes, por outro módulo. Nada do prédio passa da borda do piso.
+- As janelas são vazias: o que está atrás é desenhado antes, por outro módulo. Nada do prédio passa da borda do piso,
+  a não ser a espessura das paredes do fundo: ela tem a própria base nas duas pontas (`Picture::FootOfAWall`).
 - A cor da parede diz de quem é a sala, em todo estilo. A do orquestrador é a única com ouro e madeira nobre.
 - O braço da cadeira é curto e fica ao lado do quadril: comprido, cobre a coxa de quem está de costas.
 - Nenhuma roupa da cor da cadeira (um teste mede a calça contra o assento), e nenhum óculos escuro como os

@@ -14,7 +14,7 @@ use crate::office_style::OfficeStyle;
 
 const HEIGHT: i32 = 112;
 /// Behind the first tile, and that thick.
-const ACROSS: Range<i32> = -24..-16;
+pub(super) const ACROSS: Range<i32> = -24..-16;
 /// The tube of light of the studio of games, along the top.
 const TUBE: Range<i32> = 104..108;
 

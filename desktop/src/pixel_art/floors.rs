@@ -4,7 +4,10 @@
 //! They have 64x32 pixels in each tile. A floor takes most of the screen, so it is calm: thin joints, and details that are
 //! small, few and close to its color. A long part is a single picture, which starts on its first tile.
 
+use std::ops::Range;
+
 use super::PAIR;
+use super::back_walls;
 use super::canvas::Canvas;
 use super::palette::{Ink, Material};
 use super::rugs::rug;
@@ -344,8 +347,16 @@ pub(super) fn doormat(style: OfficeStyle) -> Canvas {
 
 /// The side of the building that is seen below the floor, down to the ground.
 pub(super) fn foundation(style: OfficeStyle, side: Direction, tiles: u8) -> Canvas {
+    side_of_the_base(style, side, in_pixels(&length_of(tiles)))
+}
+
+/// The same below the end of a back wall, which is behind the first tile of that side.
+pub(super) fn foot_of_a_wall(style: OfficeStyle, side: Direction) -> Canvas {
+    side_of_the_base(style, side, back_walls::ACROSS)
+}
+
+fn side_of_the_base(style: OfficeStyle, side: Direction, along: Range<i32>) -> Canvas {
     const LOWEST: i32 = -FOUNDATION_HEIGHT * PAIR;
-    let along = in_pixels(&length_of(tiles));
     let across = TILE / 2 - PAIR..TILE / 2;
     let shape = if side == Direction::SouthWest {
         cuboid(along, across, LOWEST..0)

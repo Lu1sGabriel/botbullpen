@@ -103,53 +103,77 @@ fn a_part_of_a_floor_is_the_same_as_its_place_in_a_long_one() {
     }
 }
 
-/// In each column of the screen, from the top of the walls to the lower edge of the building.
+/// Where the walls, the floor and the base are seen, in each column of the screen.
+struct Columns {
+    walls: HashMap<i32, HashSet<i32>>,
+    everything: HashMap<i32, HashSet<i32>>,
+}
+
+fn columns_of(scene: &Scene, style: OfficeStyle) -> Columns {
+    let mut columns = Columns {
+        walls: HashMap::new(),
+        everything: HashMap::new(),
+    };
+    for placed in office_pictures(scene, style) {
+        let is_wall = matches!(
+            placed.picture,
+            Picture::WallCorner | Picture::Thing(Thing::BackWall { .. })
+        );
+        let is_floor = matches!(
+            placed.picture,
+            Picture::Floor { .. } | Picture::Foundation { .. } | Picture::FootOfAWall { .. }
+        );
+        if !is_wall && !is_floor {
+            continue;
+        }
+        let image = placed.picture.paint(style).unwrap();
+        for (x, y) in seen_pixels(&image, placed.at).into_keys() {
+            columns.everything.entry(x).or_default().insert(y);
+            if is_wall {
+                columns.walls.entry(x).or_default().insert(y);
+            }
+        }
+    }
+    columns
+}
+
+/// In each column of the screen, from the top of the walls to the ground. The walls are thicker than the floor below them,
+/// and their two ends stand on the ground too.
 #[test]
 fn the_walls_and_the_floor_meet_without_a_gap() {
+    /// How far the ground is below the floor.
+    const GROUND: i32 = 10;
     for style in OfficeStyle::ALL {
         for (implementers, reviewers) in [(1, 1), (2, 3), (5, 4)] {
             let scene = scene_of(implementers, reviewers, NOON);
-            let mut columns: HashMap<i32, HashSet<i32>> = HashMap::new();
-            let mut tops: HashMap<i32, i32> = HashMap::new();
-            for placed in office_pictures(&scene, style) {
-                let is_wall = matches!(
-                    placed.picture,
-                    Picture::WallCorner | Picture::Thing(Thing::BackWall { .. })
-                );
-                let is_floor = matches!(
-                    placed.picture,
-                    Picture::Floor { .. } | Picture::Foundation { .. }
-                );
-                if !is_wall && !is_floor {
-                    continue;
-                }
-                let image = placed.picture.paint(style).unwrap();
-                for (x, y) in seen_pixels(&image, placed.at).into_keys() {
-                    columns.entry(x).or_default().insert(y);
-                    if is_wall {
-                        let top = tops.entry(x).or_insert(y);
-                        *top = y.min(*top);
-                    }
-                }
-            }
-            let (first, last) = (*tops.keys().min().unwrap(), *tops.keys().max().unwrap());
+            let Columns { walls, everything } = columns_of(&scene, style);
+            let (first, last) = (*walls.keys().min().unwrap(), *walls.keys().max().unwrap());
             // Two straight lines that go down from the corner of the building, one pixel for each two.
-            let highest = *tops.values().min().unwrap();
+            let top_of = |x: i32| {
+                walls
+                    .get(&x)
+                    .and_then(|column| column.iter().min().copied())
+            };
+            let highest = (first..=last).filter_map(top_of).min().unwrap();
+            // And two that go down to the corner that is closer to who looks.
+            let right = scene.built.right() * 2 * HALF - HALF;
+            let front = scene.built.front() * 2 * HALF - HALF;
             for x in first..=last {
                 let expected = highest + x.abs() / 2;
-                let top = tops.get(&x).copied();
+                let top = top_of(x);
                 assert!(
                     top.is_some_and(|top| top.abs_diff(expected) <= 1),
                     "{style:?}: the top of the wall is at {top:?} at {x}, and not at {expected}"
                 );
-            }
-            for (x, column) in columns {
+                let column = &everything[&x];
                 // Clear glass is empty, and it is higher than this over the floor.
                 let lowest = *column.iter().max().unwrap();
                 let floor = (0..20).all(|up| column.contains(&(lowest - up)));
+                assert!(floor, "{style:?}: a hole at {x}");
+                let ground = (front + x / 2).min(right - x / 2) + GROUND;
                 assert!(
-                    floor || x <= first + 8 || x >= last - 8,
-                    "{style:?}: a hole at {x}"
+                    lowest.abs_diff(ground) <= 2,
+                    "{style:?}: the building ends at {lowest} at {x}, and the ground is at {ground}"
                 );
             }
         }

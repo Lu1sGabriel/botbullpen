@@ -131,6 +131,29 @@ impl Composer<'_> {
             let side = Direction::SouthEast;
             self.place_on(Tile { x: last_x, y }, Picture::Foundation { side, tiles });
         }
+        for wall in walls_at_the_back(self.scene) {
+            let last = i32::from(wall.tiles) - 1;
+            let (tile, side) = match wall.side {
+                Direction::NorthWest => (
+                    Tile {
+                        y: wall.first.y + last,
+                        ..wall.first
+                    },
+                    Direction::SouthWest,
+                ),
+                _ => (
+                    Tile {
+                        x: wall.first.x + last,
+                        ..wall.first
+                    },
+                    Direction::SouthEast,
+                ),
+            };
+            // Between two walls nothing of it is seen.
+            if tile.x == last_x || tile.y == last_y {
+                self.place_on(tile, Picture::FootOfAWall { side });
+            }
+        }
     }
 
     pub(super) fn highlights(&mut self) {
