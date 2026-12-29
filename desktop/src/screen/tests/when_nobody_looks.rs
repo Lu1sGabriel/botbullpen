@@ -95,7 +95,8 @@ fn under_a_full_screen_the_window_only_looks_whether_it_ended() {
 
     // No message of Windows tells that it ended: what wakes the window is its own next look.
     window.cover_with_a_full_screen(false);
-    window.run_until(|window| window.next_frame().is_some());
+    window.wait_for_wakes(1);
+    window.frame();
     window.assert_it_moves_by_itself();
 }
 

@@ -383,20 +383,27 @@ impl TestWindow {
     }
 
     /// Nobody touches the window, and the time alone wakes it. Typing changes six times in a second: a wake may never be
-    /// added, and a busy computer loses some of them, but not in every try.
+    /// added, and a busy computer loses some of them, but not in every try. How soon the next frame is asked for does not
+    /// depend on the computer, and has no second try.
     fn assert_it_moves_by_itself(&mut self) {
-        let start = Instant::now();
-        loop {
+        let mut wakes_of_each_try = Vec::new();
+        for _ in 0..3 {
             let wakes_of_the_alarm = self.count_wakes_of_the_alarm();
             self.frame();
+            let beat = self.next_frame().unwrap();
+            assert!(
+                beat >= FRAME && beat < Duration::from_millis(500),
+                "{beat:?}"
+            );
             self.wakes_in(Duration::from_millis(1_200));
             let wakes = wakes_of_the_alarm.load(Ordering::SeqCst);
             assert!(wakes <= 9, "{wakes}");
             if wakes >= 3 {
                 return;
             }
-            assert!(start.elapsed() < DEADLINE, "always late: {wakes}");
+            wakes_of_each_try.push(wakes);
         }
+        panic!("too few wakes: {wakes_of_each_try:?}");
     }
 
     fn can_allow(&mut self) -> bool {
@@ -795,12 +802,6 @@ fn the_office_moves_by_itself_in_the_rhythm_of_the_scene() {
     window.settle();
     // "Salvo" also sets the alarm, to leave the screen.
     window.app.insert_resource(Toasts::default());
-    window.frame();
-    let beat = window.next_frame().unwrap();
-    assert!(
-        beat >= FRAME && beat < Duration::from_millis(500),
-        "{beat:?}"
-    );
     window.assert_it_moves_by_itself();
 }
 
