@@ -4,15 +4,15 @@
 use std::collections::HashSet;
 
 use bevy_egui::egui::style::{ScrollAnimation, ScrollStyle};
-use bevy_egui::egui::{Align, Id, Key, Ui, Vec2, vec2};
+use bevy_egui::egui::{Align, Id, Key, Rect, Ui, Vec2, vec2};
 use botbullpen::orchestration::Role;
 
 use super::name_plates::Plate;
 use crate::office_state::DeskStatus;
 use crate::screen::office_map::{OfficeMap, PixelSize};
 
-/// How much of the street is below the office where there is space for it, in pixels of the art: the sidewalk and the
-/// edge of the road.
+/// How much of the street is below the office where there is space for it, in pairs of pixels of the art: the sidewalk and
+/// the edge of the road.
 pub(super) const STREET_BELOW: f32 = 36.0;
 /// The same for a larger office than the space, which scrolls: the whole road.
 const STREET_BELOW_WHEN_IT_SCROLLS: f32 = 60.0;
@@ -32,8 +32,13 @@ pub(super) fn scroll_bars_over_the_sky() -> ScrollStyle {
 }
 
 /// An office that is smaller than the space stays in the middle of it, with more street below than sky above. A larger one
-/// takes its own size, and scrolls. Tells also where all of this starts.
-pub(super) fn put_in_the_street(ui: &mut Ui, map: OfficeMap, pixel: PixelSize) -> (OfficeMap, f32) {
+/// takes its own size, and scrolls. `seen` is the space. Tells also where all of this starts.
+pub(super) fn put_in_the_street(
+    ui: &mut Ui,
+    map: OfficeMap,
+    pixel: PixelSize,
+    seen: Rect,
+) -> (OfficeMap, f32) {
     let space = ui.available_size();
     let mut needed = map.size;
     if needed.y + STREET_BELOW * pixel.points > space.y {
@@ -43,9 +48,17 @@ pub(super) fn put_in_the_street(ui: &mut Ui, map: OfficeMap, pixel: PixelSize) -
     let (_, area) = ui.allocate_space(size);
     let corner = area.min + (size - needed) * vec2(0.5, 0.25);
     let origin = corner + map.origin.to_vec2();
-    // Between two pixels of the monitor every line of the art would be blurred.
     let pixels_per_point = ui.pixels_per_point();
-    let rounded = (origin * pixels_per_point).round() / pixels_per_point;
+    let (start, step) = if pixel.is_whole_for_the_art() {
+        // Between two pixels of the monitor every line of the art would be blurred.
+        (Vec2::ZERO, 1.0)
+    } else {
+        // Some pixels of the monitor have a part of two pixels of the art. The office, the street and the sky begin at the
+        // same grid of pairs, which starts at the corner of what is seen, or these pixels would change when it scrolls.
+        (pixel.first_pixel_of(seen), pixel.points * pixels_per_point)
+    };
+    let in_steps = ((origin * pixels_per_point - start) / step).round() * step + start;
+    let rounded = in_steps / pixels_per_point;
     let by = rounded - map.origin;
     (map.translate(by), area.top())
 }

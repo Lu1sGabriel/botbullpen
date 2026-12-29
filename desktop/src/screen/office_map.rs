@@ -12,7 +12,7 @@ use bevy_egui::egui::{Align2, Pos2, Rect, Vec2, pos2, vec2};
 use botbullpen::orchestration::Role;
 
 use crate::office_life::{GridPoint, GridRect, Scene, Station};
-use crate::pixel_art::{FOUNDATION_HEIGHT, TILE_HEIGHT, TILE_WIDTH, place_on_the_screen};
+use crate::pixel_art::{FOUNDATION_HEIGHT, PAIR, TILE_HEIGHT, TILE_WIDTH, place_on_the_screen};
 
 /// Around the whole office.
 const MARGIN: f32 = 5.0;
@@ -53,6 +53,18 @@ impl PixelSize {
         #[expect(clippy::cast_precision_loss, reason = "it is a small number")]
         let points = physical as f32 / pixels_per_point;
         Self { physical, points }
+    }
+
+    /// Or else each pixel of the art gets one pixel of the monitor and a half, or two and a half.
+    pub(super) fn is_whole_for_the_art(self) -> bool {
+        self.physical.is_multiple_of(PAIR.unsigned_abs())
+    }
+
+    /// The first whole pixel of the monitor in that place, from the corner of the window.
+    pub(super) fn first_pixel_of(self, place: Rect) -> Vec2 {
+        #[expect(clippy::cast_precision_loss, reason = "it is a small number")]
+        let pixels_per_point = self.physical as f32 / self.points;
+        (place.min.to_vec2() * pixels_per_point).floor()
     }
 
     /// The largest one with which the whole office is seen, or else the smallest one that can be read, and then the
