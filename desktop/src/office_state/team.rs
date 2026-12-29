@@ -137,6 +137,7 @@ impl OfficeState {
             Role::Implementer(number) => drop(team.implementers.remove(number - 1)),
             Role::Reviewer(number) => drop(team.reviewers.remove(number - 1)),
         }
+        self.settings.looks.remove(role);
         self.desks.renumber(|old| number_after_removal(old, role));
         if let Panel::Person { role: open, tab } = self.panel {
             let panel = number_after_removal(open, role)

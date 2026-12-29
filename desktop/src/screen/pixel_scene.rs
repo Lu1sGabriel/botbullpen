@@ -32,7 +32,7 @@ use crate::office_life::{HORIZON, Pose, SeenPart};
 use crate::office_style::OfficeStyle;
 use crate::pixel_art::{
     OfficeDrawing, PAIR, Picture, PlacedPicture, SkyColors, StreetComposer, StreetPicture,
-    sky_pictures,
+    TeamLooks, sky_pictures,
 };
 
 /// Where the office is in this frame, in points of egui. The screen tells it after it knows the space that the bars
@@ -150,8 +150,9 @@ struct LastDrawing(OfficeDrawing);
 /// What was already painted. Each picture is painted when it is seen for the first time.
 #[derive(Resource, Default)]
 struct PaintedPictures {
-    /// Only one style is in the memory.
+    /// Only one style is in the memory, and one look of each person.
     style: OfficeStyle,
+    looks: TeamLooks,
     /// The smallest size has its own pictures, with one pixel for each one of the window.
     is_at_half_the_size: bool,
     /// `None` for one that has nothing to see.
@@ -169,10 +170,13 @@ struct Painted {
 }
 
 impl PaintedPictures {
-    fn follow(&mut self, style: OfficeStyle, pixel: PixelSize) {
+    fn follow(&mut self, style: OfficeStyle, looks: &TeamLooks, pixel: PixelSize) {
         let is_at_half_the_size = pixel.physical == 1;
-        if (self.style, self.is_at_half_the_size) != (style, is_at_half_the_size) {
+        if (self.style, self.is_at_half_the_size) != (style, is_at_half_the_size)
+            || self.looks != *looks
+        {
             self.style = style;
+            self.looks.clone_from(looks);
             self.is_at_half_the_size = is_at_half_the_size;
             self.images.clear();
         }
@@ -185,10 +189,11 @@ impl PaintedPictures {
         materials: &mut Assets<ColorMaterial>,
     ) -> Option<&Painted> {
         let (style, is_at_half_the_size) = (self.style, self.is_at_half_the_size);
+        let looks = &self.looks;
         self.images
             .entry(picture)
             .or_insert_with(|| {
-                let mut painted = picture.paint(style)?;
+                let mut painted = picture.paint_for(style, looks)?;
                 if is_at_half_the_size {
                     painted = painted.at_half_the_size();
                 }
@@ -322,7 +327,7 @@ fn show_pictures(
     else {
         return;
     };
-    painted.follow(living.style, view.pixel);
+    painted.follow(living.style, &living.looks, view.pixel);
     let (height, corner_of_the_sky) = view.sky();
     let sky = sky_pictures(&scene.sky, (view.in_pairs(view.space.width()), height));
     let street = composer.pictures(street, &scene.sky, &scene.characters, seen);
@@ -448,6 +453,7 @@ mod tests {
         StreetPlan, building_outline,
     };
     use crate::office_state::OfficeState;
+    use crate::pixel_art::PersonLook;
     use crate::pixel_art::PixelImage;
     use crate::user_settings::UserSettings;
 
@@ -816,6 +822,41 @@ mod tests {
             "something of the studio of games is left"
         );
         assert!(again.1 <= startup.1, "{} and {}", startup.1, again.1);
+    }
+
+    /// Somebody with another look is painted again, and nothing of the one before stays in the memory.
+    #[test]
+    fn a_look_that_the_user_chose_is_seen_and_the_one_before_is_released() {
+        let mut scene = TestScene::new();
+        scene.show(1, NOON);
+        let of = |scene: &mut TestScene, looks: TeamLooks| {
+            scene.app.world_mut().resource_mut::<LivingOffice>().looks = looks;
+            for _ in 0..3 {
+                scene.app.update();
+            }
+            let painted = scene.app.world().resource::<PaintedPictures>();
+            let is_of_the_orchestrator = |picture: &Picture| {
+                pose_of(*picture).is_some_and(|(role, _)| role == Role::Orchestrator)
+            };
+            let materials: HashSet<_> = painted
+                .images
+                .iter()
+                .filter(|(picture, _)| is_of_the_orchestrator(picture))
+                .filter_map(|(_, painted)| Some(painted.as_ref()?.material.id()))
+                .collect();
+            let images = scene.app.world().resource::<Assets<Image>>().len();
+            (materials, images)
+        };
+        let before = of(&mut scene, TeamLooks::default());
+        let mut looks = TeamLooks::default();
+        looks.choose(
+            Role::Orchestrator,
+            PersonLook::by_chance(Role::Orchestrator, 3),
+        );
+        let after = of(&mut scene, looks);
+        assert_ne!(before.0, HashSet::new());
+        assert!(before.0.is_disjoint(&after.0));
+        assert_eq!(before.1, after.1);
     }
 
     #[test]

@@ -95,14 +95,15 @@ fn pictures() -> Vec<(i32, i32, Picture)> {
         pictures.push((x, y, Picture::LightOf(object(kind))));
     }
     let facing = Direction::NorthWest;
+    let role = Role::Implementer(1);
     let person = |part| Picture::Person {
-        role: Role::Implementer(1),
+        role,
         pose: Pose::Typing,
         facing,
         frame: 0,
         part,
     };
-    let at_work = Standing::chair_with(ObjectKind::Chair { facing }, person, None);
+    let at_work = Standing::chair_with(ObjectKind::Chair { facing, role }, person, None);
     pictures.extend(at_work.into_iter().map(|(picture, _)| (1, 1, picture)));
     pictures
 }

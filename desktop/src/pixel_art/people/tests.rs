@@ -2,6 +2,8 @@
 
 use std::collections::HashSet;
 
+use botbullpen::orchestration::Role;
+
 use super::body::{SIDE, SeatedLeg, on_the_chair};
 use super::looks::{Accessory, Beard, HairStyle};
 use super::*;
@@ -340,7 +342,7 @@ fn the_light_of_the_screen_is_weak_on_the_skin() {
         let look = PersonLook::of(role);
         let canvas = draw(look, Pose::Typing, Direction::NorthWest, 0).canvas;
         let inks = canvas.positions().map(|(x, y)| canvas.get(x, y));
-        let light = screen_light_on_person(role, Direction::NorthWest, 0);
+        let light = screen_light_on_person(PersonLook::of(role), Direction::NorthWest, 0);
         for (ink, light) in inks.zip(light.rgba.as_chunks::<4>().0) {
             if ink.is_some_and(|ink| ink.material == look.skin) {
                 assert!(light[3] <= 40, "{role:?}: {}", light[3]);

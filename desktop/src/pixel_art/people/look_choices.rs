@@ -289,11 +289,16 @@ impl PersonLook {
 
 /// Trousers of the color of the seat are a leg that nobody sees.
 fn stands_out_from_the_seat(trousers: Material, fabric: Material) -> bool {
-    const LEAST_DISTANCE: i32 = 50;
-    // The top of the seat, and its side that is closer to who looks at the screen. The closer leg is of the base tone.
+    // The top of the seat, and its side that is closer to who looks at the screen.
     [fabric.base(), fabric.shade()]
         .into_iter()
-        .all(|seat| trousers.base().distance_to(seat) >= LEAST_DISTANCE)
+        .all(|seat| is_seen_on_the_seat(trousers, seat))
+}
+
+pub(super) fn is_seen_on_the_seat(trousers: Material, seat: Ink) -> bool {
+    const LEAST_DISTANCE: i32 = 50;
+    // What is before the seat is the closer leg, and it is of the base tone.
+    trousers.base().distance_to(seat) >= LEAST_DISTANCE
 }
 
 /// The line around a person is dark. It separates a shoe from what is light, but not from what is as dark as the shoe.

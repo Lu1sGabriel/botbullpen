@@ -18,8 +18,6 @@ mod team_looks;
 #[cfg(test)]
 mod tests;
 
-use botbullpen::orchestration::Role;
-
 pub use self::look_choices::{LookClash, LookPart};
 use self::looks::VARIED;
 pub use self::looks::{Accessory, Beard, BodyShape, Bottom, Glasses, HairStyle, PersonLook, Top};
@@ -64,15 +62,15 @@ pub fn height_of_head(pose: Pose) -> i32 {
 
 /// Every image of a person has the same size and anchor.
 #[must_use]
-pub fn person(role: Role, pose: Pose, facing: Direction, frame: u8) -> PersonPicture {
-    draw(PersonLook::of(role), pose, facing, frame).into_picture()
+pub fn person(look: PersonLook, pose: Pose, facing: Direction, frame: u8) -> PersonPicture {
+    draw(look, pose, facing, frame).into_picture()
 }
 
 /// The body without the legs, of who sits at a table with the back to who looks at the screen. Where the legs begin there is
 /// no line: the whole person is below it, and a line there cuts the body in two.
 #[must_use]
-pub fn over_a_table(role: Role, pose: Pose, facing: Direction, frame: u8) -> PixelImage {
-    let look = PersonLook::of(role).worn();
+pub fn over_a_table(look: PersonLook, pose: Pose, facing: Direction, frame: u8) -> PixelImage {
+    let look = look.worn();
     let view = view_of(facing);
     let stance = Stance::of(pose, view, frame);
     let mut whole = Drawing::of(look, facing);
@@ -107,12 +105,12 @@ pub fn varied_person(number: usize, pose: Pose, facing: Direction, frame: u8) ->
 /// The light of the screen on who types, for when it is dark. It goes right over the image of the person, without the
 /// colors of the hour.
 #[must_use]
-pub fn screen_light_on_person(role: Role, facing: Direction, frame: u8) -> PixelImage {
+pub fn screen_light_on_person(look: PersonLook, facing: Direction, frame: u8) -> PixelImage {
     let Drawing {
         canvas: person,
         look,
         ..
-    } = draw(PersonLook::of(role), Pose::Typing, facing, frame);
+    } = draw(look, Pose::Typing, facing, frame);
     // Where the screen is, from the person.
     let side = match facing {
         Direction::NorthWest | Direction::SouthWest => -1,

@@ -4,7 +4,10 @@
 use std::cell::Cell;
 use std::collections::HashSet;
 
+use botbullpen::orchestration::Role;
+
 use super::body::{SIDE, SeatedLeg, on_the_chair};
+use super::look_choices::{is_seen_on_the_seat, shoe_is_seen_before};
 use super::looks::Bottom;
 use super::tests::everybody;
 use super::*;
@@ -53,8 +56,8 @@ impl OnTheChair {
         };
         let Seat { below, above } = match name {
             _ if is_on_a_break => meeting_chair(style, facing, 0),
-            "Orchestrator" => armchair(style, facing),
-            _ => office_chair(style, facing),
+            _ if name.starts_with("Orchestrator") => armchair(style, facing, look.chair),
+            _ => office_chair(style, facing, look.chair),
         };
         let person = draw(look, pose, facing, frame);
         let mut is_person = HashSet::new();
@@ -91,7 +94,7 @@ impl OnTheChair {
             name: format!("{style:?} {name} {pose:?} {facing:?} {frame}"),
             is_person,
             picture,
-            look,
+            look: look.worn(),
             legs: [
                 SeatedLeg::of(view, SIDE, near),
                 SeatedLeg::of(view, -SIDE, far),
@@ -186,16 +189,26 @@ fn desk_of(style: OfficeStyle) -> Canvas {
     let mut picture = Canvas::new(256, 256, (128, 180));
     let screen = Screen::Lines { frame: 0 };
     for kind in [ObjectKind::Desk, ObjectKind::Computer(screen)] {
-        let image = of_the_new_size(&object(style, kind, 0).unwrap().image);
+        let image = of_the_new_size(&object(style, &TeamLooks::default(), kind, 0).unwrap().image);
         put_at(&mut picture, &image, DESK);
     }
     picture
 }
 
+/// Some of the looks that the user can put together, with every color of the chair among them.
+fn who_chose_a_look() -> impl Iterator<Item = (String, PersonLook)> {
+    let looks = |role: Role| (0..6).map(move |seed| (format!("{role:?} of {seed}"), role, seed));
+    let of_the_orchestrator = looks(Role::Orchestrator);
+    let of_the_others = looks(Role::Implementer(1));
+    of_the_orchestrator
+        .chain(of_the_others)
+        .map(|(name, role, seed)| (name, PersonLook::by_chance(role, seed)))
+}
+
 fn for_everybody_on_a_chair(check: impl Fn(&OnTheChair)) {
     for style in OfficeStyle::ALL {
         let desk = desk_of(style);
-        for (name, look) in everybody() {
+        for (name, look) in everybody().chain(who_chose_a_look()) {
             for pose in Pose::ALL.into_iter().filter(|pose| pose.is_seated()) {
                 for facing in pose.directions() {
                     for frame in 0..pose.frames() {
@@ -332,26 +345,21 @@ fn no_dark_spot_is_in_the_trousers() {
 /// the leg would seem to end at the trousers.
 #[test]
 fn no_shoe_melts_into_a_dark_chair_or_desk() {
-    // Up to the base of `Walnut`, which is close to the shoes of `Leather`.
-    const DARK: i32 = 125;
-    // On the screen 39 (`Leather` before `Walnut`) is one dark spot, and 43 (before the side of an orange chair) is a shoe.
-    const LEAST_DISTANCE: i32 = 41;
     let compared = Cell::new(0);
     for_everybody_on_a_chair(|seated| {
-        let shoe = seated.look.shoes.base();
         for (x, y) in seated.shoes() {
             // The line is one pixel wide, so this reaches what is right behind it.
             let around = (y - 2..=y + 2).flat_map(|y| (x - 2..=x + 2).map(move |x| (x, y)));
             let behind = around
                 .filter(|at| !seated.is_person.contains(at))
                 .filter_map(|(x, y)| seated.picture.get(x, y))
-                .filter(|ink| ink.tone != Tone::Line && light_of(*ink) < DARK);
+                .filter(|ink| ink.tone != Tone::Line);
             for ink in behind {
                 compared.set(compared.get() + 1);
-                let distance = distance(shoe, ink);
+                let shoes = seated.look.shoes;
                 assert!(
-                    distance >= LEAST_DISTANCE,
-                    "{}: only {distance} from {shoe:?} to {ink:?}",
+                    shoe_is_seen_before(shoes, ink),
+                    "{}: {shoes:?} before {ink:?}",
                     seated.name
                 );
             }
@@ -363,13 +371,11 @@ fn no_shoe_melts_into_a_dark_chair_or_desk() {
 /// Trousers of the color of the seat are a leg that nobody sees.
 #[test]
 fn no_trousers_have_the_color_of_the_chair() {
-    // What is before the seat is the closer leg, and it is of the base tone.
-    const LEAST_DISTANCE: i32 = 50;
     for style in OfficeStyle::ALL {
         for role in super::tests::every_role() {
             let chair = match role {
-                Role::Orchestrator => armchair(style, Direction::NorthWest),
-                _ => office_chair(style, Direction::NorthWest),
+                Role::Orchestrator => armchair(style, Direction::NorthWest, None),
+                _ => office_chair(style, Direction::NorthWest, None),
             };
             // The top of the seat, and the side that is closer to who looks at the screen. The chair is of the size of
             // before, with a pixel for each pair.
@@ -378,26 +384,11 @@ fn no_trousers_have_the_color_of_the_chair() {
                 let at = (x.div_euclid(PAIR), y.div_euclid(PAIR));
                 let seat = chair.below.get(at.0, at.1).unwrap();
                 let pants = PersonLook::of(role).pants;
-                let distance = distance(pants.base(), seat);
                 assert!(
-                    distance >= LEAST_DISTANCE,
-                    "{style:?} {role:?}: only {distance} from {pants:?} to {seat:?}"
+                    is_seen_on_the_seat(pants, seat),
+                    "{style:?} {role:?}: {pants:?} on {seat:?}"
                 );
             }
         }
     }
-}
-
-fn distance(one: Ink, other: Ink) -> i32 {
-    let (one, other) = (one.rgba(), other.rgba());
-    (0..3)
-        .map(|index| (i32::from(one[index]) - i32::from(other[index])).pow(2))
-        .sum::<i32>()
-        .isqrt()
-}
-
-/// From 0 to 255, as the eye sees it: green counts the most.
-fn light_of(ink: Ink) -> i32 {
-    let [red, green, blue, _] = ink.rgba().map(i32::from);
-    (red * 3 + green * 6 + blue) / 10
 }

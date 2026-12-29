@@ -6,7 +6,7 @@ use super::balloons::balloon;
 use super::desks::screen_light_on_desk;
 use super::floor_lights::{FloorLight, light_on_the_floor, shadow, sun_on_the_floor};
 use super::furniture::{object, seat};
-use super::people::{over_a_table, person, screen_light_on_person};
+use super::people::{TeamLooks, over_a_table, person, screen_light_on_person};
 use super::shapes::Art;
 use super::shell::{
     Carpet, Ground, RoomLook, back_wall, carpet, door_front, door_leaf, doormat, entrance, floor,
@@ -151,11 +151,17 @@ pub enum PartOfThePerson {
 }
 
 impl Picture {
-    /// Paints it, which takes some tenths of a millisecond. `None` when there is nothing to see: an office of that style
-    /// may not have it.
+    /// As [`paint_for`](Self::paint_for), for a team where nobody chose a look.
     #[must_use]
     pub fn paint(self, style: OfficeStyle) -> Option<PixelImage> {
-        let mut image = self.drawn(style)?;
+        self.paint_for(style, &TeamLooks::default())
+    }
+
+    /// Paints it for a team with those looks, which takes some tenths of a millisecond. `None` when there is nothing to see: an office of that style
+    /// may not have it.
+    #[must_use]
+    pub fn paint_for(self, style: OfficeStyle, looks: &TeamLooks) -> Option<PixelImage> {
+        let mut image = self.drawn(style, looks)?;
         if self.is_still_of_the_old_size() {
             image.enlarged = PAIR.unsigned_abs();
         }
@@ -173,7 +179,7 @@ impl Picture {
         }
     }
 
-    fn drawn(self, style: OfficeStyle) -> Option<PixelImage> {
+    fn drawn(self, style: OfficeStyle, looks: &TeamLooks) -> Option<PixelImage> {
         let image = match self {
             Self::Sky { height, colors } => return Some(sky_gradient(height, colors)),
             Self::Stars => return Some(stars()),
@@ -202,10 +208,10 @@ impl Picture {
                 is_weaker,
             } => light_on_the_floor(style, light, size, center, is_weaker).into_image(),
             Self::Shadow { a, b } => shadow(a.0..a.1, b.0..b.1).into_image(),
-            Self::Thing(thing) => thing.paint(style)?.image.into_image(),
-            Self::LightOf(thing) => thing.paint(style)?.glow?.into_image(),
+            Self::Thing(thing) => thing.paint(style, looks)?.image.into_image(),
+            Self::LightOf(thing) => thing.paint(style, looks)?.glow?.into_image(),
             Self::Chair { kind, part } => {
-                let seat = seat(style, kind)?;
+                let seat = seat(style, looks, kind)?;
                 match part {
                     PartOfTheChair::Below => seat.below.into_image(),
                     PartOfTheChair::Above => seat.above.into_image(),
@@ -220,16 +226,21 @@ impl Picture {
                 facing,
                 frame,
                 part,
-            } => match part {
-                PartOfThePerson::BelowTheSeat => person(role, pose, facing, frame).below_the_seat,
-                PartOfThePerson::Body => person(role, pose, facing, frame).body,
-                PartOfThePerson::OverATable => over_a_table(role, pose, facing, frame),
-            },
+            } => {
+                let look = looks.of(role);
+                match part {
+                    PartOfThePerson::BelowTheSeat => {
+                        person(look, pose, facing, frame).below_the_seat
+                    }
+                    PartOfThePerson::Body => person(look, pose, facing, frame).body,
+                    PartOfThePerson::OverATable => over_a_table(look, pose, facing, frame),
+                }
+            }
             Self::ScreenLightOnPerson {
                 role,
                 facing,
                 frame,
-            } => screen_light_on_person(role, facing, frame),
+            } => screen_light_on_person(looks.of(role), facing, frame),
             Self::DoorLeaf { side, is_fine } => door_leaf(style, side, is_fine).into_image(),
             Self::Balloon(kind) => balloon(kind),
         };
@@ -250,9 +261,9 @@ impl Picture {
 }
 
 impl Thing {
-    fn paint(self, style: OfficeStyle) -> Option<Art> {
+    fn paint(self, style: OfficeStyle, looks: &TeamLooks) -> Option<Art> {
         Some(match self {
-            Self::Object { kind, look } => return object(style, kind, look),
+            Self::Object { kind, look } => return object(style, looks, kind, look),
             Self::BackWall {
                 room,
                 side,

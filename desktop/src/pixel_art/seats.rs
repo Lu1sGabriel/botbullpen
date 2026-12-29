@@ -78,16 +78,22 @@ fn chair_look(style: OfficeStyle) -> ChairLook {
     }
 }
 
-/// The one of a desk, on wheels.
-pub(super) fn office_chair(style: OfficeStyle, facing: Direction) -> Seat {
-    chair_on_wheels(&chair_look(style), facing)
+/// The one of a desk, on wheels. Without a chosen color it has the one of the style.
+pub(super) fn office_chair(
+    style: OfficeStyle,
+    facing: Direction,
+    chosen: Option<Material>,
+) -> Seat {
+    let mut look = chair_look(style);
+    look.fabric = chosen.unwrap_or(look.fabric);
+    chair_on_wheels(&look, facing)
 }
 
 /// The one of the orchestrator: of leather, and higher, but never over the head of who has the back to the screen.
-pub(super) fn armchair(style: OfficeStyle, facing: Direction) -> Seat {
+pub(super) fn armchair(style: OfficeStyle, facing: Direction, chosen: Option<Material>) -> Seat {
     let look = ChairLook {
         kind: Back::Tufted,
-        fabric: leather_of_the_armchair(style),
+        fabric: chosen.unwrap_or_else(|| leather_of_the_armchair(style)),
         frame: Material::Mustard,
         metal: Material::Mustard,
         back: (10, 31),

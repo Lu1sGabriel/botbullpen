@@ -74,7 +74,7 @@ impl Sheet {
                 let desk = (x - right, y - down);
                 self.put_object(ObjectKind::Desk, 0, desk);
                 self.put_object(ObjectKind::Computer(screen), 0, desk);
-                ObjectKind::Chair { facing }
+                ObjectKind::Chair { facing, role }
             };
             let chair = |part| Picture::Chair { kind, part };
             for picture in [
@@ -393,7 +393,8 @@ fn screens_and_chairs(sheet: &mut Sheet) {
         Direction::SouthWest,
     ];
     for (index, facing) in (0..).zip(directions) {
-        let chair = ObjectKind::Chair { facing };
+        let role = Role::Implementer(1);
+        let chair = ObjectKind::Chair { facing, role };
         sheet.put_object(chair, 0, (34 + index * 40, 420));
         let armchair = ObjectKind::Armchair { facing };
         sheet.put_object(armchair, 0, (554 + index * 40, 420));

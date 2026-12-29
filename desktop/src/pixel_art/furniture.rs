@@ -1,12 +1,15 @@
 //! What stands on one tile: plants, shelves, lights, the water, and what only one style has. And [`object`], which knows
 //! the drawing of every thing of the office.
 
+use botbullpen::orchestration::Role;
+
 use super::canvas::Canvas;
 use super::common_furniture::{kitchenette, low_table, meeting_table, planter, standing_board};
 use super::desks::{computer, desk};
 use super::executive_furniture::{credenza, executive_desk, keepsake, laptop, piece_of_honour};
 use super::leisure_furniture::{game_table, phone_booth, round_table, tree};
 use super::palette::{Ink, Material};
+use super::people::TeamLooks;
 use super::seats::{Seat, armchair, meeting_chair, office_chair, sofa, soft_seat};
 use super::shapes::{Art, Turn, add_box, add_grid, canvas, cuboid, cycle, on_screen};
 use super::wall_decorations::{lamp, task_board, wall_piece};
@@ -14,7 +17,12 @@ use crate::office_life::ObjectKind;
 use crate::office_style::OfficeStyle;
 
 /// `look` tells apart two things of the same kind, like two desks. `None` in a style without it.
-pub(super) fn object(style: OfficeStyle, kind: ObjectKind, look: u8) -> Option<Art> {
+pub(super) fn object(
+    style: OfficeStyle,
+    looks: &TeamLooks,
+    kind: ObjectKind,
+    look: u8,
+) -> Option<Art> {
     let number = i32::from(look);
     Some(match kind {
         ObjectKind::Desk => desk(style, number),
@@ -46,7 +54,7 @@ pub(super) fn object(style: OfficeStyle, kind: ObjectKind, look: u8) -> Option<A
         ObjectKind::Chair { .. }
         | ObjectKind::Armchair { .. }
         | ObjectKind::MeetingChair { .. } => {
-            let Seat { mut below, above } = seat(style, kind)?;
+            let Seat { mut below, above } = seat(style, looks, kind)?;
             below.put(&above, false);
             below.into()
         }
@@ -54,10 +62,15 @@ pub(super) fn object(style: OfficeStyle, kind: ObjectKind, look: u8) -> Option<A
 }
 
 /// The two parts of a chair, for somebody to be between them. `None` for anything else.
-pub(super) fn seat(style: OfficeStyle, kind: ObjectKind) -> Option<Seat> {
+pub(super) fn seat(style: OfficeStyle, looks: &TeamLooks, kind: ObjectKind) -> Option<Seat> {
     match kind {
-        ObjectKind::Chair { facing } => Some(office_chair(style, facing)),
-        ObjectKind::Armchair { facing } => Some(armchair(style, facing)),
+        ObjectKind::Chair { facing, role } => {
+            Some(office_chair(style, facing, looks.of(role).chair))
+        }
+        ObjectKind::Armchair { facing } => {
+            let chosen = looks.of(Role::Orchestrator).chair;
+            Some(armchair(style, facing, chosen))
+        }
         ObjectKind::MeetingChair { facing, number } => {
             Some(meeting_chair(style, facing, i32::from(number)))
         }

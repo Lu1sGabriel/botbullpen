@@ -103,7 +103,8 @@ fn the_back_of_the_chair_is_in_front_of_who_faces_the_desk() {
         assert_eq!(
             chair.kind,
             ObjectKind::Chair {
-                facing: person.facing
+                facing: person.facing,
+                role: IMPLEMENTER,
             }
         );
         let has_the_back_to_the_screen =

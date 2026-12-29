@@ -66,7 +66,10 @@ fn every_object() -> Vec<ObjectKind> {
     objects.extend((0..4).map(ObjectKind::WallPiece));
     objects.extend((0..2).map(ObjectKind::SoftSeat));
     for facing in ALL_DIRECTIONS {
-        objects.push(ObjectKind::Chair { facing });
+        objects.push(ObjectKind::Chair {
+            facing,
+            role: Role::Implementer(1),
+        });
         objects.push(ObjectKind::Armchair { facing });
         objects.extend((0..4).map(|number| ObjectKind::MeetingChair { facing, number }));
     }
@@ -88,6 +91,51 @@ fn every_object() -> Vec<ObjectKind> {
             .map(ObjectKind::Computer),
     );
     objects
+}
+
+/// The color of the chair, on a desk with nobody and with who chose it. The one of the others does not change.
+#[test]
+fn somebody_who_chose_a_look_is_drawn_with_it_and_with_the_own_chair() {
+    let facing = Direction::SouthEast;
+    for style in OfficeStyle::ALL {
+        for role in [Role::Orchestrator, Role::Implementer(1), Role::Reviewer(2)] {
+            let chair = match role {
+                Role::Orchestrator => ObjectKind::Armchair { facing },
+                _ => ObjectKind::Chair { facing, role },
+            };
+            let of_somebody_else = ObjectKind::Chair {
+                facing,
+                role: Role::Implementer(9),
+            };
+            let person = |part| Picture::Person {
+                role,
+                pose: Pose::Sitting,
+                facing,
+                frame: 0,
+                part,
+            };
+            let look = PersonLook {
+                chair: Some(Material::Mint),
+                hair_style: HairStyle::Bald,
+                ..PersonLook::of(role)
+            };
+            let mut looks = TeamLooks::default();
+            looks.choose(role, look);
+            let has_changed = |picture: Picture| {
+                let rgba = |image: Option<PixelImage>| image.map(|image| image.rgba);
+                rgba(picture.paint(style)) != rgba(picture.paint_for(style, &looks))
+            };
+            assert!(
+                has_changed(Picture::Thing(thing(chair))),
+                "{style:?} {role:?}"
+            );
+            let part = PartOfTheChair::Below;
+            assert!(has_changed(Picture::Chair { kind: chair, part }));
+            assert!(has_changed(person(PartOfThePerson::Body)));
+            assert!(has_changed(person(PartOfThePerson::OverATable)));
+            assert!(!has_changed(Picture::Thing(thing(of_somebody_else))));
+        }
+    }
 }
 
 fn thing(kind: ObjectKind) -> Thing {
@@ -131,7 +179,7 @@ fn assert_is_whole(image: &PixelImage, name: &str) {
 }
 
 fn body(role: Role, pose: Pose, facing: Direction, frame: u8) -> PixelImage {
-    person(role, pose, facing, frame).body
+    person(PersonLook::of(role), pose, facing, frame).body
 }
 
 fn different_pixels(one: &PixelImage, other: &PixelImage) -> usize {
@@ -152,7 +200,7 @@ fn every_pose_of_everybody_has_a_whole_image_of_the_same_size() {
                     let PersonPicture {
                         below_the_seat,
                         body,
-                    } = person(role, pose, *facing, frame);
+                    } = person(PersonLook::of(role), pose, *facing, frame);
                     assert_is_whole(&body, &name);
                     for image in [&body, &below_the_seat] {
                         assert_eq!(
@@ -312,6 +360,7 @@ fn only_what_gives_light_has_a_light() {
         assert!(!has_light(ObjectKind::Computer(Screen::Off)), "{style:?}");
         assert!(!has_light(ObjectKind::Chair {
             facing: Direction::SouthEast,
+            role: Role::Implementer(1),
         }));
     }
 }
@@ -526,7 +575,7 @@ fn the_light_of_the_screen_stays_on_who_types() {
     for frame in 0..Pose::Typing.frames() {
         let role = Role::Reviewer(1);
         let person = body(role, Pose::Typing, Direction::NorthWest, frame);
-        let light = screen_light_on_person(role, Direction::NorthWest, frame);
+        let light = screen_light_on_person(PersonLook::of(role), Direction::NorthWest, frame);
         assert_eq!(light.anchor, person.anchor);
         assert!(count_of_seen(&light) > 0);
         let pixels = pixels(&light).zip(pixels(&person));

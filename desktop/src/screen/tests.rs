@@ -457,9 +457,14 @@ impl DrawnWindow {
     /// One frame with these inputs, and what they change.
     fn frame(&mut self, events: Vec<Event>) {
         let living = self.window.app.world().resource::<LivingOffice>();
-        let shown = living
-            .shown_office()
-            .map(|shown| (shown.scene.clone(), shown.street.clone(), shown.style));
+        let shown = living.shown_office().map(|shown| {
+            (
+                shown.scene.clone(),
+                shown.street.clone(),
+                shown.style,
+                shown.looks.clone(),
+            )
+        });
         let over = OverTheScreen {
             dialog: self.window.dialog(),
             toast: self
@@ -475,11 +480,14 @@ impl DrawnWindow {
         let size = self.screen.window;
         self.drawn = self.screen.frame(events, |ui, tokens| {
             zoom_with_the_keyboard(ui.ctx(), size);
-            let shown = shown.as_ref().map(|(scene, street, style)| ShownOffice {
-                scene,
-                street,
-                style: *style,
-            });
+            let shown = shown
+                .as_ref()
+                .map(|(scene, street, style, looks)| ShownOffice {
+                    scene,
+                    street,
+                    style: *style,
+                    looks,
+                });
             everything(
                 ui,
                 office,

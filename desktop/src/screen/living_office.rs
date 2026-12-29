@@ -28,6 +28,7 @@ use crate::office_life::{
 use crate::office_state::{OfficeState, Panel, ProjectChoice};
 use crate::office_style::OfficeStyle;
 use crate::permission_queue::WhenToAllow;
+use crate::pixel_art::TeamLooks;
 use crate::settings_keeper::SettingsKeeper;
 
 /// How long a full screen that began or ended can stay unnoticed: nothing tells the window, so it has to look.
@@ -57,6 +58,8 @@ pub(super) struct LivingOffice {
     introduction: Option<OfficeOfTheIntroduction>,
     /// The one of the settings in this frame.
     pub(super) style: OfficeStyle,
+    /// The ones of the settings in this frame.
+    pub(super) looks: TeamLooks,
     /// Of the interface: the setting, or that the user is where nothing should move, or that nobody sees the window.
     pub(super) has_less_movement: bool,
     next_frame: Option<Instant>,
@@ -75,6 +78,7 @@ impl LivingOffice {
             scene,
             street,
             style: self.style,
+            looks: &self.looks,
         })
     }
 }
@@ -85,6 +89,7 @@ pub(super) struct ShownOffice<'a> {
     pub(super) scene: &'a Scene,
     pub(super) street: &'a StreetScene,
     pub(super) style: OfficeStyle,
+    pub(super) looks: &'a TeamLooks,
 }
 
 struct OfficeOfTheIntroduction {
@@ -270,6 +275,7 @@ fn live(
     living.updated_at = Some(now);
     living.scene = Some(scene);
     living.style = settings.office_style;
+    living.looks.clone_from(&settings.looks);
 }
 
 /// The first of the things that change only because of the time: the scene, a permission request that was on the screen
