@@ -7,6 +7,7 @@
 //! The light always comes from the upper left. That is why shadows are never written in the grids: they are found
 //! after a picture is mirrored, in [`canvas`].
 
+mod back_walls;
 mod balloons;
 mod bicycle_and_printer;
 mod canvas;
@@ -25,6 +26,7 @@ mod isometric;
 mod kitchen;
 mod leisure_furniture;
 mod palette;
+mod partitions_and_doors;
 mod people;
 mod picture;
 mod plants;
@@ -53,6 +55,7 @@ pub use composition::{
 pub use enlarged_pixels::{below_a_pixel_of_the_monitor, blended, mixed_light};
 pub use floor_lights::FloorLight;
 pub use floors::{Carpet, Ground};
+pub use partitions_and_doors::EndOfALowWall;
 pub use people::{PersonPicture, height_of_head, over_a_table, person, screen_light_on_person};
 pub use picture::{PartOfTheChair, PartOfThePerson, Picture, Thing};
 pub use program_icon::{PROGRAM_ICON_SIZES, program_icon};
