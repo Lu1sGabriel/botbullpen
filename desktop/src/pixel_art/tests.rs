@@ -258,7 +258,8 @@ fn every_object_is_in_every_style_and_is_whole() {
             assert_eq!(image.is_none(), is_missing, "{style:?} {kind:?}");
             if let Some(image) = image {
                 assert!(count_of_seen(&image) > 20, "{style:?} {kind:?}");
-                assert!(image.width < 140 && image.height < 90, "{style:?} {kind:?}");
+                let (width, height) = image.size();
+                assert!(width < 280 && height < 180, "{style:?} {kind:?}");
             }
         }
     }
