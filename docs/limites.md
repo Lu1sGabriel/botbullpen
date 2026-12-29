@@ -48,7 +48,7 @@ commit, branch, tag, o que foi preparado com `git add` ou deixou de estar, e as 
 configuração pode rodar um comando ou trocar o destino do envio. O conteúdo de um commit que já não está no
 disco não foi revisado.
 
-**A revisão não vale** (o resultado é "a revisão não aconteceu") se, durante a execução:
+**A revisão não vale** (o resultado é "Não foi revisado") se, durante a execução:
 
 - um arquivo de texto virar binário;
 - o que está preparado para o próximo commit (`git add`) for diferente do que foi revisado. Conta como

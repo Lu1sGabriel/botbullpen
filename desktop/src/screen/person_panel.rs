@@ -7,6 +7,7 @@ use botbullpen::orchestration::Role;
 use super::UserAction;
 use super::office_people::{Person, people};
 use super::office_view::status_icon;
+use super::panel_slide::content_that_arrives;
 use super::permission_card;
 use super::person_adjustments::adjustments;
 use super::person_messages::messages;
@@ -46,10 +47,10 @@ pub(super) fn person_panel(
             actions.push(UserAction::ChooseAnotherAgent(role));
         }
     }
-    match tab {
+    content_that_arrives(ui, |ui| match tab {
         PersonTab::Messages => messages(ui, office.messages_of(role), role, tokens),
         PersonTab::Adjustments => adjustments(ui, office, role, tokens, actions),
-    }
+    });
 }
 
 /// One for each person, in one row that scrolls, so that a large team takes no height of the messages.

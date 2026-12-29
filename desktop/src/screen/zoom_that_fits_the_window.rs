@@ -1,4 +1,5 @@
-//! The zoom of the whole window with Ctrl and `+`, `-` or `0`, for who needs larger letters.
+//! The zoom of the whole window: the one that its size asks for, and with Ctrl and `+`, `-` or `0` the one that the user
+//! wants.
 //!
 //! egui has these shortcuts, but it reads them at the end of a frame and keeps the new zoom to itself until the next one
 //! begins, so a limit from outside would come one frame late, with "Parar tudo" out of the window. Here the shortcuts are
@@ -8,7 +9,7 @@ use bevy::prelude::{Result, Single, Window, With};
 use bevy::window::PrimaryWindow;
 use bevy_egui::EguiContexts;
 use bevy_egui::egui::gui_zoom::kb_shortcuts::{ZOOM_IN, ZOOM_IN_SECONDARY, ZOOM_OUT, ZOOM_RESET};
-use bevy_egui::egui::{Context, Vec2, vec2};
+use bevy_egui::egui::{Context, Id, Vec2, vec2};
 
 /// What the window has to have, in points: with this, "Parar tudo", "Negar" and what the user can do about a request that
 /// does not fit are whole, with any team, notice and limits. A larger window takes a larger zoom.
@@ -17,6 +18,10 @@ pub(super) const LEAST_SPACE: Vec2 = vec2(720.0, 450.0);
 const STEPS: f32 = 10.0;
 /// The one of egui.
 const SMALLEST: f32 = 0.2;
+/// A large monitor is seen from farther, and has space left. These are steps that Windows has too.
+const ZOOMS_OF_A_LARGE_WINDOW: [f32; 4] = [1.25, 1.5, 1.75, 2.0];
+/// What has to be left with one of them, in points: almost a maximized window of a monitor of 1920x1080.
+const SPACE_FOR_A_LARGER_ZOOM: Vec2 = vec2(1900.0, 980.0);
 
 /// In every frame, because the window can also get smaller after the zoom.
 ///
@@ -35,23 +40,46 @@ pub(super) fn follow_the_keyboard(
 pub(super) fn zoom_with_the_keyboard(context: &Context, window: Vec2) {
     context.options_mut(|options| options.zoom_with_keyboard = false);
     let zoom = context.zoom_factor();
+    // A minimized window has no size on Windows, so there is nothing to follow and no limit to give: the zoom stays, and the
+    // shortcuts read meanwhile do nothing.
+    let is_minimized = window.min_elem() < 1.0;
+    let of_the_window = if is_minimized { zoom } else { zoom_of(window) };
+    let follows_the_window = follows_the_window(context, zoom);
     let wanted = context.input_mut(|input| {
         if input.consume_shortcut(&ZOOM_RESET) {
-            1.0
+            of_the_window
         } else if input.consume_shortcut(&ZOOM_IN) || input.consume_shortcut(&ZOOM_IN_SECONDARY) {
             in_steps(zoom + 1.0 / STEPS, f32::round)
         } else if input.consume_shortcut(&ZOOM_OUT) {
             in_steps(zoom - 1.0 / STEPS, f32::round)
+        } else if follows_the_window {
+            of_the_window
         } else {
             zoom
         }
     });
-    // A minimized window has no size on Windows, so there is no limit to give: the zoom stays, and the shortcuts read
-    // meanwhile do nothing.
-    if window.min_elem() < 1.0 {
+    if is_minimized {
         return;
     }
+    context.data_mut(|data| data.insert_temp(last_zoom_of_the_window(), of_the_window));
     context.set_zoom_factor(wanted.clamp(SMALLEST, largest_zoom(window)));
+}
+
+/// Whether the user did not choose another one.
+fn follows_the_window(context: &Context, zoom: f32) -> bool {
+    let last = context.data(|data| data.get_temp::<f32>(last_zoom_of_the_window()));
+    (zoom - last.unwrap_or(1.0)).abs() < 0.001
+}
+
+fn last_zoom_of_the_window() -> Id {
+    Id::new("last zoom of the window")
+}
+
+/// The one that a window of this size has by itself.
+fn zoom_of(window: Vec2) -> f32 {
+    let fits = (window / SPACE_FOR_A_LARGER_ZOOM).min_elem();
+    let zooms = ZOOMS_OF_A_LARGE_WINDOW.into_iter();
+    zooms.rev().find(|zoom| *zoom <= fits).unwrap_or(1.0)
 }
 
 /// The window without zoom always fits: the program does not let it be smaller than that.
@@ -68,6 +96,24 @@ fn in_steps(zoom: f32, rounded: fn(f32) -> f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The letters of a small window do not serve a large one, which is seen from farther.
+    #[test]
+    fn a_large_window_has_larger_letters() {
+        for (window, expected) in [
+            (vec2(1024.0, 640.0), 1.0),
+            (vec2(1920.0, 1010.0), 1.0),
+            // Maximized in a monitor of 2560x1440, and in one of 3840x2160 at 100% and at 150%.
+            (vec2(2560.0, 1369.0), 1.25),
+            (vec2(3840.0, 2089.0), 2.0),
+            (vec2(2560.0, 1369.33), 1.25),
+            // A wide one is not farther.
+            (vec2(3440.0, 1010.0), 1.0),
+        ] {
+            let zoom = zoom_of(window);
+            assert!((zoom - expected).abs() < 0.001, "{window}: {zoom}");
+        }
+    }
 
     #[test]
     fn the_largest_zoom_follows_the_smaller_side() {

@@ -31,6 +31,18 @@ pub(super) fn scroll_bars_over_the_sky() -> ScrollStyle {
     }
 }
 
+pub(super) fn without_drawing(bars: ScrollStyle) -> ScrollStyle {
+    ScrollStyle {
+        dormant_background_opacity: 0.0,
+        active_background_opacity: 0.0,
+        interact_background_opacity: 0.0,
+        dormant_handle_opacity: 0.0,
+        active_handle_opacity: 0.0,
+        interact_handle_opacity: 0.0,
+        ..bars
+    }
+}
+
 /// An office that is smaller than the space stays in the middle of it, with more street below than sky above. A larger one
 /// takes its own size, and scrolls. Tells also where all of this starts.
 pub(super) fn put_in_the_street(ui: &mut Ui, map: OfficeMap, pixel: PixelSize) -> (OfficeMap, f32) {

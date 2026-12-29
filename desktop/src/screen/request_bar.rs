@@ -6,24 +6,30 @@
 //! During a run nothing here can be changed, so the bar is as low as it can be: a permission request needs the height, and
 //! the user may have written a long text. It is low for the whole run, so that nothing moves when an agent asks.
 
+use std::sync::Arc;
+
 use bevy_egui::egui::text::{LayoutJob, TextFormat};
 use bevy_egui::egui::{
-    Align, FontId, Frame, Id, Label, Layout, Margin, Panel, RichText, ScrollArea, TextBuffer,
+    Align, Frame, Galley, Id, Label, Layout, Margin, Panel, RichText, ScrollArea, TextBuffer,
     TextEdit, TextStyle, Ui, WidgetInfo, WidgetType, vec2,
 };
 
 use super::UserAction;
 use super::agent_text::clean_message;
 use super::escape_key::take_the_focus_after;
+use super::lettering::reading_font;
 use super::pixel_frame::{PixelButton, border_of_a_bar, cut_corners};
 use super::theme::{SMALL_TEXT_SIZE, Tokens};
 use crate::office_state::{OfficeState, Panel as OpenPanel, StartRefusal};
 use crate::texts;
 
 const LINES: usize = 2;
-const MARGIN_OF_THE_FIELD: i8 = 8;
-/// For its sentence to have two lines.
-const WIDTH_OF_THE_LOCK: f32 = 150.0;
+const MARGIN_OF_THE_FIELD: i8 = 7;
+/// During a run, when the height is for a permission request.
+const MARGIN_OF_THE_LOCKED_FIELD: i8 = 4;
+/// What the sentence of the lock leaves, for it to be in one row.
+const LEAST_WIDTH_OF_THE_FIELD: f32 = 400.0;
+const WIDTH_OF_THE_LOCK_IN_TWO_ROWS: f32 = 150.0;
 /// A longer request scrolls, so that the office always has its space.
 const MOST_HEIGHT: f32 = 132.0;
 /// The same while a correction is prepared, when the bar also has the first request: the result stays readable above it.
@@ -42,7 +48,7 @@ pub(super) fn request_bar(
     let frame = Frame::new().fill(tokens.panel).inner_margin(Margin {
         left: 16,
         right: 16,
-        top: 12,
+        top: 8,
         bottom: 6,
     });
     let bar = Panel::bottom("request bar")
@@ -54,8 +60,9 @@ pub(super) fn request_bar(
             ui.with_layout(Layout::left_to_right(Align::Min), |ui| {
                 // The button has its place before the field, and comes after it, also for the Tab key.
                 let space = ui.spacing().item_spacing.x;
+                let why_it_is_locked = why_it_is_locked(ui, tokens);
                 let beside = if is_running {
-                    WIDTH_OF_THE_LOCK
+                    why_it_is_locked.size().x
                 } else {
                     width_of_the_buttons(ui, is_correcting, office.is_installing(), tokens)
                 };
@@ -75,8 +82,11 @@ pub(super) fn request_bar(
                 ui.add_space(space);
                 if is_running {
                     // In the place of a button that could do nothing.
-                    let text = RichText::new(texts::REQUEST_IS_LOCKED).small();
-                    ui.add(Label::new(text.color(tokens.ink_muted)).wrap());
+                    let height = height_of_lines(ui, MARGIN_OF_THE_LOCKED_FIELD);
+                    let middle = Layout::left_to_right(Align::Center);
+                    ui.allocate_ui_with_layout(vec2(beside, height), middle, |ui| {
+                        ui.add(Label::new(why_it_is_locked));
+                    });
                 } else {
                     let size = vec2(beside, 0.0);
                     ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
@@ -89,12 +99,29 @@ pub(super) fn request_bar(
     border_of_a_bar(ui.painter(), bar.response.rect, Align::Min, tokens);
 }
 
+/// In one row, or in two of them with a zoom that leaves too little for the field.
+fn why_it_is_locked(ui: &Ui, tokens: &Tokens) -> Arc<Galley> {
+    let font = reading_font(ui.ctx(), SMALL_TEXT_SIZE);
+    let in_rows_of = |width: f32| {
+        let text = texts::REQUEST_IS_LOCKED.to_owned();
+        ui.painter()
+            .layout(text, font.clone(), tokens.ink_muted, width)
+    };
+    let whole = in_rows_of(f32::INFINITY);
+    if ui.available_width() - whole.size().x >= LEAST_WIDTH_OF_THE_FIELD {
+        whole
+    } else {
+        in_rows_of(WIDTH_OF_THE_LOCK_IN_TWO_ROWS)
+    }
+}
+
 /// What was asked in the first run, which goes again to the agents, and then the title of the field.
 fn first_request(ui: &mut Ui, office: &OfficeState, tokens: &Tokens) {
     let Some(mut request) = office.request_under_correction() else {
         return;
     };
-    let small = |color| TextFormat::simple(FontId::proportional(SMALL_TEXT_SIZE), color);
+    let font = reading_font(ui.ctx(), SMALL_TEXT_SIZE);
+    let small = |color| TextFormat::simple(font.clone(), color);
     let title = RichText::new(texts::FIRST_REQUEST).small();
     ui.label(title.color(tokens.ink_muted));
     ScrollArea::vertical()
@@ -143,7 +170,7 @@ fn request_field(ui: &mut Ui, office: &mut OfficeState, tokens: &Tokens) {
         // Otherwise it would only have what the bar had in the frame before.
         .min_scrolled_height(most_height);
     if office.is_running() {
-        let height = height_of_lines(ui, MARGIN_OF_THE_FIELD);
+        let height = height_of_lines(ui, MARGIN_OF_THE_LOCKED_FIELD);
         area = area.max_height(height).min_scrolled_height(height);
     }
     let field = area.show(ui, |ui| {
@@ -165,10 +192,10 @@ enum Purpose {
 }
 
 fn show_request(ui: &mut Ui, request: &mut dyn TextBuffer, purpose: Purpose, is_locked: bool) {
-    let background = if is_locked {
-        ui.visuals().panel_fill
+    let (background, margin) = if is_locked {
+        (ui.visuals().panel_fill, MARGIN_OF_THE_LOCKED_FIELD)
     } else {
-        ui.visuals().text_edit_bg_color()
+        (ui.visuals().text_edit_bg_color(), MARGIN_OF_THE_FIELD)
     };
     let field = TextEdit::multiline(request)
         // The same one with or without something above it, for the focus and the cursor.
@@ -177,7 +204,7 @@ fn show_request(ui: &mut Ui, request: &mut dyn TextBuffer, purpose: Purpose, is_
         .hint_text(texts::REQUEST_HINT)
         .desired_rows(LINES)
         .desired_width(f32::INFINITY)
-        .margin(Margin::symmetric(10, MARGIN_OF_THE_FIELD));
+        .margin(Margin::symmetric(10, margin));
     let response = ui.add(field);
     if is_ready_to_write(ui, purpose) {
         response.request_focus();

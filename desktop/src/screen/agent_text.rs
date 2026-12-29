@@ -76,7 +76,7 @@ mod tests {
     use bevy_egui::egui::RawInput;
 
     use super::*;
-    use crate::screen::theme::fonts;
+    use crate::screen::lettering::fonts;
 
     fn drawn(text: &str) -> String {
         let context = Context::default();

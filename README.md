@@ -111,7 +111,9 @@ agentes seguem, nos arquivos `CLAUDE.md` de cada pasta.
 
 ## Licença
 
-[MIT](LICENSE). As bibliotecas e as fontes que elas trazem têm as próprias licenças; o repositório não inclui fonte nem imagem de
+[MIT](LICENSE), com exceção das duas fontes da tela, que são de terceiros e têm a licença
+[SIL OFL 1.1](https://openfontlicense.org): Jersey 10 ([texto](desktop/fonts/jersey-10/OFL.txt)) e Atkinson Hyperlegible Next
+([texto](desktop/fonts/atkinson-hyperlegible-next/OFL.txt)). As bibliotecas também têm as próprias licenças. Nenhuma imagem é de
 terceiros.
 
 Este é um projeto independente, sem ligação com a Anthropic, o Google ou a OpenAI. Claude, Gemini, Codex e os outros nomes

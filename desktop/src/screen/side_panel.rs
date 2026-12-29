@@ -7,6 +7,7 @@ use super::UserAction;
 use super::check_panel::check_panel;
 use super::introduction::introduction;
 use super::living_office::ShownOffice;
+use super::panel_slide::PanelSlide;
 use super::person_panel::person_panel;
 use super::pixel_frame::{PixelButton, border_of_a_panel};
 use super::result_panel::{forget_result, result_panel};
@@ -26,18 +27,31 @@ pub(super) fn side_panel(
     ui: &mut Ui,
     office: &mut OfficeState,
     shown: Option<ShownOffice<'_>>,
+    slide: &mut PanelSlide,
     tokens: &Tokens,
     actions: &mut Vec<UserAction>,
 ) {
     if office.outcome_view().is_none() {
         forget_result(ui);
     }
-    if !is_drawn(office) {
-        return;
+    if is_drawn(office) {
+        slide.panel(ui, |ui| {
+            place_with_its_content(ui, office, shown, tokens, actions);
+        });
     }
+}
+
+fn place_with_its_content(
+    ui: &mut Ui,
+    office: &mut OfficeState,
+    shown: Option<ShownOffice<'_>>,
+    tokens: &Tokens,
+    actions: &mut Vec<UserAction>,
+) {
     let frame = Frame::new().fill(tokens.panel).inner_margin(Margin {
         left: 16,
-        right: 12,
+        // The scroll bar is close to the end of a narrow one. A wide one ends where the bars end.
+        right: if is_the_whole_space(office) { 16 } else { 12 },
         top: 10,
         bottom: 10,
     });
@@ -45,15 +59,31 @@ pub(super) fn side_panel(
         let content = |ui: &mut Ui| open_panel(ui, office, shown, tokens, actions);
         CentralPanel::default().frame(frame).show(ui, content)
     } else {
-        let width = (ui.max_rect().width() * PART_OF_THE_WINDOW).clamp(LEAST_WIDTH, MOST_WIDTH);
         Panel::right("side panel")
-            .exact_size(width.round())
+            .exact_size(width_beside_the_office(ui.max_rect()))
             .resizable(false)
             .show_separator_line(false)
             .frame(frame)
             .show(ui, |ui| open_panel(ui, office, shown, tokens, actions))
     };
     border_of_a_panel(ui.painter(), place.response.rect, tokens);
+}
+
+fn width_beside_the_office(space: Rect) -> f32 {
+    (space.width() * PART_OF_THE_WINDOW)
+        .clamp(LEAST_WIDTH, MOST_WIDTH)
+        .round()
+}
+
+/// The end of the space without a panel.
+pub(super) fn left_of_the_panel(office: &OfficeState, space: Rect) -> f32 {
+    if is_the_whole_space(office) {
+        space.left()
+    } else if is_drawn(office) {
+        space.right() - width_beside_the_office(space)
+    } else {
+        space.right()
+    }
 }
 
 fn is_drawn(office: &OfficeState) -> bool {
@@ -125,7 +155,7 @@ pub(super) fn size_and_close(
     // From left to right, which is also the way of the Tab key.
     let both = size.width(ui) + close.width(ui) + ui.spacing().item_spacing.x;
     let left = ui.cursor().left();
-    ui.add_space((ui.available_width() - both.ceil() - 2.0).max(0.0));
+    ui.add_space((ui.available_width() - both).floor().max(0.0));
     let size = ui.add(size);
     let empty_part = size.rect.with_min_x(left).with_max_x(size.rect.left());
     remember_empty_part_of_the_row(ui, empty_part);

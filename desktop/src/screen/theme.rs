@@ -5,12 +5,13 @@
 use std::time::Duration;
 
 use bevy::prelude::Resource;
+use bevy_egui::egui;
 use bevy_egui::egui::style::{
     ScrollAnimation, ScrollStyle, Selection, TextCursorStyle, WidgetVisuals, Widgets,
 };
 use bevy_egui::egui::{
-    Color32, CornerRadius, FontDefinitions, FontFamily, FontId, Margin, Shadow, Stroke, Style,
-    TextStyle, Visuals, vec2,
+    Color32, CornerRadius, FontFamily, FontId, Margin, Shadow, Stroke, Style, TextStyle, Visuals,
+    vec2,
 };
 
 /// The theme on the screen, after what the user chose and what the system says.
@@ -18,6 +19,15 @@ use bevy_egui::egui::{
 pub enum ActualTheme {
     Light,
     Dark,
+}
+
+impl ActualTheme {
+    pub(super) fn of_egui(self) -> egui::Theme {
+        match self {
+            Self::Light => egui::Theme::Light,
+            Self::Dark => egui::Theme::Dark,
+        }
+    }
 }
 
 /// The values of one theme.
@@ -79,6 +89,8 @@ pub struct Tokens {
 pub struct ButtonColors {
     pub fill: Color32,
     pub hovered: Color32,
+    /// With the finger on it, or the one that is chosen among others.
+    pub down: Color32,
     pub ink: Color32,
 }
 
@@ -103,6 +115,13 @@ pub struct PlateColors {
 
 /// Within the 200 to 400 ms of the design.
 const TRANSITION: Duration = Duration::from_millis(240);
+
+/// The panel beside the office comes or goes.
+pub const PANEL_SLIDES: Duration = Duration::from_millis(180);
+/// What is below the tabs of a panel, when another one is chosen.
+pub const CONTENT_ARRIVES: Duration = Duration::from_millis(140);
+/// A button answers to the mouse. It goes down at once, and this is the time to come back.
+pub const BUTTON_ANSWERS: Duration = Duration::from_millis(120);
 
 pub const TEXT_SIZE: f32 = 15.0;
 pub const SMALL_TEXT_SIZE: f32 = 13.5;
@@ -132,6 +151,7 @@ fn light(transition: Duration) -> Tokens {
         common: ButtonColors {
             fill: color(0xE6_D2_AC),
             hovered: color(0xDB_C2_94),
+            down: color(0xCB_A8_6E),
             ink,
         },
         field: color(0xFF_FB_F1),
@@ -142,11 +162,13 @@ fn light(transition: Duration) -> Tokens {
         primary: ButtonColors {
             fill: color(0x2B_6E_4C),
             hovered: color(0x22_5A_3D),
+            down: color(0x22_5A_3D),
             ink: color(0xFF_FF_FF),
         },
         danger: ButtonColors {
             fill: color(0xAE_36_2C),
             hovered: color(0x92_2A_22),
+            down: color(0x92_2A_22),
             ink: color(0xFF_FF_FF),
         },
         focus: color(0x1D_5F_D0),
@@ -173,6 +195,7 @@ fn dark(transition: Duration) -> Tokens {
         common: ButtonColors {
             fill: color(0x4B_39_33),
             hovered: color(0x5B_46_3D),
+            down: color(0x7A_58_40),
             ink,
         },
         field: color(0x20_18_19),
@@ -183,11 +206,13 @@ fn dark(transition: Duration) -> Tokens {
         primary: ButtonColors {
             fill: color(0x86_CB_97),
             hovered: color(0xA0_DB_AE),
+            down: color(0xA0_DB_AE),
             ink: color(0x0F_25_18),
         },
         danger: ButtonColors {
             fill: color(0xF0_92_82),
             hovered: color(0xF7_AD_A0),
+            down: color(0xF7_AD_A0),
             ink: color(0x3A_0B_08),
         },
         attention: color(0xFF_C1_45),
@@ -230,19 +255,17 @@ const fn color(code: u32) -> Color32 {
     Color32::from_rgb(red, green, blue)
 }
 
-/// The fonts of egui. The common one also gets the characters of the other, such as arrows, tables and Cyrillic,
-/// which the agents write and it does not have.
-#[must_use]
-pub fn fonts() -> FontDefinitions {
-    const WIDE_COVERAGE: &str = "Hack";
-    let mut fonts = FontDefinitions::default();
-    if let Some(family) = fonts.families.get_mut(&FontFamily::Proportional) {
-        family.push(WIDE_COVERAGE.to_owned());
-    }
-    fonts
-}
-
 impl Tokens {
+    /// In seconds. Zero when the user asked for less movement.
+    #[must_use]
+    pub fn time_of(&self, movement: Duration) -> f32 {
+        if self.transition.is_zero() {
+            0.0
+        } else {
+            movement.as_secs_f32()
+        }
+    }
+
     /// How egui draws every widget that says nothing else.
     #[must_use]
     pub fn style(&self) -> Style {
@@ -428,7 +451,17 @@ mod tests {
                 pairs.push((name, tokens.ink, back));
                 pairs.push((name, tokens.ink_muted, back));
             }
+            pairs.push(("chosen button", tokens.common.ink, tokens.common.down));
             assert_contrast(4.5, theme, &pairs);
+        }
+    }
+
+    /// Its words are in line with the others, so the color has to tell it. It was almost the same in the dark theme.
+    #[test]
+    fn the_chosen_button_is_not_like_the_others() {
+        for theme in THEMES {
+            let common = tokens(theme, false).common;
+            assert_contrast(1.5, theme, &[("chosen button", common.down, common.fill)]);
         }
     }
 

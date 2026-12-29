@@ -102,8 +102,8 @@ O que ela mostra e faz:
 - **Conferência:** se o Claude, o Gemini, o Codex e o Git estão instalados, com versão que serve e com login. Com problema certo,
   "Começar" não funciona e a tela diz o que fazer. O problema de um agente que ninguém da equipe usa não impede nada. O que não deu para conferir é só um aviso.
 - **Equipe:** o orquestrador, os implementadores e os revisores. Clique em uma pessoa para ver as mensagens dela e mudar
-  o agente, o modelo e as instruções. Clique nela de novo, ou no escritório vazio, para fechar o painel. "+ Mais um"
-  acrescenta alguém.
+  o agente, o modelo e as instruções. Clique nela de novo, ou no escritório vazio, para fechar o painel. A placa
+  "Sala livre" acrescenta alguém.
 - **Rua:** é cenário. Os agentes chegam e vão embora por ela; os outros que passam não são agentes. Com "menos movimento",
   ninguém passa.
 - **Pedido:** escreva embaixo e clique em "Começar". No primeiro uso de cada projeto, a janela pergunta antes de enviar.
@@ -123,7 +123,7 @@ O que ela mostra e faz:
   conectores.
 
 O teclado faz tudo, menos permitir: Tab, Shift+Tab, Enter e Espaço. Esc fecha o painel ao lado. Ctrl e `+`,
-`-` ou `0` mudam o zoom.
+`-` ou `0` mudam o zoom. Em um monitor grande, as letras já começam maiores.
 
 ### Corrigir um trabalho reprovado
 
@@ -218,7 +218,7 @@ da execução, para um revisor não ler a de outro.
 
 Só uma execução por vez trabalha em cada pasta de projeto.
 
-Um diff com mais de 400 KB não vai para nenhum revisor, e o resultado é "a revisão não aconteceu". Ele
+Um diff com mais de 400 KB não vai para nenhum revisor, e o resultado é "Não foi revisado". Ele
 fica em `changes.diff`: confira esse arquivo ou divida o pedido em partes. Pedido, plano e listas também
 contam: nenhum agente recebe mais de 500 KB.
 

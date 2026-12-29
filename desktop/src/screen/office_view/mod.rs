@@ -13,24 +13,23 @@ use bevy_egui::egui::{
 };
 
 pub(super) use self::name_plates::status_icon;
-use self::name_plates::{Plate, legs, plate_and_desk};
+use self::name_plates::{Plate, plate_and_desk, plate_of_a_free_room};
 use self::scrolling::{
     STREET_BELOW, move_with_the_arrows, put_in_the_street, scroll_bars_over_the_sky,
-    show_who_is_new, show_who_matters_now, start_at_the_orchestrator,
+    show_who_is_new, show_who_matters_now, start_at_the_orchestrator, without_drawing,
 };
 use botbullpen::orchestration::Role;
 
 use super::UserAction;
 use super::office_map::{OfficeMap, PixelSize};
 use super::office_people::{click_on_nobody, click_on_person, people};
-use super::pixel_frame::PixelButton;
+use super::panel_slide;
 use super::pixel_scene::OfficeView;
 use super::speech_balloons::speech_balloons;
 use super::theme::Tokens;
 use crate::office_life::{Character, Scene, building_outline};
 use crate::office_state::OfficeState;
 use crate::pixel_art::place_of_somebody;
-use crate::texts;
 
 /// Draws the plates in what is left of `ui`, and tells in `view` where the pictures go.
 pub(super) fn office(
@@ -59,11 +58,17 @@ pub(super) fn office(
             size + vec2(0.0, STREET_BELOW * pixel.points)
         });
         let map = map_with(pixel, |plate| plate.height);
-        ui.spacing_mut().scroll = scroll_bars_over_the_sky();
+        ui.spacing_mut().scroll = if panel_slide::is_moving(ui) {
+            // They would travel with the office.
+            without_drawing(scroll_bars_over_the_sky())
+        } else {
+            scroll_bars_over_the_sky()
+        };
         ScrollArea::both()
             .id_salt("office")
             .auto_shrink(false)
-            .animated(!tokens.transition.is_zero())
+            // While the panel comes or goes, the office already has a movement.
+            .animated(!tokens.transition.is_zero() && !panel_slide::is_moving(ui))
             .scroll_source(ScrollSource {
                 drag: DragScroll::Always,
                 ..ScrollSource::default()
@@ -91,14 +96,13 @@ pub(super) fn office(
                     who_is_away(ui, character, scene, &plates, &map, pixel, actions);
                 }
                 for room in &map.free_rooms {
-                    let (text, action) = match room.role {
-                        Role::Reviewer(_) => (texts::ADD_REVIEWER, UserAction::AddReviewer),
-                        _ => (texts::ADD_IMPLEMENTER, UserAction::AddImplementer),
-                    };
-                    legs(ui, room.button, &map, pixel, tokens);
                     // The team cannot change during a run.
-                    if add_button(ui, room.button, text, tokens, !office.is_running()) {
-                        actions.push(action);
+                    let is_enabled = !office.is_running();
+                    if plate_of_a_free_room(ui, room, &map, pixel, tokens, is_enabled) {
+                        actions.push(match room.role {
+                            Role::Reviewer(_) => UserAction::AddReviewer,
+                            _ => UserAction::AddImplementer,
+                        });
                     }
                 }
                 speech_balloons(ui, scene, &map, pixel, tokens);
@@ -162,16 +166,6 @@ fn area_of(who: &Character, scene: &Scene, origin: Pos2, pixel: PixelSize) -> Re
     )]
     let feet = origin + vec2(x as f32, y as f32) * pixel.points;
     Align2::CENTER_BOTTOM.anchor_size(feet, SIZE * pixel.points)
-}
-
-fn add_button(ui: &mut Ui, place: Rect, text: &str, tokens: &Tokens, is_enabled: bool) -> bool {
-    let text = format!("+ {text}");
-    let button = PixelButton::new(&text, tokens)
-        .padding(vec2(6.0, 4.0))
-        .fills(place.size());
-    ui.add_enabled_ui(is_enabled, |ui| ui.put(place, button))
-        .inner
-        .clicked()
 }
 
 #[cfg(test)]

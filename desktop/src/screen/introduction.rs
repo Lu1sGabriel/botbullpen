@@ -19,11 +19,12 @@ use super::UserAction;
 use super::agent_text::{agent_text, drawable};
 use super::check_panel::something_to_copy;
 use super::introduction_scene::{PartOfTheOffice, introduction_scene};
+use super::lettering::{name_font, title_font};
 use super::living_office::ShownOffice;
 use super::panel_parts::{add_button, explanation, paragraph, scrolling};
 use super::pixel_frame::{FrameColors, PixelButton, pixel_frame};
 use super::side_panel::remember_empty_part_of_the_row;
-use super::theme::Tokens;
+use super::theme::{TEXT_SIZE, TITLE_SIZE, Tokens};
 use crate::clean_text::CleanText;
 use crate::office_state::{
     InstallProgress, InstallRefusal, InstallTask, Introduction, IntroductionStep, OfficeState,
@@ -39,18 +40,18 @@ const STEPS: [IntroductionStep; 5] = [
     IntroductionStep::SignIn,
     IntroductionStep::End,
 ];
-const WELCOME_TITLE_SIZE: f32 = 26.0;
 /// Of the title and the two paragraphs of the first step, in the smallest window.
-const HEIGHT_OF_THE_WELCOME: f32 = 98.0;
+const HEIGHT_OF_THE_WELCOME: f32 = 104.0;
 const WIDTH_FOR_THE_BUTTON: f32 = 150.0;
 const HEIGHT_OF_THE_FOOTER: f32 = 40.0;
 /// Of the column with the scene, between the smallest window and a large monitor.
 const PART_OF_THE_SCENE: f32 = 0.28;
 const WIDTHS_OF_THE_SCENE: (f32, f32) = (280.0, 480.0);
+/// Of a step with its buttons. In a higher window it stays in the middle, and the buttons are near the list.
+const MOST_HEIGHT_OF_A_STEP: f32 = 640.0;
 const HEIGHT_FOR_ITS_WIDTH: f32 = 0.93;
 /// A longer line is hard to read.
 const MOST_WIDTH_OF_THE_LIST: f32 = 960.0;
-const NAME_SIZE: f32 = 17.0;
 /// Of the point of the balloon, which goes up to the character.
 const POINT_OF_THE_BALLOON: f32 = 12.0;
 const MOST_HEIGHT_OF_THE_DETAILS: f32 = 120.0;
@@ -75,16 +76,22 @@ pub(super) fn introduction(
     ui.push_id(introduction.step(), |ui| {
         ui.spacing_mut().item_spacing.y = tokens.space;
         screen.header(ui);
-        let space = ui.available_rect_before_wrap();
+        let whole = ui.available_rect_before_wrap();
+        let is_the_welcome = introduction.step() == IntroductionStep::Welcome;
+        let space = if is_the_welcome {
+            whole
+        } else {
+            place_of_a_step(whole, tokens)
+        };
         let top_of_the_footer = space.bottom() - HEIGHT_OF_THE_FOOTER;
         // From the top to the bottom, which is also the way of the Tab key.
-        if introduction.step() == IntroductionStep::Welcome {
+        if is_the_welcome {
             let whole = UiBuilder::new().max_rect(space);
             ui.scope_builder(whole, |ui| welcome(ui, shown, tokens));
         } else {
             let body = space.with_max_y(top_of_the_footer - tokens.space);
             ui.scope_builder(UiBuilder::new().max_rect(body), |ui| {
-                screen.beside_the_orchestrator(ui, shown);
+                screen.beside_the_orchestrator(ui, shown, width_of_the_scene(whole));
             });
         }
         let footer = UiBuilder::new()
@@ -94,13 +101,28 @@ pub(super) fn introduction(
     });
 }
 
+/// All of it until the list and the scene have the width that is good for them, and then only that, in the middle.
+fn place_of_a_step(whole: Rect, tokens: &Tokens) -> Rect {
+    let width = width_of_the_scene(whole) + tokens.space_large + MOST_WIDTH_OF_THE_LIST;
+    let size = whole.size().min(vec2(width, MOST_HEIGHT_OF_A_STEP));
+    let corner = whole.min + ((whole.size() - size) / 2.0).round();
+    Rect::from_min_size(corner, size)
+}
+
+fn width_of_the_scene(whole: Rect) -> f32 {
+    let (least, most) = WIDTHS_OF_THE_SCENE;
+    (whole.width() * PART_OF_THE_SCENE)
+        .clamp(least, most)
+        .round()
+}
+
 /// The words are beside the button, and not over it, so that the office has the height to be large.
 fn welcome(ui: &mut Ui, shown: Option<ShownOffice<'_>>, tokens: &Tokens) {
     let size = ui.available_size() - vec2(0.0, HEIGHT_OF_THE_WELCOME);
     let whole = PartOfTheOffice::Whole;
     introduction_scene(ui, shown, whole, size, words::PICTURE_OF_THE_OFFICE, tokens);
     ui.set_max_width(ui.available_width() - WIDTH_FOR_THE_BUTTON);
-    ui.label(RichText::new(words::WELCOME_TITLE).size(WELCOME_TITLE_SIZE));
+    ui.label(RichText::new(words::WELCOME_TITLE).font(title_font(ui.ctx(), TITLE_SIZE)));
     paragraph(ui, words::WELCOME);
     paragraph(ui, words::WELCOME_NEXT);
 }
@@ -138,8 +160,8 @@ impl Screen<'_> {
             };
             let leave = PixelButton::new(text, tokens).small();
             let left = ui.cursor().left();
-            let space = ui.available_width() - leave.width(ui).ceil() - 2.0;
-            ui.add_space(space.max(0.0));
+            let space = ui.available_width() - leave.width(ui);
+            ui.add_space(space.floor().max(0.0));
             let leave = ui.add(leave);
             let empty_part = leave.rect.with_min_x(left).with_max_x(leave.rect.left());
             remember_empty_part_of_the_row(ui, empty_part);
@@ -149,16 +171,12 @@ impl Screen<'_> {
         });
     }
 
-    fn beside_the_orchestrator(&mut self, ui: &mut Ui, shown: Option<ShownOffice<'_>>) {
+    /// `width` is the one of the scene.
+    fn beside_the_orchestrator(&mut self, ui: &mut Ui, shown: Option<ShownOffice<'_>>, width: f32) {
         let space = ui.available_rect_before_wrap();
-        let (least, most) = WIDTHS_OF_THE_SCENE;
-        let width = (space.width() * PART_OF_THE_SCENE)
-            .clamp(least, most)
-            .round();
         let column = space.with_max_x(space.left() + width);
         let start = column.right() + self.tokens.space_large;
-        let end = space.right().min(start + MOST_WIDTH_OF_THE_LIST);
-        let list = space.with_min_x(start).with_max_x(end);
+        let list = space.with_min_x(start);
         ui.scope_builder(UiBuilder::new().max_rect(column), |ui| {
             let size = vec2(width, (width * HEIGHT_FOR_ITS_WIDTH).round());
             let part = PartOfTheOffice::Orchestrator;
@@ -265,9 +283,7 @@ impl Screen<'_> {
     fn missing_program(&mut self, ui: &mut Ui, row: &SetupRow, mark: Mark) {
         let recipe = recipe_of(row.program);
         ui.horizontal(|ui| {
-            let name = RichText::new(words::program_name(row.program))
-                .strong()
-                .size(NAME_SIZE);
+            let name = name_of(ui, row.program);
             if CAN_INSTALL {
                 let mut is_marked = row.is_marked;
                 let response = ui.checkbox(&mut is_marked, name);
@@ -815,17 +831,19 @@ fn framed(ui: &mut Ui, tokens: &Tokens, content: impl FnOnce(&mut Ui)) {
         });
 }
 
+fn name_of(ui: &Ui, program: SetupProgram) -> RichText {
+    RichText::new(words::program_name(program))
+        .strong()
+        .font(name_font(ui.ctx(), TEXT_SIZE))
+}
+
 fn first_line(ui: &mut Ui, row: &SetupRow, mark: Mark, tokens: &Tokens) {
     let version = match &row.state {
         SetupState::TooOld(version) | SetupState::Installed { version, .. } => Some(version),
         _ => None,
     };
     ui.horizontal(|ui| {
-        ui.label(
-            RichText::new(words::program_name(row.program))
-                .strong()
-                .size(NAME_SIZE),
-        );
+        ui.label(name_of(ui, row.program));
         if let Some(version) = version {
             let version = drawable(ui.ctx(), version.as_str()).into_owned();
             ui.label(RichText::new(version).color(tokens.ink_muted));

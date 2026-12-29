@@ -19,6 +19,7 @@ use botbullpen::agents::{AgentKind, PermissionId};
 use botbullpen::orchestration::Role;
 
 use super::UserAction;
+use super::lettering::reading_font;
 use super::mouse_clicks_on_allow::LastCard;
 use super::person_messages::messages;
 use super::pixel_frame::{FRAME_WIDTH, FrameColors, PixelButton, pixel_frame};
@@ -35,6 +36,8 @@ const MARGIN: f32 = 10.0;
 /// Between a box with words from outside and the words.
 const MARGIN_OF_A_BOX: f32 = 7.0;
 const SPACE: f32 = 6.0;
+/// Above and below its letters.
+const SPACE_AROUND_THE_TITLE: f32 = 4.0;
 const LEAST_ROWS: usize = 3;
 /// With less than this, only the end of the last message would be seen, which may be about another request.
 const LEAST_HEIGHT_OF_THE_MESSAGES: f32 = 150.0;
@@ -134,7 +137,7 @@ struct ShortCard {
 impl ShortCard {
     fn of(ui: &Ui, parts: &CardParts, hint: String, space: Rect, tokens: &Tokens) -> Self {
         let width = space.width() - 2.0 * (FRAME_WIDTH + MARGIN + SPACE);
-        let font = FontId::proportional(SMALL_TEXT_SIZE);
+        let font = reading_font(ui.ctx(), SMALL_TEXT_SIZE);
         let mut card = Self {
             title: Some(Arc::clone(&parts.title)),
             hint: ui
@@ -228,7 +231,7 @@ impl CardParts {
         let width = space.width() - 2.0 * (FRAME_WIDTH + MARGIN);
         let text = |text: String, size: f32, color: Color32| {
             ui.painter()
-                .layout(text, FontId::proportional(size), color, width)
+                .layout(text, reading_font(ui.ctx(), size), color, width)
         };
         let font = TextStyle::Monospace.resolve(ui.style());
         let (letter, row_height) =
@@ -275,7 +278,7 @@ impl CardParts {
             who: text(who, TEXT_SIZE, tokens.ink),
             broken_rows: rows.has_broken_rows().then(|| {
                 ui.painter()
-                    .layout_job(legend_of_a_broken_row(&font, tokens))
+                    .layout_job(legend_of_a_broken_row(ui, &font, tokens))
             }),
             name,
             visible_rows: 0,
@@ -471,7 +474,7 @@ impl CardParts {
         } else {
             tokens.ink_muted
         };
-        let font = FontId::proportional(SMALL_TEXT_SIZE);
+        let font = reading_font(ui.ctx(), SMALL_TEXT_SIZE);
         let text = ui.painter().layout_no_wrap(status.text, font, color);
         let left = if status.needs_the_user { SPACE } else { 0.0 };
         words(ui, area.min + vec2(left, 2.0), &text);
@@ -555,7 +558,7 @@ fn draw_frame(ui: &Ui, card: Rect, tokens: &Tokens) {
 }
 
 fn height_of_the_title(title: &Arc<Galley>) -> f32 {
-    title.size().y + 2.0 * SPACE
+    title.size().y + 2.0 * SPACE_AROUND_THE_TITLE
 }
 
 /// The band at the top of the card, with who asks and the place in the queue.
@@ -568,7 +571,7 @@ fn draw_title(
 ) {
     let band = inside.with_max_y(inside.top() + height_of_the_title(title));
     ui.painter().rect_filled(band, 0, tokens.attention);
-    words(ui, band.min + vec2(MARGIN, SPACE), title);
+    words(ui, band.min + vec2(MARGIN, SPACE_AROUND_THE_TITLE), title);
     if let Some(queue) = queue {
         let area = Align2::RIGHT_CENTER.align_size_within_rect(queue.size(), band);
         words(ui, area.translate(vec2(-MARGIN, 0.0)).min, queue);
@@ -582,10 +585,10 @@ fn words(ui: &mut Ui, position: Pos2, text: &Arc<Galley>) {
 }
 
 /// The mark has the font of the rows: in another one it has another shape, and it would not explain what is seen.
-fn legend_of_a_broken_row(font_of_the_rows: &FontId, tokens: &Tokens) -> LayoutJob {
+fn legend_of_a_broken_row(ui: &Ui, font_of_the_rows: &FontId, tokens: &Tokens) -> LayoutJob {
     let color = tokens.ink_muted;
     let mark = TextFormat::simple(font_of_the_rows.clone(), color);
-    let words = TextFormat::simple(FontId::proportional(SMALL_TEXT_SIZE), color);
+    let words = TextFormat::simple(reading_font(ui.ctx(), SMALL_TEXT_SIZE), color);
     let mut legend = LayoutJob::default();
     legend.append(texts::BROKEN_ROW, 0.0, mark);
     legend.append(texts::WHAT_A_BROKEN_ROW_IS, 0.0, words);

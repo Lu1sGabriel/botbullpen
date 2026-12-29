@@ -8,6 +8,7 @@ use bevy_egui::egui::{
 use botbullpen::agents::AgentKind;
 
 use super::UserAction;
+use super::lettering::title_font;
 use super::pixel_frame::{FrameColors, PixelButton, pixel_frame};
 use super::theme::{TITLE_SIZE, Tokens};
 use super::top_bar::agents_of_the_team;
@@ -187,7 +188,7 @@ fn closing(ui: &mut Ui, office: &OfficeState, tokens: &Tokens, actions: &mut Vec
 }
 
 fn title(ui: &mut Ui, text: &str) {
-    ui.label(RichText::new(text).size(TITLE_SIZE));
+    ui.label(RichText::new(text).font(title_font(ui.ctx(), TITLE_SIZE)));
 }
 
 fn paragraph(ui: &mut Ui, text: &str) {

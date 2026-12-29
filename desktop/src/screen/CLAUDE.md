@@ -13,6 +13,8 @@ placas e todos os textos.
 - `escape_key.rs`: o que Esc faz com o painel, e para onde o foco do teclado vai depois.
 - `window_icon.rs`: o ícone da janela, no tamanho exato da barra de título e da barra de tarefas em cada escala.
 - `theme.rs`: cores, espaços, durações e fontes dos dois temas.
+- `lettering.rs`: qual fonte e qual tamanho cada texto tem: o que se lê (`reading_font`), um nome (`name_font`) e o título de um
+  painel (`title_font`). Também monta a lista de fontes do egui, com os dois arquivos de `desktop/fonts/`.
 - `top_bar.rs`, `request_bar.rs`, `notice_strip.rs`: as barras e a faixa de avisos. A barra do pedido também é onde se
   prepara uma correção e onde fica "Ver resultado", a volta ao resultado que foi fechado.
 - `living_office.rs`: guarda o `OfficeLife`, dá a ele os fatos, a hora e se a janela está minimizada, procura uma tela cheia por
@@ -42,6 +44,7 @@ placas e todos os textos.
   campo e o botão que afunda (`PixelButton`).
 - `side_panel.rs`: o lugar do painel, ao lado do escritório ou no lugar dele (ampliado), com "Ampliar" e "Fechar". Cada
   tipo de painel desenha o próprio conteúdo.
+- `panel_slide.rs`: como o painel entra e sai, e como o conteúdo de outra aba chega.
 - `check_panel.rs`: a conferência: cada programa e a pasta, com o que foi achado e o que fazer. Instalar, atualizar e
   entrar levam a "Preparar os programas", nunca a um terminal.
 - `introduction.rs`: a introdução, no lugar do escritório: prepara os programas em cinco passos. `introduction_jobs.rs` roda as
@@ -66,7 +69,8 @@ placas e todos os textos.
 - `permission_card.rs`: o pedido de permissão. `request_rows.rs` diz onde cada linha dele quebra, uma vez por largura.
 - `mouse_clicks_on_allow.rs`: o que o mouse fez com "Permitir", e contra qual cartão isso é julgado. É a única entrada que
   pode permitir algo.
-- `zoom_that_fits_the_window.rs`: o zoom da janela toda com Ctrl e `+`, `-` ou `0`, com o limite do tamanho da janela.
+- `zoom_that_fits_the_window.rs`: o zoom da janela toda. Uma janela grande já tem letras maiores (125% ao maximizar em um monitor de
+  2560x1440), até o usuário escolher outro com Ctrl e `+` ou `-`; Ctrl e `0` volta ao da janela. O tamanho da janela é o limite.
 - `mouse_after_zoom.rs`: corrige o lugar do mouse parado quando o zoom ou a escala do monitor muda.
 - `scroll_keys.rs`: a rolagem pelo teclado, que o egui não tem.
 - `dialogs.rs`: o aviso da primeira execução, o fechamento durante uma execução, a troca de projeto com trabalho reprovado e
@@ -105,6 +109,38 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   quadro: o Bevy aplica nessa ordem. Sem o segundo pedido, o Windows voltaria ao tamanho de antes, que pode ser o pequeno.
 - 1280x800 é o tamanho de quando o usuário restaura a janela. Quem precisa de um tamanho exato (fotos e medida da
   demonstração) pede `set_maximized(false)` no `Startup`, antes de o pedido chegar ao sistema.
+
+### Letras
+- Todo texto pede a fonte a `lettering.rs`, nunca um `FontId::proportional` direto. Diff, comando e código ficam na monoespaçada.
+- Quem escolheu foi o usuário: Jersey 10 em placa, botão e título, Atkinson Hyperlegible Next no que se lê. O que falta nas duas,
+  como os ícones, vem das fontes do egui. Na Jersey 10 falta também algum sinal, e por isso a Atkinson vem logo depois dela.
+- Os testes desenham com as letras de verdade (`dress`, no começo de cada quadro): uma largura que passa neles passa na tela.
+- O tamanho nítido depende da escala, então a largura de um texto também: a placa é conferida em 100, 125, 150, 175 e 200%.
+- O ícone do estado fica ao lado do nome, e não das palavras do estado: "Precisa de você" usa toda a largura da placa de um
+  revisor. Ela não pode crescer: as mesas deles ficam a 64 pixels da arte, e na menor janela o escritório já usa a largura toda.
+- Uma fonte de quadradinhos só é nítida quando cada um tem um número inteiro de pixels do monitor. `Letters::size` escolhe esse
+  tamanho se ele muda até 16% do pedido. Mais que isso, um nome não caberia na placa: fica o tamanho pedido, de borda suave.
+- O `strong()` do egui só muda a cor. O peso de uma fonte variável é escolhido em `FontTweak::coords`; sem isso vale o padrão do
+  arquivo, que costuma ser o mais fino de todos.
+
+### Movimento da interface
+- Só o desenho se move. O painel já tem o lugar, a largura e as quebras de linha finais no primeiro quadro, e o escritório é
+  medido uma vez só. Animar a largura mudaria a ampliação da arte no meio do caminho.
+- São três: o painel que chega ou sai (180 ms), o conteúdo de outra aba, que sobe 10 pontos (140 ms), e o botão (120 ms). Os
+  tempos ficam em `theme.rs`.
+- Durante o movimento nenhum clique vale no que se move (`take_the_clicks`): o botão que se vê ainda não está onde o clique
+  cairia. As abas ficam paradas e aceitam o clique.
+- Um painel que ocupa tudo (a introdução) aparece direto, porque atrás dele não há nada desenhado. Um painel que some sem ser
+  fechado, como o de uma pessoa retirada, também some direto.
+- Com um pedido de permissão esperando, ou com "Menos movimento", nada se move, e um movimento que começou antes acaba na hora.
+- Também para quando o escritório para (janela coberta, ou "Parar as animações") e com a janela minimizada. Quem decide é
+  `when_to_animate.rs`: a interface só lê `LivingOffice::has_less_movement`, que chega a ela em `Tokens::transition`.
+- O painel que sai é só o desenho do último quadro dele: não tem botão, foco nem leitor de tela.
+- Quem anima pede o próximo quadro só enquanto o movimento dura. Depois a janela volta a dormir. Um teste confere.
+- As palavras do botão escolhido ficam na linha dos vizinhos. Quem diz que ele está escolhido é a cor (`ButtonColors::down`),
+  e um teste confere que ela se distingue da cor dos outros nos dois temas.
+- Um botão afunda no mesmo quadro do clique; só a volta e a cor levam tempo. A área do clique não muda. O cartão de permissão usa
+  botões `still`, sem animação.
 
 ### Fechar o painel
 - Um clique em quem está aberto, na placa, na mesa ou andando, fecha. No escritório vazio, fecha só o painel de uma pessoa: o
@@ -155,7 +191,9 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   mais estreita (uma data longe tem o ano e fica sem a hora), e um teste mede as letras de verdade.
 - A coluna inteira (placa e mesa) é o clique e o foco de uma pessoa, também quando ela não está no escritório. Quem anda ou
   faz uma pausa também recebe clique onde é visto, sem foco.
-- O botão "+ Mais um" fica sobre a sala livre de cada lado, no lugar da placa (`OfficeMap::free_rooms`).
+- A sala livre de cada lado tem uma placa como as outras, "Sala livre" e "+ Revisor" (`OfficeMap::free_rooms`,
+  `plate_of_a_free_room`). Ela é o botão. Durante a execução ela continua igual, com as letras mais claras, e diz ao passar o
+  mouse por que não dá.
 - Quem passa a precisar do usuário, ou então quem está aberto no painel, é trazido para a vista uma vez, e de novo se a
   largura mudar. A altura não conta: um aviso que aparece não pode puxar a vista. Quem acabou de entrar na
   equipe também, para o usuário ver a sala ser montada. Depois disso a vista é do usuário.
@@ -327,6 +365,8 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - A faixa de avisos tem um `Id` por aviso: um clique que começou em um não fecha outro que tomou o lugar dele.
 
 ### Introdução
+- Em uma janela grande, cada passo fica junto e no meio (`place_of_a_step`), com os botões perto da lista. Só as boas-vindas usam
+  tudo, para o escritório ser grande.
 - Abre sozinha só no primeiro uso (há pasta de dados, e o arquivo não existe nela) ou quando o programa fechou no meio dela.
   Depois, "Preparar os programas", nas configurações, leva a ela.
 - `UserAction::InstallPrograms`, `InstallAgain`, `UpdateProgram` e `ReplaceProgram` são as únicas ações que levam a uma

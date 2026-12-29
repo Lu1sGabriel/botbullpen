@@ -5,10 +5,12 @@ use bevy_egui::egui::{
 };
 
 use super::UserAction;
+use super::lettering::{name_font, title_font};
+use super::panel_slide::content_that_arrives;
 use super::pixel_frame::{PixelButton, cut_corners};
 use super::scroll_keys::keyboard_scroll;
 use super::side_panel::size_and_close;
-use super::theme::{TITLE_SIZE, Tokens};
+use super::theme::{TEXT_SIZE, TITLE_SIZE, Tokens};
 use crate::office_state::OfficeState;
 
 /// Before each part, and what is about it stays close.
@@ -24,20 +26,20 @@ pub(super) fn first_row(
 ) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = tokens.space_small;
-        ui.label(RichText::new(name).size(TITLE_SIZE));
+        ui.label(RichText::new(name).font(title_font(ui.ctx(), TITLE_SIZE)));
         size_and_close(ui, office, tokens, actions);
     });
 }
 
 /// Everything below the first row. It scrolls with the mouse and, when there is more than what is seen, with the keyboard.
 pub(super) fn scrolling(ui: &mut Ui, name: &str, tokens: &Tokens, content: impl FnOnce(&mut Ui)) {
+    let width = ui.available_width();
     let area = ScrollArea::vertical()
         .id_salt(name)
         .auto_shrink(false)
         .show(ui, |ui| {
-            // Out of the way of the scroll bar.
-            ui.set_max_width(ui.available_width() - tokens.space);
-            content(ui);
+            stay_beside_the_scroll_bar(ui, width, tokens);
+            content_that_arrives(ui, content);
         });
     let furthest = area.content_size.y - area.inner_rect.height();
     if furthest <= 1.0 {
@@ -52,9 +54,19 @@ pub(super) fn scrolling(ui: &mut Ui, name: &str, tokens: &Tokens, content: impl 
     }
 }
 
+/// The first thing inside of a place that scrolls. `width` is the one outside of it: only with a scroll bar the content is
+/// narrower than that, and then it stays out of its way.
+pub(super) fn stay_beside_the_scroll_bar(ui: &mut Ui, width: f32, tokens: &Tokens) {
+    let left = ui.available_width();
+    if left < width {
+        ui.set_max_width(left - tokens.space);
+    }
+}
+
 pub(super) fn title(ui: &mut Ui, text: &str) {
     ui.add_space(SPACE_BETWEEN_PARTS);
-    ui.label(RichText::new(text).strong());
+    let font = name_font(ui.ctx(), TEXT_SIZE);
+    ui.label(RichText::new(text).font(font).strong());
 }
 
 pub(super) fn paragraph(ui: &mut Ui, text: &str) {

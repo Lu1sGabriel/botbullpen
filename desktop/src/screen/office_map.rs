@@ -8,7 +8,7 @@
 //! screen and no balloon. Each one has a column of its own on the screen, which goes from its plate down to its desk.
 //! The columns never touch each other, and that is why no plate can be over another one, however high it gets.
 
-use bevy_egui::egui::{Align2, Pos2, Rect, Vec2, pos2, vec2};
+use bevy_egui::egui::{Pos2, Rect, Vec2, pos2, vec2};
 use botbullpen::orchestration::Role;
 
 use crate::office_life::{GridPoint, GridRect, Scene, Station};
@@ -16,13 +16,13 @@ use crate::pixel_art::{FOUNDATION_HEIGHT, TILE_HEIGHT, TILE_WIDTH, place_on_the_
 
 /// Around the whole office.
 const MARGIN: f32 = 5.0;
-/// Of a button that adds a person. It is over the free room, in the place of the plate.
-pub(super) const ADD_BUTTON: Vec2 = vec2(120.0, 48.0);
+/// Of the plate of a free room, which adds a person.
+pub(super) const HEIGHT_OF_A_FREE_PLATE: f32 = 46.0;
 
 /// Half of the width of a column, in pixels of the art. The desks of two reviewers are 64 pixels from each other, and
 /// the ones of two implementers 80.
 const HALF_COLUMN_OF_A_REVIEWER: i32 = 31;
-const HALF_COLUMN_OF_A_ROOM: i32 = 37;
+const HALF_COLUMN_OF_A_ROOM: i32 = 38;
 /// How far the middle of a column is from the farthest tile of its station, for the desk and who waits to be inside.
 const MIDDLE_OF_A_REVIEWER: i32 = 8;
 const MIDDLE_OF_A_ROOM: i32 = 16;
@@ -137,12 +137,9 @@ impl OfficeMap {
         ]
         .into_iter()
         .flatten()
-        .map(|station| {
-            let plate = person_place(station, points, ADD_BUTTON.y).plate;
-            FreeRoom {
-                role: station.role,
-                button: Align2::CENTER_BOTTOM.anchor_size(plate.center_bottom(), ADD_BUTTON),
-            }
+        .map(|station| FreeRoom {
+            role: station.role,
+            button: person_place(station, points, HEIGHT_OF_A_FREE_PLATE).plate,
         })
         .collect();
 

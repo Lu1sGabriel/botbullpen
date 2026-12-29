@@ -4,6 +4,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io;
 
+use bevy_egui::egui;
 use botbullpen::agent_installation::{
     Account, FoundIn, InstallFailure, InstallationEnd, ProgramFile, SetupCheck, SetupProgram,
     SignInFailure, recipe_of,
@@ -13,6 +14,7 @@ use botbullpen::agents::AgentKind;
 use super::*;
 use crate::office_state::{InstallOrder, InstallProgress, InstallTask, IntroductionStep, SetupRow};
 use crate::screen::introduction_jobs::IntroductionJobs;
+use crate::screen::theme::{ActualTheme, tokens};
 use crate::texts::introduction as words;
 
 /// A click right after a step changed does not count.
@@ -811,6 +813,46 @@ fn closing_with_a_login_open_does_not_wait_for_the_user() {
     window.window.click_on_the_x();
     window.window.run_until(|window| window.exits());
     assert_eq!(computer.asked(), ["sign in Claude"]);
+}
+
+/// It was at the left, with half of the window empty and the main button in the far corner.
+#[test]
+fn in_a_large_window_a_step_stays_together_in_the_middle() {
+    let mut window = at_the_programs(&Arc::new(Computer::empty()));
+    for size in [egui::vec2(1920.0, 1010.0), egui::vec2(2560.0, 1369.0)] {
+        window.screen.window = size;
+        settle(&mut window);
+        let whole = size / window.screen.zoom_factor();
+        let below_the_bar = |area: &&Rect| area.top() > 100.0 && area.width() < whole.x * 0.9;
+        let boxes = window.drawn.boxes.iter().filter(below_the_bar);
+        let step = boxes.copied().reduce(Rect::union).unwrap();
+        let (left, right) = (step.left(), whole.x - step.right());
+        assert!((left - right).abs() < 12.0, "{size}: {left} and {right}");
+        assert!(left > 100.0, "{size}: {left}");
+
+        let list = window.drawn.place_of("Git").unwrap();
+        let button = window.drawn.place_of(words::INSTALL_ALL).unwrap();
+        let away = button.top() - list.bottom();
+        assert!((0.0..260.0).contains(&away), "{size}: {away}");
+    }
+}
+
+/// It takes the place of the whole office, and there would be nothing behind a movement.
+#[test]
+fn it_does_not_come_from_the_side() {
+    let mut window = window_with(&Arc::new(Computer::empty()));
+    window.window.office().show_panel(Panel::Closed);
+    window.screen.tokens = tokens(ActualTheme::Light, false);
+    settle(&mut window);
+    window.window.act(UserAction::PreparePrograms);
+    window.frame(Vec::new());
+    let first = window.drawn.whole_place_of(words::LATER).unwrap();
+    settle(&mut window);
+    let last = window.drawn.whole_place_of(words::LATER).unwrap();
+    assert!(
+        (first.left() - last.left()).abs() < 0.01,
+        "{first} and {last}"
+    );
 }
 
 /// A screen reader has to tell one "Entrar" from the other.

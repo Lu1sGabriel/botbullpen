@@ -6,8 +6,8 @@ use super::*;
 use crate::office_state::DeskStatus;
 use crate::screen::agent_text::drawable;
 use crate::screen::office_view::name_plates::{
-    HEIGHT_OF_CHANGE, PADDING_OF_A_PLATE, SPACE_BESIDE_CHANGE, TEXT_SIZE_OF_A_PLATE,
-    another_agent_button, change_button_width, one_line, small_line, status_text,
+    HEIGHT_OF_CHANGE, Line, PADDING_OF_A_PLATE, SPACE_BESIDE_CHANGE, TEXT_SIZE_OF_A_PLATE,
+    another_agent_button, change_button_width, name_line, one_line, small_line,
 };
 use crate::screen::pixel_frame::FRAME_WIDTH;
 
@@ -90,14 +90,38 @@ fn with_a_reached_limit_the_plate_tells_the_agent_and_every_text_is_whole() {
     }
 }
 
-/// Every text of a plate about a limit is whole, with the widths of the real letters, in the narrowest plate.
+/// Every text of a plate is whole, with the widths of the real letters, in the narrowest plate of each scale of Windows.
 #[test]
-fn the_renewal_is_never_cut() {
-    let screen = DrawnScreen::new();
-    screen.drawn(|ui: &mut Ui, tokens: &Tokens| {
-        let zone = TimeZone::UTC;
-        let now = "2026-12-31T20:00:00Z".parse().unwrap();
-        for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+fn no_text_of_a_plate_is_ever_cut() {
+    const AGENTS: [&str; 3] = ["Claude", "Gemini", "Codex"];
+    let zone = TimeZone::UTC;
+    let now = "2026-12-31T20:00:00Z".parse().unwrap();
+    let times = [
+        None,
+        Some("2026-12-28T08:58:00Z"),
+        Some("2026-12-31T08:58:00Z"),
+        Some("2027-01-02T00:00:00Z"),
+        Some("2028-08-28T08:58:00Z"),
+        Some("2888-08-28T08:58:00Z"),
+        Some("2025-08-28T08:58:00Z"),
+    ]
+    .map(|time| time.map(|time| ResetTime::Iso8601(time.to_owned())));
+    let statuses = [
+        DeskStatus::Waiting,
+        DeskStatus::Working,
+        DeskStatus::NeedsYou,
+        DeskStatus::Finished,
+        DeskStatus::Failed,
+        DeskStatus::Stopped,
+        DeskStatus::LimitReached { resets_at: None },
+    ];
+
+    let mut screen = DrawnScreen::new();
+    for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+        screen.scale = scale;
+        let mut cut = Vec::new();
+        screen.drawn(|ui: &mut Ui, tokens: &Tokens| {
+            cut.clear();
             let scene = OfficeLife::default().update(
                 OfficeFacts::of(&OfficeState::new(UserSettings::default()), now),
                 &Moment {
@@ -107,38 +131,45 @@ fn the_renewal_is_never_cut() {
                     is_stopped_for_now: false,
                 },
             );
+            assert!((ui.pixels_per_point() - scale).abs() < f32::EPSILON);
             let pixel = PixelSize::that_fits(Vec2::ZERO, scale, |_| Vec2::splat(1.0));
             let map = OfficeMap::of(&scene, pixel, |_| 0.0);
+            let small = |text: &str| small_line(ui, text, tokens.plate.ink);
             for person in &map.people {
                 let width = person.plate.width() - 2.0 * PADDING_OF_A_PLATE.x;
-                for time in [
-                    None,
-                    Some("2026-12-28T08:58:00Z"),
-                    Some("2026-12-31T08:58:00Z"),
-                    Some("2027-01-02T00:00:00Z"),
-                    Some("2028-08-28T08:58:00Z"),
-                    Some("2888-08-28T08:58:00Z"),
-                    Some("2025-08-28T08:58:00Z"),
-                ] {
-                    let time = time.map(|time| ResetTime::Iso8601(time.to_owned()));
+                let mut check = |line: &Line, width: f32| {
+                    if one_line(ui, line, width).elided {
+                        let needed = one_line(ui, line, f32::INFINITY).size().x;
+                        cut.push(format!("{} needs {needed} of {width}", line.text));
+                    }
+                };
+                let same_side = |number| match person.role {
+                    Role::Orchestrator => Role::Orchestrator,
+                    Role::Implementer(_) => Role::Implementer(number),
+                    Role::Reviewer(_) => Role::Reviewer(number),
+                };
+                for status in &statuses {
+                    for number in [1, 2, 10, 28] {
+                        let name = texts::role_title(same_side(number));
+                        check(&name_line(ui, &name, status, tokens.plate.ink), width);
+                    }
+                    check(&small(texts::desk_status(status)), width);
+                }
+                for time in &times {
                     for text in texts::renewal_lines(time.as_ref(), &zone, now) {
-                        let line = small_line(&text, tokens.plate.ink);
-                        let galley = one_line(ui, &line, width);
-                        assert!(!galley.elided, "{text} at {scale} for {:?}", person.role);
+                        check(&small(&text), width);
                     }
                 }
-                let status = DeskStatus::LimitReached { resets_at: None };
-                let status = small_line(&status_text(&status), tokens.plate.ink);
-                assert!(!one_line(ui, &status, width).elided, "at {scale}");
                 let beside_the_button = width - SPACE_BESIDE_CHANGE - change_button_width(ui);
-                for agent in ["Claude", "Gemini", "Codex"] {
-                    let agent = small_line(agent, tokens.plate.ink);
-                    let galley = one_line(ui, &agent, beside_the_button);
-                    assert!(!galley.elided, "{} at {scale}", agent.text);
+                for agent in AGENTS {
+                    check(&small(agent), beside_the_button);
+                    let with_its_model = format!("{agent} {}", texts::WITH_DEFAULT_MODEL);
+                    check(&small(&with_its_model), width);
                 }
             }
-        }
-    });
+        });
+        assert!(cut.is_empty(), "at {scale}: {cut:#?}");
+    }
 }
 
 #[test]

@@ -169,6 +169,31 @@ fn a_larger_window_takes_a_larger_zoom() {
     assert!(largest(vec2(1920.0, 1080.0)) >= 2.0);
 }
 
+/// Maximized in a monitor of 2560x1440.
+const LARGE: Vec2 = vec2(2560.0, 1369.0);
+
+#[test]
+fn the_zoom_follows_the_window_until_the_user_chooses_another_one() {
+    let mut screen = full_screen();
+    let in_a_window = |screen: &mut DrawnWindow, size, expected: f32| {
+        screen.screen.window = size;
+        screen.show();
+        let zoom = screen.screen.zoom_factor();
+        assert!((zoom - expected).abs() < 0.001, "{size}: {zoom}");
+    };
+    in_a_window(&mut screen, LARGE, 1.25);
+    in_a_window(&mut screen, LEAST_WINDOW, 1.0);
+    in_a_window(&mut screen, LARGE, 1.25);
+    screen.press_with_control(Key::Minus);
+    in_a_window(&mut screen, LARGE, 1.2);
+    in_a_window(&mut screen, LEAST_WINDOW, 1.2);
+    in_a_window(&mut screen, LARGE, 1.2);
+    // Back to the one of the window.
+    screen.press_with_control(Key::Num0);
+    in_a_window(&mut screen, LARGE, 1.25);
+    in_a_window(&mut screen, LEAST_WINDOW, 1.0);
+}
+
 #[test]
 fn the_other_two_shortcuts_still_work() {
     let mut screen = full_screen();
