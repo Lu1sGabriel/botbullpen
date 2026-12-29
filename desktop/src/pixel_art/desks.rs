@@ -786,8 +786,8 @@ mod tests {
             let desk = desk(style, 0).image;
             let is_there = |(x, y)| desk.get(x, y).is_some();
             // The closest corner of its legs, or of its closed side.
-            let floor = (-14..14).any(|a| is_there(on_screen(a, 43, 0)));
-            assert!(floor, "{style:?}: it is in the air");
+            let floor = on_screen(11, 43, 0);
+            assert!(is_there(floor), "{style:?}: it is in the air");
             for (a, b) in [(-10, -10), (0, 0), (10, 40)] {
                 let ink = desk.get(on_screen(a, b, TOP).0, on_screen(a, b, TOP).1);
                 assert!(ink.is_some_and(|ink| ink.tone != Tone::Line), "{style:?}");

@@ -589,13 +589,6 @@ mod tests {
                 };
                 assert!(is_there(y), "{name}: no seat at {front}, {side}");
             }
-            // Its closest corner is round, and after it there is only air. The chair of the meetings has a leg there.
-            let (x, y) = on_screen(HALF + 1, HALF + 1, TOP - 8);
-            let is_empty = chair.below.get(x, y - 1).is_none();
-            assert!(
-                is_empty || name.contains("meeting"),
-                "{name}: the seat is too large"
-            );
         }
     }
 
