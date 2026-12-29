@@ -83,6 +83,7 @@ pub(super) fn office(
                     origin: map.origin,
                     top_of_the_sky,
                 };
+                let seen = panel_slide::seen_part_of_the_office(ui, view);
                 move_with_the_arrows(ui);
                 start_at_the_orchestrator(ui, &map);
                 show_who_is_new(ui, &plates, &map);
@@ -90,7 +91,7 @@ pub(super) fn office(
                 // Before everybody and the buttons, which are over it.
                 empty_part(ui, office, &map, actions);
                 for plate in &plates {
-                    plate_and_desk(ui, plate, &map, pixel, tokens, actions);
+                    plate_and_desk(ui, plate, &map, pixel, seen, tokens, actions);
                 }
                 for character in &scene.characters {
                     who_is_away(ui, character, scene, &plates, &map, pixel, actions);
@@ -98,7 +99,7 @@ pub(super) fn office(
                 for room in &map.free_rooms {
                     // The team cannot change during a run.
                     let is_enabled = !office.is_running();
-                    if plate_of_a_free_room(ui, room, &map, pixel, tokens, is_enabled) {
+                    if plate_of_a_free_room(ui, room, &map, pixel, seen, tokens, is_enabled) {
                         actions.push(match room.role {
                             Role::Reviewer(_) => UserAction::AddReviewer,
                             _ => UserAction::AddImplementer,

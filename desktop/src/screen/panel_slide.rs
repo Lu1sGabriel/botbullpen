@@ -47,13 +47,36 @@ struct Leaves {
     left: f32,
 }
 
-/// The movement in one frame.
+/// How far everything is from its place in one frame.
+#[derive(Clone, Copy)]
+struct Movement {
+    /// How much is left of it: it goes from 1 to 0.
+    left_to_go: f32,
+    /// From the place of the panel to its drawing.
+    panel: f32,
+    office_at_the_start: Option<OfficeView>,
+}
+
+impl Movement {
+    fn is_there(&self) -> bool {
+        self.left_to_go > 0.0
+    }
+
+    /// From the place of the office to its drawing. With pixels of another size it is in its place at once.
+    fn office(&self, ui: &Ui, now: &OfficeView) -> f32 {
+        let before = self
+            .office_at_the_start
+            .filter(|before| before.pixel == now.pixel);
+        before.map_or(0.0, |before| {
+            in_pixels(ui, (before.origin.x - now.origin.x) * self.left_to_go)
+        })
+    }
+}
+
+/// The movement in one frame, and what is drawn with it.
 pub(super) struct PanelSlide {
     now: Remembered,
-    /// From the place of the panel to its drawing.
-    distance: f32,
-    /// How much is left of the movement: it goes from 1 to 0.
-    left_to_go: f32,
+    movement: Movement,
     whole_space: Rect,
     panel: Option<(ShapeIdx, ShapeIdx)>,
 }
@@ -99,9 +122,14 @@ impl PanelSlide {
         let of_the_content = left_to_go(now.content_began, CONTENT_ARRIVES.as_secs_f32());
         let distance = in_pixels(ui, (now.left_at_the_start - place) * of_the_panel);
         let below = in_pixels(ui, CONTENT_COMES_FROM * of_the_content);
+        let movement = Movement {
+            left_to_go: of_the_panel,
+            panel: distance,
+            office_at_the_start: now.office_at_the_start,
+        };
         ui.data_mut(|data| {
             data.insert_temp(id_of_the_content(), below);
-            data.insert_temp(id_of_the_movement(), of_the_panel > 0.0);
+            data.insert_temp(id_of_the_movement(), movement);
         });
         if of_the_panel > 0.0 || of_the_content > 0.0 {
             ui.ctx().request_repaint();
@@ -111,15 +139,10 @@ impl PanelSlide {
         now.left = place + distance;
         Self {
             now,
-            distance,
-            left_to_go: of_the_panel,
+            movement,
             whole_space,
             panel: None,
         }
-    }
-
-    fn is_moving(&self) -> bool {
-        self.left_to_go > 0.0
     }
 
     /// Draws the panel, which the caller puts in its last place.
@@ -128,10 +151,11 @@ impl PanelSlide {
         draw(ui);
         let end = next_shape(ui);
         self.panel = Some((begin, end));
-        if self.is_moving() {
-            move_drawing(ui, begin, end, vec2(self.distance, 0.0), Clip::Follows);
+        if self.movement.is_there() {
+            let by = vec2(self.movement.panel, 0.0);
+            move_drawing(ui, begin, end, by, Clip::Follows);
             // All of its place, also where the office is still seen: the buttons are already there.
-            let place = self.now.left - self.distance;
+            let place = self.now.left - self.movement.panel;
             let place = self.whole_space.with_min_x(place);
             take_the_clicks(ui, place, "panel that arrives");
         }
@@ -148,18 +172,14 @@ impl PanelSlide {
         let begin = next_shape(ui);
         let place = ui.available_rect_before_wrap();
         draw(ui, view);
-        if self.is_moving() {
+        if self.movement.is_there() {
+            let by = vec2(self.movement.office(ui, view), 0.0);
             // What the panel did not cover yet, or not anymore.
             view.space = self.whole_space;
-            let before = self.now.office_at_the_start;
-            if let Some(before) = before.filter(|before| before.pixel == view.pixel) {
-                let distance = (before.origin.x - view.origin.x) * self.left_to_go;
-                let by = vec2(in_pixels(ui, distance), 0.0);
-                view.origin += by;
-                // The panel was drawn before, and nothing goes over it.
-                let seen = self.whole_space.with_max_x(self.now.left);
-                move_drawing(ui, begin, next_shape(ui), by, Clip::Is(seen));
-            }
+            view.origin += by;
+            // The panel was drawn before, and nothing goes over it.
+            let seen = self.whole_space.with_max_x(self.now.left);
+            move_drawing(ui, begin, next_shape(ui), by, Clip::Is(seen));
             take_the_clicks(ui, place, "office that moves");
         }
         self.now.office = Some(*view);
@@ -214,8 +234,23 @@ impl Remembered {
 
 /// The panel comes or goes in this frame.
 pub(super) fn is_moving(ui: &Ui) -> bool {
-    ui.data(|data| data.get_temp(id_of_the_movement()))
-        .unwrap_or(false)
+    movement(ui).is_some()
+}
+
+/// The part of the office that can be seen when its drawing is where [`PanelSlide::office`] takes it, measured in the
+/// places of before that.
+pub(super) fn seen_part_of_the_office(ui: &Ui, view: &OfficeView) -> Rect {
+    let area = ui.clip_rect();
+    movement(ui).map_or(area, |movement| {
+        let end = area.right() + movement.panel;
+        let by = vec2(-movement.office(ui, view), 0.0);
+        area.with_max_x(end).translate(by)
+    })
+}
+
+fn movement(ui: &Ui) -> Option<Movement> {
+    let movement = ui.data(|data| data.get_temp::<Movement>(id_of_the_movement()));
+    movement.filter(Movement::is_there)
 }
 
 /// Draws what is below the tabs of a panel. The content of another tab comes from a little below, and it can be read since

@@ -15,7 +15,6 @@ use crate::screen::agent_text::drawable;
 use crate::screen::lettering::name_font;
 use crate::screen::office_map::{FreeRoom, OfficeMap, PixelSize};
 use crate::screen::office_people::{Person, person_area};
-use crate::screen::panel_slide;
 use crate::screen::pixel_frame::{FRAME_WIDTH, FrameColors, PixelButton, pixel_frame};
 use crate::screen::theme::{TEXT_SIZE, Tokens};
 use crate::texts;
@@ -110,11 +109,13 @@ pub(super) fn change_button_width(ui: &Ui) -> f32 {
     (one_line(ui, &text, f32::INFINITY).size().x + 2.0 * PADDING_OF_CHANGE.x).ceil() + 1.0
 }
 
+/// Drawn when it is in the part of the office that is `seen`.
 pub(super) fn plate_and_desk(
     ui: &mut Ui,
     what: &Plate,
     map: &OfficeMap,
     pixel: PixelSize,
+    seen: Rect,
     tokens: &Tokens,
     actions: &mut Vec<UserAction>,
 ) {
@@ -127,8 +128,7 @@ pub(super) fn plate_and_desk(
     if response.gained_focus() {
         ui.scroll_to_rect(place.column, None);
     }
-    // It may still be seen while the office goes to its place.
-    if !ui.is_rect_visible(place.column) && !panel_slide::is_moving(ui) {
+    if !seen.intersects(place.column) {
         return;
     }
     legs(ui, place.plate, map, pixel, tokens);
@@ -197,6 +197,7 @@ pub(super) fn plate_of_a_free_room(
     room: &FreeRoom,
     map: &OfficeMap,
     pixel: PixelSize,
+    seen: Rect,
     tokens: &Tokens,
     is_enabled: bool,
 ) -> bool {
@@ -218,7 +219,7 @@ pub(super) fn plate_of_a_free_room(
     if response.gained_focus() {
         response.scroll_to_me(None);
     }
-    if !ui.is_rect_visible(room.button) && !panel_slide::is_moving(ui) {
+    if !seen.intersects(room.button) {
         return response.clicked();
     }
     let plate = &tokens.plate;

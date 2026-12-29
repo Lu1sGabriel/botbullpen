@@ -8,6 +8,7 @@ use super::permission_card::{WHO, running};
 use super::result_panel::{ended, evidence, unreviewed};
 use super::*;
 use crate::office_state::ResultTab;
+use crate::screen::drawn_screen::LEAST_WINDOW;
 use crate::screen::theme::{ActualTheme, tokens};
 
 /// More than the longest movement, in frames of 1/60 of a second.
@@ -158,6 +159,56 @@ fn without_a_drawing_that_leaves_the_office_is_whole_at_once() {
     assert!(first.is_some());
     window.wait_for_the_end_of_a_movement();
     assert_eq!(first, window.drawn.place_of(texts::ADD_IMPLEMENTER));
+}
+
+/// With the largest teams, everybody who cannot be seen would be drawn again in each frame of the movement.
+#[test]
+fn during_the_movement_only_the_plates_that_are_seen_are_drawn() {
+    let mut window = closed();
+    for _ in 0..6 {
+        window.window.act(UserAction::AddImplementer);
+        window.window.act(UserAction::AddReviewer);
+    }
+    window.wait_for_the_end_of_a_movement();
+    let roles = window.window.office().roles();
+    let is_drawn = |window: &DrawnWindow, name: &str| {
+        let mut texts = window.drawn.texts.iter();
+        texts.any(|(text, _)| text.contains(name))
+    };
+    for panel in [Panel::Settings, Panel::Closed] {
+        window.window.office().show_panel(panel);
+        let mut frames = Vec::new();
+        for _ in 0..FRAMES_OF_A_MOVEMENT {
+            window.frame(Vec::new());
+            let end = window.drawn.place_of(texts::SETTINGS);
+            let end = end.map_or(LEAST_WINDOW.x, |title| title.left());
+            let places = roles.iter().map(|role| {
+                let name = texts::role_title(*role);
+                let place = window.drawn.whole_place_of(&name);
+                (name, place)
+            });
+            frames.push((end, places.collect::<Vec<_>>()));
+            let count = roles.iter();
+            let count = count.filter(|role| is_drawn(&window, &texts::role_title(**role)));
+            assert!(count.count() < roles.len(), "{panel:?}");
+        }
+        // Everybody moves by the same distance, so one tells where the others are.
+        let (_, last) = frames[FRAMES_OF_A_MOVEMENT - 1].clone();
+        for (frame, (end, places)) in frames.into_iter().enumerate() {
+            let by = places.iter().zip(&last).find_map(|((_, now), (_, last))| {
+                let (now, last) = ((*now)?, (*last)?);
+                Some(now.left() - last.left())
+            });
+            let by = by.unwrap();
+            for ((name, now), (_, last)) in places.iter().zip(&last) {
+                let Some(place) = last.map(|place| place.translate(vec2(by, 0.0))) else {
+                    continue;
+                };
+                let is_seen = place.left() > 0.0 && place.right() < end;
+                assert!(!is_seen || now.is_some(), "{panel:?}, {frame}: {name}");
+            }
+        }
+    }
 }
 
 #[test]
