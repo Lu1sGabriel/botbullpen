@@ -130,8 +130,9 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   tempos ficam em `theme.rs`.
 - Durante o movimento nenhum clique vale no que se move (`take_the_clicks`): o botão que se vê ainda não está onde o clique
   cairia. As abas ficam paradas e aceitam o clique.
-- Um painel que ocupa tudo (a introdução) aparece direto, porque atrás dele não há nada desenhado. Um painel que some sem ser
-  fechado, como o de uma pessoa retirada, também some direto.
+- O lugar de um painel que ocupa tudo (a introdução) não desliza, porque atrás dele não há nada desenhado. Quando ela vem de
+  outro painel aberto, como em "Preparar os programas", só o conteúdo sobe, como o de qualquer aba. Um painel que some sem ser
+  fechado, como o de uma pessoa retirada, some direto.
 - Com um pedido de permissão esperando, ou com "Menos movimento", nada se move, e um movimento que começou antes acaba na hora.
 - Também para quando o escritório para (janela coberta, ou "Parar as animações") e com a janela minimizada. Quem decide é
   `when_to_animate.rs`: a interface só lê `LivingOffice::has_less_movement`, que chega a ela em `Tokens::transition`.
