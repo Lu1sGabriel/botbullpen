@@ -4,8 +4,8 @@ use botbullpen::orchestration::Role;
 use botbullpen_desktop::office_life::{Balloon, Direction, ObjectKind, Pose, RoomKind, Screen};
 use botbullpen_desktop::office_style::OfficeStyle;
 use botbullpen_desktop::pixel_art::{
-    PartOfTheChair, PartOfThePerson, Picture, PixelImage, RoomLook, Thing, height_of_head,
-    style_sample,
+    PartOfTheChair, PartOfThePerson, Picture, PixelImage, RoomLook, Thing, VARIED_PEOPLE,
+    height_of_head, style_sample, varied_person,
 };
 
 use crate::stage::{FULL_LIGHT, Stage};
@@ -293,6 +293,28 @@ pub fn people() -> Stage {
     row_of(implementers.collect(), 46);
     row_of((1..=7).map(Role::Reviewer).collect(), 138);
     stage
+}
+
+/// The hair, the clothes and the accessories that no role has: from the front, from behind and on a chair.
+pub fn varied_people(style: OfficeStyle) -> Stage {
+    const CELL: (i32, i32) = (40, 66);
+    let mut sheet = Sheet::new(style, CELL.0 * 12, CELL.1 * 3);
+    for (index, number) in (0..).zip(0..VARIED_PEOPLE) {
+        let at = |row: i32| (index * CELL.0 + 20, row * CELL.1 + 54);
+        for (row, facing) in [(0, Direction::SouthEast), (1, Direction::NorthWest)] {
+            let person = varied_person(number, Pose::Standing, facing, 0);
+            put_image(&mut sheet.stage, &person.body, at(row));
+        }
+        let facing = Direction::SouthEast;
+        let person = varied_person(number, Pose::Sitting, facing, 0);
+        let kind = ObjectKind::MeetingChair { facing, number: 0 };
+        let chair = |part| Picture::Chair { kind, part };
+        put_image(&mut sheet.stage, &person.below_the_seat, at(2));
+        sheet.put(chair(PartOfTheChair::Below), at(2));
+        put_image(&mut sheet.stage, &person.body, at(2));
+        sheet.put(chair(PartOfTheChair::Above), at(2));
+    }
+    sheet.stage
 }
 
 pub fn balloons(style: OfficeStyle) -> Stage {
