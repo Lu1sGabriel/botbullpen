@@ -25,6 +25,10 @@ pub fn mixed_light(colors: [[u8; 3]; 4]) -> [u8; 3] {
 /// of the two, so something pale over something dark is seen much more than in the middle of their numbers.
 #[must_use]
 pub fn blended(below: [u8; 3], above: [u8; 3], light: [f32; 3], opacity: f32) -> [u8; 3] {
+    // Most of the pixels of a picture are one of these two, and the exact mix is slow.
+    if opacity <= 0.0 {
+        return below;
+    }
     let is_as_painted = opacity >= 1.0 && light.iter().all(|part| *part >= 1.0);
     if is_as_painted {
         return above;
