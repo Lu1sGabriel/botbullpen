@@ -222,14 +222,8 @@ fn back_of_the_chair(look: &ChairLook, turn: Turn) -> Canvas {
                 if Some(layer) == last {
                     return Some(ink_of_the_back(look, seam, place));
                 }
-                // Where the edge is more flat than steep.
-                let is_top = cut_of_the_back(look, h + 2) - cut_of_the_back(look, h) > 1;
-                Some(match () {
-                    () if is_top => look.frame.light(),
-                    // The end that is seen looks to the lower left, or to the lower right.
-                    () if turn.looks_along_a() => look.frame.base(),
-                    () => look.frame.deep(),
-                })
+                let cut_at = |h| cut_of_the_back(look, h);
+                Some(ink_of_the_edge(cut_at, h, look.frame, turn))
             });
         }
     });
@@ -238,7 +232,23 @@ fn back_of_the_chair(look: &ChairLook, turn: Turn) -> Canvas {
 
 /// How much is cut from each side of the row at that height. Over the top it is all of it.
 fn cut_of_the_back(look: &ChairLook, h: i32) -> i32 {
-    let (from_top, from_bottom) = (look.back.end - 1 - h, h - look.back.start);
+    let round = |radius| cut_of_round_corners(&look.back, h, radius);
+    match look.kind {
+        Back::Shell => round(RADIUS_OF_A_SHELL),
+        Back::Ribbed | Back::Tufted => round(5),
+        // A head, and the shoulders under it.
+        Back::Racing => {
+            let head = [10, 8, 7, 7, 6, 6, 6, 6, 6, 6, 6, 5, 4, 2, 1];
+            at(&head, look.back.end - 1 - h).unwrap_or(round(0))
+        }
+    }
+}
+
+const RADIUS_OF_A_SHELL: i32 = 7;
+
+/// The same for a back whose two upper corners have that radius. The lower ones are less round.
+fn cut_of_round_corners(back: &Range<i32>, h: i32, radius: i32) -> i32 {
+    let (from_top, from_bottom) = (back.end - 1 - h, h - back.start);
     if from_top < 0 {
         return HALF;
     }
@@ -247,14 +257,16 @@ fn cut_of_the_back(look: &ChairLook, h: i32) -> i32 {
             .find(|side| !is_cut_by_the_corner(*side, from_end, radius))
             .unwrap_or(0)
     };
-    let below = corner(from_bottom, 3);
-    match look.kind {
-        Back::Shell => corner(from_top, 7).max(below),
-        Back::Ribbed | Back::Tufted => corner(from_top, 5).max(below),
-        // A head, and the shoulders under it.
-        Back::Racing => {
-            at(&[10, 8, 7, 7, 6, 6, 6, 6, 6, 6, 6, 5, 4, 2, 1], from_top).unwrap_or(below)
-        }
+    corner(from_top, radius).max(corner(from_bottom, 3))
+}
+
+/// The edge of a back at a height, from how much of a row is cut there. It is the top where it is more flat than steep.
+fn ink_of_the_edge(cut_at: impl Fn(i32) -> i32, h: i32, material: Material, turn: Turn) -> Ink {
+    match () {
+        () if cut_at(h + 2) - cut_at(h) > 1 => material.light(),
+        // The end that is seen looks to the lower left, or to the lower right.
+        () if turn.looks_along_a() => material.base(),
+        () => material.deep(),
     }
 }
 
@@ -390,8 +402,8 @@ pub(super) fn meeting_chair(style: OfficeStyle, facing: Direction, number: i32) 
 
 /// The back, on two thin bars.
 fn shell_of_the_meeting_chair(color: Material, metal: Material, turn: Turn) -> Canvas {
-    const RADIUS: i32 = 7;
     let height = TOP + 4..TOP + 26;
+    let cut_at = |h| cut_of_round_corners(&height, h, RADIUS_OF_A_SHELL);
     let mut back = sheet();
     for side in [-8, 6] {
         turn.cuboid(-16..-14, side..side + 2, TOP - 1..TOP + 6)
@@ -408,18 +420,15 @@ fn shell_of_the_meeting_chair(color: Material, metal: Material, turn: Turn) -> C
             turn.paint_across(&shape, shell, |side, h| {
                 let (from_top, from_bottom) = (height.end - 1 - h, h - height.start);
                 let from_edge = (side + HALF).min(HALF - 1 - side);
-                let is_cut = is_cut_by_the_corner(from_edge, from_top, RADIUS)
-                    || is_cut_by_the_corner(from_edge, from_bottom, 3);
                 let is_front = index == layers.len() - 1;
-                let rim = from_edge.min(from_top);
-                (!is_cut).then(|| match () {
-                    () if !is_front || from_top == 0 => color.light(),
-                    () if rim < 3 && is_cut_by_the_corner(from_edge, from_top, RADIUS + 1) => {
-                        color.light()
-                    }
-                    () if turn.is_away() && from_bottom < 2 => color.deep(),
-                    () if turn.is_away() || from_bottom < 3 => color.shade(),
-                    () => color.base(),
+                let is_at_the_corner = from_edge.min(from_top) < 3
+                    && is_cut_by_the_corner(from_edge, from_top, RADIUS_OF_A_SHELL + 1);
+                (from_edge >= cut_at(h)).then(|| match () {
+                    () if !is_front => ink_of_the_edge(cut_at, h, color, turn),
+                    () if from_top == 0 || is_at_the_corner => color.light(),
+                    // What looks to the lower left gets more light from `paint_across`.
+                    () if from_bottom < 3 => color.deep(),
+                    () => color.shade(),
                 })
             });
         }
@@ -557,16 +566,20 @@ mod tests {
         Direction::NorthWest,
     ];
 
+    fn chairs_of(style: OfficeStyle, facing: Direction) -> [(&'static str, Seat); 3] {
+        [
+            ("office", office_chair(style, facing)),
+            ("armchair", armchair(style, facing)),
+            ("meeting", meeting_chair(style, facing, 0)),
+        ]
+    }
+
     /// Every chair of every style, with its name.
     fn chairs() -> Vec<(String, Direction, Seat)> {
         let mut chairs = Vec::new();
         for style in OfficeStyle::ALL {
             for facing in DIRECTIONS {
-                for (kind, chair) in [
-                    ("office", office_chair(style, facing)),
-                    ("armchair", armchair(style, facing)),
-                    ("meeting", meeting_chair(style, facing, 0)),
-                ] {
+                for (kind, chair) in chairs_of(style, facing) {
                     chairs.push((format!("{style:?} {kind} {facing:?}"), facing, chair));
                 }
             }
@@ -634,11 +647,59 @@ mod tests {
                 on_screen(4, HALF - 1, TOP - 3),
                 on_screen(HALF - 1, 4, TOP - 3),
             );
-            let light_at = |(x, y): (i32, i32)| {
-                let [red, green, blue, _] = chair.below.get(x, y).unwrap().rgba();
-                i32::from(red) + i32::from(green) + i32::from(blue)
-            };
+            let light_at = |(x, y): (i32, i32)| light_of(chair.below.get(x, y).unwrap());
             assert!(light_at(left) > light_at(right), "{name}");
         }
+    }
+
+    /// The end of a back is thin, and it is seen from every side: at the left in two directions, at the right in the others.
+    #[test]
+    fn the_end_of_a_back_is_brighter_at_the_left_and_never_as_bright_as_its_top() {
+        // Behind the front of every back, over the arms, and below the round corners.
+        const BEHIND: i32 = -15;
+        const HEIGHT: i32 = 34;
+        let lights_of = |chair: &Seat, facing: Direction| {
+            let turn = Turn(facing);
+            let back = if turn.is_away() {
+                &chair.above
+            } else {
+                &chair.below
+            };
+            let (a, b) = turn.point(BEHIND, 0);
+            let (end_a, end_b) = if turn.looks_along_a() {
+                (a, HALF - 1)
+            } else {
+                (HALF - 1, b)
+            };
+            let (x, y) = on_screen(end_a, end_b, HEIGHT);
+            let end = light_of(back.get(x, y).unwrap());
+            let middle = a - b;
+            let top = (-80..0)
+                .filter_map(|y| back.get(middle, y))
+                .find(|ink| ink.tone != Tone::Line)
+                .unwrap();
+            (end, light_of(top))
+        };
+        for style in OfficeStyle::ALL {
+            for (left, right) in [
+                (Direction::SouthEast, Direction::SouthWest),
+                (Direction::NorthWest, Direction::NorthEast),
+            ] {
+                let pairs = chairs_of(style, left)
+                    .into_iter()
+                    .zip(chairs_of(style, right));
+                for ((kind, at_the_left), (_, at_the_right)) in pairs {
+                    let (left_end, top) = lights_of(&at_the_left, left);
+                    let (right_end, _) = lights_of(&at_the_right, right);
+                    let name = format!("{style:?} {kind} {left:?}: {right_end} {left_end} {top}");
+                    assert!(right_end < left_end && left_end < top, "{name}");
+                }
+            }
+        }
+    }
+
+    fn light_of(ink: Ink) -> i32 {
+        let [red, green, blue, _] = ink.rgba();
+        i32::from(red) + i32::from(green) + i32::from(blue)
     }
 }
