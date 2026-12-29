@@ -7,6 +7,7 @@ use super::desks::screen_light_on_desk;
 use super::floor_lights::{FloorLight, light_on_the_floor, shadow, sun_on_the_floor};
 use super::furniture::{object, seat};
 use super::people::{over_a_table, person, screen_light_on_person};
+use super::rugs::is_a_rug;
 use super::shapes::Art;
 use super::shell::{
     Carpet, Ground, RoomLook, back_wall, carpet, door_front, door_leaf, doormat, entrance, floor,
@@ -172,6 +173,7 @@ impl Picture {
             | Self::Shadow { .. }
             | Self::LightOnTheFloor { .. }
             | Self::SunOnTheFloor { .. } => false,
+            Self::Carpet { carpet, .. } => !is_a_rug(style, carpet),
             Self::Thing(Thing::Object { kind, .. }) | Self::LightOf(Thing::Object { kind, .. }) => {
                 let is_the_arcade = style == OfficeStyle::GamerStudio;
                 let is_new = matches!(

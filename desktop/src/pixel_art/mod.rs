@@ -26,6 +26,7 @@ mod people;
 mod picture;
 mod plants;
 mod program_icon;
+mod rugs;
 mod seats;
 mod shapes;
 mod shell;
