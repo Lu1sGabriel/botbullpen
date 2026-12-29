@@ -170,12 +170,15 @@ fn buttons(ui: &mut Ui, tab: LookTab, shown: &Shown<'_>, actions: &mut Vec<UserA
         if ui.add(button(words::BY_CHANCE)).clicked() {
             // Every `RandomState` has its own keys, so no library is needed for a chance.
             let seed = RandomState::new().hash_one(role);
-            actions.push(UserAction::DraftLook(PersonLook::by_chance(role, seed)));
+            actions.push(UserAction::DraftLook(
+                role,
+                PersonLook::by_chance(role, seed),
+            ));
         }
         let default = PersonLook::of(role);
         let use_the_default = ui.add_enabled(look != default, button(words::USE_THE_DEFAULT));
         if use_the_default.clicked() {
-            actions.push(UserAction::DraftLook(default));
+            actions.push(UserAction::DraftLook(role, default));
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             // The keyboard goes through them in the order of the screen, from left to right.
@@ -189,8 +192,8 @@ fn buttons(ui: &mut Ui, tab: LookTab, shown: &Shown<'_>, actions: &mut Vec<UserA
                 Layout::left_to_right(Align::Center),
                 |ui| {
                     for (button, action) in [
-                        (cancel, UserAction::LeaveLook),
-                        (save, UserAction::SaveLook),
+                        (cancel, UserAction::LeaveLook(role)),
+                        (save, UserAction::SaveLook(role)),
                     ] {
                         let response = ui.add(button);
                         if response.clicked() {
@@ -333,7 +336,7 @@ fn options(
                 mark_the_chosen_one(ui, response.rect, tokens);
             }
             if response.clicked() && !is_chosen {
-                actions.push(UserAction::DraftLook(option));
+                actions.push(UserAction::DraftLook(role, option));
             }
         }
     });

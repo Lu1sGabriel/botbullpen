@@ -32,14 +32,14 @@ fn the_office_changes_only_when_the_look_is_saved() {
         Some(PersonLook::of(REVIEWER))
     );
 
-    office.draft_look(another_look(REVIEWER));
+    office.draft_look(REVIEWER, another_look(REVIEWER));
     assert_eq!(office.drafted_look(REVIEWER), Some(another_look(REVIEWER)));
     assert_eq!(
         office.settings().looks.of(REVIEWER),
         PersonLook::of(REVIEWER)
     );
 
-    office.save_look();
+    office.save_look(REVIEWER);
     assert_eq!(office.settings().looks.of(REVIEWER), another_look(REVIEWER));
     assert_eq!(
         office.settings().looks.of(IMPLEMENTER),
@@ -54,8 +54,8 @@ fn giving_up_leaves_everything_as_it_was() {
     let mut office = ready_office();
     office.show_panel(adjustments_panel(IMPLEMENTER));
     office.open_look(IMPLEMENTER);
-    office.draft_look(another_look(IMPLEMENTER));
-    office.leave_the_look();
+    office.draft_look(IMPLEMENTER, another_look(IMPLEMENTER));
+    office.leave_the_look(IMPLEMENTER);
     assert_eq!(office.panel(), adjustments_panel(IMPLEMENTER));
     assert_eq!(*office.settings(), *ready_office().settings());
     office.open_look(IMPLEMENTER);
@@ -73,7 +73,7 @@ fn a_look_with_parts_that_do_not_go_together_is_not_accepted() {
         pants: Material::Stone,
         ..PersonLook::of(IMPLEMENTER)
     };
-    office.draft_look(light);
+    office.draft_look(IMPLEMENTER, light);
     assert_eq!(
         office.drafted_look(IMPLEMENTER),
         Some(PersonLook::of(IMPLEMENTER))
@@ -86,8 +86,8 @@ fn the_look_can_change_during_a_run_and_changes_nothing_of_it() {
     let team = begin(&mut office).team;
     send_started(&mut office, ORCHESTRATOR);
     office.open_look(ORCHESTRATOR);
-    office.draft_look(another_look(ORCHESTRATOR));
-    office.save_look();
+    office.draft_look(ORCHESTRATOR, another_look(ORCHESTRATOR));
+    office.save_look(ORCHESTRATOR);
     assert_eq!(
         office.settings().looks.of(ORCHESTRATOR),
         another_look(ORCHESTRATOR)
@@ -103,7 +103,7 @@ fn a_permission_request_comes_before_the_look_and_the_draft_stays() {
     let at = test_clock();
     let mut office = running_office();
     office.open_look(REVIEWER);
-    office.draft_look(another_look(REVIEWER));
+    office.draft_look(REVIEWER, another_look(REVIEWER));
 
     let asked = ask(&mut office, IMPLEMENTER);
     let of_the_request = Panel::Person {
@@ -113,21 +113,41 @@ fn a_permission_request_comes_before_the_look_and_the_draft_stays() {
     assert_eq!(office.panel(), of_the_request);
     assert!(office.panel_shows_current_request());
     // What was already in the way does not take the panel from the request.
-    office.save_look();
+    office.save_look(REVIEWER);
     assert_eq!(office.panel(), of_the_request);
     assert_eq!(office.settings().looks.of(REVIEWER), another_look(REVIEWER));
 
     office.deny(asked.id, at(0));
     office.open_look(REVIEWER);
-    office.draft_look(PersonLook::by_chance(REVIEWER, 12));
+    office.draft_look(REVIEWER, PersonLook::by_chance(REVIEWER, 12));
     let _asked = ask(&mut office, IMPLEMENTER);
     office.open_look(REVIEWER);
     assert_eq!(
         office.drafted_look(REVIEWER),
         Some(PersonLook::by_chance(REVIEWER, 12))
     );
-    office.open_look(IMPLEMENTER);
+}
+
+/// The user may look at somebody else, or close the panel, in the middle of a choice.
+#[test]
+fn everybody_has_a_draft_until_it_is_saved_or_given_up() {
+    let mut office = ready_office();
+    for role in [REVIEWER, IMPLEMENTER] {
+        office.open_look(role);
+        office.draft_look(role, another_look(role));
+    }
+    office.close_panel();
+    office.open_look(REVIEWER);
+    assert_eq!(office.drafted_look(REVIEWER), Some(another_look(REVIEWER)));
+    office.leave_the_look(REVIEWER);
     assert_eq!(office.drafted_look(REVIEWER), None);
+    assert_eq!(office.panel(), adjustments_panel(REVIEWER));
+
+    office.open_look(IMPLEMENTER);
+    office.save_look(IMPLEMENTER);
+    let looks = &office.settings().looks;
+    assert_eq!(looks.of(IMPLEMENTER), another_look(IMPLEMENTER));
+    assert_eq!(looks.of(REVIEWER), PersonLook::of(REVIEWER));
 }
 
 #[test]
@@ -135,10 +155,10 @@ fn a_look_and_its_draft_go_with_the_person_who_gets_another_number() {
     let mut office = ready_office_with(team_with(3, 1));
     let (second, third) = (Role::Implementer(2), Role::Implementer(3));
     office.open_look(third);
-    office.draft_look(another_look(third));
-    office.save_look();
+    office.draft_look(third, another_look(third));
+    office.save_look(third);
     office.open_look(third);
-    office.draft_look(PersonLook::by_chance(third, 12));
+    office.draft_look(third, PersonLook::by_chance(third, 12));
     assert!(office.remove_role(IMPLEMENTER));
     assert_eq!(office.settings().looks.of(second), another_look(third));
     assert_eq!(

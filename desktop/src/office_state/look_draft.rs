@@ -7,8 +7,8 @@ use botbullpen::orchestration::Role;
 use super::{LookTab, OfficeState, Panel, PersonTab};
 use crate::pixel_art::PersonLook;
 
-/// It stays when something else takes the panel, as a permission request does, until the user saves it, gives up, or opens
-/// the look of another person.
+/// One for each person. It stays when something else takes the panel, as a permission request or the look of another person,
+/// and when the panel closes, until the user saves it or gives up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct LookDraft {
     role: Role,
@@ -23,14 +23,16 @@ impl OfficeState {
         if self.assignment_of(role).is_none() {
             return;
         }
-        let look = self
-            .drafted_look(role)
-            .unwrap_or_else(|| self.settings.looks.of(role));
-        self.look_draft = Some(LookDraft {
-            role,
-            look,
-            is_of_the_settings: self.panel == Panel::Settings,
-        });
+        let is_of_the_settings = self.panel == Panel::Settings;
+        if let Some(draft) = self.look_draft_of(role) {
+            draft.is_of_the_settings = is_of_the_settings;
+        } else {
+            self.look_drafts.push(LookDraft {
+                role,
+                look: self.settings.looks.of(role),
+                is_of_the_settings,
+            });
+        }
         self.show_panel(Panel::Look {
             role,
             tab: LookTab::Body,
@@ -39,51 +41,58 @@ impl OfficeState {
 
     #[must_use]
     pub fn drafted_look(&self, role: Role) -> Option<PersonLook> {
-        self.look_draft
-            .filter(|draft| draft.role == role)
+        let mut drafts = self.look_drafts.iter();
+        drafts
+            .find(|draft| draft.role == role)
             .map(|draft| draft.look)
     }
 
+    fn look_draft_of(&mut self, role: Role) -> Option<&mut LookDraft> {
+        let mut drafts = self.look_drafts.iter_mut();
+        drafts.find(|draft| draft.role == role)
+    }
+
     /// A look with parts that do not go together is not accepted.
-    pub fn draft_look(&mut self, look: PersonLook) {
-        if let Some(draft) = &mut self.look_draft
-            && look.clash(draft.role).is_none()
+    pub fn draft_look(&mut self, role: Role, look: PersonLook) {
+        if let Some(draft) = self.look_draft_of(role)
+            && look.clash(role).is_none()
         {
             draft.look = look;
         }
     }
 
-    pub fn save_look(&mut self) {
-        if let Some(draft) = self.look_draft {
-            self.settings.looks.choose(draft.role, draft.look);
-            self.leave_the_look();
+    pub fn save_look(&mut self, role: Role) {
+        if let Some(look) = self.drafted_look(role) {
+            self.settings.looks.choose(role, look);
+            self.leave_the_look(role);
         }
     }
 
     /// Leaves the draft too.
-    pub fn leave_the_look(&mut self) {
-        let Some(draft) = self.look_draft.take() else {
+    pub fn leave_the_look(&mut self, role: Role) {
+        let mut drafts = self.look_drafts.iter();
+        let Some(index) = drafts.position(|draft| draft.role == role) else {
             return;
         };
+        let draft = self.look_drafts.remove(index);
         // The panel may be of a request that came.
-        if matches!(self.panel, Panel::Look { .. }) {
+        if matches!(self.panel, Panel::Look { role: shown, .. } if shown == role) {
             self.set_panel(if draft.is_of_the_settings {
                 Panel::Settings
             } else {
                 Panel::Person {
-                    role: draft.role,
+                    role,
                     tab: PersonTab::Adjustments,
                 }
             });
         }
     }
 
-    pub(super) fn renumber_the_look(&mut self, new_number: impl Fn(Role) -> Option<Role>) {
-        self.look_draft = self.look_draft.and_then(|draft| {
-            Some(LookDraft {
-                role: new_number(draft.role)?,
-                ..draft
-            })
+    pub(super) fn renumber_the_looks(&mut self, new_number: impl Fn(Role) -> Option<Role>) {
+        self.look_drafts.retain_mut(|draft| {
+            let role = new_number(draft.role);
+            draft.role = role.unwrap_or(draft.role);
+            role.is_some()
         });
     }
 }

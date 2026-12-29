@@ -145,7 +145,7 @@ impl OfficeState {
     /// The settings already have the new team. Who is not in it anymore becomes `None`.
     pub(super) fn renumber_the_roles(&mut self, new_number: impl Fn(Role) -> Option<Role>) {
         self.desks.renumber(&new_number);
-        self.renumber_the_look(&new_number);
+        self.renumber_the_looks(&new_number);
         let panel = match self.panel {
             Panel::Person { role, tab } => new_number(role).map(|role| Panel::Person { role, tab }),
             Panel::Look { role, tab } => new_number(role).map(|role| Panel::Look { role, tab }),

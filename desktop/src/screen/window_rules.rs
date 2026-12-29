@@ -92,10 +92,10 @@ pub enum UserAction {
     OpenLook(Role),
     OpenLookTab(Role, LookTab),
     /// Only the drawing of that panel changes: the office waits for "Salvar".
-    DraftLook(PersonLook),
-    SaveLook,
+    DraftLook(Role, PersonLook),
+    SaveLook(Role),
     /// Without saving it.
-    LeaveLook,
+    LeaveLook(Role),
     /// Opens the notice of what they cost and reach. Only its answer turns them on.
     AskForConnectors,
     TurnConnectorsOn,
@@ -433,9 +433,9 @@ pub(super) fn apply_actions(
             UserAction::ChangeOfficeStyle(style) => office.change_office_style(style),
             UserAction::OpenLook(role) => office.open_look(role),
             UserAction::OpenLookTab(role, tab) => office.show_panel(Panel::Look { role, tab }),
-            UserAction::DraftLook(look) => office.draft_look(look),
-            UserAction::SaveLook => office.save_look(),
-            UserAction::LeaveLook => office.leave_the_look(),
+            UserAction::DraftLook(role, look) => office.draft_look(role, look),
+            UserAction::SaveLook(role) => office.save_look(role),
+            UserAction::LeaveLook(role) => office.leave_the_look(role),
             UserAction::AskForConnectors if office.is_running() => {}
             UserAction::AskForConnectors => dialog.0 = Some(Dialog::Connectors),
             UserAction::TurnConnectorsOn => {

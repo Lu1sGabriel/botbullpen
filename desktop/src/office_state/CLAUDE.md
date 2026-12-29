@@ -44,8 +44,8 @@ Para testar, sem abrir uma janela, cada sequência que o usuário ou o núcleo p
   responde a um pedido (`put_away`).
 - A equipe só muda por `team.rs`, e nunca durante uma execução.
 - A aparência pode mudar durante uma execução: é só o desenho, e não toca na equipe nem nos agentes. O rascunho só vale depois de
-  `save_look`. Ele fica guardado se um pedido tomar o painel, e sai com "Cancelar" ou com a aparência de outra pessoa. Quando
-  alguém sai da equipe, a aparência e o rascunho seguem a pessoa, com o número novo.
+  `save_look`. Há um para cada pessoa, e ele fica guardado se um pedido ou a aparência de outra pessoa tomar o painel, ou se o painel
+  fechar. Só sai com "Salvar" ou "Cancelar". Quando alguém sai da equipe, a aparência e o rascunho seguem a pessoa, com o número novo.
 - Um projeto novo só toma o lugar do anterior depois de conferido, e a escolha e uma execução nunca acontecem juntas: cada
   uma recusa a outra. Uma pasta só é recusada por um problema certo.
 - Com trabalho reprovado que ainda pode ser corrigido, a troca espera uma confirmação (`NeedsConfirmation`): ela perde esse

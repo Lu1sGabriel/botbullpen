@@ -109,7 +109,7 @@ fn every_option_is_offered_by_name_and_only_what_works_can_be_chosen() {
     let mut window = with_the_panel(vec2(1400.0, 1000.0));
     let mut look = PersonLook::of(WHO);
     look.hair_style = HairStyle::Bun;
-    window.window.act(UserAction::DraftLook(look));
+    window.window.act(UserAction::DraftLook(WHO, look));
     let mut count = 0;
     let mut count_of_the_off = 0;
     for tab in TABS {

@@ -250,7 +250,7 @@ pub struct OfficeState {
     checks: Checks,
     limits: PerAgent<Vec<QuotaWindow>>,
     introduction: Option<Introduction>,
-    look_draft: Option<LookDraft>,
+    look_drafts: Vec<LookDraft>,
 }
 
 impl OfficeState {
@@ -283,7 +283,7 @@ impl OfficeState {
             checks: Checks::default(),
             limits: PerAgent::default(),
             introduction: None,
-            look_draft: None,
+            look_drafts: Vec::new(),
         }
     }
 

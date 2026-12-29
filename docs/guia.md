@@ -107,7 +107,9 @@ O que ela mostra e faz:
 - **Aparência:** corpo, pele, cabelo, barba, óculos, roupa, acessório e cor da cadeira de cada pessoa. Abra em "Aparência das
   pessoas", nas configurações, ou em "Mudar a aparência", nos ajustes da pessoa. O desenho muda na hora, e o escritório, quando você
   clica em "Salvar". "Sortear" escolhe tudo, e "Usar o padrão" volta ao começo. Dá para mudar durante uma execução: é só o desenho.
-  O que não combina fica apagado: uma cor que some na cadeira, ou chapéu com coque ou lenço.
+  O que não combina fica apagado, com o motivo embaixo: uma cor que some na cadeira, chapéu com coque ou lenço, ou brincos com um
+  cabelo que cobre as orelhas. O que você escolheu e ainda não salvou fica guardado, para cada pessoa, até "Salvar", "Cancelar" ou
+  fechar o programa.
 - **Rua:** é cenário. Os agentes chegam e vão embora por ela; os outros que passam não são agentes. Com "menos movimento",
   ninguém passa.
 - **Pedido:** escreva embaixo e clique em "Começar". No primeiro uso de cada projeto, a janela pergunta antes de enviar.

@@ -345,7 +345,7 @@ fn steps_of_the_look() -> Vec<Step> {
                     hair_style: HairStyle::Bun,
                     ..PersonLook::of(WHO)
                 };
-                act(world, UserAction::DraftLook(look));
+                act(world, UserAction::DraftLook(WHO, look));
                 act(world, UserAction::OpenLookTab(WHO, LookTab::Extras));
             },
             is_ready: |_| true,
@@ -353,7 +353,10 @@ fn steps_of_the_look() -> Vec<Step> {
         Step {
             name: "aparencia-sorteada-ampliada",
             begin: |world| {
-                act(world, UserAction::DraftLook(PersonLook::by_chance(WHO, 5)));
+                act(
+                    world,
+                    UserAction::DraftLook(WHO, PersonLook::by_chance(WHO, 5)),
+                );
                 act(world, UserAction::OpenLookTab(WHO, LookTab::Hair));
                 act(world, UserAction::EnlargePanel(true));
             },
@@ -371,7 +374,7 @@ fn steps_of_the_look() -> Vec<Step> {
             name: "aparencia-salva",
             begin: |world| {
                 zoom(world, 1.0);
-                act(world, UserAction::SaveLook);
+                act(world, UserAction::SaveLook(WHO));
             },
             is_ready: |_| true,
         },
