@@ -293,9 +293,8 @@ pub(super) fn laptop(style: OfficeStyle, screen: Screen) -> Art {
         Screen::On | Screen::Lines { .. } => mark.base(),
     };
     lid.paint_right(if is_on { &mut light } else { &mut image }, |b, h| {
-        // A bubble with two eyes, as the ones over the heads.
-        let (x, y) = (2 * b - 3, 2 * (h - DESK_HEIGHT - 10) + 1);
-        let is_mark = x * x + y * y <= 26 && !(y == 1 && x.abs() == 3);
+        // A plain square: any figure here would look like the mark of somebody.
+        let is_mark = (0..4).contains(&b) && (8..12).contains(&(h - DESK_HEIGHT));
         is_mark.then_some(color)
     });
     let mut art = Art {
