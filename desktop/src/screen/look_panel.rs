@@ -244,8 +244,13 @@ fn person(ui: &mut Ui, area: Rect, tab: LookTab, shown: &Shown<'_>, textures: &m
 }
 
 /// The largest whole number of pixels of the monitor for each one of the art, and where the second portrait is, seen from
-/// the first one. `None` when both would be smaller than one alone, or do not fit.
+/// the first one. `None` when both would be smaller than one alone, or do not fit. In a small window with a large zoom there
+/// is one of one and a half: two of the size of the art would be lost there.
 fn arrangement(space: Vec2) -> (f32, Option<Vec2>) {
+    let largest = (space / SIZE_OF_A_PORTRAIT).min_elem();
+    if (1.5..2.0).contains(&largest) {
+        return (1.5, None);
+    }
     let scale_of = |across: f32, down: f32| {
         (space / (SIZE_OF_A_PORTRAIT * vec2(across, down)))
             .min_elem()
@@ -460,7 +465,9 @@ impl Textures {
             role, look, style, ..
         } = *shown;
         let subject = Subject::Person(style, role, look, kind, frame);
-        self.of(ui, subject, || portrait(style, role, look, kind, frame))
+        self.of(ui, subject, || {
+            portrait(style, role, look, kind, frame).with_doubled_pixels()
+        })
     }
 
     fn closeup(&mut self, ui: &Ui, look: PersonLook, part: LookPart, role: Role) -> TextureHandle {
@@ -501,9 +508,10 @@ mod tests {
                 );
             }
         }
-        assert_eq!(arrangement(one * vec2(1.5, 1.9)), (1.0, None));
-        assert_eq!(arrangement(one * vec2(2.5, 1.9)), (1.0, Some(Vec2::RIGHT)));
-        assert_eq!(arrangement(one * vec2(1.5, 2.1)), (1.0, Some(Vec2::DOWN)));
+        assert_eq!(arrangement(one * vec2(1.4, 1.9)), (1.0, None));
+        assert_eq!(arrangement(one * vec2(2.5, 1.4)), (1.0, Some(Vec2::RIGHT)));
+        assert_eq!(arrangement(one * vec2(1.4, 2.1)), (1.0, Some(Vec2::DOWN)));
+        assert_eq!(arrangement(one * vec2(2.5, 1.6)), (1.5, None));
         assert_eq!(arrangement(one * vec2(2.5, 2.1)), (2.0, None));
     }
 }

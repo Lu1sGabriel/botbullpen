@@ -58,7 +58,8 @@ placas e todos os textos.
 - `settings_panel.rs`: o que o usuário escolhe para o programa inteiro. `style_cards.rs`: a escolha do estilo do escritório,
   com a miniatura de cada um.
 - `look_panel.rs`: a aparência de uma pessoa: ela à esquerda, de pé e na cadeira, e as opções à direita. As imagens são feitas
-  quando aparecem, e só as que estão na tela ficam na memória: `forget_the_look` solta tudo quando o painel fecha.
+  quando aparecem, e só as que estão na tela ficam na memória: `forget_the_look` solta tudo quando o painel fecha. Em uma janela
+  pequena com muito zoom há só uma pessoa, com um pixel e meio do monitor para cada um da arte (`with_doubled_pixels`).
 - `panel_parts.rs`: as partes comuns dos painéis: a primeira linha, a rolagem, títulos, avisos, campos e botões.
 - `program_checks.rs`: roda as conferências em outras threads. `CheckSource` diz quem responde.
 - `project_menu.rs`: o botão do projeto, na barra de cima, e o menu dele. `project_picker.rs`: a janela de pastas do sistema
@@ -205,9 +206,9 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   segurada só vale uma vez.
 - A pessoa do painel da aparência se mexe seis vezes por segundo (`look_panel::BEAT`), e só com ele aberto. Com menos movimento, ou
   com um pedido na tela, ela fica parada.
-- Uma opção que não combina aparece apagada, com o motivo embaixo e no nome que o leitor de tela diz. A escolhida tem um ✔, e não só
 - Cada parte da aparência tem o próprio id (`push_id`): o motivo de uma opção apagada aparece e some com uma escolha, e sem isso o
   teclado perderia o lugar nas partes de baixo.
+- Uma opção que não combina aparece apagada, com o motivo embaixo e no nome que o leitor de tela diz. A escolhida tem um ✔, e não só
   outra cor.
 - Depois de Esc, o foco vai para o que abre aquele painel: a pessoa, a engrenagem (configurações e conferência) ou "Ver
   resultado". "Salvar" e "Cancelar" da aparência fazem o mesmo pelo botão que a abriu (`give_the_focus_back_after`). Nunca para algo que permite ou começa.

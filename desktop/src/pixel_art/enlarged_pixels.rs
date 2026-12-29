@@ -24,6 +24,27 @@ pub fn mixed_light(colors: [[u8; 3]; 4]) -> [u8; 3] {
 }
 
 impl PixelImage {
+    /// The same picture with each pixel as four. Drawn at one and a half times the size with a smooth filter, each pixel of
+    /// the monitor has either one color of the art or the middle of two, and the pixels of the art stay sharp and equal.
+    #[must_use]
+    pub fn with_doubled_pixels(&self) -> Self {
+        let (pixels, _) = self.rgba.as_chunks::<4>();
+        let rows = pixels.chunks_exact(self.width.max(1) as usize);
+        let rgba = rows
+            .flat_map(|row| [row, row])
+            .flatten()
+            .flat_map(|pixel| [*pixel, *pixel])
+            .flatten()
+            .collect();
+        Self {
+            width: self.width * 2,
+            height: self.height * 2,
+            anchor: (self.anchor.0 * 2, self.anchor.1 * 2),
+            rgba,
+            enlarged: self.enlarged,
+        }
+    }
+
     /// For the smallest size, where a pixel of the monitor has four of the art below it: each one of the new picture is the
     /// mean of what is drawn in the four, and it is empty when only one is. So a line of one pixel stays, a little lighter.
     #[must_use]
@@ -118,6 +139,15 @@ mod tests {
             rgba: pixels.as_flattened().to_vec(),
             enlarged: 1,
         }
+    }
+
+    #[test]
+    fn each_doubled_pixel_is_four_of_the_same_color() {
+        let doubled = image(2, (1, 0), &[RED, WHITE]).with_doubled_pixels();
+        assert_eq!((doubled.width, doubled.height), (4, 2));
+        assert_eq!(doubled.anchor, (2, 0));
+        let row = [RED, RED, WHITE, WHITE];
+        assert_eq!(doubled.rgba, [row, row].as_flattened().as_flattened());
     }
 
     #[test]
