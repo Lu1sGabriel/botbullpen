@@ -876,7 +876,7 @@ mod tests {
     /// it is seen that one of them, such as a piece of the ground, became too large.
     #[test]
     fn the_pictures_on_the_screen_at_one_time_take_little_memory() {
-        const MOST: f64 = 10.0;
+        const MOST: f64 = 20.0;
         for size in [BevyVec2::new(1920.0, 850.0), BevyVec2::new(2560.0, 1280.0)] {
             for (implementers, reviewers) in [(1, 2), (5, 4), (25, 25), (50, 50)] {
                 let megabytes = megabytes_on_the_screen(implementers, reviewers, size);

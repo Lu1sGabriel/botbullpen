@@ -266,7 +266,7 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   `mark_2d_meshes_as_changed_if_their_materials_changed` (o material de um quadrado que já existe), e a imagem pronta na placa
   antes do material (`ImagesBeforeMaterials`; um teste pede a ordem errada, e o Bevy tem de recusar). Trocou o tipo do
   material, troque nos três.
-- As imagens que estão na tela ao mesmo tempo ficam abaixo de 10 MB, em 2560x1280
+- As imagens que estão na tela ao mesmo tempo ficam abaixo de 20 MB, em 2560x1280
   (`the_pictures_on_the_screen_at_one_time_take_little_memory`). O número não cresce com a equipe, porque só o que é visto conta.
 - A cena só mostra. O cartão de um pedido de permissão nunca depende dela, e nada se mexe em volta dele.
 
