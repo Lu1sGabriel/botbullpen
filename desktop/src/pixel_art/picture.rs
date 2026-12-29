@@ -221,6 +221,9 @@ impl Picture {
                         | ObjectKind::Credenza
                         | ObjectKind::Keepsake
                         | ObjectKind::PieceOfHonour
+                        | ObjectKind::TaskBoard
+                        | ObjectKind::WallPiece(_)
+                        | ObjectKind::Lamp { .. }
                 );
                 !is_new || (matches!(kind, ObjectKind::Curio { .. }) && is_the_arcade)
             }
