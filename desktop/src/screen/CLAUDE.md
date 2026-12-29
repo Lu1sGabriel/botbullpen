@@ -38,7 +38,8 @@ placas e todos os textos.
 - `speech_balloons.rs`: os balões com palavras. Só pinta: quem fala e até quando é do `office_life`.
 - `pixel_scene.rs`: a parte do Bevy: põe a lista de `pixel_art` em quadrados (`Mesh2d`), no lugar que `office_view` disse
   (`OfficeView`). Pinta cada imagem na primeira vez e guarda. Solta as do estilo anterior, as do
-  céu de outra hora e as de quem saiu da vista. A luz fica na cor do quadrado, e não no material: assim uma sala escura usa
+  céu de outra hora e as de quem saiu da vista. No tamanho 1 as figuras em 64x32 são reduzidas
+  pela média (`PixelImage::at_half_the_size`): entrar nele ou sair dele pinta tudo de novo. A luz fica na cor do quadrado, e não no material: assim uma sala escura usa
   o mesmo material das outras.
 - `enlarged_office.rs` e `sharp_pixels.wgsl`: o escritório nos tamanhos ímpares a partir de 3, em que um pixel da arte é um pixel
   do monitor e meio, ou dois e meio. Nos outros, nada disso existe: nem no tamanho 1, em que ele é meio pixel. Nesses tamanhos

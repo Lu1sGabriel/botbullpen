@@ -152,6 +152,8 @@ struct LastDrawing(OfficeDrawing);
 struct PaintedPictures {
     /// Only one style is in the memory.
     style: OfficeStyle,
+    /// The smallest size has its own pictures, with one pixel for each one of the window.
+    is_at_half_the_size: bool,
     /// `None` for one that has nothing to see.
     images: HashMap<Picture, Option<Painted>>,
 }
@@ -167,9 +169,11 @@ struct Painted {
 }
 
 impl PaintedPictures {
-    fn follow_style(&mut self, style: OfficeStyle) {
-        if self.style != style {
+    fn follow(&mut self, style: OfficeStyle, pixel: PixelSize) {
+        let is_at_half_the_size = pixel.physical == 1;
+        if (self.style, self.is_at_half_the_size) != (style, is_at_half_the_size) {
             self.style = style;
+            self.is_at_half_the_size = is_at_half_the_size;
             self.images.clear();
         }
     }
@@ -180,11 +184,14 @@ impl PaintedPictures {
         images: &mut Assets<Image>,
         materials: &mut Assets<ColorMaterial>,
     ) -> Option<&Painted> {
-        let style = self.style;
+        let (style, is_at_half_the_size) = (self.style, self.is_at_half_the_size);
         self.images
             .entry(picture)
             .or_insert_with(|| {
-                let painted = picture.paint(style)?;
+                let mut painted = picture.paint(style)?;
+                if is_at_half_the_size {
+                    painted = painted.at_half_the_size();
+                }
                 let (size, corner) = (painted.size(), painted.corner_at((0, 0)));
                 let mut image = Image::new(
                     Extent3d {
@@ -314,7 +321,7 @@ fn show_pictures(
     else {
         return;
     };
-    painted.follow_style(living.style);
+    painted.follow(living.style, view.pixel);
     let (height, corner_of_the_sky) = view.sky();
     let sky = sky_pictures(&scene.sky, (view.in_pairs(view.space.width()), height));
     let street = composer.pictures(street, &scene.sky, &scene.characters, seen);
@@ -685,17 +692,7 @@ mod tests {
         let who_is_painted = |scene: &TestScene| -> HashSet<Role> {
             scene.others().into_iter().filter_map(role_of).collect()
         };
-        let everybody_works = |count| OfficeFacts {
-            orchestrator: Situation::Working,
-            implementers: vec![Situation::Working; count],
-            reviewers: vec![Situation::Working],
-            is_running: true,
-            outcome: None,
-            rejected_by: Vec::new(),
-            may_be_corrected: false,
-            has_less_movement: false,
-            has_balloons: true,
-        };
+        let everybody_works = |count| everybody_is(Situation::Working, count, 1);
         scene.show_facts(everybody_works(3), NOON);
         scene.draw();
         assert!(who_is_painted(&scene).contains(&Role::Implementer(3)));
@@ -706,6 +703,59 @@ mod tests {
         assert!(left.contains(&Role::Implementer(1)));
         assert!(!left.contains(&Role::Implementer(3)), "{left:?}");
         assert_eq!(scene.lost_images(), 0);
+    }
+
+    fn everybody_is(situation: Situation, implementers: usize, reviewers: usize) -> OfficeFacts {
+        OfficeFacts {
+            orchestrator: situation,
+            implementers: vec![situation; implementers],
+            reviewers: vec![situation; reviewers],
+            is_running: true,
+            outcome: None,
+            rejected_by: Vec::new(),
+            may_be_corrected: false,
+            has_less_movement: false,
+            has_balloons: true,
+        }
+    }
+
+    /// There each pixel of the window has four of the art, and one of them alone would show only pieces of a line.
+    #[test]
+    fn at_the_smallest_size_a_person_has_one_pixel_for_each_one_of_the_window() {
+        let mut scene = TestScene::new();
+        let mut size_of_people = |physical: u32| {
+            let mut view = scene.app.world_mut().resource_mut::<OfficeView>();
+            view.pixel = PixelSize {
+                physical,
+                points: 1.0,
+            };
+            scene.show(3, NOON);
+            assert_eq!(scene.lost_images(), 0);
+            let world = scene.app.world();
+            let painted = world.resource::<PaintedPictures>();
+            let materials = world.resource::<Assets<ColorMaterial>>();
+            let images = world.resource::<Assets<Image>>();
+            let mut sizes = Vec::new();
+            for (picture, painted) in &painted.images {
+                if let (Picture::Person { .. }, Some(painted)) = (picture, painted) {
+                    let material = materials.get(&painted.material).unwrap();
+                    let image = images.get(material.texture.as_ref().unwrap()).unwrap();
+                    sizes.push((painted.size, painted.corner, image.size()));
+                }
+            }
+            assert_ne!(sizes, []);
+            sizes
+        };
+        for (size, corner, image) in size_of_people(1) {
+            assert_eq!(size, (image.x * 2, image.y * 2));
+            // Or each pixel of the window would show two halves.
+            assert_eq!((corner.0 % PAIR, corner.1 % PAIR), (0, 0));
+        }
+        for physical in [2, 3] {
+            for (size, _, image) in size_of_people(physical) {
+                assert_eq!(size, (image.x, image.y));
+            }
+        }
     }
 
     #[test]
@@ -843,17 +893,7 @@ mod tests {
         view.space = Rect::from_min_size(Pos2::ZERO, vec2(size.x, size.y));
         view.origin = pos2(size.x / 2.0, 200.0);
         scene.show_facts(
-            OfficeFacts {
-                orchestrator: Situation::Working,
-                implementers: vec![Situation::Working; implementers],
-                reviewers: vec![Situation::Working; reviewers],
-                is_running: true,
-                outcome: None,
-                rejected_by: Vec::new(),
-                may_be_corrected: false,
-                has_less_movement: false,
-                has_balloons: true,
-            },
+            everybody_is(Situation::Working, implementers, reviewers),
             // The lamps are on, and give light to the floor and the street.
             time(22, 0, 0, 0),
         );
