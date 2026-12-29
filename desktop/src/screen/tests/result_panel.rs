@@ -765,6 +765,18 @@ mod record_folder {
         window
     }
 
+    /// Without the frame after the click. Nothing else is about to wake the window, so only the end of the job can.
+    fn click_on_the_folder(window: &mut DrawnWindow) {
+        window.window.settle();
+        // "Salvo" also sets the alarm, to leave the screen.
+        window.window.app.insert_resource(Toasts::default());
+        window.window.wakes.store(0, Ordering::SeqCst);
+        let button = window.place_of(texts::OPEN_RECORD_FOLDER);
+        window.frame(vec![Event::PointerMoved(button)]);
+        window.frame(vec![primary(button, true)]);
+        window.frame(vec![primary(button, false)]);
+    }
+
     fn is_busy(window: &TestWindow) -> bool {
         let opening = window.app.world().non_send::<FolderOpening>();
         opening.is_busy()
@@ -779,7 +791,7 @@ mod record_folder {
             assert_eq!(folder, expected);
             Err(io::ErrorKind::NotFound.into())
         });
-        window.click(texts::OPEN_RECORD_FOLDER);
+        click_on_the_folder(&mut window);
         window
             .window
             .run_until(|window| window.office().notice().is_some());
@@ -804,7 +816,7 @@ mod record_folder {
                 sender.send(folder.to_owned()).unwrap();
                 Ok(())
             });
-            window.click(texts::OPEN_RECORD_FOLDER);
+            click_on_the_folder(&mut window);
             window.window.run_until(|window| !is_busy(window));
             window.settle();
             assert!(opened.try_recv().is_err(), "{level}");
@@ -828,7 +840,7 @@ mod record_folder {
             click_ended.recv_timeout(DEADLINE).expect("the click ended");
             Ok(())
         });
-        window.click(texts::OPEN_RECORD_FOLDER);
+        click_on_the_folder(&mut window);
         assert!(is_busy(&window.window));
         window_is_back.send(()).unwrap();
         window.window.run_until(|window| !is_busy(window));
