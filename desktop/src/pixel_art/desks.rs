@@ -1,15 +1,31 @@
 //! The desks and the computers. Both are around the farthest tile of the desk, and the screen looks to the chair.
+//!
+//! They have 64x32 pixels in each tile: here a tile has 32 units of each side, from -16 to 16, and one `h` is one pixel.
 
 use std::ops::Range;
 
+use super::PAIR;
 use super::canvas::Canvas;
+use super::contents_of_the_screens::{Content, ink_of_the_screen};
 use super::palette::{Ink, Material};
-use super::shapes::{Art, add_box, add_grid, canvas, cuboid, cycle, on_screen, paint_sides};
+use super::shapes::{
+    Art, add_outlined, canvas_for, cuboid, cycle, on_screen, paint_round_box, paint_sides,
+    paint_soft_shadow,
+};
 use crate::office_life::Screen;
 use crate::office_style::OfficeStyle;
 
-/// How high the top of every desk is.
+/// How high the top of every desk is, in pairs of pixels: the hands of who types have to be there.
 pub(super) const DESK_HEIGHT: i32 = 15;
+/// The same in pixels of the art.
+const TOP: i32 = DESK_HEIGHT * PAIR;
+/// The part of the floor that is below the top of a desk.
+const TABLE: (Range<i32>, Range<i32>) = (-14..14, -16..48);
+
+/// Large enough for a desk, or for what is on it with the smoke.
+fn sheet(height: i32) -> Canvas {
+    canvas_for(-16..18, -24..52, 0..height)
+}
 
 /// `look` makes two desks side by side a little different.
 pub(super) fn desk(style: OfficeStyle, look: i32) -> Art {
@@ -23,97 +39,224 @@ pub(super) fn desk(style: OfficeStyle, look: i32) -> Art {
 /// White, over two frames of thin metal, with drawers of one color.
 fn startup_desk(look: i32) -> Canvas {
     let metal = Material::Ebony;
-    let mut desk = canvas();
-    let leg = |desk: &mut Canvas, a: i32, b: i32| {
-        cuboid(a..a + 1, b..b + 1, 0..DESK_HEIGHT - 2).paint(desk, metal);
+    let mut desk = sheet(TOP);
+    let bar = |desk: &mut Canvas, a: Range<i32>, b: i32, h: Range<i32>| {
+        let shape = cuboid(a, b..b + 2, h);
+        paint_sides(desk, &shape, [metal.light(), metal.base(), metal.deep()]);
     };
-    for b in [-6, 21] {
-        leg(&mut desk, -6, b);
-        cuboid(-6..6, b..b + 1, 0..1).paint_top(&mut desk, |_, _| Some(metal.base()));
-        leg(&mut desk, 5, b);
+    for b in [-12, 42] {
+        bar(&mut desk, -12..-10, b, 0..TOP - 4);
+        bar(&mut desk, -10..10, b, 0..2);
+        bar(&mut desk, 10..12, b, 0..TOP - 4);
     }
-    let mut drawers = desk.another();
-    let shape = cuboid(-5..4, 10..20, 1..11);
-    let color = cycle(&[Material::Lime, Material::Tangerine, Material::Aqua], look);
-    shape.paint(&mut drawers, Material::Chalk);
-    shape.paint_left(&mut drawers, |_, _| Some(Material::Chalk.shade()));
-    shape.paint_right(&mut drawers, |b, h| {
-        let is_handle = (h == 3 || h == 8) && (13..17).contains(&b);
-        Some(match h {
-            5 => color.deep(),
-            _ if is_handle => metal.base(),
-            _ => color.shade(),
-        })
-    });
-    drawers.outline();
-    desk.put(&drawers, false);
+    drawers_on_wheels(&mut desk, look);
     // This leg is before the drawers.
-    leg(&mut desk, 5, 21);
-    let mut top = desk.another();
-    let shape = cuboid(-7..7, -8..24, DESK_HEIGHT - 2..DESK_HEIGHT);
-    let wood = Material::Birch;
-    paint_sides(
-        &mut top,
-        &shape,
-        [Material::Chalk.base(), wood.base(), wood.shade()],
-    );
-    top.outline();
-    desk.put(&top, false);
+    bar(&mut desk, 10..12, 42, 0..TOP - 4);
+
+    let shape = cuboid(TABLE.0, TABLE.1, TOP - 4..TOP);
+    let (wood, white) = (Material::Birch, Material::Chalk);
+    add_outlined(&mut desk, |top| {
+        shape.paint_top(top, |a, b| {
+            let is_rim = a == shape.a.end - 1 || b == shape.b.end - 1;
+            // Two long marks of light on the white.
+            let is_shine = matches!((a - b / 3).rem_euclid(52), 0 | 1 | 4) && b > 16;
+            Some(match () {
+                () if is_rim => wood.light(),
+                () if is_shine => white.light(),
+                () => white.base(),
+            })
+        });
+        // The layers of the wood are seen at its edge, with a knot here and there.
+        shape.paint_left(top, |a, h| {
+            Some(match shape.h.end - 1 - h {
+                0 => wood.light(),
+                2 if a.rem_euclid(9) < 5 => wood.shade(),
+                3 => wood.shade(),
+                _ => wood.base(),
+            })
+        });
+        shape.paint_right(top, |b, h| {
+            Some(match shape.h.end - 1 - h {
+                0 => wood.base(),
+                2 if b.rem_euclid(13) < 8 => wood.deep(),
+                3 => wood.deep(),
+                _ => wood.shade(),
+            })
+        });
+    });
     desk
+}
+
+/// Three drawers in a white box. They are not joined to the desk.
+fn drawers_on_wheels(desk: &mut Canvas, look: i32) {
+    let (metal, white) = (Material::Ebony, Material::Chalk);
+    let color = cycle(&[Material::Lime, Material::Tangerine, Material::Aqua], look);
+    for (a, b) in [(-9, 36), (4, 22), (4, 36)] {
+        cuboid(a..a + 3, b..b + 3, 0..3).paint(desk, metal);
+    }
+    let shape = cuboid(-10..8, 20..40, 3..23);
+    add_outlined(desk, |drawers| {
+        shape.paint(drawers, white);
+        shape.paint_left(drawers, |a, h| {
+            let is_edge = a == shape.a.start || a == shape.a.end - 1 || h == shape.h.start;
+            Some(if is_edge { white.base() } else { white.shade() })
+        });
+        shape.paint_right(drawers, |b, h| {
+            let (side, up) = (b - shape.b.start, h - shape.h.start);
+            let is_frame = side == 0 || side == 19 || up == 0 || up == 19;
+            // From the lower edge of the drawer of that row, and how high this one is.
+            let (inside, height) = match up {
+                ..=6 => (up - 1, 6),
+                7..=12 => (up - 7, 6),
+                _ => (up - 13, 6),
+            };
+            let is_handle = (7..13).contains(&side);
+            Some(match height - 1 - inside {
+                _ if is_frame => white.deep(),
+                0 => color.base(),
+                2 if is_handle => metal.base(),
+                3 if is_handle => color.base(),
+                5 => color.deep(),
+                _ => color.shade(),
+            })
+        });
+    });
 }
 
 /// Dark wood over a closed side, with drawers.
 fn corporate_desk() -> Canvas {
-    let mut desk = canvas();
-    let body = cuboid(-6..6, -7..23, 0..DESK_HEIGHT - 2);
+    let mut desk = sheet(TOP);
     let (metal, panel) = (Material::Graphite, Material::Fog);
-    body.paint_right(&mut desk, |b, h| {
-        Some(match b {
-            -7 | -6 => metal.base(),
-            -5..=9 if h == 0 => metal.line(),
-            -5..=9 => metal.deep(),
-            10 | 22 => panel.deep(),
-            _ if h % 4 == 0 => panel.deep(),
-            14..19 if h % 4 == 2 => metal.base(),
-            _ => panel.shade(),
-        })
-    });
-    body.paint_left(&mut desk, |a, h| {
-        Some(if h == 0 || a == -6 || a == 5 {
-            panel.shade()
-        } else {
-            panel.base()
-        })
+    let body = cuboid(-12..12, -14..46, 0..TOP - 4);
+    add_outlined(&mut desk, |body_of_the_desk| {
+        body.paint_right(body_of_the_desk, |b, h| {
+            Some(match b {
+                -14 | 44 => panel.shade(),
+                -13 | 20 | 45 => panel.deep(),
+                // Below the desk: the panel at the back, and the shadow of the top on it.
+                ..20 => match h {
+                    0 | 20.. => metal.line(),
+                    _ if (b + 14) % 17 == 0 => metal.line(),
+                    _ => metal.deep(),
+                },
+                _ => drawer_of_metal(b - 21, h),
+            })
+        });
+        body.paint_left(body_of_the_desk, |a, h| {
+            let from_edge = (a - body.a.start).min(body.a.end - 1 - a);
+            let is_groove =
+                from_edge == 3 && (4..22).contains(&h) || from_edge > 3 && matches!(h, 4 | 21);
+            Some(match () {
+                () if h < 2 => panel.deep(),
+                () if is_groove => panel.shade(),
+                () if from_edge == 0 => panel.light(),
+                () => panel.base(),
+            })
+        });
     });
     let wood = Material::Espresso;
-    let top = cuboid(-7..7, -8..24, DESK_HEIGHT - 2..DESK_HEIGHT);
-    paint_sides(&mut desk, &top, [wood.base(), wood.shade(), wood.deep()]);
-    top.paint_top(&mut desk, |a, b| (a == 6 || b == 23).then(|| wood.light()));
-    desk.outline();
+    let shape = cuboid(TABLE.0, TABLE.1, TOP - 4..TOP);
+    add_outlined(&mut desk, |top| {
+        shape.paint_top(top, |a, b| {
+            let is_rim = a == shape.a.end - 1 || b == shape.b.end - 1;
+            // The lines of the wood go along the desk, and bend a little.
+            let bend = (b + 16) * (b - 40) / 260;
+            let is_line = matches!((a + bend).rem_euclid(9), 0 | 5) && (b + a * 7) % 23 > 5;
+            Some(match () {
+                () if is_rim => wood.light(),
+                () if is_line => wood.shade(),
+                () => wood.base(),
+            })
+        });
+        let edge = |h: i32, light: Ink, middle: Ink, low: Ink| match shape.h.end - 1 - h {
+            0 => light,
+            3 => low,
+            _ => middle,
+        };
+        shape.paint_left(top, |_, h| {
+            Some(edge(h, wood.base(), wood.shade(), wood.deep()))
+        });
+        shape.paint_right(top, |_, h| {
+            Some(edge(h, wood.shade(), wood.deep(), wood.line()))
+        });
+    });
     desk
+}
+
+/// One place of the front of three drawers, 23 wide, each one with a lock or a handle.
+fn drawer_of_metal(side: i32, h: i32) -> Ink {
+    let (metal, panel) = (Material::Graphite, Material::Fog);
+    if h < 2 {
+        return metal.deep();
+    }
+    // The lowest one is for folders, and is higher.
+    let from_top = match h {
+        18.. => 25 - h,
+        11..18 => 17 - h,
+        _ => 10 - h,
+    };
+    let is_handle = (7..16).contains(&side);
+    match from_top {
+        0 => panel.base(),
+        2 if is_handle => panel.light(),
+        3 if is_handle => metal.shade(),
+        2 if h > 18 && side == 19 => metal.base(),
+        6 if h < 18 && h > 10 => panel.line(),
+        8 if h == 2 => panel.deep(),
+        7 if h == 18 => panel.line(),
+        _ => panel.shade(),
+    }
 }
 
 /// Thick and dark, with a line of light around it.
 fn gamer_desk(look: i32) -> Art {
-    let mut desk = canvas();
-    for b in [-6, 20] {
-        for (a, h) in [(-6..6, 0..2), (-2..1, 2..DESK_HEIGHT - 3)] {
-            cuboid(a, b..b + 2, h).paint(&mut desk, Material::Ebony);
-        }
+    let mut desk = sheet(TOP);
+    let metal = Material::Ebony;
+    for b in [-12, 40] {
+        // The foot is lower at its ends.
+        add_outlined(&mut desk, |leg| {
+            cuboid(-12..12, b..b + 4, 0..2).paint(leg, metal);
+            cuboid(-7..7, b..b + 4, 2..4).paint(leg, metal);
+            let column = cuboid(-4..2, b..b + 4, 4..TOP - 6);
+            column.paint(leg, metal);
+            column.paint_left(leg, |a, h| {
+                Some(match h {
+                    // Two parts, one inside of the other: the desk goes up and down.
+                    14 => metal.line(),
+                    15.. if a == -4 || a == 1 => metal.deep(),
+                    _ if a == -4 => metal.light(),
+                    _ => metal.base(),
+                })
+            });
+        });
     }
-    desk.outline();
-    let mut top = desk.another();
-    let shape = cuboid(-7..8, -8..24, DESK_HEIGHT - 3..DESK_HEIGHT);
+    let shape = cuboid(-14..16, -16..48, TOP - 6..TOP);
     let foam = Material::Foam;
-    paint_sides(&mut top, &shape, [foam.base(), foam.shade(), foam.deep()]);
-    shape.paint_top(&mut top, |a, b| (a == 7 || b == 23).then(|| foam.light()));
-    top.outline();
-    desk.put(&top, false);
+    add_outlined(&mut desk, |top| {
+        paint_sides(top, &shape, [foam.base(), foam.shade(), foam.deep()]);
+        shape.paint_top(top, |a, b| {
+            let is_rim = a == shape.a.end - 1 || b == shape.b.end - 1;
+            // It looks like carbon: small squares, in turns.
+            let is_woven = (a.div_euclid(2) + b.div_euclid(2)).rem_euclid(4) == 0;
+            Some(match () {
+                () if is_rim => foam.light(),
+                () if is_woven => foam.shade(),
+                () => foam.base(),
+            })
+        });
+        // The light comes out of a groove.
+        shape.paint_left(top, |_, h| (h == TOP - 5).then(|| foam.line()));
+        shape.paint_right(top, |_, h| (h == TOP - 5).then(|| foam.line()));
+    });
     let mut light = desk.another();
     let color = light_of_the_desk(look);
-    let is_line = |h: i32| (h == DESK_HEIGHT - 2).then(|| color.base());
-    shape.paint_right(&mut light, |_, h| is_line(h));
-    shape.paint_left(&mut light, |_, h| is_line(h));
+    let line = |h: i32| match TOP - 1 - h {
+        2 => Some(color.light()),
+        3 => Some(color.base()),
+        _ => None,
+    };
+    shape.paint_right(&mut light, |_, h| line(h));
+    shape.paint_left(&mut light, |_, h| line(h));
     Art::with_glow(desk, light)
 }
 
@@ -123,315 +266,426 @@ fn light_of_the_desk(look: i32) -> Material {
 
 /// The computer, and what else is on the desk.
 pub(super) fn computer(style: OfficeStyle, screen: Screen, look: i32) -> Art {
-    let mut art = Art::with_glow(canvas(), canvas());
+    let mut art = Art::with_glow(sheet(100), sheet(100));
     match style {
         OfficeStyle::Startup => startup_computer(&mut art, screen, look),
         OfficeStyle::Corporate => corporate_computer(&mut art, screen),
         OfficeStyle::GamerStudio => gamer_computer(&mut art, screen, look),
     }
-    art.image.outline();
     if let Screen::Smoking { frame } = screen {
-        let smoke = smoke(frame);
-        for (x, y) in smoke.positions() {
-            if let Some(ink) = smoke.get(x, y) {
-                art.image.set(x, y, ink);
-            }
-        }
-        if let Some(light) = &mut art.glow {
-            light.cut_out(&smoke);
-        }
+        art.put_before(&smoke(frame));
     }
     let has_light = |light: &Canvas| light.positions().any(|(x, y)| light.get(x, y).is_some());
     art.glow = art.glow.filter(has_light);
     art
 }
 
+/// Something that stands on the desk, with a line around it.
+fn stand(art: &mut Art, draw: impl FnOnce(&mut Canvas)) {
+    let mut layer = art.image.another();
+    draw(&mut layer);
+    layer.outline();
+    art.put_before(&layer);
+}
+
+/// What a thing darkens on the desk, away from the light.
+fn shadow_on_the_desk(art: &mut Art, a: &Range<i32>, b: &Range<i32>) {
+    let shape = cuboid(
+        a.start.max(TABLE.0.start)..(a.end + 3).min(TABLE.0.end - 1),
+        b.start.max(TABLE.1.start)..(b.end + 1).min(TABLE.1.end - 1),
+        TOP..TOP,
+    );
+    paint_soft_shadow(&mut art.image, &shape);
+}
+
 /// Two screens on their feet, and a plant or a mug.
 fn startup_computer(art: &mut Art, screen: Screen, look: i32) {
-    for (b, content) in [(0, Content::Main), (16, Content::Page)] {
-        foot(&mut art.image, b, Material::Steel);
-        let panel = Panel {
-            b: b - 8..b + 7,
-            h: DESK_HEIGHT + 4..DESK_HEIGHT + 16,
-            case: Material::Steel,
+    let steel = Material::Steel;
+    for (b, content) in [(0, Content::Main), (32, Content::Page)] {
+        let monitor = Monitor {
+            middle: b,
+            b: b - 16..b + 14,
+            h: TOP + 8..TOP + 32,
+            case: steel,
             content,
         };
-        panel.paint(art, OfficeStyle::Startup, screen);
+        monitor.paint(art, OfficeStyle::Startup, screen);
     }
-    let desk = &mut art.image;
-    keyboard(desk, 1..6, -5..8, Material::Steel, Material::Paper.light());
-    let (x, y) = on_screen(3, 20, DESK_HEIGHT);
-    let color = Material::Tangerine;
-    if look % 2 == 0 {
-        let pot = ["g.g.g", "ggggg", ".ggg.", "ttttt", "ttttt", ".ttt."];
-        add_grid(desk, &pot, (x - 2, y - 5), |letter| {
-            Some(if letter == 'g' {
-                Material::Foliage.base()
-            } else {
-                color.base()
+    keyboard(art, 2..12, -10..16, steel, Material::Paper.light());
+    mouse(art, (6, -14), Material::Paper, steel.shade());
+    // Notes on yellow paper.
+    let pad = cuboid(1..11, 20..28, TOP..TOP + 1);
+    shadow_on_the_desk(art, &pad.a, &pad.b);
+    stand(art, |layer| {
+        pad.paint(layer, Material::Glow);
+        pad.paint_top(layer, |a, b| {
+            let is_written = a % 2 == 1 && (22..27 - a % 3).contains(&b) && a < 8;
+            Some(match () {
+                () if a < 3 => Material::Glow.shade(),
+                () if is_written => Material::Glow.deep(),
+                () => Material::Glow.base(),
             })
         });
+    });
+    let (x, y) = on_screen(6, 40, TOP);
+    shadow_on_the_desk(art, &(3..9), &(37..43));
+    if look % 2 == 0 {
+        stand(art, |layer| small_plant(layer, (x, y)));
     } else {
-        let mug = ["cccc.", "ccccc", "cccc.", "cccc."];
-        add_grid(desk, &mug, (x - 2, y - 3), |_| Some(color.base()));
+        stand(art, |layer| mug(layer, (x, y)));
     }
+}
+
+/// Thick leaves in a pot. The place is the middle of its lower end.
+fn small_plant(layer: &mut Canvas, (x, y): (i32, i32)) {
+    const PLANT: [&str; 15] = [
+        ".....L.......",
+        ".L...Lg..g...",
+        ".Lg..Lg..g..s",
+        "..Lg.Lgs.g.s.",
+        "g.Lg.LgsLgss.",
+        ".LgLgLgsLgs..",
+        "..LggLgsgs.s.",
+        "...LggggssS..",
+        "..PPPPPPPpd..",
+        "..pppppppdd..",
+        "...ddddddd...",
+        "...Pppppdd...",
+        "...Pppppdd...",
+        "...ppppddd...",
+        "....pppdd....",
+    ];
+    let (leaf, pot) = (Material::Foliage, Material::Tangerine);
+    layer.grid(&PLANT, (x - 6, y - 13), |letter| {
+        Some(match letter {
+            'L' => leaf.light(),
+            'g' => leaf.base(),
+            's' => leaf.shade(),
+            'S' => leaf.deep(),
+            'P' => pot.light(),
+            'p' => pot.base(),
+            _ => pot.shade(),
+        })
+    });
+}
+
+fn mug(layer: &mut Canvas, (x, y): (i32, i32)) {
+    const MUG: [&str; 9] = [
+        "..PPPPP....",
+        ".PkkkkkP...",
+        ".pPkkkPdpp.",
+        ".PpPPPpd.pd",
+        ".Ppppppd.dd",
+        ".Ppppppddd.",
+        ".Ppppppd...",
+        ".ppppppd...",
+        "..ppppd....",
+    ];
+    let color = Material::Tangerine;
+    layer.grid(&MUG, (x - 5, y - 7), |letter| {
+        Some(match letter {
+            'k' => Material::Leather.deep(),
+            'P' => color.light(),
+            'p' => color.base(),
+            _ => color.shade(),
+        })
+    });
 }
 
 /// One large screen, paper, and a phone.
 fn corporate_computer(art: &mut Art, screen: Screen) {
-    foot(&mut art.image, 3, Material::Ebony);
-    let panel = Panel {
-        b: -8..14,
-        h: DESK_HEIGHT + 4..DESK_HEIGHT + 19,
-        case: Material::Ebony,
+    let black = Material::Ebony;
+    let monitor = Monitor {
+        middle: 6,
+        b: -16..28,
+        h: TOP + 8..TOP + 38,
+        case: black,
         content: Content::Main,
     };
-    panel.paint(art, OfficeStyle::Corporate, screen);
-    let desk = &mut art.image;
+    monitor.paint(art, OfficeStyle::Corporate, screen);
     let key = Material::Graphite.light();
-    keyboard(desk, 1..6, -5..8, Material::Ebony, key);
-    let on_the_desk = |up: Range<i32>| DESK_HEIGHT + up.start..DESK_HEIGHT + up.end;
-    add_box(
-        desk,
-        &cuboid(-5..3, 16..23, on_the_desk(0..1)),
-        Material::Graphite,
+    keyboard(art, 2..12, -10..16, black, key);
+    mouse(art, (6, -14), Material::Graphite, black.line());
+    tray_with_papers(art);
+    phone(art);
+}
+
+fn tray_with_papers(art: &mut Art) {
+    let (tray, papers) = (
+        cuboid(-10..5, 32..46, TOP..TOP + 2),
+        cuboid(-8..3, 34..44, TOP + 2..TOP + 6),
     );
-    add_box(
-        desk,
-        &cuboid(-4..2, 17..22, on_the_desk(1..3)),
-        Material::Paper,
-    );
-    add_box(
-        desk,
-        &cuboid(3..6, 15..22, on_the_desk(0..1)),
-        Material::Fog,
-    );
-    let handset = cuboid(4..5, 16..21, on_the_desk(2..2));
-    handset.paint_top(desk, |_, _| Some(Material::Ebony.base()));
+    shadow_on_the_desk(art, &tray.a, &tray.b);
+    stand(art, |layer| tray.paint(layer, Material::Graphite));
+    let paper = Material::Paper;
+    stand(art, |layer| {
+        // Each sheet is a line of the stack.
+        let sheet = |h: i32, light: Ink, dark: Ink| Some(if h % 2 == 0 { light } else { dark });
+        papers.paint_left(layer, |_, h| sheet(h, paper.base(), paper.shade()));
+        papers.paint_right(layer, |_, h| sheet(h, paper.shade(), paper.deep()));
+        papers.paint_top(layer, |a, b| {
+            let (down, along) = (a - papers.a.start, papers.b.end - 1 - b);
+            let is_title = down == 1 && (1..5).contains(&along);
+            let is_text = down % 2 == 1 && down > 2 && (1..9 - down % 4).contains(&along);
+            Some(match () {
+                () if is_title => Material::Ocean.shade(),
+                () if is_text => paper.shade(),
+                () => paper.light(),
+            })
+        });
+    });
+}
+
+fn phone(art: &mut Art) {
+    let (fog, black) = (Material::Fog, Material::Ebony);
+    let base = cuboid(6..13, 30..44, TOP..TOP + 2);
+    shadow_on_the_desk(art, &base.a, &base.b);
+    stand(art, |layer| {
+        base.paint(layer, fog);
+        base.paint_top(layer, |a, b| {
+            let (down, along) = (a - base.a.start, base.b.end - 1 - b);
+            let is_display = down < 3 && (6..13).contains(&along);
+            let is_key = down >= 3 && down % 2 == 0 && along % 2 == 0 && (6..13).contains(&along);
+            Some(match () {
+                () if is_display => Material::Mint.deep(),
+                () if is_key => fog.line(),
+                () if a == base.a.end - 1 || b == base.b.end - 1 => fog.light(),
+                () => fog.base(),
+            })
+        });
+    });
+    // The part for the hand lies across it.
+    stand(art, |layer| {
+        for a in [6..8, 11..13] {
+            cuboid(a, 39..43, TOP + 2..TOP + 4).paint(layer, black);
+        }
+        cuboid(6..13, 40..42, TOP + 3..TOP + 5).paint(layer, black);
+    });
 }
 
 /// A wide screen, a mat with a border of light, and a tower with two lit fans.
 fn gamer_computer(art: &mut Art, screen: Screen, look: i32) {
     let color = light_of_the_desk(look);
-    let mat = cuboid(-1..7, -7..15, DESK_HEIGHT..DESK_HEIGHT);
-    mat.paint_top(&mut art.image, |a, b| {
-        let is_border = a == -1 || a == 6 || b == -7 || b == 14;
-        Some(if is_border {
-            color.shade()
-        } else {
-            Material::Night.deep()
-        })
-    });
-    foot(&mut art.image, 3, Material::Ebony);
-    let panel = Panel {
-        b: -11..16,
-        h: DESK_HEIGHT + 4..DESK_HEIGHT + 17,
-        case: Material::Foam,
+    let foam = Material::Foam;
+    let monitor = Monitor {
+        middle: 6,
+        b: -22..32,
+        h: TOP + 8..TOP + 34,
+        case: foam,
         content: Content::Main,
     };
-    panel.paint(art, OfficeStyle::GamerStudio, screen);
-    keyboard(&mut art.image, 1..5, -4..9, Material::Foam, color.light());
-
-    // At the end of the desk.
-    let shape = cuboid(-6..4, 17..23, DESK_HEIGHT..DESK_HEIGHT + 15);
-    let mut tower = art.image.another();
-    shape.paint(&mut tower, Material::Foam);
-    tower.outline();
-    shape.paint_left(&mut tower, |a, h| {
-        let is_frame = a == -6 || a == 3 || h == DESK_HEIGHT || h == DESK_HEIGHT + 14;
-        Some(if is_frame {
-            Material::Foam.base()
-        } else {
-            Material::Night.deep()
+    let mat = cuboid(-2..14, -14..30, TOP..TOP);
+    mat.paint_top(&mut art.image, |a, b| {
+        let from_a = (a - mat.a.start).min(mat.a.end - 1 - a);
+        let from_edge = from_a.min((b - mat.b.start).min(mat.b.end - 1 - b));
+        Some(match from_edge {
+            0 => color.base(),
+            1 => color.deep(),
+            // A sign without any meaning, in the corner.
+            _ if (20..27).contains(&b) && (b + a) % 5 < 2 && a > 6 => Material::Night.shade(),
+            _ => Material::Night.deep(),
         })
     });
-    art.image.put(&tower, false);
+    monitor.paint(art, OfficeStyle::GamerStudio, screen);
+    keyboard(art, 2..10, -8..18, foam, color.light());
+    mouse(art, (6, -11), foam, color.base());
+    tower(art, screen);
+}
+
+/// At the end of the desk, with a side of glass.
+fn tower(art: &mut Art, screen: Screen) {
+    let shape = cuboid(-12..8, 34..46, TOP..TOP + 30);
+    let (foam, night) = (Material::Foam, Material::Night);
+    shadow_on_the_desk(art, &shape.a, &shape.b);
+    stand(art, |layer| {
+        shape.paint(layer, foam);
+        shape.paint_top(layer, |a, b| {
+            let is_rim = a == shape.a.end - 1 || b == shape.b.end - 1;
+            let is_grid = (-8..4).contains(&a) && (37..43).contains(&b) && a % 2 == 0;
+            Some(match () {
+                () if is_rim => foam.light(),
+                () if is_grid => foam.line(),
+                () => foam.base(),
+            })
+        });
+        shape.paint_right(layer, |b, h| {
+            let (side, up) = (b - shape.b.start, h - TOP);
+            let is_hole = (2..10).contains(&side) && (3..20).contains(&up) && (up + side) % 2 == 0;
+            let is_groove = side == 1 || side == 10;
+            Some(match () {
+                () if is_hole || is_groove => foam.line(),
+                () if up == 23 && (4..8).contains(&side) => foam.base(),
+                () => foam.deep(),
+            })
+        });
+        shape.paint_left(layer, |a, h| {
+            let from_edge = (a - shape.a.start)
+                .min(shape.a.end - 1 - a)
+                .min(h - TOP)
+                .min(shape.h.end - 1 - h);
+            Some(match from_edge {
+                0 => foam.light(),
+                1 => foam.shade(),
+                // What is inside: a card across, and cables.
+                _ if (TOP + 14..TOP + 16).contains(&h) => night.light(),
+                _ if (a + h) % 16 == 0 => night.shade(),
+                _ => night.deep(),
+            })
+        });
+    });
     let Some(light) = &mut art.glow else { return };
     if screen == Screen::Off {
         return;
     }
-    let mut fan = |low: i32, color: Material| {
-        shape.paint_left(light, |a, h| {
-            match FAN
-                .get(usize::try_from(h - low).ok()?)?
-                .get(usize::try_from(a + 4).ok()?)?
-            {
-                b'r' => Some(color.base()),
-                b'w' => Some(color.light()),
-                _ => None,
-            }
-        });
-    };
-    fan(DESK_HEIGHT + 1, Material::Cyan);
-    fan(DESK_HEIGHT + 8, Material::Magenta);
-}
-
-const FAN: [&[u8; 6]; 6] = [
-    b".rrrr.", b"r....r", b"r.ww.r", b"r.ww.r", b"r....r", b".rrrr.",
-];
-
-fn foot(desk: &mut Canvas, b: i32, metal: Material) {
-    let low = DESK_HEIGHT..DESK_HEIGHT + 1;
-    cuboid(-6..-1, b - 3..b + 3, low).paint(desk, metal);
-    let column = DESK_HEIGHT + 1..DESK_HEIGHT + 5;
-    cuboid(-5..-4, b - 1..b + 1, column).paint(desk, metal);
-}
-
-fn keyboard(desk: &mut Canvas, a: Range<i32>, b: Range<i32>, case: Material, key: Ink) {
-    let shape = cuboid(a, b.clone(), DESK_HEIGHT..DESK_HEIGHT + 1);
-    shape.paint(desk, case);
-    shape.paint_top(desk, |along, across| {
-        let is_key = along.rem_euclid(2) == 0 && across > b.start && across < b.end - 1;
-        Some(if is_key { key } else { case.shade() })
+    for (low, color) in [(TOP + 2, Material::Cyan), (TOP + 16, Material::Magenta)] {
+        shape.paint_left(light, |a, h| ink_of_a_fan((a + 8, h - low), color));
+    }
+    // The button that turns it on.
+    shape.paint_right(light, |b, h| {
+        (h == TOP + 25 && (39..41).contains(&b)).then(|| Material::Cyan.light())
     });
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Content {
-    Main,
-    /// The page that is being made, on the second screen.
-    Page,
+/// A ring of light of 12 pixels, with blades in it.
+fn ink_of_a_fan((across, up): (i32, i32), color: Material) -> Option<Ink> {
+    if !(0..12).contains(&across) || !(0..12).contains(&up) {
+        return None;
+    }
+    // Twice as far, for the middle to be between two pixels.
+    let (x, y) = (2 * across - 11, 2 * up - 11);
+    let is_blade = x * y > 0 && x.abs() != y.abs() || (x * y < 0 && x.abs() == y.abs());
+    match x * x + y * y {
+        ..=10 => Some(color.light()),
+        11..=74 if is_blade => Some(color.deep()),
+        90..=134 => Some(color.base()),
+        75..=89 => Some(color.shade()),
+        _ => None,
+    }
 }
 
-/// A flat screen that looks to the chair.
-struct Panel {
+/// Three rows of keys, the last one with a long one, on a low case.
+fn keyboard(art: &mut Art, a: Range<i32>, b: Range<i32>, case: Material, key: Ink) {
+    let shape = cuboid(a, b, TOP..TOP + 2);
+    shadow_on_the_desk(art, &shape.a, &shape.b);
+    stand(art, |layer| {
+        shape.paint(layer, case);
+        shape.paint_top(layer, |a, b| {
+            let (row, column) = (a - shape.a.start, shape.b.end - 1 - b);
+            let last = (
+                shape.a.end - 1 - shape.a.start,
+                shape.b.end - 1 - shape.b.start,
+            );
+            let is_edge = row == 0 || row == last.0 || column == 0 || column == last.1;
+            // Each row starts a little after the one before it.
+            let place = (column + row / 3) % 4;
+            let is_long = row > 6 && (8..18).contains(&column);
+            Some(match () {
+                () if row == last.0 => case.light(),
+                () if is_edge => case.base(),
+                () if row % 3 == 0 => case.shade(),
+                () if place == 0 && !is_long => case.base(),
+                () => key,
+            })
+        });
+    });
+}
+
+/// The place is `a` and `b` of its middle.
+fn mouse(art: &mut Art, (a, b): (i32, i32), body: Material, wheel: Ink) {
+    let (x, y) = on_screen(a, b, TOP);
+    shadow_on_the_desk(art, &(a - 1..a + 2), &(b - 1..b + 2));
+    stand(art, |layer| {
+        layer.grid(&["..WLL", ".LLbb", "bbbs."], (x - 2, y - 2), |letter| {
+            Some(match letter {
+                'W' => wheel,
+                'L' => body.light(),
+                'b' => body.base(),
+                _ => body.shade(),
+            })
+        });
+    });
+}
+
+/// A flat screen that looks to the chair, on its foot.
+struct Monitor {
+    /// Where its foot is, along `b`.
+    middle: i32,
     b: Range<i32>,
     h: Range<i32>,
     case: Material,
     content: Content,
 }
 
-impl Panel {
+impl Monitor {
     fn paint(&self, art: &mut Art, style: OfficeStyle, screen: Screen) {
-        let shape = cuboid(-5..-3, self.b.clone(), self.h.clone());
-        let mut case = art.image.another();
-        paint_sides(
-            &mut case,
-            &shape,
-            [self.case.light(), self.case.shade(), self.case.base()],
-        );
-        case.outline();
-        art.image.put(&case, false);
-        // One pixel of the case stays around it.
-        let (width, height) = (self.b.len() - 2, self.h.len() - 2);
-        let [width, height] = [width, height].map(|size| i32::try_from(size).unwrap_or(0));
+        /// Below the glass, where the light is that tells if it is on.
+        const CHIN: i32 = 2;
+        let case = self.case;
+        let shape = cuboid(-9..-6, self.b.clone(), self.h.clone());
+        shadow_on_the_desk(art, &(-10..-4), &(self.b.start + 2..self.b.end - 2));
+        self.foot(art);
+        stand(art, |layer| {
+            paint_sides(layer, &shape, [case.light(), case.base(), case.shade()]);
+            shape.paint_right(layer, |_, h| (h == self.h.start).then(|| case.deep()));
+        });
+        let is_on = screen != Screen::Off;
         let target = match &mut art.glow {
-            Some(light) if screen != Screen::Off => light,
+            Some(light) if is_on => light,
             _ => &mut art.image,
         };
+        let size =
+            [self.b.len() - 2, self.h.len() - 1].map(|length| i32::try_from(length).unwrap_or(0));
+        let size = (size[0], size[1] - CHIN);
         shape.paint_right(target, |b, h| {
-            let (column, row) = (self.b.end - 2 - b, self.h.end - 2 - h);
-            let is_glass = (0..width).contains(&column) && (0..height).contains(&row);
-            is_glass.then(|| match (screen, self.content) {
-                (Screen::Off, _) => turned_off(column, row),
-                (Screen::Smoking { .. }, _) => broken(column, row),
-                (Screen::On, _) => at_rest(style, (column, row), (width, height)),
-                (Screen::Lines { .. }, Content::Page) => page(column, row, width),
-                (Screen::Lines { frame }, Content::Main) => {
-                    code(column, row, width, i32::from(frame))
-                }
-            })
+            let at = (self.b.end - 2 - b, self.h.end - 2 - h);
+            let is_glass = (0..size.0).contains(&at.0) && (0..size.1).contains(&at.1);
+            is_glass.then(|| ink_of_the_screen(style, screen, self.content, at, size))
+        });
+        if is_on {
+            let color = if matches!(screen, Screen::Smoking { .. }) {
+                Material::Coral
+            } else {
+                Material::CodeGreen
+            };
+            shape.paint_right(target, |b, h| {
+                let is_light = h == self.h.start && b == self.b.start + 3;
+                is_light.then(|| color.base())
+            });
+        }
+    }
+
+    fn foot(&self, art: &mut Art) {
+        let (case, b) = (self.case, self.middle);
+        stand(art, |layer| {
+            let plate = cuboid(-13..-2, b - 7..b + 7, TOP..TOP + 1);
+            paint_round_box(
+                layer,
+                &plate,
+                3,
+                |_, _| case.shade(),
+                |a, _, _| {
+                    if a < -7 { case.shade() } else { case.base() }
+                },
+            );
+            let column = cuboid(-10..-8, b - 2..b + 2, TOP + 1..TOP + 10);
+            paint_sides(layer, &column, [case.light(), case.base(), case.shade()]);
         });
     }
 }
 
-fn turned_off(column: i32, row: i32) -> Ink {
-    if (column + row).rem_euclid(24) < 3 {
-        Material::Night.shade()
-    } else {
-        Material::Night.deep()
-    }
-}
-
-fn broken(column: i32, row: i32) -> Ink {
-    if (column + row * 3) % 13 < 2 || row == 6 {
-        Material::Coral.base()
-    } else {
-        Material::Night.deep()
-    }
-}
-
-/// What is on the screen of who does not type.
-fn at_rest(style: OfficeStyle, (column, row): (i32, i32), (width, height): (i32, i32)) -> Ink {
-    match style {
-        // A window over a blue wall.
-        OfficeStyle::Startup => {
-            let is_window = (3..width - 5).contains(&column);
-            match row {
-                _ if row == height - 1 => Material::Ocean.deep(),
-                2 if is_window => Material::Paper.shade(),
-                3..=6 if is_window => Material::Paper.light(),
-                _ => Material::Ocean.base(),
-            }
-        }
-        // A sheet of numbers.
-        OfficeStyle::Corporate => {
-            let (cell, line) = (column / 5, row / 3);
-            match (row, column) {
-                (0..=1, _) => Material::Mint.shade(),
-                _ if column % 5 == 0 || row % 3 == 1 => Material::Fog.shade(),
-                (_, 1..=4) => Material::Fog.base(),
-                _ if (cell * 3 + line * 2) % 5 == 0 && column % 5 < 4 => Material::Ocean.light(),
-                _ => Material::Paper.base(),
-            }
-        }
-        // Hills of light under a sun.
-        OfficeStyle::GamerStudio => {
-            let is_hill =
-                |middle: i32, high: i32| row >= height - high + (column - middle).abs() / 2;
-            let from_the_sun = (column - width * 2 / 3).pow(2) + (row - 5).pow(2);
-            match () {
-                () if is_hill(5, 5) => Material::Cyan.shade(),
-                () if is_hill(width - 4, 4) => Material::Cyan.deep(),
-                () if from_the_sun < 12 => Material::Magenta.base(),
-                () => Material::Night.base(),
-            }
-        }
-    }
-}
-
-/// Lines of code that go up.
-fn code(column: i32, row: i32, width: i32, frame: i32) -> Ink {
-    const LINES: [(i32, i32, Material); 6] = [
-        (1, 8, Material::CodePink),
-        (3, 14, Material::CodeGreen),
-        (3, 10, Material::Glow),
-        (5, 17, Material::CodeGreen),
-        (3, 12, Material::CodePink),
-        (1, 9, Material::CodeGreen),
-    ];
-    let line = row / 2 + frame;
-    let (start, end, color) = cycle(&LINES, line);
-    let is_text = row % 2 == 1
-        && (start..end.min(width - 1)).contains(&column)
-        && (column * 7 + line * 5) % 11 > 1;
-    if is_text {
-        color.base()
-    } else {
-        Material::Night.base()
-    }
-}
-
-fn page(column: i32, row: i32, width: i32) -> Ink {
-    let is_line = (row == 3 || row == 5) && column >= 7 && column < width - 2
-        || row == 7 && column >= 2 && column < width - 3;
-    match (row, column) {
-        (0..=1, _) => Material::Mint.base(),
-        (3..=5, 2..=5) => Material::Coral.base(),
-        _ if is_line => Material::Fog.shade(),
-        _ => Material::Paper.base(),
-    }
-}
-
-/// The light of the screen on the desk, when it is dark. It goes over the computer.
+/// The light of the screen on the desk, when it is dark. It goes over the desk and below the computer.
 pub(super) fn screen_light_on_desk() -> Canvas {
-    let mut light = canvas();
-    let desk = cuboid(-2..7, -8..16, DESK_HEIGHT..DESK_HEIGHT);
+    let mut light = sheet(TOP);
+    let desk = cuboid(-4..14, -16..32, TOP..TOP);
     desk.paint_top(&mut light, |a, b| {
-        let distance = (a + 2) * (a + 2) * 3 + (b - 3) * (b - 3);
+        let distance = (a + 4) * (a + 4) * 3 + (b - 6) * (b - 6);
+        // Where two steps meet, the pixels are in turns.
+        let distance = distance + if (a + b) % 2 == 0 { 0 } else { 60 };
         Some(match distance {
-            0..=70 => Material::ScreenLight.shade(),
-            71..=170 => Material::ScreenLight.deep(),
+            ..200 => Material::ScreenLight.base(),
+            200..380 => Material::ScreenLight.shade(),
+            380..640 => Material::ScreenLight.deep(),
+            640..920 => Material::ScreenLight.line(),
             _ => return None,
         })
     });
@@ -440,39 +694,52 @@ pub(super) fn screen_light_on_desk() -> Canvas {
 
 /// Round clouds that go up from the top of the screen.
 pub(super) fn smoke(frame: u8) -> Canvas {
-    let mut smoke = canvas();
-    let clouds: [(i32, i32, i32); 4] = if frame == 0 {
-        [(-10, -36, 4), (-5, -42, 5), (-11, -49, 4), (-4, -53, 2)]
+    let mut smoke = sheet(100);
+    // From the one at the back to the one before all of them.
+    let clouds: [(i32, i32, i32); 5] = if frame == 0 {
+        [
+            (-8, -106, 5),
+            (-21, -98, 8),
+            (-14, -91, 6),
+            (-10, -83, 10),
+            (-20, -73, 8),
+        ]
     } else {
-        [(-7, -36, 4), (-12, -43, 4), (-5, -48, 5), (-11, -54, 3)]
+        [
+            (-21, -108, 6),
+            (-11, -98, 10),
+            (-19, -90, 6),
+            (-23, -83, 8),
+            (-14, -72, 8),
+        ]
     };
+    let (light, dark) = (Material::Steel, Material::Charcoal);
     for (x, y, radius) in clouds {
-        let mut cloud = canvas();
-        for dy in -radius..=radius {
-            for dx in -radius..=radius {
-                if dx * dx + dy * dy <= radius * radius + 1 {
-                    cloud.set(x + dx, y + dy, Material::Charcoal.light());
-                }
+        let is_in = |(dx, dy): (i32, i32), radius: i32| dx * dx + dy * dy <= radius * radius + 1;
+        for (dx, dy) in (-radius..=radius).flat_map(|dy| (-radius..=radius).map(move |dx| (dx, dy)))
+        {
+            if !is_in((dx, dy), radius) {
+                continue;
             }
+            // Bright on the side of the light, and dark at the other one, where it covers the next cloud.
+            let ink = match () {
+                () if is_in((dx + radius / 3, dy + radius / 3), radius / 3) => light.base(),
+                () if is_in((dx + 2, dy + 2), radius - 2) => light.shade(),
+                () if is_in((dx + 1, dy + 1), radius - 1) => light.deep(),
+                () if dx + dy < 0 => light.shade(),
+                () => dark.light(),
+            };
+            smoke.set(x + dx, y + dy, ink);
         }
-        // A smaller and brighter one inside, on the side of the light.
-        for dy in -radius..=radius {
-            for dx in -radius..=radius {
-                if (dx + 1) * (dx + 1) + (dy + 1) * (dy + 1) <= (radius - 1) * (radius - 1) {
-                    cloud.set(x + dx, y + dy, Material::Steel.shade());
-                }
-            }
-        }
-        // Each one has its own line. The computer already has one.
-        cloud.outline();
-        smoke.put(&cloud, false);
     }
+    smoke.outline();
     smoke
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pixel_art::palette::Tone;
 
     #[test]
     fn a_computer_that_fails_is_the_same_computer_with_smoke() {
@@ -490,6 +757,61 @@ mod tests {
                         let is_seen = failed.get(x, y).is_some();
                         assert_eq!(is_seen, off.get(x, y).is_some(), "{style:?}: {x}, {y}");
                     }
+                }
+            }
+        }
+    }
+
+    /// The tower and the smoke are closer to who looks at it than the screen.
+    #[test]
+    fn no_light_of_the_computer_is_over_what_is_before_it() {
+        for screen in [Screen::On, Screen::Lines { frame: 0 }] {
+            let computer = computer(OfficeStyle::GamerStudio, screen, 0);
+            let glow = computer.glow.unwrap();
+            let mut art = Art::with_glow(glow.another(), glow.another());
+            tower(&mut art, screen);
+            let light_of_the_tower = art.glow.unwrap();
+            for (x, y) in art.image.positions() {
+                if art.image.get(x, y).is_some_and(Ink::is_solid) {
+                    let light = glow.get(x, y);
+                    assert_eq!(light, light_of_the_tower.get(x, y), "at {x}, {y}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_desk_goes_from_the_floor_to_where_the_hands_are() {
+        for style in OfficeStyle::ALL {
+            let desk = desk(style, 0).image;
+            let is_there = |(x, y)| desk.get(x, y).is_some();
+            // The closest corner of its legs, or of its closed side.
+            let floor = (-14..14).any(|a| is_there(on_screen(a, 43, 0)));
+            assert!(floor, "{style:?}: it is in the air");
+            for (a, b) in [(-10, -10), (0, 0), (10, 40)] {
+                let ink = desk.get(on_screen(a, b, TOP).0, on_screen(a, b, TOP).1);
+                assert!(ink.is_some_and(|ink| ink.tone != Tone::Line), "{style:?}");
+            }
+            let far_corner = on_screen(TABLE.0.start, TABLE.1.start, TOP);
+            let is_over_it = |(_, y): &(i32, i32)| *y < far_corner.1 - 1;
+            assert!(
+                !desk.positions().filter(is_over_it).any(is_there),
+                "{style:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn nothing_on_the_desk_hangs_over_its_edge() {
+        let (last_a, last_b) = (TABLE.0.end - 1, TABLE.1.end - 1);
+        // The lowest pixel of the top in that column: of its right edge, or of its left one.
+        let edge_at = |x: i32| on_screen(last_a.min(x + last_b), last_b.min(last_a - x), TOP).1;
+        for style in OfficeStyle::ALL {
+            for look in 0..2 {
+                let computer = computer(style, Screen::On, look).image;
+                for (x, y) in computer.positions() {
+                    let is_seen = computer.get(x, y).is_some();
+                    assert!(!is_seen || y <= edge_at(x), "{style:?} {look}: {x}, {y}");
                 }
             }
         }

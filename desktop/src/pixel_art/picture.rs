@@ -168,13 +168,16 @@ impl Picture {
     fn is_still_of_the_old_size(self) -> bool {
         match self {
             Self::Chair { .. }
+            | Self::ScreenLightOnDesk
             | Self::Shadow { .. }
             | Self::LightOnTheFloor { .. }
             | Self::SunOnTheFloor { .. } => false,
             Self::Thing(Thing::Object { kind, .. }) | Self::LightOf(Thing::Object { kind, .. }) => {
                 !matches!(
                     kind,
-                    ObjectKind::Chair { .. }
+                    ObjectKind::Desk
+                        | ObjectKind::Computer(_)
+                        | ObjectKind::Chair { .. }
                         | ObjectKind::Armchair { .. }
                         | ObjectKind::MeetingChair { .. }
                         | ObjectKind::Sofa { .. }

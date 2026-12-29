@@ -169,7 +169,8 @@ fn desk_of(style: OfficeStyle) -> Canvas {
     let mut picture = Canvas::new(128, 128, (64, 90));
     let screen = Screen::Lines { frame: 0 };
     for kind in [ObjectKind::Desk, ObjectKind::Computer(screen)] {
-        put_at(&mut picture, &object(style, kind, 0).unwrap().image, DESK);
+        let furniture = object(style, kind, 0).unwrap().image;
+        put_at(&mut picture, &of_the_size_of_the_people(&furniture), DESK);
     }
     picture
 }
