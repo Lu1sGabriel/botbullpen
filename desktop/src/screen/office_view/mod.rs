@@ -13,8 +13,8 @@ use bevy_egui::egui::{
     Align2, CentralPanel, CursorIcon, Frame, Id, Pos2, Rect, ScrollArea, Sense, Ui, Vec2, vec2,
 };
 
-pub(super) use self::name_plates::status_icon;
 use self::name_plates::{Plate, plate_and_desk, plate_of_a_free_room};
+pub(super) use self::name_plates::{remember_new_states, status_icon};
 use self::scrolling::{
     STREET_BELOW, move_with_the_arrows, put_in_the_street, scroll_bars_over_the_sky,
     show_who_is_new, show_who_matters_now, start_at_the_orchestrator, without_drawing,

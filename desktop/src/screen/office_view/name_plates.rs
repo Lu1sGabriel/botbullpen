@@ -5,18 +5,18 @@ use std::sync::Arc;
 use bevy_egui::egui::emath::easing::quadratic_out;
 use bevy_egui::egui::text::{LayoutJob, TextWrapping};
 use bevy_egui::egui::{
-    Align2, Color32, CursorIcon, FontId, Galley, Rect, Response, Sense, Ui, Vec2, WidgetInfo,
+    Align2, Color32, CursorIcon, FontId, Galley, Id, Rect, Response, Sense, Ui, Vec2, WidgetInfo,
     WidgetType, pos2, vec2,
 };
 use botbullpen::orchestration::Role;
 
-use crate::office_state::DeskStatus;
+use crate::office_state::{DeskStatus, OfficeState};
 use crate::screen::UserAction;
 use crate::screen::agent_text::drawable;
 use crate::screen::lettering::name_font;
 use crate::screen::moved_drawing::left_to_go;
 use crate::screen::office_map::{FreeRoom, OfficeMap, PixelSize};
-use crate::screen::office_people::{Person, person_area};
+use crate::screen::office_people::{Person, id_of, person_area};
 use crate::screen::pixel_frame::{FRAME_WIDTH, FrameColors, PixelButton, pixel_frame};
 use crate::screen::theme::{STATE_LIGHTS_UP, TEXT_SIZE, Tokens};
 use crate::texts;
@@ -289,7 +289,7 @@ pub(super) fn legs(ui: &Ui, sign: Rect, map: &OfficeMap, pixel: PixelSize, token
 /// The one that needs the user is filled. Any other one lights up when it changes.
 fn write_status(ui: &Ui, area: Rect, person: &Person, tokens: &Tokens) {
     let status = &person.status;
-    let light = light_of_a_new_state(ui, person, tokens);
+    let light = light_of_a_new_state(ui, person.role, tokens);
     let color = if *status == DeskStatus::NeedsYou {
         ui.painter().rect_filled(area, 0, tokens.attention);
         tokens.on_attention
@@ -310,19 +310,43 @@ fn write_status(ui: &Ui, area: Rect, person: &Person, tokens: &Tokens) {
     ui.painter().galley(position.min, galley, color);
 }
 
-/// From 1 to 0. Nobody is new in the first frame, so there is nothing to tell then.
-fn light_of_a_new_state(ui: &Ui, person: &Person, tokens: &Tokens) -> f32 {
-    let state = status_icon(&person.status);
+/// The state of somebody, by its icon, and since when, in the time of egui.
+#[derive(Clone, Copy)]
+struct StateSince {
+    icon: char,
+    since: f64,
+}
+
+/// In every frame, also in the ones without the office: a plate that is seen again does not light up for what changed
+/// behind the panel. Nobody is new in the first frame, so there is nothing to tell then.
+pub(in crate::screen) fn remember_new_states(ui: &Ui, office: &OfficeState) {
     let now = ui.input(|input| input.time);
-    let changed = ui.data_mut(|data| {
-        let id = person.id().with("state");
-        let (last, changed) = data.get_temp_mut_or(id, (state, f64::NEG_INFINITY));
-        if *last != state {
-            (*last, *changed) = (state, now);
-        }
-        *changed
-    });
-    left_to_go(ui, changed, tokens.time_of(STATE_LIGHTS_UP), quadratic_out)
+    for role in office.roles() {
+        let icon = status_icon(&office.status_of(role));
+        ui.data_mut(|data| {
+            let first = StateSince {
+                icon,
+                since: f64::NEG_INFINITY,
+            };
+            let state = data.get_temp_mut_or(id_of_the_state(role), first);
+            if state.icon != icon {
+                *state = StateSince { icon, since: now };
+            }
+        });
+    }
+}
+
+fn id_of_the_state(role: Role) -> Id {
+    id_of(role).with("state")
+}
+
+/// From 1 to 0.
+fn light_of_a_new_state(ui: &Ui, role: Role, tokens: &Tokens) -> f32 {
+    let state = ui.data(|data| data.get_temp::<StateSince>(id_of_the_state(role)));
+    state.map_or(0.0, |state| {
+        let time = tokens.time_of(STATE_LIGHTS_UP);
+        left_to_go(ui, state.since, time, quadratic_out)
+    })
 }
 
 fn status_color(status: &DeskStatus, tokens: &Tokens) -> Color32 {

@@ -3,7 +3,7 @@
 
 use bevy_egui::egui::emath::easing::cubic_out;
 use bevy_egui::egui::{
-    Align, Frame, Id, Layout, Margin, Panel, RichText, ScrollArea, Shape, Ui, vec2,
+    Align, Frame, Id, Layout, Margin, RichText, ScrollArea, Shape, Ui, UiBuilder, vec2,
 };
 
 use super::UserAction;
@@ -52,8 +52,11 @@ pub(super) fn notice_strip(
         top: 8,
         bottom: 12,
     });
-    let strip = Panel::top("notice").frame(frame).show_separator_line(false);
-    let strip = strip.show(ui, |ui| {
+    // A panel of egui would cut its first frame by a height that it only learns there.
+    let space = ui.available_rect_before_wrap();
+    let mut whole_width = ui.new_child(UiBuilder::new().id_salt("notice").max_rect(space));
+    let strip = frame.show(&mut whole_width, |ui| {
+        ui.set_min_width(ui.available_width());
         // Another notice starts from its first line, and does not get a click that began on the one before.
         ui.push_id(
             (notice.text(), notice.quote().map(CleanText::as_str)),
@@ -75,8 +78,6 @@ pub(super) fn notice_strip(
                         ScrollArea::vertical()
                             .id_salt("words")
                             .max_height(most_height)
-                            // The bar has the height of what is in it, so by itself this would stay with only two lines.
-                            .min_scrolled_height(most_height)
                             .auto_shrink([false, true])
                             .show(ui, |ui| clean_message(ui, notice, tokens));
                     });
@@ -85,6 +86,9 @@ pub(super) fn notice_strip(
         );
     });
     let place = strip.response.rect;
+    ui.advance_cursor_after_rect(place);
+    // What comes next touches it.
+    ui.add_space(-ui.spacing().item_spacing.y);
     border_of_a_bar(ui.painter(), place, Align::Max, tokens);
     if left > 0.0 {
         // It looks as if the bar at the top grew first.

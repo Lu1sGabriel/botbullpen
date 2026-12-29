@@ -40,9 +40,9 @@ placas e todos os textos.
   (`OfficeView`). Pinta cada imagem na primeira vez e guarda. Solta as do estilo anterior, as do
   céu de outra hora e as de quem saiu da vista. A luz fica na cor do quadrado, e não no material: assim uma sala escura usa
   o mesmo material das outras.
-- `enlarged_office.rs` e `sharp_pixels.wgsl`: o escritório nos tamanhos ímpares a partir de 3, em que um pixel da arte é um pixel
-  do monitor e meio, ou dois e meio. Nos outros, nada disso existe: nem no tamanho 1, em que ele é meio pixel. Nesses tamanhos
-  ímpares o escritório só anda de par em par, também quando o painel chega ou sai (`PixelSize::step`).
+- `enlarged_office.rs` e `sharp_pixels.wgsl`: o escritório nos tamanhos ímpares a partir de 3, em que um pixel da arte tem
+  um número e meio de pixels do monitor, como 1,5 ou 2,5. Nos outros, nada disso existe: nem no tamanho 1, em que ele é meio
+  pixel. Nesses tamanhos ímpares o escritório só anda de par em par, também quando o painel chega ou sai (`PixelSize::step`).
 - `pixel_frame.rs`: a cara de jogo do que é do egui: a moldura (`pixel_frame`), a borda das barras, o canto cortado de um
   campo e o botão que afunda (`PixelButton`).
 - `side_panel.rs`: o lugar do painel, ao lado do escritório ou no lugar dele (ampliado), com "Ampliar" e "Fechar". Cada
@@ -144,7 +144,7 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   | "Salvo" e "Copiado" | Sobe 12 pontos; ao sair, só desaparece | 180 e 120 ms |
   | Faixa de aviso | Sai de trás da barra de cima | 180 ms |
   | Estado na placa | O texto troca na hora; o fundo acende e assenta | 200 ms |
-  | Botão novo da barra do pedido | Acende com a cor do mouse | 160 ms |
+  | Botão novo da barra do pedido, e "Começar" quando passa a valer | Acende com a cor do mouse | 160 ms |
 
 - O tema claro ou escuro troca na hora: no meio do caminho o texto perderia contraste.
 - Durante o movimento nenhum clique vale no que se move (`take_the_clicks`): o botão que se vê ainda não está onde o clique
@@ -153,16 +153,22 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - O painel ampliado chega sobre o último desenho do escritório, que já não é uma tela viva. Na volta, o desenho do painel é mais
   estreito do que o lugar que ele deixa, e o resto tem a cor do painel.
 - "Salvo" e "Copiado" sobem de trás do fim do próprio lugar e nunca são desenhados fora dele: embaixo há botões.
-- A faixa de aviso já tem a altura final no primeiro quadro, e o escritório é medido uma vez. Um segundo aviso toma o lugar do
+- A faixa de aviso já tem a altura final no primeiro quadro, e o escritório é medido uma vez. Ela não é um `Panel` do egui: ele
+  cortaria o primeiro quadro por uma altura que só aprende ali. Um segundo aviso toma o lugar do
   primeiro sem movimento.
+- A placa acende quando o estado muda, e não quando ela volta a ser vista. Por isso `remember_new_states` roda em todo quadro,
+  também com o painel ampliado, que não deixa o escritório ser desenhado.
 - A luz do estado da placa (`PlateColors::lit`) e a do botão novo (`ButtonColors::hovered`) são conferidas no teste de contraste
   com o texto que fica por cima.
+- O céu é medido pelo que o painel ainda não cobriu: o sol, a lua e as nuvens andam com a borda dele e não pulam no fim. Só o
+  lado direito desse espaço muda: a grade dos pixels começa no canto esquerdo, e o céu anda de par em par.
 - O lugar de um painel que ocupa tudo (a introdução) não desliza, porque atrás dele não há nada desenhado. Quando ela vem de
   outro painel aberto, como em "Preparar os programas", só o conteúdo sobe, como o de qualquer aba. Um painel que some sem ser
   fechado, como o de uma pessoa retirada, some direto.
 - Com um pedido de permissão esperando, ou com "Menos movimento", nada se move, e um movimento que começou antes acaba na hora.
-  Para o pedido, `everything` dá a todos `Tokens::without_movement`. Só a rolagem do escritório até quem pede continua suave, e a
-  dica do mouse continua aparecendo aos poucos: os dois usam o tempo do estilo do egui.
+  Para o pedido, `everything` dá a todos `Tokens::without_movement`. Três coisas continuam, porque usam o tempo do estilo do egui:
+  o escritório rola suave até quem pede, e a dica do mouse e o diálogo aparecem aos poucos. O diálogo não sobe, e o fundo dele
+  leva 120 ms para escurecer.
 - Também para quando o escritório para (janela coberta, ou "Parar as animações") e com a janela minimizada. Quem decide é
   `when_to_animate.rs`: a interface só lê `LivingOffice::has_less_movement`, que chega a ela em `Tokens::transition`.
 - O painel que sai é só o desenho do último quadro dele: não tem botão, foco nem leitor de tela.
@@ -206,9 +212,9 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   um pixel do monitor mostra o par certo. Com o shader, a câmera veria só metade da janela em cada lado, e três quartos do
   escritório virariam listras (`is_drawn_directly`). Uma arte com detalhe de um pixel perderia parte dele neste tamanho:
   antes dela, ele precisa de uma redução com média.
-- **Tamanho ímpar a partir de 3 (3, 5):** o pixel da arte tem 1,5 ou 2,5 pixels do monitor. A câmera desenha a cena menor,
-  com um ponto por pixel da arte, e o shader a amplia antes de o egui desenhar: um pixel do monitor em cima de dois da arte recebe
-  a parte de cada um. Sem isso, metade dos pixels da arte sairia com o dobro da largura da outra metade.
+- **Tamanho ímpar a partir de 3:** o pixel da arte tem um número e meio de pixels do monitor, como 1,5 ou 2,5. A câmera
+  desenha a cena menor, com um ponto por pixel da arte, e o shader a amplia antes de o egui desenhar: um pixel do monitor em
+  cima de dois da arte recebe a parte de cada um. Sem isso, metade dos pixels da arte sairia com o dobro da largura da outra metade.
   - O filtro da placa não serve: ele conta em poucos degraus, e um teste viu 13 no lugar de 8.
   - Nenhuma textura nova: o Bevy já dá duas do tamanho da janela para cada câmera, e o shader lê de uma e escreve na outra
     (`FullscreenMaterial`). Não troque por uma segunda câmera com uma imagem: no DirectX 12 ela ocupou 15 MB de RAM a
@@ -266,6 +272,9 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   `mark_2d_meshes_as_changed_if_their_materials_changed` (o material de um quadrado que já existe), e a imagem pronta na placa
   antes do material (`ImagesBeforeMaterials`; um teste pede a ordem errada, e o Bevy tem de recusar). Trocou o tipo do
   material, troque nos três.
+- O mesmo vale para as letras do egui: a imagem delas muda em `EguiPostUpdateSet::PostProcessOutput`, e `add_drawing` pede que
+  isso venha antes de `AssetEventSystems`. Sem a ordem, um pedido de permissão podia ficar com letras faltando até o próximo
+  quadro. O `bevy_egui` 0.43.2 não a pede (issue 513 dele): quando uma versão nova pedir, tire a nossa.
 - As imagens que estão na tela ao mesmo tempo ficam abaixo de 10 MB, em 2560x1280
   (`the_pictures_on_the_screen_at_one_time_take_little_memory`). O número não cresce com a equipe, porque só o que é visto conta.
 - A cena só mostra. O cartão de um pedido de permissão nunca depende dela, e nada se mexe em volta dele.
