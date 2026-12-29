@@ -157,7 +157,7 @@ fn every_pose_of_everybody_has_a_whole_image_of_the_same_size() {
                     for image in [&body, &below_the_seat] {
                         assert_eq!(
                             (image.width, image.height, image.anchor),
-                            (64, 68, (32, 55)),
+                            (128, 136, (64, 110)),
                             "{name}"
                         );
                     }
@@ -229,7 +229,7 @@ fn a_balloon_is_always_over_the_head() {
             let width = image.width as usize;
             let is_part_of_the_head = |index: usize| {
                 let x = i32::try_from(index % width).unwrap() - image.anchor.0;
-                (-3..3).contains(&x)
+                (-6..6).contains(&x)
             };
             let top = pixels(&image)
                 .enumerate()
@@ -237,7 +237,10 @@ fn a_balloon_is_always_over_the_head() {
                 .map(|(index, _)| image.anchor.1 - i32::try_from(index / width).unwrap())
                 .unwrap();
             // Hair may touch the point of it, but not the sign inside.
-            assert!(top - height_of_head(pose) <= 6, "{role:?} {pose:?}: {top}");
+            assert!(
+                top - PAIR * height_of_head(pose) <= 12,
+                "{role:?} {pose:?}: {top}"
+            );
         }
     }
 }

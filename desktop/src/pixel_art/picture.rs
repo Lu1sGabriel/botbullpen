@@ -165,12 +165,12 @@ impl Picture {
     /// Whether it still has one pixel where the art of today has four. This is the only place that says it: a picture that is
     /// drawn again, with 64x32 pixels in each tile, leaves the list here. With the last one this function goes away, and
     /// `PixelImage::enlarged` with it.
-    #[expect(
-        clippy::unused_self,
-        reason = "the first picture that is drawn again is an exception"
-    )]
     fn is_still_of_the_old_size(self) -> bool {
-        true
+        match self {
+            Self::Person { .. } | Self::ScreenLightOnPerson { .. } => false,
+            Self::Street(picture) => !picture.has_somebody(),
+            _ => true,
+        }
     }
 
     fn drawn(self, style: OfficeStyle) -> Option<PixelImage> {

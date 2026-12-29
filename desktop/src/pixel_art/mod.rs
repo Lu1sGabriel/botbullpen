@@ -8,6 +8,7 @@
 //! after a picture is mirrored, in [`canvas`].
 
 mod balloons;
+mod brush;
 mod canvas;
 mod common_furniture;
 mod composition;
@@ -41,7 +42,10 @@ pub use composition::{
 };
 pub use enlarged_pixels::{below_a_pixel_of_the_monitor, mixed_light};
 pub use floor_lights::FloorLight;
-pub use people::{PersonPicture, height_of_head, over_a_table, person, screen_light_on_person};
+pub use people::{
+    PersonPicture, VARIED_PEOPLE, height_of_head, over_a_table, person, screen_light_on_person,
+    varied_person,
+};
 pub use picture::{PartOfTheChair, PartOfThePerson, Picture, Thing};
 pub use program_icon::{PROGRAM_ICON_SIZES, program_icon};
 pub use shell::{Carpet, FOUNDATION_HEIGHT, Ground, RoomLook};

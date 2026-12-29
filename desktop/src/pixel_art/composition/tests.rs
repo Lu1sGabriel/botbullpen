@@ -12,7 +12,7 @@ use crate::office_life::{
 };
 use crate::office_state::OutcomeKind;
 use crate::pixel_art::drawing_order::TILE;
-use crate::pixel_art::{FOUNDATION_HEIGHT, PartOfTheChair, PartOfThePerson, PixelImage};
+use crate::pixel_art::{FOUNDATION_HEIGHT, PAIR, PartOfTheChair, PartOfThePerson, PixelImage};
 
 const NOON: Time = time(12, 0, 0, 0);
 const NIGHT: Time = time(22, 0, 0, 0);
@@ -95,7 +95,7 @@ impl Painted {
             .as_ref()
     }
 
-    /// Whether that pixel of the office is covered by the picture. What lets the light through does not count.
+    /// Whether that place of the office, in pairs, is covered by the picture. What lets the light through does not count.
     fn is_covered_by(&mut self, placed: &PlacedPicture, (x, y): (i32, i32)) -> bool {
         self.get(placed.picture)
             .is_some_and(|image| is_solid(image, (x - placed.at.0, y - placed.at.1)))
@@ -104,7 +104,8 @@ impl Painted {
 
 /// From its anchor.
 fn is_solid(image: &PixelImage, (x, y): (i32, i32)) -> bool {
-    let (column, row) = (x + image.anchor.0, y + image.anchor.1);
+    let pixels = PAIR / image.enlarged.cast_signed();
+    let (column, row) = (x * pixels + image.anchor.0, y * pixels + image.anchor.1);
     let (width, height) = (image.width.cast_signed(), image.height.cast_signed());
     if !(0..width).contains(&column) || !(0..height).contains(&row) {
         return false;
@@ -486,11 +487,8 @@ fn nothing_of_the_building_is_before_its_closer_edges() {
                 let Some(image) = painted.get(placed.picture) else {
                     continue;
                 };
-                let left = placed.at.0 - image.anchor.0;
-                let top = placed.at.1 - image.anchor.1;
-                for (index, pixel) in (0..).zip(image.rgba.as_chunks::<4>().0) {
-                    let width = image.width.cast_signed();
-                    let (x, y) = (left + index % width, top + index / width);
+                for ((x, y), pixel) in image.pixels_at(placed.at) {
+                    let (x, y) = (x.div_euclid(PAIR), y.div_euclid(PAIR));
                     // The lower corner of the floor, and the two edges that go up from it.
                     let corner = (outline.width - outline.depth) * TILE_WIDTH / 2;
                     let lowest = (outline.width + outline.depth - 1) * TILE_HEIGHT / 2;
@@ -947,15 +945,17 @@ fn there_are_stars_only_at_night() {
     assert_eq!(stars(NIGHT), 6);
 }
 
-/// Where the picture is, with what the screen shows of it.
+/// Where the picture is, in pairs, with what the screen shows of it.
 fn frame_of(painted: &mut Painted, placed: &PlacedPicture) -> Option<SeenPart> {
     let image = painted.get(placed.picture)?;
-    let (left, top) = (placed.at.0 - image.anchor.0, placed.at.1 - image.anchor.1);
+    let (left, top) = image.corner_at(placed.at);
+    let (width, height) = image.size();
+    let end = |start: i32, length: u32| (start + length.cast_signed() + 1).div_euclid(PAIR);
     Some(SeenPart {
-        left,
-        top,
-        right: left + image.width.cast_signed(),
-        bottom: top + image.height.cast_signed(),
+        left: left.div_euclid(PAIR),
+        top: top.div_euclid(PAIR),
+        right: end(left, width),
+        bottom: end(top, height),
     })
 }
 

@@ -27,6 +27,9 @@ pub(super) struct Canvas {
     height: i32,
     anchor: (i32, i32),
     pixels: Vec<Option<Ink>>,
+    /// The columns and the rows where something was drawn. A picture is made of many small layers, and most of each one is
+    /// empty.
+    drawn: (Range<i32>, Range<i32>),
 }
 
 const NEIGHBORS: [(i32, i32); 4] = [(-1, 0), (0, -1), (1, 0), (0, 1)];
@@ -100,6 +103,7 @@ impl Canvas {
             height,
             anchor,
             pixels: vec![None; area],
+            drawn: (width..0, height..0),
         }
     }
 
@@ -124,6 +128,10 @@ impl Canvas {
     pub(super) fn set(&mut self, x: i32, y: i32, ink: Ink) {
         if let Some(index) = self.index(x, y) {
             self.pixels[index] = Some(ink);
+            let (columns, rows) = &mut self.drawn;
+            for (range, place) in [(columns, x + self.anchor.0), (rows, y + self.anchor.1)] {
+                *range = range.start.min(place)..range.end.max(place + 1);
+            }
         }
     }
 
@@ -131,6 +139,16 @@ impl Canvas {
         let (left, top) = (-self.anchor.0, -self.anchor.1);
         let (width, height) = (self.width, self.height);
         (top..top + height).flat_map(move |y| (left..left + width).map(move |x| (x, y)))
+    }
+
+    /// The positions of what is drawn, with one more on each side for the line around it.
+    pub(super) fn positions_of_the_drawing(&self) -> impl Iterator<Item = (i32, i32)> + use<> {
+        let (columns, rows) = &self.drawn;
+        let (left, top) = (self.anchor.0 + 1, self.anchor.1 + 1);
+        self.positions_in(
+            columns.start - left..columns.end + 2 - left,
+            rows.start - top..rows.end + 2 - top,
+        )
     }
 
     /// The positions of a part of it: what is outside does not count.
@@ -185,7 +203,7 @@ impl Canvas {
     /// Left becomes right, around the middle of the anchor.
     pub(super) fn mirrored(&self) -> Self {
         let mut mirrored = self.another();
-        for (x, y) in self.positions() {
+        for (x, y) in self.positions_of_the_drawing() {
             if let Some(ink) = self.get(x, y) {
                 mirrored.set(-1 - x, y, ink);
             }
@@ -197,7 +215,7 @@ impl Canvas {
     /// changes, so what a grid already shaded stays.
     pub(super) fn light_from_upper_left(&mut self) {
         let flat = self.clone();
-        for (x, y) in flat.positions() {
+        for (x, y) in flat.positions_of_the_drawing() {
             let Some(ink) = flat.get(x, y).filter(|ink| ink.tone == Tone::Base) else {
                 continue;
             };
@@ -229,7 +247,7 @@ impl Canvas {
 
     /// Puts another drawing over this one. With `edge`, a line separates it from what is below.
     pub(super) fn put(&mut self, layer: &Self, edge: bool) {
-        for (x, y) in layer.positions() {
+        for (x, y) in layer.positions_of_the_drawing() {
             if let Some(ink) = layer.get(x, y) {
                 self.set(x, y, ink);
             } else if edge
@@ -250,7 +268,7 @@ impl Canvas {
 
     /// Takes away what is behind another drawing.
     pub(super) fn cut_out(&mut self, other: &Self) {
-        for (x, y) in other.positions() {
+        for (x, y) in other.positions_of_the_drawing() {
             if other.get(x, y).is_some() {
                 self.clear(x, y);
             }
@@ -260,7 +278,7 @@ impl Canvas {
     /// A dark line around everything, with the tint of what it surrounds.
     pub(super) fn outline(&mut self) {
         let shape = self.clone();
-        for (x, y) in shape.positions() {
+        for (x, y) in shape.positions_of_the_drawing() {
             if shape.get(x, y).is_none_or(|ink| !ink.is_solid())
                 && let Some(neighbor) = shape.solid_neighbor(x, y)
             {
