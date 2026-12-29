@@ -44,34 +44,53 @@ pub(super) fn zoom_with_the_keyboard(context: &Context, window: Vec2) {
     // shortcuts read meanwhile do nothing.
     let is_minimized = window.min_elem() < 1.0;
     let of_the_window = if is_minimized { zoom } else { zoom_of(window) };
-    let follows_the_window = follows_the_window(context, zoom);
-    let wanted = context.input_mut(|input| {
+    let last = context.data(|data| data.get_temp::<LastZoom>(last_zoom()));
+    let last = last.unwrap_or_default();
+    let has_another_size = (of_the_window - last.of_the_window).abs() > 0.001;
+    let (wanted, was_chosen) = context.input_mut(|input| {
         if input.consume_shortcut(&ZOOM_RESET) {
-            of_the_window
+            (of_the_window, false)
         } else if input.consume_shortcut(&ZOOM_IN) || input.consume_shortcut(&ZOOM_IN_SECONDARY) {
-            in_steps(zoom + 1.0 / STEPS, f32::round)
+            (in_steps(zoom + 1.0 / STEPS, f32::round), true)
         } else if input.consume_shortcut(&ZOOM_OUT) {
-            in_steps(zoom - 1.0 / STEPS, f32::round)
-        } else if follows_the_window {
-            of_the_window
+            (in_steps(zoom - 1.0 / STEPS, f32::round), true)
+        } else if has_another_size && !last.was_chosen {
+            (of_the_window, false)
         } else {
-            zoom
+            (zoom, last.was_chosen)
         }
     });
     if is_minimized {
         return;
     }
-    context.data_mut(|data| data.insert_temp(last_zoom_of_the_window(), of_the_window));
+    let now = LastZoom {
+        of_the_window,
+        was_chosen,
+    };
+    context.data_mut(|data| data.insert_temp(last_zoom(), now));
     context.set_zoom_factor(wanted.clamp(SMALLEST, largest_zoom(window)));
 }
 
-/// Whether the user did not choose another one.
-fn follows_the_window(context: &Context, zoom: f32) -> bool {
-    let last = context.data(|data| data.get_temp::<f32>(last_zoom_of_the_window()));
-    (zoom - last.unwrap_or(1.0)).abs() < 0.001
+/// What one frame leaves for the next one.
+#[derive(Clone, Copy)]
+struct LastZoom {
+    /// The one that the window had by itself.
+    of_the_window: f32,
+    /// By the user, and it may be equal to the one of the window. Ctrl and `0` give the choice back to the window.
+    was_chosen: bool,
 }
 
-fn last_zoom_of_the_window() -> Id {
+impl Default for LastZoom {
+    /// egui begins without zoom.
+    fn default() -> Self {
+        Self {
+            of_the_window: 1.0,
+            was_chosen: false,
+        }
+    }
+}
+
+fn last_zoom() -> Id {
     Id::new("last zoom of the window")
 }
 

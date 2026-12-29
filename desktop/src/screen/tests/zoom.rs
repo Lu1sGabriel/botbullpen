@@ -192,6 +192,17 @@ fn the_zoom_follows_the_window_until_the_user_chooses_another_one() {
     screen.press_with_control(Key::Num0);
     in_a_window(&mut screen, LARGE, 1.25);
     in_a_window(&mut screen, LEAST_WINDOW, 1.0);
+
+    // One that a smaller window has by itself is still the one that the user chose.
+    in_a_window(&mut screen, LARGE, 1.25);
+    for _ in 0..3 {
+        screen.press_with_control(Key::Minus);
+    }
+    in_a_window(&mut screen, LARGE, 1.0);
+    in_a_window(&mut screen, vec2(1280.0, 800.0), 1.0);
+    in_a_window(&mut screen, LARGE, 1.0);
+    screen.press_with_control(Key::Num0);
+    in_a_window(&mut screen, LARGE, 1.25);
 }
 
 #[test]
