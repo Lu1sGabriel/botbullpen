@@ -246,6 +246,9 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   `mark_2d_meshes_as_changed_if_their_materials_changed` (o material de um quadrado que já existe), e a imagem pronta na placa
   antes do material (`ImagesBeforeMaterials`; um teste pede a ordem errada, e o Bevy tem de recusar). Trocou o tipo do
   material, troque nos três.
+- O mesmo vale para as letras do egui: a imagem delas muda em `EguiPostUpdateSet::PostProcessOutput`, e `add_drawing` pede que
+  isso venha antes de `AssetEventSystems`. Sem a ordem, um pedido de permissão podia ficar com letras faltando até o próximo
+  quadro. O `bevy_egui` 0.43.2 não a pede (issue 513 dele): quando uma versão nova pedir, tire a nossa.
 - A cena só mostra. O cartão de um pedido de permissão nunca depende dela, e nada se mexe em volta dele.
 
 ### Cara de jogo
