@@ -47,8 +47,8 @@ Para o escritório ter arte própria, que se revisa no diff, e para trocar pele,
   um número par de pixels, e não treme onde o pixel da arte não é um número inteiro de pixels do monitor.
 - **Alguns desenhos ainda são do tamanho antigo**, com a metade dos pixels em cada lado: as pessoas, o posto de trabalho e os
   assentos já são do novo. Quem diz isso é só `Picture::is_still_of_the_old_size`, e `paint` anota em `PixelImage::enlarged`. A
-  imagem continua pequena na memória: o
-  quadrado dela é que é posto com o dobro do tamanho. Dobrar os pixels na memória custaria quatro vezes mais.
+  imagem continua pequena na memória: o quadrado dela é que é posto com o dobro do tamanho. Dobrar os pixels na memória custaria
+  quatro vezes mais.
 - Para redesenhar uma figura em 2x: desenhe com o dobro dos pixels, com a âncora no pixel novo, e tire a figura daquela função. As
   outras não mudam, e as duas ficam lado a lado. Com a última, a função e o campo `enlarged` saem.
 - No tamanho novo o contorno tem um pixel e fica em cada peça, não só em volta do conjunto (`add_outlined`). Canto redondo é

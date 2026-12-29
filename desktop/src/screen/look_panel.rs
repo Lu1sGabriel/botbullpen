@@ -237,15 +237,14 @@ fn person(ui: &mut Ui, area: Rect, tab: LookTab, shown: &Shown<'_>, textures: &m
 }
 
 /// The largest whole number of pixels of the monitor for each one of the art, and where the second portrait is, seen from
-/// the first one. `None` when both would be smaller than one alone.
+/// the first one. `None` when both would be smaller than one alone, or do not fit.
 fn arrangement(space: Vec2) -> (f32, Option<Vec2>) {
     let scale_of = |across: f32, down: f32| {
         (space / (SIZE_OF_A_PORTRAIT * vec2(across, down)))
             .min_elem()
             .floor()
-            .max(1.0)
     };
-    let alone = scale_of(1.0, 1.0);
+    let alone = scale_of(1.0, 1.0).max(1.0);
     if scale_of(1.0, 2.0) >= alone {
         (alone, Some(Vec2::DOWN))
     } else if scale_of(2.0, 1.0) >= alone {
@@ -469,5 +468,31 @@ impl Textures {
             last.unwrap_or_else(|| texture_of(ui, "part of a look", &paint()))
         });
         painted.clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Also in the smallest window with a large zoom, where not even one fits twice.
+    #[test]
+    fn the_portraits_are_never_larger_than_their_place() {
+        let one = SIZE_OF_A_PORTRAIT;
+        for down in (0_u8..60).map(f32::from) {
+            for across in (0_u8..60).map(f32::from) {
+                let space = one + vec2(across, down) * 10.0;
+                let (scale, next_one) = arrangement(space);
+                let all = one * scale * (Vec2::splat(1.0) + next_one.unwrap_or_default());
+                assert!(
+                    scale >= 1.0 && all.x <= space.x && all.y <= space.y,
+                    "{space}"
+                );
+            }
+        }
+        assert_eq!(arrangement(one * vec2(1.5, 1.9)), (1.0, None));
+        assert_eq!(arrangement(one * vec2(2.5, 1.9)), (1.0, Some(Vec2::RIGHT)));
+        assert_eq!(arrangement(one * vec2(1.5, 2.1)), (1.0, Some(Vec2::DOWN)));
+        assert_eq!(arrangement(one * vec2(2.5, 2.1)), (2.0, None));
     }
 }
