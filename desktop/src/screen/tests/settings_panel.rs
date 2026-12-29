@@ -22,7 +22,7 @@ fn panel() -> DrawnWindow {
 /// In a window where all of it can be seen without scrolling.
 fn whole_panel() -> DrawnWindow {
     let mut window = panel();
-    window.screen.window = vec2(1280.0, 1600.0);
+    window.screen.window = vec2(1280.0, 1800.0);
     window.frame(Vec::new());
     window.frame(Vec::new());
     window

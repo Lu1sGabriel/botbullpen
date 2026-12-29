@@ -195,14 +195,25 @@ fn desk_of(style: OfficeStyle) -> Canvas {
     picture
 }
 
-/// Some of the looks that the user can put together, with every color of the chair among them.
+/// Some of the looks that the user can put together. Only the ones whose legs have colors of their own: the checks know a
+/// leg by its color.
 fn who_chose_a_look() -> impl Iterator<Item = (String, PersonLook)> {
-    let looks = |role: Role| (0..6).map(move |seed| (format!("{role:?} of {seed}"), role, seed));
-    let of_the_orchestrator = looks(Role::Orchestrator);
-    let of_the_others = looks(Role::Implementer(1));
-    of_the_orchestrator
-        .chain(of_the_others)
-        .map(|(name, role, seed)| (name, PersonLook::by_chance(role, seed)))
+    let looks = |role: Role| {
+        (0..)
+            .map(move |seed| {
+                let name = format!("{role:?} of {seed}");
+                (name, PersonLook::by_chance(role, seed))
+            })
+            .filter(|(_, look)| {
+                let worn = look.worn();
+                let above = [worn.top, worn.under, worn.accent, worn.hair];
+                worn.pants != worn.shoes
+                    && !above.contains(&worn.pants)
+                    && !above.contains(&worn.shoes)
+            })
+            .take(6)
+    };
+    looks(Role::Orchestrator).chain(looks(Role::Implementer(1)))
 }
 
 fn for_everybody_on_a_chair(check: impl Fn(&OnTheChair)) {

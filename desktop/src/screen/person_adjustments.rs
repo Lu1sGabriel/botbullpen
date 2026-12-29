@@ -6,6 +6,7 @@ use botbullpen::orchestration::{Role, RoleAssignment};
 use botbullpen::presentation::agent_name;
 
 use super::UserAction;
+use super::look_panel::look_button;
 use super::panel_parts::{
     SPACE_BETWEEN_PARTS, one_of, paragraph, stay_beside_the_scroll_bar, text_field, title, warning,
 };
@@ -34,6 +35,8 @@ pub(super) fn adjustments(
             if office.is_running() {
                 paragraph(ui, texts::ADJUSTMENTS_ARE_LOCKED);
             }
+            let look = PixelButton::new(texts::looks::CHANGE_THE_LOOK, tokens);
+            look_button(ui, role, look, actions);
             agent(ui, office, role, &assignment, tokens, actions);
             let mut edited = assignment;
             let has_changed = model(ui, &mut edited, office.is_running(), tokens)

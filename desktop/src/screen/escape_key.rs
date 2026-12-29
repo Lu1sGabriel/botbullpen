@@ -8,7 +8,7 @@ use bevy_egui::egui::{Event, Id, Key, Popup, Response, Ui};
 
 use super::UserAction;
 use super::seen_panel::was_seen_before_this_frame;
-use crate::office_state::{OfficeState, Panel};
+use crate::office_state::{OfficeState, Panel, PersonTab};
 
 /// Before anything of the frame is drawn, because a menu closes itself with the same key.
 pub(super) fn close_the_panel(
@@ -28,7 +28,15 @@ pub(super) fn close_the_panel(
         return;
     }
     actions.push(UserAction::ClosePanel);
-    ui.data_mut(|data| data.insert_temp(closed_panel(), office.panel()));
+    let way_back = match office.panel() {
+        // The button that opened it is in a panel that is closed too, and the person is in the office.
+        Panel::Look { role, .. } => Panel::Person {
+            role,
+            tab: PersonTab::Adjustments,
+        },
+        panel => panel,
+    };
+    ui.data_mut(|data| data.insert_temp(closed_panel(), way_back));
 }
 
 /// Not while it is held: the first press may have been for something else.
@@ -64,6 +72,15 @@ pub(super) fn take_the_focus_after(response: &Response, opens: impl Fn(Panel) ->
     if is_for_this_one {
         response.ctx.data_mut(|data| data.remove::<Panel>(id));
         response.request_focus();
+    }
+}
+
+/// The same way back, for a button of a panel that closes it, when the keyboard used it.
+pub(super) fn give_the_focus_back_after(response: &Response, panel: Panel) {
+    if response.has_focus() {
+        response
+            .ctx
+            .data_mut(|data| data.insert_temp(closed_panel(), panel));
     }
 }
 

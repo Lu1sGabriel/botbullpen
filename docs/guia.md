@@ -104,6 +104,10 @@ O que ela mostra e faz:
 - **Equipe:** o orquestrador, os implementadores e os revisores. Clique em uma pessoa para ver as mensagens dela e mudar
   o agente, o modelo e as instruções. Clique nela de novo, ou no escritório vazio, para fechar o painel. A placa
   "Sala livre" acrescenta alguém.
+- **Aparência:** corpo, pele, cabelo, barba, óculos, roupa, acessório e cor da cadeira de cada pessoa. Abra em "Aparência das
+  pessoas", nas configurações, ou em "Mudar a aparência", nos ajustes da pessoa. O desenho muda na hora, e o escritório, quando você
+  clica em "Salvar". "Sortear" escolhe tudo, e "Usar o padrão" volta ao começo. Dá para mudar durante uma execução: é só o desenho.
+  O que não combina fica apagado: uma cor que some na cadeira, ou chapéu com coque ou lenço.
 - **Rua:** é cenário. Os agentes chegam e vão embora por ela; os outros que passam não são agentes. Com "menos movimento",
   ninguém passa.
 - **Pedido:** escreva embaixo e clique em "Começar". No primeiro uso de cada projeto, a janela pergunta antes de enviar.
@@ -138,7 +142,7 @@ arquivos, mas não dá mais para corrigi-lo por ali, e ele fica fora da próxima
 
 Em `%APPDATA%\BotBullpen`:
 
-- `settings.json`: as suas escolhas. Uma versão do programa sem o Codex não abre o arquivo desta: ela avisa, usa o padrão e
+- `settings.json`: as suas escolhas. Uma versão mais antiga do programa não abre o arquivo desta: ela avisa, usa o padrão e
   não o muda. Nunca tem pedido, texto de agente nem senha. Um arquivo estragado é guardado como
   `settings.broken.json`, e a janela avisa quando abre.
 - `botbullpen.log`: quando o programa abriu e onde ele falhou, sem o texto da falha. Se a janela fechar por causa de uma falha,

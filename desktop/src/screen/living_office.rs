@@ -15,6 +15,7 @@ use jiff::{Timestamp, ZonedDateTime};
 use super::Office;
 use super::frame_alarm::FrameAlarm;
 use super::introduction_scene::facts_of;
+use super::look_panel::BEAT as BEAT_OF_THE_LOOK;
 use super::pixel_scene::OfficeView;
 use super::program_checks::ProgramChecks;
 use super::settings_saving::keep_the_settings;
@@ -62,7 +63,7 @@ pub(super) struct LivingOffice {
     pub(super) looks: TeamLooks,
     /// Of the interface: the setting, or that the user is where nothing should move, or that nobody sees the window.
     pub(super) has_less_movement: bool,
-    next_frame: Option<Instant>,
+    pub(super) next_frame: Option<Instant>,
     /// When the office of this frame was updated, before anything of it was drawn.
     updated_at: Option<Instant>,
 }
@@ -262,9 +263,11 @@ fn live(
         OfficeOfTheIntroduction::follow(before, facts, &moment)
     });
     // The other one is behind the panel, and catches up when it is seen again.
+    let of_the_look = (matches!(office.0.panel(), Panel::Look { .. }) && !is_street_still)
+        .then_some(BEAT_OF_THE_LOOK);
     let waits = match &living.introduction {
-        Some(introduction) => [introduction.scene.next_frame, None],
-        None => [scene.next_frame, street.next_frame],
+        Some(introduction) => [introduction.scene.next_frame, None, None],
+        None => [scene.next_frame, street.next_frame, of_the_look],
     };
     living.next_frame = if animation == Animation::WaitsForTheFullScreen {
         Some(full_screen.next_look(now))

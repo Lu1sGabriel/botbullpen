@@ -7,6 +7,7 @@ use super::UserAction;
 use super::check_panel::check_panel;
 use super::introduction::introduction;
 use super::living_office::ShownOffice;
+use super::look_panel::{forget_the_look, look_panel};
 use super::panel_slide::PanelSlide;
 use super::person_panel::person_panel;
 use super::pixel_frame::{PixelButton, border_of_a_panel};
@@ -33,6 +34,9 @@ pub(super) fn side_panel(
 ) {
     if office.outcome_view().is_none() {
         forget_result(ui);
+    }
+    if !matches!(office.panel(), OpenPanel::Look { .. }) {
+        forget_the_look(ui);
     }
     if is_drawn(office) {
         slide.panel(ui, |ui| {
@@ -89,6 +93,7 @@ pub(super) fn left_of_the_panel(office: &OfficeState, space: Rect) -> f32 {
 fn is_drawn(office: &OfficeState) -> bool {
     match office.panel() {
         OpenPanel::Person { .. }
+        | OpenPanel::Look { .. }
         | OpenPanel::Result(_)
         | OpenPanel::Check
         | OpenPanel::Introduction
@@ -106,6 +111,7 @@ fn open_panel(
 ) {
     match office.panel() {
         OpenPanel::Person { role, tab } => person_panel(ui, office, role, tab, tokens, actions),
+        OpenPanel::Look { role, tab } => look_panel(ui, office, role, tab, tokens, actions),
         OpenPanel::Result(tab) => result_panel(ui, office, tab, tokens, actions),
         OpenPanel::Check => check_panel(ui, office, tokens, actions),
         OpenPanel::Settings => settings_panel(ui, office, tokens, actions),

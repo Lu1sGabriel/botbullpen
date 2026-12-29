@@ -23,6 +23,7 @@ mod leisure_furniture;
 mod palette;
 mod people;
 mod picture;
+mod portraits;
 mod program_icon;
 mod seats;
 mod shapes;
@@ -49,6 +50,10 @@ pub use people::{
     screen_light_on_person, varied_person,
 };
 pub use picture::{PartOfTheChair, PartOfThePerson, Picture, Thing};
+pub use portraits::{
+    HEIGHT_OF_A_PORTRAIT, Portrait, SIDE_OF_A_CLOSEUP, WIDTH_OF_A_PORTRAIT, closeup,
+    color_of_the_chair, portrait, tones_of,
+};
 pub use program_icon::{PROGRAM_ICON_SIZES, program_icon};
 pub use shell::{Carpet, FOUNDATION_HEIGHT, Ground, RoomLook};
 pub use sky_view::{

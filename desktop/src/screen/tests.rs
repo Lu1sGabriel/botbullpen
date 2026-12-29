@@ -5,6 +5,7 @@ mod check_panel;
 mod closing_the_panel;
 mod correction;
 mod introduction;
+mod look_panel;
 mod mouse_after_zoom;
 mod new_letters;
 mod panel_slide;

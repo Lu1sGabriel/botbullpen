@@ -9,7 +9,7 @@ use super::panel_parts::add_button;
 use super::pixel_frame::{FRAME_WIDTH, FrameColors, PixelButton, pixel_frame};
 use super::theme::Tokens;
 use crate::office_style::OfficeStyle;
-use crate::pixel_art::{PAIR, style_sample};
+use crate::pixel_art::{PAIR, PixelImage, style_sample};
 use crate::texts;
 
 const HEIGHT_OF_A_NAME: f32 = 32.0;
@@ -85,10 +85,16 @@ fn sample_of(ui: &Ui, style: OfficeStyle) -> TextureHandle {
     if let Some(texture) = ui.data(|data| data.get_temp::<TextureHandle>(id)) {
         return texture;
     }
-    let sample = style_sample(style);
-    let pixels = sample.rgba.as_chunks::<4>().0.iter();
+    let texture = texture_of(ui, name_of(style), &style_sample(style));
+    ui.data_mut(|data| data.insert_temp(id, texture.clone()));
+    texture
+}
+
+/// For a picture of the art that is seen with a whole number of pixels of the monitor for each pair.
+pub(super) fn texture_of(ui: &Ui, name: &str, picture: &PixelImage) -> TextureHandle {
+    let pixels = picture.rgba.as_chunks::<4>().0.iter();
     let image = ColorImage::new(
-        [sample.width as usize, sample.height as usize],
+        [picture.width as usize, picture.height as usize],
         pixels
             .map(|[red, green, blue, opacity]| {
                 Color32::from_rgba_unmultiplied(*red, *green, *blue, *opacity)
@@ -100,7 +106,5 @@ fn sample_of(ui: &Ui, style: OfficeStyle) -> TextureHandle {
         minification: TextureFilter::Linear,
         ..TextureOptions::NEAREST
     };
-    let texture = ui.ctx().load_texture(name_of(style), image, options);
-    ui.data_mut(|data| data.insert_temp(id, texture.clone()));
-    texture
+    ui.ctx().load_texture(name, image, options)
 }

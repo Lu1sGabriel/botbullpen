@@ -18,8 +18,10 @@ imagens em memória (`PixelImage`, RGBA). Sem Bevy, sem arquivo e sem biblioteca
 - `shell.rs`: o prédio: paredes, janelas, portas, pisos e a base baixa.
 - `floor_lights.rs`: o sol, a luz das lâmpadas e a sombra no chão.
 - `balloons.rs` e `signs.rs`: o que conta um estado, igual em todo estilo.
-- `style_sample.rs`: a miniatura de cada estilo, para as configurações.
-- `picture.rs`: `Picture`, o nome de cada imagem, e `paint`, que a faz.
+- `style_sample.rs`: a miniatura de cada estilo, para as configurações. `portraits.rs`: uma pessoa sozinha, e o detalhe de cada
+  opção, para a tela da aparência.
+- `picture.rs`: `Picture`, o nome de cada imagem, `paint_for`, que a faz para uma equipe com aquelas aparências, e `paint`, para quem
+  não escolheu nada.
 - `drawing_order.rs`: o que fica atrás do quê.
 - `enlarged_pixels.rs`: a mistura de cores de quem monta a figura na memória, onde um pixel da arte não é um número inteiro de
   pixels do monitor. O escritório da janela faz a mesma conta na placa de vídeo. `at_half_the_size` reduz uma figura nova para o

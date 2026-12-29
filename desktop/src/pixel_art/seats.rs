@@ -111,10 +111,15 @@ fn leather_of_the_armchair(style: OfficeStyle) -> Material {
 
 /// What the chair of somebody of that role is covered with in each style.
 pub(super) fn fabrics_of_every_style(role: Role) -> [Material; 3] {
-    OfficeStyle::ALL.map(|style| match role {
+    OfficeStyle::ALL.map(|style| fabric_of_the_chair(style, role))
+}
+
+/// The one of the style, for who chose no color.
+pub(super) fn fabric_of_the_chair(style: OfficeStyle, role: Role) -> Material {
+    match role {
         Role::Orchestrator => leather_of_the_armchair(style),
         Role::Implementer(_) | Role::Reviewer(_) => chair_look(style).fabric,
-    })
+    }
 }
 
 fn chair_on_wheels(look: &ChairLook, facing: Direction) -> Seat {

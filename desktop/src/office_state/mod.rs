@@ -7,6 +7,7 @@ mod checks;
 mod correction;
 mod desks;
 mod introduction;
+mod look_draft;
 mod notices;
 mod outcome;
 mod project_choice;
@@ -41,6 +42,7 @@ pub use settings_file::{SettingsKeeping, SettingsTrouble};
 use self::checks::{Checks, PerAgent};
 use self::correction::{RejectedWork, RunEnd};
 use self::desks::{Desks, proves_work, update_limits};
+use self::look_draft::LookDraft;
 use self::notices::Notices;
 use self::outcome::{EndedRun, RunContext};
 use crate::clean_text::{CleanMessage, CleanText};
@@ -80,6 +82,11 @@ pub enum Panel {
         role: Role,
         tab: PersonTab,
     },
+    /// How somebody looks. Only while that person has a draft: see [`OfficeState::open_look`].
+    Look {
+        role: Role,
+        tab: LookTab,
+    },
     Result(ResultTab),
     Settings,
     Check,
@@ -91,6 +98,16 @@ pub enum Panel {
 pub enum PersonTab {
     Messages,
     Adjustments,
+}
+
+/// The parts of a look.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LookTab {
+    Body,
+    Hair,
+    Face,
+    Clothes,
+    Extras,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -233,6 +250,7 @@ pub struct OfficeState {
     checks: Checks,
     limits: PerAgent<Vec<QuotaWindow>>,
     introduction: Option<Introduction>,
+    look_draft: Option<LookDraft>,
 }
 
 impl OfficeState {
@@ -265,6 +283,7 @@ impl OfficeState {
             checks: Checks::default(),
             limits: PerAgent::default(),
             introduction: None,
+            look_draft: None,
         }
     }
 
@@ -582,6 +601,7 @@ impl OfficeState {
     pub fn show_panel(&mut self, panel: Panel) {
         let has_content = match panel {
             Panel::Person { role, .. } => self.assignment_of(role).is_some(),
+            Panel::Look { role, .. } => self.drafted_look(role).is_some(),
             Panel::Result(_) => self.ended.is_some(),
             Panel::Closed | Panel::Settings | Panel::Check => true,
             Panel::Introduction => self.introduction.is_some(),

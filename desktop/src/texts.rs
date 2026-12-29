@@ -2,6 +2,7 @@
 //! `botbullpen::presentation`.
 
 pub mod introduction;
+pub mod looks;
 
 use botbullpen::agent_installation::CAN_INSTALL;
 use botbullpen::agents::{AgentKind, AgentMode, QuotaWindow, ResetTime, WindowKind};

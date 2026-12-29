@@ -157,8 +157,8 @@ impl Picture {
         self.paint_for(style, &TeamLooks::default())
     }
 
-    /// Paints it for a team with those looks, which takes some tenths of a millisecond. `None` when there is nothing to see: an office of that style
-    /// may not have it.
+    /// Paints it for a team with those looks, which takes some tenths of a millisecond. `None` when there is nothing to see:
+    /// an office of that style may not have it.
     #[must_use]
     pub fn paint_for(self, style: OfficeStyle, looks: &TeamLooks) -> Option<PixelImage> {
         let mut image = self.drawn(style, looks)?;

@@ -108,7 +108,7 @@ impl LookPart {
     /// In the order in which a look is put together. What another part depends on comes before it: the chair before the
     /// colors that have to stand out from it, the color of a dress before the dress, and the hair before the hat. So any
     /// look that works can be reached one part at a time, without a clash on the way.
-    const IN_ORDER: [Self; 15] = [
+    pub const IN_ORDER: [Self; 15] = [
         Self::Chair,
         Self::Body,
         Self::Skin,

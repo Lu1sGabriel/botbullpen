@@ -5,14 +5,16 @@ As pessoas do escritório e da rua, com 64x32 pixels em cada casa do chão. Cada
 pele, roupa, rosto, cabelo e acessório.
 
 ## O que faz
-- `mod.rs`: `person` monta a imagem de um papel, e `draw`, a de qualquer aparência (`PersonLook`). `screen_light_on_person` é a
+- `mod.rs`: `person` monta a imagem de uma aparência (`PersonLook`). `screen_light_on_person` é a
   luz da tela em quem digita. `varied_person` é alguém com as opções que nenhum papel usa, para a folha de exemplo e os testes.
 - `stances.rs`: cada pose, como alguns pontos: juntas, inclinação da cabeça, humor, o que se segura.
 - `body.rs`: pernas, sapatos, braços, mãos, tronco e cabeça. As medidas de cada corpo (`BodyShape`) estão em `looks.rs`.
 - `clothes.rs`: a frente, as costas e os detalhes de cada roupa. `face.rs`: olhos, boca, barba e óculos.
 - `hair.rs`: cada cabelo, de frente e de costas, e o lenço. `accessories.rs`: chapéus, brincos, fones.
 - `held.rs`: a folha, a caneca, o confete e a gota de suor.
-- `looks.rs`: as opções, e quem usa o quê. Um papel tem sempre a mesma aparência.
+- `looks.rs`: as opções, e quem usa o quê. Sem escolha do usuário, um papel tem sempre a mesma aparência.
+- `look_choices.rs`: o que o usuário pode escolher em cada parte, o que não combina (`clash`), o sorteio e a leitura do arquivo.
+- `team_looks.rs`: a aparência escolhida para cada lugar da equipe.
 - `neighbours.rs`: quem passa na rua, a pé ou de bicicleta: o mesmo corpo, com outras roupas e cores mais suaves.
 
 ## Por que existe
@@ -23,10 +25,15 @@ Para uma pose nova ser só alguns pontos e valer para todos, com qualquer corpo,
   (`limb`, `blob`, `polygon`), e a luz (`shade`) vem depois: não há grade de letras, a não ser no rosto.
 - Cada parte nasce em uma camada vazia e entra com `put_with_edge`, com uma linha do tom da própria cor onde cobre outra. A linha
   escura em volta da pessoa inteira vem no fim (`outline`).
+- Os nomes das opções e das cores ficam no `settings.json`: nunca mude o nome de uma. Uma opção nova também precisa do nome na tela
+  (`texts/looks.rs`).
 - Cabelo, roupa ou acessório novo: um caso na enumeração de `looks.rs` e o desenho dele, de frente e de costas. Ponha-o também em
   alguém de `VARIED`: os testes conferem essas pessoas em todas as poses.
 
 ## Regras
+- Nenhuma opção depende do papel nem de gênero. Só duas coisas não combinam: chapéu com coque ou lenço, e calça ou sapato que somem
+  na cor da cadeira. A cadeira do estilo é julgada nos três estilos, porque o usuário pode trocar de estilo depois. O sorteio, o
+  arquivo e a tela usam a mesma regra (`clash`).
 - O desenho olha para baixo à direita (frente) ou para cima à esquerda (costas). As outras duas direções são o espelho dos
   lugares, e não da imagem: a luz continua vindo da esquerda.
 - O que fica sobre o rosto (barba, óculos) entra sem linha em volta: a linha já cobriu os olhos.

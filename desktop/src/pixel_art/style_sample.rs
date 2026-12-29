@@ -109,7 +109,7 @@ fn pictures() -> Vec<(i32, i32, Picture)> {
 }
 
 /// Over what is already there, with its anchor at that place.
-fn put(sample: &mut PixelImage, image: &PixelImage, at: (i32, i32)) {
+pub(super) fn put(sample: &mut PixelImage, image: &PixelImage, at: (i32, i32)) {
     let (width, height) = (sample.width, sample.height);
     let (pixels, _) = sample.rgba.as_chunks_mut::<4>();
     for ((x, y), above) in image.pixels_at(at) {
