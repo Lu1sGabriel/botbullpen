@@ -126,6 +126,33 @@ fn a_notice_opens_from_the_bar_and_the_office_moves_only_once() {
     assert!(!window.screen.wants_another_frame());
 }
 
+/// Without the size of a frame before, it would be cut in half, or not there.
+#[test]
+fn the_first_frame_already_has_the_notice() {
+    let mut window = DrawnWindow::new(TestWindow::new(0));
+    window.receive_a_notice();
+    window.frame(Vec::new());
+    let button = window.drawn.place_of(texts::DISMISS);
+    assert!(button.is_some());
+    let mut cut = window.drawn.cut_texts.iter();
+    assert!(!cut.any(|(text, _)| text == texts::DISMISS || text.contains("an error")));
+    window.frame(Vec::new());
+    assert_eq!(button, window.drawn.place_of(texts::DISMISS));
+
+    let mut window = closed();
+    let bar = window.drawn.place_of(AUTOMATIC).unwrap().bottom();
+    window.receive_a_notice();
+    window.frame(Vec::new());
+    let mut boxes = window.drawn.boxes.iter();
+    let is_seen = boxes.any(|area| {
+        area.width() >= LEAST_SIZE.x
+            && area.top() > bar
+            && area.height() > 5.0
+            && area.bottom() < bar + 60.0
+    });
+    assert!(is_seen);
+}
+
 #[test]
 fn a_click_on_a_notice_that_still_opens_does_nothing() {
     let mut window = closed();
@@ -137,6 +164,22 @@ fn a_click_on_a_notice_that_still_opens_does_nothing() {
     window.wait_for_the_end_of_a_movement();
     window.click_at(button);
     assert!(window.window.office().notice().is_none());
+}
+
+/// Every point that the notice takes is one less for the request in the smallest window.
+#[test]
+fn a_long_notice_over_a_permission_request_has_60_points_of_words() {
+    let mut window = running();
+    let _asked = window.ask(Role::Orchestrator, "Bash", "ls");
+    let reason = RunFailure::Other("a line of an error\n".repeat(200));
+    window.window.office().start_failed(run_failure(&reason));
+    assert!(window.window.office().current_request().is_some());
+    window.show();
+    let bar = window.drawn.place_of(AUTOMATIC).unwrap().bottom();
+    let mut boxes = window.drawn.boxes.iter();
+    let strip =
+        boxes.find(|area| area.width() >= LEAST_SIZE.x && area.top() > bar && area.height() > 50.0);
+    assert_eq!(strip.unwrap().height(), 60.0 + 8.0 + 12.0);
 }
 
 #[test]
@@ -180,6 +223,23 @@ fn nobody_lights_up_while_a_permission_request_waits() {
     assert!(colors.iter().all(|color| *color == fill), "{colors:?}");
 }
 
+/// The light is for the moment of the change, and not for when the plate is seen again.
+#[test]
+fn a_state_that_changed_behind_the_panel_does_not_light_up_later() {
+    let finished = texts::desk_status(&DeskStatus::Finished);
+    let fill = tokens(ActualTheme::Light, false).plate.fill;
+    let mut window = that_moves(running());
+    window.window.office().show_panel(Panel::Settings);
+    window.window.act(UserAction::EnlargePanel(true));
+    window.wait_for_the_end_of_a_movement();
+    window.receive(WHO, AgentEvent::Finished);
+    window.wait_for_the_end_of_a_movement();
+    window.window.act(UserAction::EnlargePanel(false));
+    let colors = window.colors_behind_in_the_next_frames(finished);
+    assert_ne!(colors, []);
+    assert!(colors.iter().all(|color| *color == fill), "{colors:?}");
+}
+
 #[test]
 fn only_a_new_button_of_the_bar_lights_up() {
     let common = tokens(ActualTheme::Light, false).common;
@@ -201,4 +261,37 @@ fn only_a_new_button_of_the_bar_lights_up() {
         assert_eq!(start, window.drawn.color_behind(texts::START));
         assert!(!window.screen.wants_another_frame());
     }
+}
+
+/// A menu has no place during a run, so it leaves when one starts, and the first request finds nothing that moves.
+#[test]
+fn a_request_takes_the_place_of_a_menu_that_still_opens() {
+    let mut window = closed();
+    let button = window.place_of(AUTOMATIC);
+    window.frame(vec![primary(button, true)]);
+    window.frame(vec![primary(button, false)]);
+    window.frame(Vec::new());
+    assert!(window.screen.wants_another_frame());
+    window.window.start();
+    window.frame(Vec::new());
+    let _asked = window.ask(WHO, "Bash", "rm a.txt");
+    assert_stands_still(&window.lefts_in_the_next_frames(texts::DENY));
+    assert!(window.drawn.place_of(MANUAL).is_none());
+}
+
+/// Both wait for the user, and none of them moves.
+#[test]
+fn a_request_ends_the_movement_of_a_dialog() {
+    let mut window = that_moves(running());
+    window.window.click_on_the_x();
+    window.frame(Vec::new());
+    window.frame(Vec::new());
+    assert!(window.screen.wants_another_frame());
+    let _asked = window.ask(WHO, "Bash", "rm a.txt");
+    window.frame(Vec::new());
+    let first = window.drawn.place_of(texts::KEEP_RUNNING);
+    let tops = window.tops_in_the_next_frames(texts::DENY);
+    assert_stands_still(&tops);
+    assert!(first.is_some());
+    assert_eq!(first, window.drawn.place_of(texts::KEEP_RUNNING));
 }
