@@ -185,6 +185,19 @@ fn the_keyboard_stays_on_the_option_that_it_chose() {
     assert!(count > 130, "{count}");
 }
 
+/// The button turns itself off, and what is off has no focus.
+#[test]
+fn the_keyboard_goes_to_the_button_beside_the_default_one() {
+    let mut window = with_the_panel(vec2(1400.0, 1000.0));
+    let another = PersonLook::by_chance(WHO, 5);
+    window.window.act(UserAction::DraftLook(WHO, another));
+    window.frame(Vec::new());
+    window.choose(words::USE_THE_DEFAULT);
+    assert_eq!(window.draft(), PersonLook::of(WHO));
+    window.frame(Vec::new());
+    assert_eq!(window.drawn.name_of_the_focus(), Some(words::BY_CHANCE));
+}
+
 /// The buttons and the tabs are always whole: only the options scroll.
 #[test]
 fn everything_fits_in_a_small_window_and_with_a_large_zoom() {

@@ -171,7 +171,8 @@ fn buttons(ui: &mut Ui, tab: LookTab, shown: &Shown<'_>, actions: &mut Vec<UserA
     let button = |text| PixelButton::new(text, tokens).small();
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = GAP;
-        if ui.add(button(words::BY_CHANCE)).clicked() {
+        let by_chance = ui.add(button(words::BY_CHANCE));
+        if by_chance.clicked() {
             // Every `RandomState` has its own keys, so no library is needed for a chance.
             let seed = RandomState::new().hash_one(role);
             actions.push(UserAction::DraftLook(
@@ -182,6 +183,10 @@ fn buttons(ui: &mut Ui, tab: LookTab, shown: &Shown<'_>, actions: &mut Vec<UserA
         let default = PersonLook::of(role);
         let use_the_default = ui.add_enabled(look != default, button(words::USE_THE_DEFAULT));
         if use_the_default.clicked() {
+            // It is off now, and the keyboard would begin again at the top of the window.
+            if use_the_default.has_focus() {
+                by_chance.request_focus();
+            }
             actions.push(UserAction::DraftLook(role, default));
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
