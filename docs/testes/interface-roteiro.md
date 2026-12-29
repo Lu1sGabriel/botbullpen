@@ -222,6 +222,21 @@ A execução para no Implementador 1, que levanta a mão. Há dois pedidos segui
   cargo run --release -p botbullpen-desktop --example demo
   ```
 
+Os passos 8.15 a 8.20 são os movimentos da tela. Cada um dura menos de um quarto de segundo, e o texto já pode ser lido desde o
+começo.
+
+- [ ] **8.15** Clique em uma pessoa, em "Ampliar", em "Reduzir" e em "Fechar". → O painel entra pela direita, cresce até a
+  esquerda, volta e sai. Atrás dele aparece o escritório, sem nenhum pedaço vazio.
+- [ ] **8.16** Clique no projeto e depois no modo, na barra de cima. → Cada menu desce um pouco e aparece. Pare o mouse sobre o
+  modo. → A dica aparece sem andar.
+- [ ] **8.17** Repita o 3.3. → A pergunta sobe um pouco, e o fundo escurece junto. Cancele, troque o tema e espere. → As cores
+  trocam de uma vez, e "Salvo" sobe no canto e depois só desaparece.
+- [ ] **8.18** Repita o 6.11. → O aviso sai de trás da barra de cima. O escritório muda de lugar uma vez só.
+- [ ] **8.19** Comece uma execução e olhe as placas. → Quando o estado muda, as palavras trocam na hora, e o fundo delas acende
+  e apaga. No fim, feche o painel do resultado. → "Ver resultado" acende ao aparecer.
+- [ ] **8.20** Repita o 8.15 com um pedido de permissão esperando, e depois com "Menos movimento". → Nada se move: tudo já
+  aparece no lugar.
+
 ### 9. Só com o teclado
 
 Solte o mouse. Tab avança, Shift+Tab volta, Enter ou Espaço aperta. O controle escolhido tem uma borda azul.

@@ -113,13 +113,30 @@ pub struct PlateColors {
     pub limit_reached: Color32,
 }
 
-/// Within the 200 to 400 ms of the design.
+/// The office scrolls by itself to somebody. Within the 200 to 400 ms of the design.
 const TRANSITION: Duration = Duration::from_millis(240);
+/// A menu falls to its place. egui also gives this time to everything that appears over the window, such as a hint of the
+/// mouse.
+pub const SOMETHING_APPEARS: Duration = Duration::from_millis(120);
 
 /// The panel beside the office comes or goes.
 pub const PANEL_SLIDES: Duration = Duration::from_millis(180);
+/// The panel takes the place of the office, or gives it back.
+pub const PANEL_GROWS: Duration = Duration::from_millis(200);
 /// What is below the tabs of a panel, when another one is chosen.
 pub const CONTENT_ARRIVES: Duration = Duration::from_millis(140);
+/// A dialog rises to its place.
+pub const DIALOG_RISES: Duration = Duration::from_millis(160);
+/// The short words about what the user did rise to their place.
+pub const TOAST_RISES: Duration = Duration::from_millis(180);
+/// They only fade.
+pub const TOAST_LEAVES: Duration = Duration::from_millis(120);
+/// The strip of a notice comes out of the bar at the top.
+pub const NOTICE_OPENS: Duration = Duration::from_millis(180);
+/// Behind the state of a person, when it changes. The words change at once.
+pub const STATE_LIGHTS_UP: Duration = Duration::from_millis(200);
+/// A button that was not in the bar before.
+pub const NEW_BUTTON_LIGHTS_UP: Duration = Duration::from_millis(160);
 /// A button answers to the mouse. It goes down at once, and this is the time to come back.
 pub const BUTTON_ANSWERS: Duration = Duration::from_millis(120);
 
@@ -249,6 +266,15 @@ const PLATE: PlateColors = PlateColors {
     limit_reached: color(0xFF_D9_95),
 };
 
+impl PlateColors {
+    /// Behind a state that just changed. `light` goes from 1 to 0, and with all of it the words can still be read.
+    #[must_use]
+    pub fn lit(&self, color_of_the_state: Color32, light: f32) -> Color32 {
+        const MOST: f32 = 0.25;
+        self.fill.lerp_to_gamma(color_of_the_state, MOST * light)
+    }
+}
+
 /// `0xRR_GG_BB`.
 const fn color(code: u32) -> Color32 {
     let [_, red, green, blue] = code.to_be_bytes();
@@ -256,7 +282,15 @@ const fn color(code: u32) -> Color32 {
 }
 
 impl Tokens {
-    /// In seconds. Zero when the user asked for less movement.
+    #[must_use]
+    pub fn without_movement(&self) -> Self {
+        Self {
+            transition: Duration::ZERO,
+            ..self.clone()
+        }
+    }
+
+    /// In seconds. Zero when nothing moves.
     #[must_use]
     pub fn time_of(&self, movement: Duration) -> f32 {
         if self.transition.is_zero() {
@@ -282,7 +316,7 @@ impl Tokens {
                 ),
             ]
             .into(),
-            animation_time: self.transition.as_secs_f32(),
+            animation_time: self.time_of(SOMETHING_APPEARS),
             scroll_animation: if self.transition.is_zero() {
                 ScrollAnimation::none()
             } else {
@@ -438,6 +472,16 @@ mod tests {
                 ("stopped", plate.stopped, plate.fill),
                 ("limit reached", plate.limit_reached, plate.fill),
             ];
+            for (name, state) in [
+                ("lit muted", plate.ink_muted),
+                ("lit working", plate.working),
+                ("lit finished", plate.finished),
+                ("lit failed", plate.failed),
+                ("lit stopped", plate.stopped),
+                ("lit limit reached", plate.limit_reached),
+            ] {
+                pairs.push((name, state, plate.lit(state, 1.0)));
+            }
             for (name, back) in [
                 ("panel", tokens.panel),
                 ("button", tokens.common.fill),
@@ -501,9 +545,8 @@ mod tests {
 
             let moving = tokens(theme, false);
             assert!((200..=400).contains(&moving.transition.as_millis()));
-            assert!(
-                (moving.style().animation_time - moving.transition.as_secs_f32()).abs() < 0.001
-            );
+            let appears = SOMETHING_APPEARS.as_secs_f32();
+            assert!((moving.style().animation_time - appears).abs() < 0.001);
         }
     }
 

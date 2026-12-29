@@ -13,6 +13,7 @@ mod project;
 mod result_panel;
 mod settings_panel;
 mod settings_saving;
+mod short_movements;
 mod toasts;
 mod when_nobody_looks;
 mod window_size;

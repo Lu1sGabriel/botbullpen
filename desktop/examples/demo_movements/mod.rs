@@ -12,7 +12,8 @@ use bevy::window::RequestRedraw;
 use bevy_egui::egui::{Event, Modifiers, PointerButton, Pos2, pos2};
 use bevy_egui::{EguiInput, PrimaryEguiContext};
 use botbullpen::agents::{AgentEvent, PermissionRequest};
-use botbullpen::orchestration::{Role, RunEvent};
+use botbullpen::orchestration::{Role, RunEvent, RunFailure};
+use botbullpen::presentation::run_failure;
 use botbullpen_desktop::office_state::{BridgeEvent, OfficeState};
 use botbullpen_desktop::screen::{Office, UserAction};
 
@@ -54,6 +55,10 @@ pub fn play(app: &mut App, folder: PathBuf, name: &str) -> Result<(), String> {
         "configuracoes" => the_settings(),
         "botao" => the_button(),
         "pedido" => the_request(),
+        "ampliar" => the_larger_panel(),
+        "menu" => the_menu_and_the_dialog(),
+        "avisos" => the_notices(),
+        "estado" => the_states(),
         other => return Err(format!("filme desconhecido: {other}")),
     };
     app.insert_resource(TimeUpdateStrategy::ManualDuration(BETWEEN_IMAGES))
@@ -74,6 +79,11 @@ pub fn play(app: &mut App, folder: PathBuf, name: &str) -> Result<(), String> {
 const IMPLEMENTER: Pos2 = pos2(752.0, 165.0);
 const REVIEWER: Pos2 = pos2(282.0, 174.0);
 const CLOSE: Pos2 = pos2(978.0, 122.0);
+const ENLARGE: Pos2 = pos2(910.0, 122.0);
+/// The same button, in the enlarged panel.
+const REDUCE: Pos2 = pos2(910.0, 122.0);
+const PROJECT: Pos2 = pos2(80.0, 26.0);
+const MODE: Pos2 = pos2(470.0, 26.0);
 const SETTINGS: Pos2 = pos2(985.0, 26.0);
 const ORCHESTRATOR: Role = Role::Orchestrator;
 const LIGHT: Pos2 = pos2(720.0, 169.0);
@@ -120,8 +130,71 @@ fn the_button() -> Vec<Cue> {
     cues
 }
 
-/// It arrives while the panel still comes from the side.
-fn the_request() -> Vec<Cue> {
+fn the_larger_panel() -> Vec<Cue> {
+    let mut cues = vec![
+        Cue::Act(UserAction::OpenPerson(ORCHESTRATOR)),
+        Cue::Wait(30),
+    ];
+    cues.extend(click(ENLARGE));
+    cues.push(Cue::Wait(35));
+    cues.extend(click(REDUCE));
+    cues.push(Cue::Wait(35));
+    cues
+}
+
+fn the_menu_and_the_dialog() -> Vec<Cue> {
+    let mut cues = vec![Cue::Wait(10)];
+    cues.extend(click(PROJECT));
+    cues.push(Cue::Wait(25));
+    cues.extend(click(MODE));
+    cues.push(Cue::Wait(10));
+    cues.extend(click(MODE));
+    cues.push(Cue::Wait(25));
+    cues.push(Cue::Act(UserAction::AskForConnectors));
+    cues.push(Cue::Wait(35));
+    cues.push(Cue::Act(UserAction::DismissDialog));
+    cues.push(Cue::Wait(10));
+    cues
+}
+
+fn the_notices() -> Vec<Cue> {
+    vec![
+        Cue::Wait(10),
+        Cue::Change(|office| {
+            let failure = RunFailure::Other("a pasta do projeto sumiu".to_owned());
+            office.start_failed(run_failure(&failure));
+        }),
+        Cue::Wait(35),
+        Cue::Act(UserAction::Copied),
+        Cue::Wait(200),
+    ]
+}
+
+/// The panel is closed, for the plates to be seen.
+fn the_states() -> Vec<Cue> {
+    let mut cues = begin_a_run();
+    cues.extend([
+        Cue::Act(UserAction::ClosePanel),
+        Cue::Wait(40),
+        Cue::Change(|office| tell(office, ORCHESTRATOR, AgentEvent::Finished)),
+        Cue::Wait(15),
+        Cue::Change(|office| {
+            tell(
+                office,
+                Role::Implementer(1),
+                AgentEvent::Started { model: None },
+            );
+        }),
+        Cue::Wait(40),
+    ]);
+    cues
+}
+
+fn tell(office: &mut OfficeState, role: Role, event: AgentEvent) {
+    office.receive(BridgeEvent::Run(RunEvent::Agent { role, event }));
+}
+
+fn begin_a_run() -> Vec<Cue> {
     vec![
         Cue::Act(UserAction::AcceptNotice),
         Cue::Change(|office| {
@@ -132,19 +205,24 @@ fn the_request() -> Vec<Cue> {
         Cue::Act(UserAction::Start),
         Cue::Act(UserAction::AcceptNotice),
         Cue::Wait(5),
+    ]
+}
+
+/// It arrives while the panel still comes from the side.
+fn the_request() -> Vec<Cue> {
+    let mut cues = begin_a_run();
+    cues.extend([
         Cue::Act(UserAction::OpenPerson(ORCHESTRATOR)),
         Cue::Wait(3),
         Cue::Change(|office| {
             // Nobody waits for the answer.
             let (reply, _) = sync_channel(1);
             let request = PermissionRequest::new("Bash".to_owned(), "npm test".to_owned(), reply);
-            office.receive(BridgeEvent::Run(RunEvent::Agent {
-                role: ORCHESTRATOR,
-                event: AgentEvent::Permission(request),
-            }));
+            tell(office, ORCHESTRATOR, AgentEvent::Permission(request));
         }),
         Cue::Wait(12),
-    ]
+    ]);
+    cues
 }
 
 fn go_on(world: &mut World) {

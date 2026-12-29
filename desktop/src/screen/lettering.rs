@@ -148,14 +148,23 @@ pub(super) fn title_font(context: &Context, size: f32) -> FontId {
     game_font(context, TITLE, size)
 }
 
-/// The size of a letter depends on the scale of the monitor and on the zoom. Tells it once for each change.
-pub(super) fn has_a_new_scale(context: &Context) -> bool {
-    let scale = context.pixels_per_point().to_bits();
-    let id = Id::new("scale of the letters");
+/// The size of a letter depends on the scale of the monitor and on the zoom, and a title waits for its font. Tells once for
+/// each change that the styles have to be dressed again.
+pub(super) fn has_other_letters(context: &Context) -> bool {
+    let now = (
+        context.pixels_per_point().to_bits(),
+        knows_the_game_family(context),
+    );
+    let id = Id::new("what the letters depend on");
     context.data_mut(|data| {
-        let last = data.get_temp_mut_or_default::<u32>(id);
-        std::mem::replace(last, scale) != scale
+        let last = data.get_temp_mut_or_default::<(u32, bool)>(id);
+        std::mem::replace(last, now) != now
     })
+}
+
+/// New fonts are only there in the next frame of egui.
+fn knows_the_game_family(context: &Context) -> bool {
+    context.fonts(|fonts| fonts.definitions().families.contains_key(&game_family()))
 }
 
 /// Every widget has from now on the look of this theme, with the letters of this scale.
@@ -178,11 +187,9 @@ fn fit_the_styles(context: &Context, style: &mut Style) {
 
 fn game_font(context: &Context, letters: Letters, size: f32) -> FontId {
     let size = letters.size(size, context.pixels_per_point());
-    let family = game_family();
-    // New fonts are only there in the next frame of egui, and it panics with a family that it does not know.
-    let is_there = context.fonts(|fonts| fonts.definitions().families.contains_key(&family));
-    let family = if is_there {
-        family
+    // egui panics with a family that it does not know.
+    let family = if knows_the_game_family(context) {
+        game_family()
     } else {
         FontFamily::Proportional
     };

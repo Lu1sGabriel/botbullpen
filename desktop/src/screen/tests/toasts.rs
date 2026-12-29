@@ -4,11 +4,13 @@ use bevy_egui::egui::accesskit::{Live, Role as NodeRole};
 use bevy_egui::egui::{MouseWheelUnit, TouchPhase, vec2};
 use botbullpen::orchestration::{RunOutcome, Unreviewed};
 
+use super::panel_slide::{FRAMES_OF_A_MOVEMENT, that_moves};
 use super::result_panel::{evidence, started};
 use super::*;
 use crate::office_state::tests::new_baseline;
 use crate::office_state::{PersonTab, ResultTab};
 use crate::screen::drawn_screen::LEAST_WINDOW;
+use crate::screen::theme::TOAST_LEAVES;
 use crate::screen::toasts::{Toast, Toasts};
 
 fn show(window: &mut TestWindow, toast: Toast) {
@@ -27,6 +29,85 @@ fn window() -> DrawnWindow {
     window.frame();
     window.settle();
     DrawnWindow::new(window)
+}
+
+/// What is seen of the frame of the toast while it comes, stays and leaves.
+#[test]
+fn it_rises_to_its_place_and_then_only_fades() {
+    let mut window = that_moves(window());
+    show(&mut window.window, Toast::Copied);
+    let mut tops = Vec::new();
+    for _ in 0..FRAMES_OF_A_MOVEMENT {
+        window.frame(Vec::new());
+        let words = window.drawn.whole_place_of(texts::COPIED);
+        tops.extend(words.map(|place| place.top()));
+    }
+    let last = tops[tops.len() - 1];
+    assert!(tops[0] > last + 5.0, "{tops:?}");
+    assert!(tops.is_sorted_by(|one, next| one >= next), "{tops:?}");
+    assert!(!window.screen.wants_another_frame());
+
+    let start = Instant::now();
+    let mut is_fading = false;
+    while let Some(words) = window.drawn.place_of(texts::COPIED) {
+        assert!(start.elapsed() < DEADLINE, "it never leaves");
+        assert!((words.top() - last).abs() < 0.01, "{words}");
+        // Almost gone, it has no color.
+        let behind = window.drawn.color_behind(texts::COPIED);
+        is_fading |= behind.is_none_or(|color| !color.is_opaque());
+        thread::sleep(Duration::from_millis(2));
+        window.frame(Vec::new());
+    }
+    assert!(is_fading);
+}
+
+/// Below it there are buttons, and the row of a panel is low.
+#[test]
+fn it_covers_no_button_while_it_rises() {
+    for action in [
+        None,
+        Some(UserAction::OpenCheck),
+        Some(UserAction::OpenSettings),
+    ] {
+        let mut window = that_moves(started());
+        window.window.settle();
+        if let Some(action) = action.clone() {
+            window.window.act(action);
+            window.window.act(UserAction::EnlargePanel(true));
+        }
+        window.wait_for_the_end_of_a_movement();
+        show(&mut window.window, Toast::Copied);
+        for _ in 0..FRAMES_OF_A_MOVEMENT {
+            window.frame(Vec::new());
+            // All of it may still be below its edge.
+            let Some(toast) = place_of_the_toast(&window) else {
+                continue;
+            };
+            for (name, place) in buttons(&window) {
+                assert!(
+                    !place.intersects(toast),
+                    "{action:?}: {name} {place} {toast}"
+                );
+                // What is below the row of a panel is different for each one.
+                let is_in_the_row = action.is_some() && name == texts::CLOSE;
+                assert!(
+                    !is_in_the_row || toast.bottom() <= place.bottom() + 1.0,
+                    "{action:?}: {name} {place} {toast}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_window_wakes_when_it_begins_to_leave_and_when_it_is_gone() {
+    let mut toasts = Toasts::default();
+    let now = Instant::now();
+    toasts.show(Toast::Saved, now);
+    let leaves = toasts.next_moment(now).unwrap();
+    let gone = toasts.next_moment(leaves).unwrap();
+    assert_eq!(gone - leaves, TOAST_LEAVES);
+    assert_eq!(toasts.next_moment(gone), None);
 }
 
 #[test]
@@ -94,11 +175,10 @@ fn a_click_goes_through_it() {
 }
 
 /// All of the toast, with its frame.
-fn place_of_the_toast(window: &DrawnWindow) -> Rect {
-    let words = window.drawn.place_of(texts::COPIED).expect("the toast");
+fn place_of_the_toast(window: &DrawnWindow) -> Option<Rect> {
+    let words = window.drawn.place_of(texts::COPIED)?;
     let mut around = window.drawn.boxes.iter();
-    let area = around.rfind(|area| area.contains_rect(words));
-    *area.expect("the frame of the toast")
+    around.rfind(|area| area.contains_rect(words)).copied()
 }
 
 /// The part that can be seen of each button.
@@ -128,7 +208,7 @@ fn assert_it_covers_no_button(window: &mut DrawnWindow, panel: &str) {
     show(&mut window.window, Toast::Copied);
     window.frame(Vec::new());
     window.frame(Vec::new());
-    let toast = place_of_the_toast(window);
+    let toast = place_of_the_toast(window).expect("the toast");
     let bar_above = window.drawn.place_of(texts::STOP_ALL).unwrap();
     assert!(toast.top() > bar_above.bottom(), "{panel}: {toast}");
     let buttons = buttons(window);

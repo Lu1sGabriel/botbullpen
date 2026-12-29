@@ -27,6 +27,7 @@ mod long_text;
 mod minimized_window;
 mod mouse_after_zoom;
 mod mouse_clicks_on_allow;
+mod moved_drawing;
 mod notice_strip;
 mod office_map;
 mod office_people;
@@ -263,10 +264,10 @@ fn choose_theme(
         None => system_theme(entity),
     };
     let wanted = tokens(theme, living.has_less_movement);
-    let has_new_scale = lettering::has_a_new_scale(context);
+    let has_other_letters = lettering::has_other_letters(context);
     if is_first_frame {
         prepare(context);
-    } else if *current == wanted && !has_new_scale {
+    } else if *current == wanted && !has_other_letters {
         return Ok(());
     }
     context.set_theme(theme.of_egui());
@@ -342,6 +343,14 @@ fn everything(
     view: &mut OfficeView,
     actions: &mut Vec<UserAction>,
 ) {
+    // Nobody can answer to what moves, so nothing moves around a permission request.
+    let still;
+    let tokens = if office.current_request().is_some() {
+        still = tokens.without_movement();
+        &still
+    } else {
+        tokens
+    };
     seen_panel::remember_what_is_seen(ui, office);
     escape_key::close_the_panel(ui, office, over.dialog.is_some(), actions);
     top_bar::top_bar(ui, office, tokens, actions);

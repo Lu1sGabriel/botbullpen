@@ -44,7 +44,8 @@ placas e todos os textos.
   campo e o botão que afunda (`PixelButton`).
 - `side_panel.rs`: o lugar do painel, ao lado do escritório ou no lugar dele (ampliado), com "Ampliar" e "Fechar". Cada
   tipo de painel desenha o próprio conteúdo.
-- `panel_slide.rs`: como o painel entra e sai, e como o conteúdo de outra aba chega.
+- `panel_slide.rs`: como o painel entra, sai, cresce sobre o escritório e volta, e como o conteúdo de outra aba chega.
+- `moved_drawing.rs`: as peças de todo movimento da interface: quanto falta, mover só o desenho e não aceitar clique enquanto isso.
 - `check_panel.rs`: a conferência: cada programa e a pasta, com o que foi achado e o que fazer. Instalar, atualizar e
   entrar levam a "Preparar os programas", nunca a um terminal.
 - `introduction.rs`: a introdução, no lugar do escritório: prepara os programas em cinco passos. `introduction_jobs.rs` roda as
@@ -126,13 +127,39 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 ### Movimento da interface
 - Só o desenho se move. O painel já tem o lugar, a largura e as quebras de linha finais no primeiro quadro, e o escritório é
   medido uma vez só. Animar a largura mudaria a ampliação da arte no meio do caminho.
-- São três: o painel que chega ou sai (180 ms), o conteúdo de outra aba, que sobe 10 pontos (140 ms), e o botão (120 ms). Os
-  tempos ficam em `theme.rs`.
+- Os tempos ficam em `theme.rs`. São estes:
+
+  | O que | Movimento | Tempo |
+  |---|---|---|
+  | Painel que chega ou sai | A borda esquerda vem do fim da janela | 180 ms |
+  | Painel ampliado e de volta | A borda esquerda vai até o fim, e volta | 200 ms |
+  | Conteúdo de outra aba | Sobe 10 pontos | 140 ms |
+  | Botão | A cor do mouse e a volta do clique | 120 ms |
+  | Menu do projeto e caixa do modo | Desce 6 pontos e aparece (o egui já faz aparecer) | 120 ms |
+  | Dica do mouse | Só aparece, pelo egui | 120 ms |
+  | Diálogo | Sobe 8 pontos, e o fundo escurece junto | 160 ms |
+  | "Salvo" e "Copiado" | Sobe 12 pontos; ao sair, só desaparece | 180 e 120 ms |
+  | Faixa de aviso | Sai de trás da barra de cima | 180 ms |
+  | Estado na placa | O texto troca na hora; o fundo acende e assenta | 200 ms |
+  | Botão novo da barra do pedido | Acende com a cor do mouse | 160 ms |
+
+- O tema claro ou escuro troca na hora: no meio do caminho o texto perderia contraste.
 - Durante o movimento nenhum clique vale no que se move (`take_the_clicks`): o botão que se vê ainda não está onde o clique
-  cairia. As abas ficam paradas e aceitam o clique.
-- Um painel que ocupa tudo (a introdução) aparece direto, porque atrás dele não há nada desenhado. Um painel que some sem ser
-  fechado, como o de uma pessoa retirada, também some direto.
+  cairia. As abas ficam paradas e aceitam o clique. A exceção é o menu: ele é uma camada só dele, e o egui move a camada com os
+  cliques (`set_transform_layer`), então o clique vale onde a linha é vista.
+- O painel ampliado chega sobre o último desenho do escritório, que já não é uma tela viva. Na volta, o desenho do painel é mais
+  estreito do que o lugar que ele deixa, e o resto tem a cor do painel.
+- "Salvo" e "Copiado" sobem de trás do fim do próprio lugar e nunca são desenhados fora dele: embaixo há botões.
+- A faixa de aviso já tem a altura final no primeiro quadro, e o escritório é medido uma vez. Um segundo aviso toma o lugar do
+  primeiro sem movimento.
+- A luz do estado da placa (`PlateColors::lit`) e a do botão novo (`ButtonColors::hovered`) são conferidas no teste de contraste
+  com o texto que fica por cima.
+- O lugar de um painel que ocupa tudo (a introdução) não desliza, porque atrás dele não há nada desenhado. Quando ela vem de
+  outro painel aberto, como em "Preparar os programas", só o conteúdo sobe, como o de qualquer aba. Um painel que some sem ser
+  fechado, como o de uma pessoa retirada, some direto.
 - Com um pedido de permissão esperando, ou com "Menos movimento", nada se move, e um movimento que começou antes acaba na hora.
+  Para o pedido, `everything` dá a todos `Tokens::without_movement`. Só a rolagem do escritório até quem pede continua suave, e a
+  dica do mouse continua aparecendo aos poucos: os dois usam o tempo do estilo do egui.
 - Também para quando o escritório para (janela coberta, ou "Parar as animações") e com a janela minimizada. Quem decide é
   `when_to_animate.rs`: a interface só lê `LivingOffice::has_less_movement`, que chega a ela em `Tokens::transition`.
 - O painel que sai é só o desenho do último quadro dele: não tem botão, foco nem leitor de tela.

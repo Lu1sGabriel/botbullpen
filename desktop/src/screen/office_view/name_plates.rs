@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use bevy_egui::egui::emath::easing::quadratic_out;
 use bevy_egui::egui::text::{LayoutJob, TextWrapping};
 use bevy_egui::egui::{
     Align2, Color32, CursorIcon, FontId, Galley, Rect, Response, Sense, Ui, Vec2, WidgetInfo,
@@ -13,11 +14,11 @@ use crate::office_state::DeskStatus;
 use crate::screen::UserAction;
 use crate::screen::agent_text::drawable;
 use crate::screen::lettering::name_font;
+use crate::screen::moved_drawing::left_to_go;
 use crate::screen::office_map::{FreeRoom, OfficeMap, PixelSize};
 use crate::screen::office_people::{Person, person_area};
-use crate::screen::panel_slide;
 use crate::screen::pixel_frame::{FRAME_WIDTH, FrameColors, PixelButton, pixel_frame};
-use crate::screen::theme::{TEXT_SIZE, Tokens};
+use crate::screen::theme::{STATE_LIGHTS_UP, TEXT_SIZE, Tokens};
 use crate::texts;
 
 /// At the sides, 3 points inside of the frame.
@@ -110,11 +111,13 @@ pub(super) fn change_button_width(ui: &Ui) -> f32 {
     (one_line(ui, &text, f32::INFINITY).size().x + 2.0 * PADDING_OF_CHANGE.x).ceil() + 1.0
 }
 
+/// Drawn when it is in the part of the office that is `seen`.
 pub(super) fn plate_and_desk(
     ui: &mut Ui,
     what: &Plate,
     map: &OfficeMap,
     pixel: PixelSize,
+    seen: Rect,
     tokens: &Tokens,
     actions: &mut Vec<UserAction>,
 ) {
@@ -127,8 +130,7 @@ pub(super) fn plate_and_desk(
     if response.gained_focus() {
         ui.scroll_to_rect(place.column, None);
     }
-    // It may still be seen while the office goes to its place.
-    if !ui.is_rect_visible(place.column) && !panel_slide::is_moving(ui) {
+    if !seen.intersects(place.column) {
         return;
     }
     legs(ui, place.plate, map, pixel, tokens);
@@ -150,7 +152,7 @@ pub(super) fn plate_and_desk(
     if what.limit.is_some() {
         status.max.y = top + HEIGHT_OF_THE_STATUS;
     }
-    write_status(ui, status, &person.status, tokens);
+    write_status(ui, status, person, tokens);
     if let Some(limit) = &what.limit {
         let mut top = status.bottom();
         for line in &limit.renewal {
@@ -197,6 +199,7 @@ pub(super) fn plate_of_a_free_room(
     room: &FreeRoom,
     map: &OfficeMap,
     pixel: PixelSize,
+    seen: Rect,
     tokens: &Tokens,
     is_enabled: bool,
 ) -> bool {
@@ -218,7 +221,7 @@ pub(super) fn plate_of_a_free_room(
     if response.gained_focus() {
         response.scroll_to_me(None);
     }
-    if !ui.is_rect_visible(room.button) && !panel_slide::is_moving(ui) {
+    if !seen.intersects(room.button) {
         return response.clicked();
     }
     let plate = &tokens.plate;
@@ -283,14 +286,20 @@ pub(super) fn legs(ui: &Ui, sign: Rect, map: &OfficeMap, pixel: PixelSize, token
     }
 }
 
-/// The one that needs the user is filled.
-fn write_status(ui: &Ui, area: Rect, status: &DeskStatus, tokens: &Tokens) {
-    let needs_you = *status == DeskStatus::NeedsYou;
-    let color = if needs_you {
+/// The one that needs the user is filled. Any other one lights up when it changes.
+fn write_status(ui: &Ui, area: Rect, person: &Person, tokens: &Tokens) {
+    let status = &person.status;
+    let light = light_of_a_new_state(ui, person, tokens);
+    let color = if *status == DeskStatus::NeedsYou {
         ui.painter().rect_filled(area, 0, tokens.attention);
         tokens.on_attention
     } else {
-        status_color(status, tokens)
+        let color = status_color(status, tokens);
+        if light > 0.0 {
+            let lit = tokens.plate.lit(color, light);
+            ui.painter().rect_filled(area, 0, lit);
+        }
+        color
     };
     let galley = one_line(
         ui,
@@ -299,6 +308,21 @@ fn write_status(ui: &Ui, area: Rect, status: &DeskStatus, tokens: &Tokens) {
     );
     let position = Align2::CENTER_CENTER.anchor_size(area.center(), galley.size());
     ui.painter().galley(position.min, galley, color);
+}
+
+/// From 1 to 0. Nobody is new in the first frame, so there is nothing to tell then.
+fn light_of_a_new_state(ui: &Ui, person: &Person, tokens: &Tokens) -> f32 {
+    let state = status_icon(&person.status);
+    let now = ui.input(|input| input.time);
+    let changed = ui.data_mut(|data| {
+        let id = person.id().with("state");
+        let (last, changed) = data.get_temp_mut_or(id, (state, f64::NEG_INFINITY));
+        if *last != state {
+            (*last, *changed) = (state, now);
+        }
+        *changed
+    });
+    left_to_go(ui, changed, tokens.time_of(STATE_LIGHTS_UP), quadratic_out)
 }
 
 fn status_color(status: &DeskStatus, tokens: &Tokens) -> Color32 {

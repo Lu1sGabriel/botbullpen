@@ -8,23 +8,24 @@ use super::permission_card::{WHO, running};
 use super::result_panel::{ended, evidence, unreviewed};
 use super::*;
 use crate::office_state::ResultTab;
+use crate::screen::drawn_screen::LEAST_WINDOW;
 use crate::screen::theme::{ActualTheme, tokens};
 
 /// More than the longest movement, in frames of 1/60 of a second.
-const FRAMES_OF_A_MOVEMENT: usize = 20;
+pub(super) const FRAMES_OF_A_MOVEMENT: usize = 20;
 
 fn assert_stands_still(lefts: &[f32]) {
     let is_still = |left: &f32| (left - lefts[0]).abs() < 0.01;
     assert!(lefts.iter().all(is_still), "{lefts:?}");
 }
 
-fn that_moves(mut window: DrawnWindow) -> DrawnWindow {
+pub(super) fn that_moves(mut window: DrawnWindow) -> DrawnWindow {
     window.screen.tokens = tokens(ActualTheme::Light, false);
     window.show();
     window
 }
 
-fn closed() -> DrawnWindow {
+pub(super) fn closed() -> DrawnWindow {
     that_moves(DrawnWindow::new(TestWindow::new(0)))
 }
 
@@ -38,14 +39,14 @@ impl DrawnWindow {
     }
 
     /// Inside of a button, where it takes a click.
-    fn corner_of(&self, button: &str) -> Pos2 {
+    pub(super) fn corner_of(&self, button: &str) -> Pos2 {
         let bounds = self.drawn.node(button).unwrap().1.bounds().unwrap();
         #[expect(clippy::cast_possible_truncation, reason = "a place in the window")]
         let corner = Pos2::new(bounds.x0 as f32, bounds.y0 as f32);
         corner + vec2(5.0, 5.0)
     }
 
-    fn wait_for_the_end_of_a_movement(&mut self) {
+    pub(super) fn wait_for_the_end_of_a_movement(&mut self) {
         for _ in 0..FRAMES_OF_A_MOVEMENT {
             self.frame(Vec::new());
         }
@@ -160,6 +161,56 @@ fn without_a_drawing_that_leaves_the_office_is_whole_at_once() {
     assert_eq!(first, window.drawn.place_of(texts::ADD_IMPLEMENTER));
 }
 
+/// With the largest teams, everybody who cannot be seen would be drawn again in each frame of the movement.
+#[test]
+fn during_the_movement_only_the_plates_that_are_seen_are_drawn() {
+    let mut window = closed();
+    for _ in 0..6 {
+        window.window.act(UserAction::AddImplementer);
+        window.window.act(UserAction::AddReviewer);
+    }
+    window.wait_for_the_end_of_a_movement();
+    let roles = window.window.office().roles();
+    let is_drawn = |window: &DrawnWindow, name: &str| {
+        let mut texts = window.drawn.texts.iter();
+        texts.any(|(text, _)| text.contains(name))
+    };
+    for panel in [Panel::Settings, Panel::Closed] {
+        window.window.office().show_panel(panel);
+        let mut frames = Vec::new();
+        for _ in 0..FRAMES_OF_A_MOVEMENT {
+            window.frame(Vec::new());
+            let end = window.drawn.place_of(texts::SETTINGS);
+            let end = end.map_or(LEAST_WINDOW.x, |title| title.left());
+            let places = roles.iter().map(|role| {
+                let name = texts::role_title(*role);
+                let place = window.drawn.whole_place_of(&name);
+                (name, place)
+            });
+            frames.push((end, places.collect::<Vec<_>>()));
+            let count = roles.iter();
+            let count = count.filter(|role| is_drawn(&window, &texts::role_title(**role)));
+            assert!(count.count() < roles.len(), "{panel:?}");
+        }
+        // Everybody moves by the same distance, so one tells where the others are.
+        let (_, last) = frames[FRAMES_OF_A_MOVEMENT - 1].clone();
+        for (frame, (end, places)) in frames.into_iter().enumerate() {
+            let by = places.iter().zip(&last).find_map(|((_, now), (_, last))| {
+                let (now, last) = ((*now)?, (*last)?);
+                Some(now.left() - last.left())
+            });
+            let by = by.unwrap();
+            for ((name, now), (_, last)) in places.iter().zip(&last) {
+                let Some(place) = last.map(|place| place.translate(vec2(by, 0.0))) else {
+                    continue;
+                };
+                let is_seen = place.left() > 0.0 && place.right() < end;
+                assert!(!is_seen || now.is_some(), "{panel:?}, {frame}: {name}");
+            }
+        }
+    }
+}
+
 #[test]
 fn a_panel_that_closed_leaves_as_a_drawing_that_nobody_can_use() {
     let mut window = closed();
@@ -173,6 +224,60 @@ fn a_panel_that_closed_leaves_as_a_drawing_that_nobody_can_use() {
         window.frame(Vec::new());
     }
     assert!(!window.sees_text(texts::SETTINGS));
+}
+
+/// The left side of the panel goes to the end of the window and back, and nothing is ever empty between the two.
+#[test]
+fn a_panel_grows_over_the_office_and_shrinks_back() {
+    let mut window = closed();
+    window.window.office().show_panel(Panel::Settings);
+    window.wait_for_the_end_of_a_movement();
+    let beside = window.left_of(texts::SETTINGS);
+
+    let who = texts::role_title(Role::Orchestrator);
+    assert!(window.sees_text(&who));
+
+    window.click(texts::ENLARGE);
+    assert!(window.window.office().is_panel_enlarged());
+    assert!(window.left_of(texts::SETTINGS) > 50.0);
+    // The part of the office that is still seen has its plates.
+    assert!(window.sees_text(&who));
+    let lefts = window.lefts_in_the_next_frames(texts::SETTINGS);
+    let whole = lefts[FRAMES_OF_A_MOVEMENT - 1];
+    assert!(whole < 50.0 && whole < beside, "{lefts:?}");
+    assert!(lefts.is_sorted_by(|one, next| one >= next), "{lefts:?}");
+    assert!(!window.sees_text(&who));
+    assert!(!window.screen.wants_another_frame());
+
+    let end_of_the_window = Pos2::new(LEAST_WINDOW.x - 3.0, 400.0);
+    window.click(texts::REDUCE);
+    let mut lefts = vec![window.left_of(texts::SETTINGS)];
+    let panel = window.screen.tokens.panel;
+    for _ in 0..FRAMES_OF_A_MOVEMENT {
+        let mut fills = window.drawn.fills.iter();
+        let is_filled =
+            fills.any(|(area, color)| *color == panel && area.contains(end_of_the_window));
+        assert!(is_filled, "{lefts:?}");
+        window.frame(Vec::new());
+        lefts.push(window.left_of(texts::SETTINGS));
+    }
+    assert!(lefts[0] < beside - 50.0, "{lefts:?}");
+    assert!(lefts.is_sorted(), "{lefts:?}");
+    assert!((lefts[FRAMES_OF_A_MOVEMENT] - beside).abs() < 0.01);
+}
+
+#[test]
+fn a_click_while_the_panel_grows_or_shrinks_does_nothing() {
+    let mut window = closed();
+    window.window.office().show_panel(Panel::Settings);
+    window.wait_for_the_end_of_a_movement();
+    for button in [texts::ENLARGE, texts::REDUCE] {
+        window.click(button);
+        let close = window.corner_of(texts::CLOSE);
+        window.click_at(close);
+        assert_eq!(window.window.office().panel(), Panel::Settings, "{button}");
+        window.wait_for_the_end_of_a_movement();
+    }
 }
 
 /// The user can only answer what does not move.
@@ -209,6 +314,11 @@ fn with_less_movement_the_panel_is_in_its_place_at_once() {
     window.window.office().show_panel(Panel::Settings);
     let lefts = window.lefts_in_the_next_frames(texts::SETTINGS);
     assert_stands_still(&lefts);
+    for button in [texts::ENLARGE, texts::REDUCE] {
+        window.click(button);
+        let lefts = window.lefts_in_the_next_frames(texts::SETTINGS);
+        assert_stands_still(&lefts);
+    }
 }
 
 #[test]

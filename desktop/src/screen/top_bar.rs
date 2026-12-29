@@ -15,6 +15,7 @@ use jiff::tz::TimeZone;
 use super::UserAction;
 use super::escape_key::take_the_focus_after;
 use super::lettering::{name_font, reading_font};
+use super::moved_drawing::fall_into_place;
 use super::pixel_frame::{FrameColors, PixelButton, border_of_a_bar, cut_corners, pixel_frame};
 use super::project_menu::project_button;
 use super::theme::{SMALL_TEXT_SIZE, TEXT_SIZE, Tokens};
@@ -178,6 +179,7 @@ fn mode(ui: &mut Ui, office: &OfficeState, tokens: &Tokens, actions: &mut Vec<Us
         .width(width_of_the_mode(ui))
         .selected_text(RichText::new(text).font(name_font(ui.ctx(), TEXT_SIZE)))
         .show_ui(ui, |ui| {
+            fall_into_place(ui, tokens);
             for mode in MODES {
                 ui.selectable_value(&mut chosen, mode, texts::mode_name(mode));
             }
