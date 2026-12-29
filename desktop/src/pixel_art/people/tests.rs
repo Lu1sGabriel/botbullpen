@@ -125,13 +125,16 @@ fn who_stands_has_the_same_height_and_the_feet_on_the_floor_in_every_pose() {
     };
     for role in every_role() {
         let look = PersonLook::of(role);
-        let (top, floor) = ends_of(look, Pose::Standing, Direction::SouthEast, 0);
+        let (_, floor) = ends_of(look, Pose::Standing, Direction::SouthEast, 0);
         for pose in Pose::ALL.into_iter().filter(|pose| !pose.is_seated()) {
             for (facing, frame) in every_image_of(pose) {
                 if pose == Pose::Celebrating {
                     continue;
                 }
                 let (head, feet) = ends_of(look, pose, facing, frame);
+                // Hair is not as high from behind.
+                let (_, same_side) = VIEWS[usize::from(view_of(facing) == View::Back)];
+                let (top, _) = ends_of(look, Pose::Standing, same_side, 0);
                 let name = format!("{role:?} {pose:?} {facing:?} {frame}: {head} {feet}");
                 assert!((head - top).abs() <= 2, "{name}");
                 // On the screen the floor goes up toward the back, and a step goes that far.
