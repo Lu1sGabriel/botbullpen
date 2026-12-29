@@ -16,7 +16,7 @@ use crate::office_life::{Direction, ObjectKind, Pose};
 use crate::office_style::OfficeStyle;
 
 /// In pixels of the art, as the ones below. The hand that waves goes past the tile of the floor.
-pub const WIDTH_OF_A_PORTRAIT: u32 = 80;
+pub const WIDTH_OF_A_PORTRAIT: u32 = 88;
 pub const HEIGHT_OF_A_PORTRAIT: u32 = 122;
 /// How far below the top the middle of the tile is.
 const FLOOR_OF_A_PORTRAIT: i32 = 104;

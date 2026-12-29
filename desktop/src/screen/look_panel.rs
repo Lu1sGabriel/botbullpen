@@ -41,7 +41,7 @@ const BEATS_OF_A_GREETING: u64 = 4 * BEATS_OF_A_WAVE;
 /// How much of the panel the person takes, between the two limits. With the smaller one, a portrait has two pixels of a
 /// usual monitor for each one of the art, and three pictures of an option fit beside it.
 const PART_OF_THE_PANEL: f32 = 0.36;
-const LEAST_WIDTH: f32 = 168.0;
+const LEAST_WIDTH: f32 = 184.0;
 const MOST_WIDTH: f32 = 420.0;
 
 const GAP: f32 = 6.0;
