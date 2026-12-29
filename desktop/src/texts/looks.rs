@@ -46,13 +46,17 @@ pub fn part_name(part: LookPart, look: &PersonLook) -> &'static str {
         LookPart::Body => "Corpo",
         LookPart::Skin => "Tom de pele",
         LookPart::HairStyle => "Cabelo",
-        LookPart::HairColor => "Cor do cabelo",
+        LookPart::HairColor if look.hair_style.is_of_hair() => "Cor do cabelo",
+        LookPart::HairColor if look.beard.is_of_hair() => "Cor da barba",
+        LookPart::HairColor => "Cor das sobrancelhas",
         LookPart::Beard => "Barba",
         LookPart::Glasses => "Óculos",
         LookPart::Top if look.clothes == Top::Dress => "Roupa",
         LookPart::Top => "Parte de cima",
         LookPart::TopColor => "Cor da roupa",
-        LookPart::Under => "Camisa de baixo",
+        LookPart::Under if !look.has_a_ribbon_on_the_hat() => "Camisa de baixo",
+        LookPart::Under if look.shows_the_shirt_below() => "Camisa de baixo e fita do chapéu",
+        LookPart::Under => "Cor da fita do chapéu",
         LookPart::Accent if look.hair_style == HairStyle::Scarf => "Cor do lenço e dos detalhes",
         LookPart::Accent => "Cor dos detalhes",
         LookPart::Bottom => "Parte de baixo",
@@ -80,7 +84,7 @@ pub fn choice_name(look: &PersonLook, part: LookPart) -> &'static str {
             HairStyle::Tousled => "Bagunçado",
             HairStyle::Quiff => "Topete",
             HairStyle::Curls => "Cachos",
-            HairStyle::Bob => "Chanel",
+            HairStyle::Bob => "Reto, no queixo",
             HairStyle::Long => "Longo",
             HairStyle::Ponytail => "Rabo de cavalo",
             HairStyle::Bun => "Coque",
@@ -184,9 +188,14 @@ pub fn why_some_are_off(clash: LookClash, part: LookPart) -> &'static str {
             "Boné e chapéu não cabem com o coque nem com o lenço."
         }
         (LookClash::NoHatOverThisHair, _) => "O coque e o lenço não cabem com boné nem chapéu.",
+        (LookClash::NoEarringsBelowThisHair, LookPart::Accessory) => {
+            "Os brincos não aparecem com este cabelo."
+        }
+        (LookClash::NoEarringsBelowThisHair, _) => "Os cabelos apagados cobrem os brincos.",
         (LookClash::ColorOfTheChair, LookPart::Chair) => {
             "As cores apagadas somem com a roupa de agora."
         }
+        (LookClash::ColorOfTheChair, LookPart::Top) => "As peças apagadas somem na cor da cadeira.",
         (LookClash::ColorOfTheChair, _) => "As cores apagadas somem na cor da cadeira.",
     }
 }
@@ -199,6 +208,9 @@ pub fn option_name(part: LookPart, look: &PersonLook, clash: Option<LookClash>) 
         None => format!("{choice}, {part_name}"),
         Some(LookClash::NoHatOverThisHair) => {
             format!("{choice}, {part_name}: não cabe com o que foi escolhido")
+        }
+        Some(LookClash::NoEarringsBelowThisHair) => {
+            format!("{choice}, {part_name}: não aparece com o que foi escolhido")
         }
         Some(LookClash::ColorOfTheChair) => format!("{choice}, {part_name}: some na cadeira"),
     }

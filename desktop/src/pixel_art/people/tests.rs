@@ -587,3 +587,67 @@ fn no_top_leaves_a_hole_over_the_legs() {
         }
     }
 }
+
+/// A choice that changes nothing looks broken. What depends on another part is hidden or off when it would not be seen.
+#[test]
+fn every_option_that_is_offered_is_seen_on_the_person() {
+    let role = Role::Implementer(1);
+    let usual = PersonLook {
+        beard: Beard::None,
+        ..PersonLook::of(role)
+    };
+    let bearded = PersonLook {
+        beard: Beard::Moustache,
+        ..usual
+    };
+    let with_a_scarf = PersonLook {
+        hair_style: HairStyle::Scarf,
+        ..usual
+    };
+    let tops = usual.with_each(LookPart::Top);
+    let with_a_hat = tops.iter().map(|look| PersonLook {
+        accessory: Accessory::SunHat,
+        ..*look
+    });
+    let looks = tops
+        .iter()
+        .copied()
+        .chain(with_a_hat)
+        .chain(with_a_scarf.with_each(LookPart::Top))
+        .chain(usual.with_each(LookPart::Beard))
+        .chain(usual.with_each(LookPart::HairStyle))
+        .chain(bearded.with_each(LookPart::HairStyle))
+        .chain(usual.with_each(LookPart::Accessory))
+        .filter(|look| look.clash(role).is_none());
+    let pictures_of = |look: PersonLook| {
+        [
+            (Pose::Standing, Direction::SouthEast),
+            (Pose::Standing, Direction::NorthWest),
+            (Pose::DrinkingCoffee, Direction::SouthEast),
+            (Pose::Reading, Direction::NorthWest),
+        ]
+        .map(|(pose, facing)| person(look, pose, facing, 0).body.rgba)
+    };
+    let mut wrong = Vec::new();
+    for look in looks {
+        let pictures = pictures_of(look);
+        // The chair is not in the picture of the person.
+        for part in LookPart::IN_ORDER.into_iter().skip(1) {
+            let options = look.with_each(part).into_iter();
+            let others = options.filter(|other| *other != look && other.clash(role).is_none());
+            // If one color is seen there, every color is.
+            let count = if look.color_of(part).is_some() {
+                1
+            } else {
+                usize::MAX
+            };
+            for other in others.take(count) {
+                let is_seen = pictures_of(other) != pictures;
+                if is_seen != look.shows(part) {
+                    wrong.push(format!("{part:?} of {look:?} seen: {is_seen}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}

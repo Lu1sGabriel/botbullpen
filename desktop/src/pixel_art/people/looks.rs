@@ -532,9 +532,23 @@ impl HairStyle {
         !matches!(self, Self::Long | Self::Scarf | Self::Bob | Self::Dreads)
     }
 
+    /// The scarf covers it, and a bald head has none.
+    #[must_use]
+    pub fn is_of_hair(self) -> bool {
+        !matches!(self, Self::Bald | Self::Scarf)
+    }
+
     /// A hat would go through the bun, or over the knot of the scarf. Who offers the choice never offers the two together.
     pub(super) fn fits_under_a_hat(self) -> bool {
         !matches!(self, Self::Bun | Self::Scarf)
+    }
+}
+
+impl Beard {
+    /// The others are only a shadow on the skin.
+    #[must_use]
+    pub fn is_of_hair(self) -> bool {
+        matches!(self, Self::Moustache | Self::Full)
     }
 }
 

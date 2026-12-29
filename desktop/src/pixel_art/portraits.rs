@@ -88,14 +88,17 @@ pub fn portrait(
 }
 
 /// The head or the clothes of that look, whichever tells more of that part. Nothing covers the part: the hair is without a
-/// hat, and a hat that does not go with the hair is on another one.
+/// hat, and what does not go with the hair is on another one.
 #[must_use]
 pub fn closeup(look: PersonLook, part: LookPart, role: Role) -> PixelImage {
     let mut look = look;
     if part == LookPart::HairStyle {
         look.accessory = Accessory::None;
     }
-    if look.clash(role) == Some(LookClash::NoHatOverThisHair) {
+    if matches!(
+        look.clash(role),
+        Some(LookClash::NoHatOverThisHair | LookClash::NoEarringsBelowThisHair)
+    ) {
         look.hair_style = HairStyle::Cropped;
     }
     let is_of_the_body = match part {

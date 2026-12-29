@@ -307,12 +307,16 @@ fn options(
         ui,
         &format!("{part_name}: {}", words::choice_name(&look, part)),
     );
-    let mut why_some_are_off = None;
+    let mut why_some_are_off = Vec::new();
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = Vec2::splat(GAP);
         for option in look.with_each(part) {
             let clash = option.clash(role);
-            why_some_are_off = why_some_are_off.or(clash);
+            if let Some(clash) = clash
+                && !why_some_are_off.contains(&clash)
+            {
+                why_some_are_off.push(clash);
+            }
             let name = words::option_name(part, &option, clash);
             let is_chosen = option == look;
             let add = |ui: &mut Ui| {
@@ -344,7 +348,7 @@ fn options(
             }
         }
     });
-    if let Some(clash) = why_some_are_off {
+    for clash in why_some_are_off {
         explanation(ui, words::why_some_are_off(clash, part), tokens);
     }
 }

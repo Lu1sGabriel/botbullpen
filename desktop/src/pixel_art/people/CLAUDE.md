@@ -31,8 +31,8 @@ Para uma pose nova ser só alguns pontos e valer para todos, com qualquer corpo,
   alguém de `VARIED`: os testes conferem essas pessoas em todas as poses.
 
 ## Regras
-- Nenhuma opção depende do papel nem de gênero. Só duas coisas não combinam: chapéu com coque ou lenço, e calça ou sapato que somem
-  na cor da cadeira. A cadeira do estilo é julgada nos três estilos, porque o usuário pode trocar de estilo depois. O sorteio, o
+- Nenhuma opção depende do papel nem de gênero. Só três coisas não combinam: chapéu com coque ou lenço, brincos com um cabelo que
+  cobre as orelhas, e calça ou sapato que somem na cor da cadeira. A calça que o vestido esconde não conta. A cadeira do estilo é julgada nos três estilos, porque o usuário pode trocar de estilo depois. O sorteio, o
   arquivo e a tela usam a mesma regra (`clash`).
 - Toda opção oferecida muda alguma coisa no desenho da pessoa. A que não mudaria fica escondida (`shows`) ou apagada (`clash`), e
   um teste confere isso.

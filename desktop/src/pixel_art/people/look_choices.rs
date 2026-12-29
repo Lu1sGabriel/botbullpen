@@ -153,6 +153,8 @@ impl LookPart {
 pub enum LookClash {
     /// The bun, or the knot of the scarf, would go through the hat.
     NoHatOverThisHair,
+    /// The hair covers the ears, and nobody would see them.
+    NoEarringsBelowThisHair,
     /// The legs or the shoes would be lost over the chair.
     ColorOfTheChair,
 }
@@ -194,11 +196,32 @@ impl PersonLook {
         }
     }
 
+    /// Whether the top is open enough for the shirt below it to be seen. A scarf covers the neck.
+    #[must_use]
+    pub fn shows_the_shirt_below(&self) -> bool {
+        match self.clothes {
+            Top::Cardigan | Top::Dungarees | Top::Coat => true,
+            Top::Blazer | Top::Hoodie => self.hair_style != HairStyle::Scarf,
+            Top::PrintedTee
+            | Top::Tee
+            | Top::StripedShirt
+            | Top::Shirt
+            | Top::Sweater
+            | Top::Dress => false,
+        }
+    }
+
+    /// The ribbon of the hat has the color of the shirt below, also with a top that covers the shirt.
+    #[must_use]
+    pub fn has_a_ribbon_on_the_hat(&self) -> bool {
+        self.accessory == Accessory::SunHat && self.wears_a_hat()
+    }
+
     /// Whether another option of that part would be seen in this look: a dress has no trousers.
     #[must_use]
     pub fn shows(&self, part: LookPart) -> bool {
         match part {
-            LookPart::HairColor => self.hair_style != HairStyle::Scarf,
+            LookPart::Under => self.shows_the_shirt_below() || self.has_a_ribbon_on_the_hat(),
             LookPart::Bottom => self.clothes != Top::Dress,
             LookPart::BottomColor => !self.clothes.is_one_piece(),
             _ => true,
@@ -235,12 +258,13 @@ impl PersonLook {
         if self.accessory.is_a_hat() && !self.hair_style.fits_under_a_hat() {
             return Some(LookClash::NoHatOverThisHair);
         }
-        // Also the trousers that a dress hides now, or the user could not take the dress off.
-        let around_the_legs = [self.pants, self.worn().pants];
+        if self.accessory == Accessory::Earrings && !self.hair_style.shows_the_ear() {
+            return Some(LookClash::NoEarringsBelowThisHair);
+        }
+        // What a dress hides does not count: nobody sees it.
+        let around_the_legs = self.worn().pants;
         let is_lost_on = |fabric: Material| {
-            around_the_legs
-                .into_iter()
-                .any(|cloth| !stands_out_from_the_seat(cloth, fabric))
+            !stands_out_from_the_seat(around_the_legs, fabric)
                 || !stands_out_from_the_dark(self.shoes, fabric)
         };
         let is_lost = match self.chair {
@@ -250,12 +274,16 @@ impl PersonLook {
         is_lost.then_some(LookClash::ColorOfTheChair)
     }
 
-    /// Every part by chance, among what works together. The same seed gives the same look.
+    /// Every part by chance, among what works together. The same seed gives the same look. What is not seen stays as the
+    /// role has it: trousers that the chair does not take would leave the user with nothing to wear instead of a dress.
     #[must_use]
     pub fn by_chance(role: Role, seed: u64) -> Self {
         LookPart::IN_ORDER
             .into_iter()
             .fold(Self::of(role), |look, part| {
+                if !look.shows(part) {
+                    return look;
+                }
                 let mut options = look.with_each(part);
                 options.retain(|option| option.clash(role).is_none());
                 let mut hasher = DefaultHasher::new();
@@ -359,6 +387,7 @@ mod tests {
         }
     }
 
+    /// Nor earrings with a hair that covers the ears.
     #[test]
     fn a_hat_does_not_go_with_a_bun_or_with_a_scarf() {
         let role = Role::Implementer(1);
@@ -366,7 +395,17 @@ mod tests {
             for look in look.with_each(LookPart::Accessory) {
                 let has_a_hat = matches!(look.accessory, Accessory::Cap | Accessory::SunHat);
                 let is_high = matches!(look.hair_style, HairStyle::Bun | HairStyle::Scarf);
-                let clash = (has_a_hat && is_high).then_some(LookClash::NoHatOverThisHair);
+                let covers_the_ears = matches!(
+                    look.hair_style,
+                    HairStyle::Bob | HairStyle::Long | HairStyle::Dreads | HairStyle::Scarf
+                );
+                let clash = if has_a_hat && is_high {
+                    Some(LookClash::NoHatOverThisHair)
+                } else if look.accessory == Accessory::Earrings && covers_the_ears {
+                    Some(LookClash::NoEarringsBelowThisHair)
+                } else {
+                    None
+                };
                 assert_eq!(look.clash(role), clash, "{look:?}");
             }
         }
@@ -393,7 +432,7 @@ mod tests {
         assert_eq!(brown.clash(implementer), None);
     }
 
-    /// Its cloth is over the legs too, and what is below it stays ready for another top.
+    /// Its cloth is over the legs too, and what it hides does not count.
     #[test]
     fn a_dress_of_the_color_of_the_chair_is_not_an_option() {
         let role = Role::Reviewer(1);
@@ -408,13 +447,18 @@ mod tests {
             ..dress
         };
         assert_eq!(hidden.clash(role), Some(LookClash::ColorOfTheChair));
+        assert!(!dress.shows(LookPart::Bottom) && !dress.shows(LookPart::BottomColor));
         let over_light_trousers = PersonLook {
             pants: Material::Stone,
             ..dress
         };
-        let clash = over_light_trousers.clash(role);
+        assert_eq!(over_light_trousers.clash(role), None);
+        let without_the_dress = PersonLook {
+            clothes: Top::Tee,
+            ..over_light_trousers
+        };
+        let clash = without_the_dress.clash(role);
         assert_eq!(clash, Some(LookClash::ColorOfTheChair));
-        assert!(!dress.shows(LookPart::Bottom) && !dress.shows(LookPart::BottomColor));
     }
 
     /// Otherwise a color of the chair would lock most of the wardrobe.
@@ -447,6 +491,22 @@ mod tests {
             .map(|seed| PersonLook::by_chance(role, seed))
             .collect();
         assert!(different.len() > 195, "{}", different.len());
+    }
+
+    /// Another top is always there for who takes a dress off.
+    #[test]
+    fn a_dress_by_chance_can_be_taken_off() {
+        let dresses = looks_by_chance().filter(|(_, look)| look.clothes == Top::Dress);
+        let mut count = 0;
+        for (role, look) in dresses {
+            count += 1;
+            for look in look.with_each(LookPart::Top) {
+                if !look.clothes.is_one_piece() {
+                    assert_eq!(look.clash(role), None, "{role:?}: {look:?}");
+                }
+            }
+        }
+        assert!(count > 50, "{count}");
     }
 
     #[test]
@@ -506,6 +566,14 @@ mod tests {
         assert_eq!(read, Some(look));
         let read = PersonLook::read(role, &with(look, "pants", json!("Stone")));
         assert_eq!(read, Some(look));
+        // Version 0.1 let somebody have both.
+        let long = PersonLook {
+            hair_style: HairStyle::Long,
+            glasses: Glasses::Square,
+            ..look
+        };
+        let read = PersonLook::read(role, &with(long, "accessory", json!("Earrings")));
+        assert_eq!(read, Some(long));
     }
 
     /// They are in the files of the users: another name here would take the choice of somebody away.
