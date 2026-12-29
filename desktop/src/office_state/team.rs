@@ -137,13 +137,21 @@ impl OfficeState {
             Role::Implementer(number) => drop(team.implementers.remove(number - 1)),
             Role::Reviewer(number) => drop(team.reviewers.remove(number - 1)),
         }
-        self.desks.renumber(|old| number_after_removal(old, role));
-        if let Panel::Person { role: open, tab } = self.panel {
-            let panel = number_after_removal(open, role)
-                .map_or(Panel::Closed, |role| Panel::Person { role, tab });
-            self.set_panel(panel);
-        }
+        self.settings.looks.remove(role);
+        self.renumber_the_roles(|old| number_after_removal(old, role));
         true
+    }
+
+    /// The settings already have the new team. Who is not in it anymore becomes `None`.
+    pub(super) fn renumber_the_roles(&mut self, new_number: impl Fn(Role) -> Option<Role>) {
+        self.desks.renumber(&new_number);
+        self.renumber_the_looks(&new_number);
+        let panel = match self.panel {
+            Panel::Person { role, tab } => new_number(role).map(|role| Panel::Person { role, tab }),
+            Panel::Look { role, tab } => new_number(role).map(|role| Panel::Look { role, tab }),
+            _ => return,
+        };
+        self.set_panel(panel.unwrap_or(Panel::Closed));
     }
 
     pub fn change_mode(&mut self, mode: AgentMode) -> bool {

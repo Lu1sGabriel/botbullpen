@@ -32,17 +32,26 @@ fn wood_of(style: OfficeStyle) -> Material {
     }
 }
 
+fn plate_of_the_desk() -> IsoBox {
+    cuboid(
+        PLATE.0.0..PLATE.0.1,
+        PLATE.1.0..PLATE.1.1,
+        DESK_HEIGHT - 4..DESK_HEIGHT,
+    )
+}
+
+/// The last row of its top in that column, with the line around it.
+pub(super) fn end_of_the_executive_desk(x: i32) -> i32 {
+    plate_of_the_desk().lowest_row_at(x) + 1
+}
+
 /// Closed to the front, of dark wood with lines of gold. Nothing on it hides who sits behind: a plan on paper, a plate for
 /// the name, one small thing, and a laptop that is drawn apart.
 pub(super) fn executive_desk(style: OfficeStyle) -> Art {
     let wood = wood_of(style);
     let turn = Turn(Direction::SouthEast);
     let body = cuboid(BODY.0.0..BODY.0.1, BODY.1.0..BODY.1.1, 0..DESK_HEIGHT - 4);
-    let plate = cuboid(
-        PLATE.0.0..PLATE.0.1,
-        PLATE.1.0..PLATE.1.1,
-        DESK_HEIGHT - 4..DESK_HEIGHT,
-    );
+    let plate = plate_of_the_desk();
     let has_a_crown = style == OfficeStyle::GamerStudio;
     let mut desk = canvas_for(plate.a.clone(), plate.b.clone(), 0..64);
     add_outlined(&mut desk, |layer| {

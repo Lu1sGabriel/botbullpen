@@ -199,6 +199,9 @@ fn escape_without_a_panel_does_nothing() {
 fn in_a_field_escape_first_only_takes_the_focus_away() {
     for field in [texts::SEARCH_FOR_THE_PROGRAM, texts::REQUEST_HINT] {
         let mut window = with_panel(Panel::Settings);
+        // The field is far down.
+        window.screen.window.y = 1400.0;
+        window.show();
         window.click(field);
         window.frame(vec![Event::Text("C:/typed".to_owned())]);
         window.frame(Vec::new());

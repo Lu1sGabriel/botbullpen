@@ -5,7 +5,7 @@ use botbullpen_desktop::office_life::{Balloon, Direction, ObjectKind, Pose, Room
 use botbullpen_desktop::office_style::OfficeStyle;
 use botbullpen_desktop::pixel_art::{
     Carpet, EndOfALowWall, Ground, PartOfTheChair, PartOfThePerson, Picture, PixelImage, RoomLook,
-    Thing, height_of_head, style_sample,
+    Thing, VARIED_PEOPLE, height_of_head, style_sample, varied_person,
 };
 
 use crate::stage::{FULL_LIGHT, Stage};
@@ -97,7 +97,7 @@ impl Sheet {
                 let desk = (x - right, y - down);
                 self.put_object(ObjectKind::Desk, 0, desk);
                 self.put_object(ObjectKind::Computer(screen), 0, desk);
-                ObjectKind::Chair { facing }
+                ObjectKind::Chair { facing, role }
             };
             let chair = |part| Picture::Chair { kind, part };
             for picture in [
@@ -318,6 +318,28 @@ pub fn people() -> Stage {
     stage
 }
 
+/// The hair, the clothes and the accessories that no role has: from the front, from behind and on a chair.
+pub fn varied_people(style: OfficeStyle) -> Stage {
+    const CELL: (i32, i32) = (40, 66);
+    let mut sheet = Sheet::new(style, CELL.0 * 12, CELL.1 * 3);
+    for (index, number) in (0..).zip(0..VARIED_PEOPLE) {
+        let at = |row: i32| (index * CELL.0 + 20, row * CELL.1 + 54);
+        for (row, facing) in [(0, Direction::SouthEast), (1, Direction::NorthWest)] {
+            let person = varied_person(number, Pose::Standing, facing, 0);
+            put_image(&mut sheet.stage, &person.body, at(row));
+        }
+        let facing = Direction::SouthEast;
+        let person = varied_person(number, Pose::Sitting, facing, 0);
+        let kind = ObjectKind::MeetingChair { facing, number: 0 };
+        let chair = |part| Picture::Chair { kind, part };
+        put_image(&mut sheet.stage, &person.below_the_seat, at(2));
+        sheet.put(chair(PartOfTheChair::Below), at(2));
+        put_image(&mut sheet.stage, &person.body, at(2));
+        sheet.put(chair(PartOfTheChair::Above), at(2));
+    }
+    sheet.stage
+}
+
 /// The desk in every state of its computer, then in use, and every seat: each one on the floor, where a leg that does not
 /// reach it is seen.
 pub fn work_places(style: OfficeStyle) -> Stage {
@@ -338,8 +360,10 @@ pub fn work_places(style: OfficeStyle) -> Stage {
         Direction::SouthEast,
         Direction::SouthWest,
     ];
+    let role = Role::Implementer(1);
     let chair = ObjectKind::Chair {
         facing: Direction::NorthWest,
+        role,
     };
     for ((index, screen), look) in (0..).zip(states).zip(0..) {
         let at = place(index);
@@ -363,7 +387,7 @@ pub fn work_places(style: OfficeStyle) -> Stage {
         sheet.put_pose(role, pose, frame, at);
     }
     let mut seats: Vec<ObjectKind> = Vec::new();
-    seats.extend(directions.map(|facing| ObjectKind::Chair { facing }));
+    seats.extend(directions.map(|facing| ObjectKind::Chair { facing, role }));
     seats.extend((0..2).map(ObjectKind::SoftSeat));
     seats.extend(directions.map(|facing| ObjectKind::Armchair { facing }));
     let to_the_front = [Direction::SouthEast, Direction::SouthWest];
@@ -545,7 +569,8 @@ fn screens_and_chairs(sheet: &mut Sheet) {
         Direction::SouthWest,
     ];
     for (index, facing) in (0..).zip(directions) {
-        let chair = ObjectKind::Chair { facing };
+        let role = Role::Implementer(1);
+        let chair = ObjectKind::Chair { facing, role };
         sheet.put_object(chair, 0, (34 + index * 40, 420));
         let armchair = ObjectKind::Armchair { facing };
         sheet.put_object(armchair, 0, (554 + index * 40, 420));

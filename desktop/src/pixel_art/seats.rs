@@ -5,6 +5,8 @@
 
 use std::ops::Range;
 
+use botbullpen::orchestration::Role;
+
 use super::PAIR;
 use super::canvas::Canvas;
 use super::palette::{Ink, Material};
@@ -91,26 +93,48 @@ fn chair_look(style: OfficeStyle) -> ChairLook {
     }
 }
 
-/// The one of a desk, on wheels.
-pub(super) fn office_chair(style: OfficeStyle, facing: Direction) -> Seat {
-    chair_on_wheels(&chair_look(style), facing)
+/// The one of a desk, on wheels. Without a chosen color it has the one of the style.
+pub(super) fn office_chair(
+    style: OfficeStyle,
+    facing: Direction,
+    chosen: Option<Material>,
+) -> Seat {
+    let mut look = chair_look(style);
+    look.fabric = chosen.unwrap_or(look.fabric);
+    chair_on_wheels(&look, facing)
 }
 
 /// The one of the orchestrator: of leather, and higher, but never over the head of who has the back to the screen.
-pub(super) fn armchair(style: OfficeStyle, facing: Direction) -> Seat {
-    let fabric = match style {
-        OfficeStyle::Startup => Material::Leather,
-        OfficeStyle::Corporate => Material::Espresso,
-        OfficeStyle::GamerStudio => Material::Ebony,
-    };
+pub(super) fn armchair(style: OfficeStyle, facing: Direction, chosen: Option<Material>) -> Seat {
     let look = ChairLook {
         kind: Back::Tufted,
-        fabric,
+        fabric: chosen.unwrap_or_else(|| leather_of_the_armchair(style)),
         frame: Material::Mustard,
         metal: Material::Mustard,
         back: 20..62,
     };
     chair_on_wheels(&look, facing)
+}
+
+fn leather_of_the_armchair(style: OfficeStyle) -> Material {
+    match style {
+        OfficeStyle::Startup => Material::Leather,
+        OfficeStyle::Corporate => Material::Espresso,
+        OfficeStyle::GamerStudio => Material::Ebony,
+    }
+}
+
+/// What the chair of somebody of that role is covered with in each style.
+pub(super) fn fabrics_of_every_style(role: Role) -> [Material; 3] {
+    OfficeStyle::ALL.map(|style| fabric_of_the_chair(style, role))
+}
+
+/// The one of the style, for who chose no color.
+pub(super) fn fabric_of_the_chair(style: OfficeStyle, role: Role) -> Material {
+    match role {
+        Role::Orchestrator => leather_of_the_armchair(style),
+        Role::Implementer(_) | Role::Reviewer(_) => chair_look(style).fabric,
+    }
 }
 
 fn chair_on_wheels(look: &ChairLook, facing: Direction) -> Seat {
@@ -568,8 +592,8 @@ mod tests {
 
     fn chairs_of(style: OfficeStyle, facing: Direction) -> [(&'static str, Seat); 3] {
         [
-            ("office", office_chair(style, facing)),
-            ("armchair", armchair(style, facing)),
+            ("office", office_chair(style, facing, None)),
+            ("armchair", armchair(style, facing, None)),
             ("meeting", meeting_chair(style, facing, 0)),
         ]
     }

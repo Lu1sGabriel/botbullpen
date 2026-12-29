@@ -28,11 +28,11 @@ use botbullpen::orchestration::Role;
 
 use super::living_office::LivingOffice;
 use super::office_map::PixelSize;
-use crate::office_life::{HORIZON, SeenPart};
+use crate::office_life::{HORIZON, Pose, SeenPart};
 use crate::office_style::OfficeStyle;
 use crate::pixel_art::{
     OfficeDrawing, PAIR, Picture, PlacedPicture, SkyColors, StreetComposer, StreetPicture,
-    sky_pictures,
+    TeamLooks, sky_pictures,
 };
 
 /// Where the office is in this frame, in points of egui. The screen tells it after it knows the space that the bars
@@ -150,8 +150,11 @@ struct LastDrawing(OfficeDrawing);
 /// What was already painted. Each picture is painted when it is seen for the first time.
 #[derive(Resource, Default)]
 struct PaintedPictures {
-    /// Only one style is in the memory.
+    /// Only one style is in the memory, and one look of each person.
     style: OfficeStyle,
+    looks: TeamLooks,
+    /// The smallest size has its own pictures, with one pixel for each one of the window.
+    is_at_half_the_size: bool,
     /// `None` for one that has nothing to see.
     images: HashMap<Picture, Option<Painted>>,
 }
@@ -167,9 +170,14 @@ struct Painted {
 }
 
 impl PaintedPictures {
-    fn follow_style(&mut self, style: OfficeStyle) {
-        if self.style != style {
+    fn follow(&mut self, style: OfficeStyle, looks: &TeamLooks, pixel: PixelSize) {
+        let is_at_half_the_size = pixel.physical == 1;
+        if (self.style, self.is_at_half_the_size) != (style, is_at_half_the_size)
+            || self.looks != *looks
+        {
             self.style = style;
+            self.looks.clone_from(looks);
+            self.is_at_half_the_size = is_at_half_the_size;
             self.images.clear();
         }
     }
@@ -180,11 +188,15 @@ impl PaintedPictures {
         images: &mut Assets<Image>,
         materials: &mut Assets<ColorMaterial>,
     ) -> Option<&Painted> {
-        let style = self.style;
+        let (style, is_at_half_the_size) = (self.style, self.is_at_half_the_size);
+        let looks = &self.looks;
         self.images
             .entry(picture)
             .or_insert_with(|| {
-                let painted = picture.paint(style)?;
+                let mut painted = picture.paint_for(style, looks)?;
+                if is_at_half_the_size {
+                    painted = painted.at_half_the_size();
+                }
                 let (size, corner) = (painted.size(), painted.corner_at((0, 0)));
                 let mut image = Image::new(
                     Extent3d {
@@ -213,16 +225,16 @@ impl PaintedPictures {
     }
 
     /// The skies of an hour, or of a height of the window, that is over: without this a day would leave hundreds of them
-    /// in the memory. Every pose of who is not seen anymore. And what is not seen of the street, which has no end. All of it
-    /// is painted again when it comes back.
+    /// in the memory. The poses that nobody has anymore: all the ones of somebody take some megabytes. And what is not seen
+    /// of the street, which has no end. All of it is painted again when it comes back.
     fn forget_what_is_over<'a>(&mut self, now: impl Iterator<Item = &'a PlacedPicture> + Clone) {
         let colors: HashSet<SkyColors> = now
             .clone()
             .filter_map(|placed| placed.picture.sky_colors())
             .collect();
-        let people: HashSet<Role> = now
+        let poses: HashSet<(Role, Pose)> = now
             .clone()
-            .filter_map(|placed| role_of(placed.picture))
+            .filter_map(|placed| pose_of(placed.picture))
             .collect();
         let street: HashSet<StreetPicture> = now
             .clone()
@@ -235,7 +247,7 @@ impl PaintedPictures {
                 .is_none_or(|its_own| colors.contains(&its_own));
             is_of_now
                 && height_of_sky(*picture).is_none_or(|its_own| Some(its_own) == height)
-                && role_of(*picture).is_none_or(|role| people.contains(&role))
+                && pose_of(*picture).is_none_or(|pose| poses.contains(&pose))
                 && of_the_street(*picture).is_none_or(|its_own| street.contains(&its_own))
         });
     }
@@ -255,10 +267,11 @@ fn height_of_sky(picture: Picture) -> Option<u32> {
     }
 }
 
-/// Of whom the picture is.
-fn role_of(picture: Picture) -> Option<Role> {
+/// Of whom the picture is, and what they do. The directions and the frames of one pose follow each other in no time.
+fn pose_of(picture: Picture) -> Option<(Role, Pose)> {
     match picture {
-        Picture::Person { role, .. } | Picture::ScreenLightOnPerson { role, .. } => Some(role),
+        Picture::Person { role, pose, .. } => Some((role, pose)),
+        Picture::ScreenLightOnPerson { role, .. } => Some((role, Pose::Typing)),
         _ => None,
     }
 }
@@ -314,7 +327,7 @@ fn show_pictures(
     else {
         return;
     };
-    painted.follow_style(living.style);
+    painted.follow(living.style, &living.looks, view.pixel);
     let (height, corner_of_the_sky) = view.sky();
     let sky = sky_pictures(&scene.sky, (view.in_pairs(view.space.width()), height));
     let street = composer.pictures(street, &scene.sky, &scene.characters, seen);
@@ -440,6 +453,7 @@ mod tests {
         StreetPlan, building_outline,
     };
     use crate::office_state::OfficeState;
+    use crate::pixel_art::PersonLook;
     use crate::pixel_art::PixelImage;
     use crate::user_settings::UserSettings;
 
@@ -683,19 +697,10 @@ mod tests {
     fn who_is_not_seen_anymore_leaves_no_picture_in_the_memory() {
         let mut scene = TestScene::new();
         let who_is_painted = |scene: &TestScene| -> HashSet<Role> {
-            scene.others().into_iter().filter_map(role_of).collect()
+            let poses = scene.others().into_iter().filter_map(pose_of);
+            poses.map(|(role, _)| role).collect()
         };
-        let everybody_works = |count| OfficeFacts {
-            orchestrator: Situation::Working,
-            implementers: vec![Situation::Working; count],
-            reviewers: vec![Situation::Working],
-            is_running: true,
-            outcome: None,
-            rejected_by: Vec::new(),
-            may_be_corrected: false,
-            has_less_movement: false,
-            has_balloons: true,
-        };
+        let everybody_works = |count| everybody_is(Situation::Working, count, 1);
         scene.show_facts(everybody_works(3), NOON);
         scene.draw();
         assert!(who_is_painted(&scene).contains(&Role::Implementer(3)));
@@ -706,6 +711,93 @@ mod tests {
         assert!(left.contains(&Role::Implementer(1)));
         assert!(!left.contains(&Role::Implementer(3)), "{left:?}");
         assert_eq!(scene.lost_images(), 0);
+    }
+
+    fn everybody_is(situation: Situation, implementers: usize, reviewers: usize) -> OfficeFacts {
+        OfficeFacts {
+            orchestrator: situation,
+            implementers: vec![situation; implementers],
+            reviewers: vec![situation; reviewers],
+            is_running: true,
+            outcome: None,
+            rejected_by: Vec::new(),
+            may_be_corrected: false,
+            has_less_movement: false,
+            has_balloons: true,
+        }
+    }
+
+    /// Somebody has some megabytes of poses, and is in one of them.
+    #[test]
+    fn a_pose_that_nobody_has_anymore_leaves_the_memory() {
+        let mut scene = TestScene::new();
+        let mut view = scene.app.world_mut().resource_mut::<OfficeView>();
+        view.space = Rect::from_min_size(Pos2::ZERO, vec2(2560.0, 1280.0));
+        view.origin = pos2(1280.0, 200.0);
+        let mut images = Vec::new();
+        for situation in [
+            Situation::Working,
+            Situation::Waiting,
+            Situation::Reading,
+            Situation::Failed,
+            Situation::Finished,
+            Situation::OutOfWeeklyUsage,
+            Situation::Working,
+        ] {
+            scene.show_facts(everybody_is(situation, 5, 4), NOON);
+            scene.draw();
+            let living = scene.app.world().resource::<LivingOffice>();
+            let characters = &living.scene.as_ref().unwrap().characters;
+            let now: HashSet<_> = characters.iter().map(|who| (who.role, who.pose)).collect();
+            for picture in scene.others() {
+                if let Picture::Person { role, pose, .. } = picture {
+                    assert!(now.contains(&(role, pose)), "{situation:?}: {picture:?}");
+                }
+            }
+            let is_person = |picture: &Picture| matches!(picture, Picture::Person { .. });
+            images.push(scene.others().into_iter().filter(is_person).count());
+        }
+        assert_eq!(scene.lost_images(), 0);
+        assert_eq!(images[0], images[images.len() - 1], "{images:?}");
+    }
+
+    /// There each pixel of the window has four of the art, and one of them alone would show only pieces of a line.
+    #[test]
+    fn at_the_smallest_size_a_person_has_one_pixel_for_each_one_of_the_window() {
+        let mut scene = TestScene::new();
+        let mut size_of_people = |physical: u32| {
+            let mut view = scene.app.world_mut().resource_mut::<OfficeView>();
+            view.pixel = PixelSize {
+                physical,
+                points: 1.0,
+            };
+            scene.show(3, NOON);
+            assert_eq!(scene.lost_images(), 0);
+            let world = scene.app.world();
+            let painted = world.resource::<PaintedPictures>();
+            let materials = world.resource::<Assets<ColorMaterial>>();
+            let images = world.resource::<Assets<Image>>();
+            let mut sizes = Vec::new();
+            for (picture, painted) in &painted.images {
+                if let (Picture::Person { .. }, Some(painted)) = (picture, painted) {
+                    let material = materials.get(&painted.material).unwrap();
+                    let image = images.get(material.texture.as_ref().unwrap()).unwrap();
+                    sizes.push((painted.size, painted.corner, image.size()));
+                }
+            }
+            assert_ne!(sizes, []);
+            sizes
+        };
+        for (size, corner, image) in size_of_people(1) {
+            assert_eq!(size, (image.x * 2, image.y * 2));
+            // Or each pixel of the window would show two halves.
+            assert_eq!((corner.0 % PAIR, corner.1 % PAIR), (0, 0));
+        }
+        for physical in [2, 3] {
+            for (size, _, image) in size_of_people(physical) {
+                assert_eq!(size, (image.x, image.y));
+            }
+        }
     }
 
     #[test]
@@ -730,6 +822,41 @@ mod tests {
             "something of the studio of games is left"
         );
         assert!(again.1 <= startup.1, "{} and {}", startup.1, again.1);
+    }
+
+    /// Somebody with another look is painted again, and nothing of the one before stays in the memory.
+    #[test]
+    fn a_look_that_the_user_chose_is_seen_and_the_one_before_is_released() {
+        let mut scene = TestScene::new();
+        scene.show(1, NOON);
+        let of = |scene: &mut TestScene, looks: TeamLooks| {
+            scene.app.world_mut().resource_mut::<LivingOffice>().looks = looks;
+            for _ in 0..3 {
+                scene.app.update();
+            }
+            let painted = scene.app.world().resource::<PaintedPictures>();
+            let is_of_the_orchestrator = |picture: &Picture| {
+                pose_of(*picture).is_some_and(|(role, _)| role == Role::Orchestrator)
+            };
+            let materials: HashSet<_> = painted
+                .images
+                .iter()
+                .filter(|(picture, _)| is_of_the_orchestrator(picture))
+                .filter_map(|(_, painted)| Some(painted.as_ref()?.material.id()))
+                .collect();
+            let images = scene.app.world().resource::<Assets<Image>>().len();
+            (materials, images)
+        };
+        let before = of(&mut scene, TeamLooks::default());
+        let mut looks = TeamLooks::default();
+        looks.choose(
+            Role::Orchestrator,
+            PersonLook::by_chance(Role::Orchestrator, 3),
+        );
+        let after = of(&mut scene, looks);
+        assert_ne!(before.0, HashSet::new());
+        assert!(before.0.is_disjoint(&after.0));
+        assert_eq!(before.1, after.1);
     }
 
     #[test]
@@ -883,17 +1010,7 @@ mod tests {
         view.space = Rect::from_min_size(Pos2::ZERO, vec2(size.x, size.y));
         view.origin = pos2(size.x / 2.0, 200.0);
         scene.show_facts(
-            OfficeFacts {
-                orchestrator: Situation::Working,
-                implementers: vec![Situation::Working; implementers],
-                reviewers: vec![Situation::Working; reviewers],
-                is_running: true,
-                outcome: None,
-                rejected_by: Vec::new(),
-                may_be_corrected: false,
-                has_less_movement: false,
-                has_balloons: true,
-            },
+            everybody_is(Situation::Working, implementers, reviewers),
             // The lamps are on, and give light to the floor and the street.
             time(22, 0, 0, 0),
         );

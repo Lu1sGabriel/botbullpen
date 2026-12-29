@@ -25,6 +25,7 @@ mod introduction_scene;
 mod lettering;
 mod living_office;
 mod long_text;
+mod look_panel;
 mod minimized_window;
 mod mouse_after_zoom;
 mod mouse_clicks_on_allow;

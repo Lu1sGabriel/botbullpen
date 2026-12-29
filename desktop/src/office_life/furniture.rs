@@ -3,6 +3,8 @@
 //! What a thing looks like is not here: an office of another style has another arcade, in the same place and turned to the
 //! same side.
 
+use botbullpen::orchestration::Role;
+
 use super::floor_plan::{Direction, GridRect, Tile};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -15,9 +17,10 @@ pub struct Object {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ObjectKind {
     Desk,
-    /// The one of a desk.
+    /// The one of a desk. Whoever works there may have chosen its color.
     Chair {
         facing: Direction,
+        role: Role,
     },
     /// The one of the orchestrator, with a higher back.
     Armchair {
@@ -102,7 +105,7 @@ impl ObjectKind {
             | Self::Kitchenette
             | Self::StandingBoard => Some(Direction::SouthWest),
             Self::LowTable | Self::ExecutiveDesk | Self::Laptop(_) => Some(Direction::NorthWest),
-            Self::Chair { facing }
+            Self::Chair { facing, .. }
             | Self::Armchair { facing }
             | Self::Storage { facing }
             | Self::MeetingChair { facing, .. }

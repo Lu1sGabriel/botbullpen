@@ -1,6 +1,8 @@
 //! The only colors of the art. A color is never written in a drawing: it says the material and how much light it
 //! gets, so that skin, hair and clothes change without a new drawing.
 
+use serde::Serialize;
+
 /// How much light a pixel gets. The last one is for outlines: dark, but with the tint of the material.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Tone {
@@ -23,8 +25,10 @@ impl Tone {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) enum Material {
+/// What something is made of, or its color. The ones that the user can choose for a person are stored by name in the settings
+/// file, so their names cannot change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+pub enum Material {
     // Skin.
     Porcelain,
     Honey,
@@ -284,5 +288,19 @@ impl Ink {
     pub(super) fn rgba(self) -> [u8; 4] {
         let [_, red, green, blue] = self.material.ramp()[self.tone as usize].to_be_bytes();
         [red, green, blue, self.material.opacity(self.tone)]
+    }
+
+    pub(super) fn distance_to(self, other: Self) -> i32 {
+        let (one, other) = (self.rgba(), other.rgba());
+        (0..3)
+            .map(|index| (i32::from(one[index]) - i32::from(other[index])).pow(2))
+            .sum::<i32>()
+            .isqrt()
+    }
+
+    /// From 0 to 255, as the eye sees it: green counts the most.
+    pub(super) fn light_to_the_eye(self) -> i32 {
+        let [red, green, blue, _] = self.rgba().map(i32::from);
+        (red * 3 + green * 6 + blue) / 10
     }
 }

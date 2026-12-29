@@ -95,6 +95,13 @@ cargo run --release -p botbullpen-desktop --example demo
   segundos depois), clique em outro programa. → Quem ainda se via está na própria mesa, e ninguém some. Volte. → Em uns 15 segundos a
   despedida recomeça. Repita com "Continuar as animações" e uma tela cheia sobre a janela no lugar do outro programa.
 
+- [ ] **3.19** Na engrenagem, em "Aparência das pessoas", clique em "Implementador 1". Troque o cabelo, a roupa e a cor da cadeira.
+  → O boneco grande muda na hora, e o escritório não. Clique em "Salvar". → O escritório muda.
+- [ ] **3.20** Abra de novo, clique em "Sortear" algumas vezes e em "Cancelar". → Nada muda no escritório. Abra, clique em "Usar o
+  padrão" e em "Salvar". → Ele volta a ser o do começo.
+- [ ] **3.21** Durante uma execução, abra "Mudar a aparência" nos ajustes de uma pessoa e espere um pedido de permissão. → O pedido
+  toma o painel. Responda e abra a aparência de novo. → O que você tinha escolhido ainda está lá.
+
 ### 4. Execução
 
 - [ ] **4.1** Escreva qualquer pedido e clique em "Começar". → Na primeira vez no projeto, uma pergunta diz para onde vão

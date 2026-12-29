@@ -25,7 +25,7 @@ use crate::office_life::{GridPoint, HORIZON, OfficeFacts, Scene, SeenPart, Situa
 use crate::office_state::{Introduction, IntroductionStep, OutcomeKind, SetupRow, SignInProgress};
 use crate::office_style::OfficeStyle;
 use crate::pixel_art::{
-    OfficeDrawing, PAIR, Picture, PixelImage, PlacedPicture, StreetComposer,
+    OfficeDrawing, PAIR, Picture, PixelImage, PlacedPicture, StreetComposer, TeamLooks,
     below_a_pixel_of_the_monitor, mixed_light, place_on_the_screen, sky_pictures,
 };
 
@@ -243,8 +243,9 @@ struct PaintedScene {
     street: StreetComposer,
     /// Only the ones of the last picture. Without this a day would leave the sky of every hour in the memory.
     images: HashMap<Picture, Option<PixelImage>>,
-    /// The one that the images have.
+    /// The ones that the images have.
     style: OfficeStyle,
+    looks: TeamLooks,
     texture: Option<TextureHandle>,
 }
 
@@ -255,8 +256,9 @@ impl PaintedScene {
         shown: ShownOffice<'_>,
         view: View,
     ) -> Option<&TextureHandle> {
-        if self.style != shown.style {
+        if self.style != shown.style || self.looks != *shown.looks {
             self.style = shown.style;
+            self.looks.clone_from(shown.looks);
             self.images.clear();
         }
         let pictures = self.pictures_of(shown, view);
@@ -308,7 +310,7 @@ impl PaintedScene {
             let picture = self
                 .images
                 .entry(placed.picture)
-                .or_insert_with(|| placed.picture.paint(self.style));
+                .or_insert_with(|| placed.picture.paint_for(self.style, &self.looks));
             if let Some(picture) = picture {
                 draw_over(&mut image, picture, placed);
             }
@@ -475,6 +477,7 @@ mod tests {
                 scene: &scene,
                 street: &street,
                 style,
+                looks: &TeamLooks::default(),
             };
             for part in [PartOfTheOffice::Whole, PartOfTheOffice::Orchestrator] {
                 let view = View::of(&scene, part, Vec2::new(960.0, 420.0));
