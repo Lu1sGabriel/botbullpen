@@ -173,7 +173,7 @@ impl Picture {
             | Self::LightOnTheFloor { .. }
             | Self::SunOnTheFloor { .. } => false,
             Self::Thing(Thing::Object { kind, .. }) | Self::LightOf(Thing::Object { kind, .. }) => {
-                !matches!(
+                let is_new = matches!(
                     kind,
                     ObjectKind::Desk
                         | ObjectKind::Computer(_)
@@ -182,7 +182,10 @@ impl Picture {
                         | ObjectKind::MeetingChair { .. }
                         | ObjectKind::Sofa { .. }
                         | ObjectKind::SoftSeat(_)
-                )
+                        | ObjectKind::Plant
+                        | ObjectKind::Planter
+                );
+                !is_new
             }
             _ => true,
         }

@@ -2,11 +2,12 @@
 //! the drawing of every thing of the office.
 
 use super::canvas::Canvas;
-use super::common_furniture::{kitchenette, low_table, meeting_table, planter, standing_board};
+use super::common_furniture::{kitchenette, low_table, meeting_table, standing_board};
 use super::desks::{computer, desk};
 use super::executive_furniture::{credenza, executive_desk, keepsake, laptop, piece_of_honour};
 use super::leisure_furniture::{game_table, phone_booth, round_table, tree};
-use super::palette::{Ink, Material};
+use super::palette::Material;
+use super::plants::{plant, planter};
 use super::seats::{Seat, armchair, meeting_chair, office_chair, sofa, soft_seat};
 use super::shapes::{Art, Turn, add_box, add_grid, canvas, cuboid, cycle, on_screen};
 use super::wall_decorations::{lamp, task_board, wall_piece};
@@ -63,170 +64,6 @@ pub(super) fn seat(style: OfficeStyle, kind: ObjectKind) -> Option<Seat> {
         }
         _ => None,
     }
-}
-
-fn plant(style: OfficeStyle) -> Art {
-    match style {
-        OfficeStyle::Startup => round_plant(&STARTUP_POT, &STARTUP_LEAVES, 36, |letter| {
-            if letter == 'b' {
-                Material::Tangerine.base()
-            } else {
-                Material::Chalk.base()
-            }
-        })
-        .into(),
-        OfficeStyle::Corporate => straight_plant().into(),
-        OfficeStyle::GamerStudio => {
-            let plant = round_plant(&GAMER_POT, &GAMER_LEAVES, 26, |_| Material::Foam.base());
-            let mut light = plant.another();
-            light.fill(-6, -3, 10, 1, Material::Magenta.base());
-            Art::with_glow(plant, light)
-        }
-    }
-}
-
-const STARTUP_POT: [&str; 11] = [
-    "..pppppppp..",
-    "pppppppppppp",
-    "pppppppppppp",
-    "pppppppppppp",
-    "bbbbbbbbbbbb",
-    "bbbbbbbbbbbb",
-    ".pppppppppp.",
-    ".pppppppppp.",
-    ".pppppppppp.",
-    "..pppppppp..",
-    "...pppppp...",
-];
-const GAMER_POT: [&str; 7] = [
-    "pppppppppp",
-    "pppppppppp",
-    ".pppppppp.",
-    ".pppppppp.",
-    ".pppppppp.",
-    "..pppppp..",
-    "..pppppp..",
-];
-/// How high each leaf starts, and whether it goes to the right.
-const STARTUP_LEAVES: [(i32, bool); 8] = [
-    (31, false),
-    (33, true),
-    (26, true),
-    (24, false),
-    (18, true),
-    (16, false),
-    (11, true),
-    (10, false),
-];
-const GAMER_LEAVES: [(i32, bool); 6] = [
-    (23, false),
-    (24, true),
-    (17, true),
-    (15, false),
-    (9, true),
-    (8, false),
-];
-
-/// Wide leaves around a stem.
-fn round_plant(
-    pot: &[&str],
-    leaves: &[(i32, bool)],
-    height: i32,
-    ink_of_the_pot: fn(char) -> Ink,
-) -> Canvas {
-    const LEAF: [&str; 7] = [
-        ".....lll.",
-        "...LLllvb",
-        "..LLLbvbb",
-        ".LLbbvbb.",
-        "Lbbvvbb..",
-        "bvvbdd...",
-        "vdd......",
-    ];
-    let mut plant = canvas();
-    let width = pot.first().map_or(0, |row| row.len());
-    let half = i32::try_from(width / 2).unwrap_or(0);
-    let rows = i32::try_from(pot.len()).unwrap_or(0);
-    let top_of_the_pot = rows - 3;
-    add_grid(&mut plant, pot, (-half - 1, -top_of_the_pot), |letter| {
-        Some(ink_of_the_pot(letter))
-    });
-    let green = Material::Foliage;
-    plant.fill(-1, -height, 1, height - top_of_the_pot, green.deep());
-    for (y, is_right) in leaves {
-        let mut leaf = plant.another();
-        leaf.grid(&LEAF, (i32::from(!is_right), -y - 6), |letter| {
-            Some(match letter {
-                'l' if *is_right => green.base(),
-                'L' | 'l' => green.light(),
-                'b' => green.base(),
-                'v' => green.shade(),
-                _ => green.deep(),
-            })
-        });
-        let leaf = if *is_right { leaf } else { leaf.mirrored() };
-        plant.put(&leaf, true);
-    }
-    plant.outline();
-    plant
-}
-
-/// Blades that go up from a dark box.
-fn straight_plant() -> Canvas {
-    const BLADES: [(i32, i32, bool); 7] = [
-        (-6, 20, false),
-        (4, 19, true),
-        (-3, 27, false),
-        (2, 25, true),
-        (-1, 31, true),
-        (-5, 13, false),
-        (4, 12, true),
-    ];
-    let green = Material::Foliage;
-    let mut plant = canvas();
-    for (x, height, is_dark) in BLADES {
-        let mut blade = plant.another();
-        for up in 0..height {
-            let width = match height - up {
-                ..=2 => 1,
-                3..=6 => 2,
-                _ => 3,
-            };
-            let lean = if x < -1 {
-                -(up / 9)
-            } else if x > 1 {
-                up / 9
-            } else {
-                0
-            };
-            let ink = if up % 5 == 4 {
-                green.deep()
-            } else {
-                green.shade()
-            };
-            blade.fill(x + lean, -14 - up, width, 1, ink);
-            let edge = if is_dark && width > 1 {
-                green.base()
-            } else {
-                Material::Lime.base()
-            };
-            blade.set(x + lean, -14 - up, edge);
-        }
-        plant.put(&blade, true);
-    }
-    let mut pot = plant.another();
-    cuboid(-6..6, -6..6, 0..13).paint(&mut pot, Material::Graphite);
-    plant.put(&pot, false);
-    // The blades come out of it.
-    for (x, _, is_dark) in BLADES {
-        for up in 0..8 {
-            let ink = if is_dark { green.shade() } else { green.deep() };
-            plant.fill(x, -13 - up, 3, 1, ink);
-            plant.set(x, -13 - up, Material::Lime.base());
-        }
-    }
-    plant.outline();
-    plant
 }
 
 fn storage(style: OfficeStyle, turn: Turn) -> Art {

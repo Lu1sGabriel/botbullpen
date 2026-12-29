@@ -23,6 +23,7 @@ mod leisure_furniture;
 mod palette;
 mod people;
 mod picture;
+mod plants;
 mod program_icon;
 mod seats;
 mod shapes;

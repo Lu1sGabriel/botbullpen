@@ -362,65 +362,6 @@ pub(super) fn standing_board(style: OfficeStyle) -> Art {
     Art::with_glow(board, light)
 }
 
-/// Three tiles of green along the right side, low enough for the light to pass.
-pub(super) fn planter(style: OfficeStyle) -> Art {
-    const TILES: i32 = 3;
-    let end = TILES * 16 - 9;
-    let material = match style {
-        OfficeStyle::Startup => Material::Birch,
-        OfficeStyle::Corporate => Material::Graphite,
-        OfficeStyle::GamerStudio => Material::Foam,
-    };
-    let mut planter = canvas();
-    let shape = cuboid(-4..5, -6..end, 0..9);
-    shape.paint(&mut planter, material);
-    if style == OfficeStyle::Startup {
-        // Boards that stand side by side.
-        shape.paint_right(&mut planter, |b, h| {
-            Some(if b.rem_euclid(5) == 4 || h == 0 {
-                material.deep()
-            } else {
-                material.shade()
-            })
-        });
-        shape.paint_left(&mut planter, |a, _| {
-            Some(if a == 0 {
-                material.shade()
-            } else {
-                material.base()
-            })
-        });
-    }
-    planter.outline();
-    // From the farthest to the closest one.
-    for (number, b) in (-4..end - 1).step_by(4).enumerate() {
-        let (x, y) = on_screen((b * 7).rem_euclid(3) - 1, b, 9);
-        let rows = match (style, number % 2) {
-            (OfficeStyle::Corporate, _) => ["g..l..", "gl.lg.", "gllgg.", ".lggd.", ".ggdd."],
-            (_, 0) => [".gll..", "glllg.", "ggllg.", ".gggd.", "..dd.."],
-            _ => ["..gl..", ".gllg.", "glllgg", ".ggggd", "..ddd."],
-        };
-        let mut leaves = planter.another();
-        leaves.grid(&rows, (x - 3, y - 4), |letter| match letter {
-            'l' => Some(Material::Foliage.light()),
-            'g' => Some(Material::Foliage.base()),
-            'd' => Some(Material::Foliage.deep()),
-            _ => None,
-        });
-        planter.put(&leaves, true);
-    }
-    planter.outline();
-    if style != OfficeStyle::GamerStudio {
-        return planter.into();
-    }
-    let mut light = planter.another();
-    shape.paint_right(&mut light, |_, h| {
-        (h == 2).then(|| Material::Magenta.base())
-    });
-    shape.paint_left(&mut light, |_, h| (h == 2).then(|| Material::Cyan.base()));
-    Art::with_glow(planter, light)
-}
-
 /// Before a sofa. In the studio of games it is a low cabinet with the game on its top, for two who sit.
 pub(super) fn low_table(style: OfficeStyle) -> Art {
     if style == OfficeStyle::GamerStudio {
