@@ -131,6 +131,8 @@ pub const DIALOG_RISES: Duration = Duration::from_millis(160);
 pub const TOAST_RISES: Duration = Duration::from_millis(180);
 /// They only fade.
 pub const TOAST_LEAVES: Duration = Duration::from_millis(120);
+/// The strip of a notice comes out of the bar at the top.
+pub const NOTICE_OPENS: Duration = Duration::from_millis(180);
 /// A button answers to the mouse. It goes down at once, and this is the time to come back.
 pub const BUTTON_ANSWERS: Duration = Duration::from_millis(120);
 
