@@ -692,52 +692,66 @@ pub(super) fn screen_light_on_desk() -> Canvas {
     light
 }
 
-/// Round clouds that go up from the top of the screen.
+/// A soft cloud that goes up from the top of the screen, thin where it starts.
 pub(super) fn smoke(frame: u8) -> Canvas {
-    let mut smoke = sheet(100);
-    // From the one at the back to the one before all of them.
-    let clouds: [(i32, i32, i32); 5] = if frame == 0 {
+    // The middle and the radius of each puff, from the one at the back to the one before all of them.
+    let puffs: [(i32, i32, i32); 8] = if frame == 0 {
         [
-            (-8, -106, 5),
-            (-21, -98, 8),
-            (-14, -91, 6),
-            (-10, -83, 10),
-            (-20, -73, 8),
+            (-9, -104, 6),
+            (-20, -102, 7),
+            (-4, -95, 5),
+            (-25, -93, 5),
+            (-14, -94, 9),
+            (-15, -83, 6),
+            (-19, -76, 5),
+            (-16, -70, 4),
         ]
     } else {
         [
-            (-21, -108, 6),
-            (-11, -98, 10),
-            (-19, -90, 6),
-            (-23, -83, 8),
-            (-14, -72, 8),
+            (-23, -102, 6),
+            (-12, -105, 7),
+            (-26, -94, 5),
+            (-7, -96, 5),
+            (-17, -95, 9),
+            (-13, -84, 6),
+            (-11, -77, 5),
+            (-15, -71, 4),
         ]
     };
-    let (light, dark) = (Material::Steel, Material::Charcoal);
-    for (x, y, radius) in clouds {
-        let is_in = |(dx, dy): (i32, i32), radius: i32| dx * dx + dy * dy <= radius * radius + 1;
-        for (dx, dy) in (-radius..=radius).flat_map(|dy| (-radius..=radius).map(move |dx| (dx, dy)))
-        {
-            if !is_in((dx, dy), radius) {
-                continue;
+    let is_in_the_puff = |(x, y): (i32, i32), (middle_x, middle_y, radius): (i32, i32, i32)| {
+        let (dx, dy) = (x - middle_x, y - middle_y);
+        dx * dx + dy * dy <= radius * radius + 1
+    };
+    let is_in = |at: (i32, i32)| puffs.iter().any(|puff| is_in_the_puff(at, *puff));
+    let steel = Material::Steel;
+    let mut smoke = sheet(100);
+    for (x, y) in smoke.positions() {
+        let Some(puff) = puffs.iter().rfind(|puff| is_in_the_puff((x, y), **puff)) else {
+            // The line around it is as soft as its shadow.
+            let is_beside_it = [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]
+                .into_iter()
+                .any(is_in);
+            if is_beside_it {
+                smoke.set(x, y, Material::Charcoal.base());
             }
-            // Bright on the side of the light, and dark at the other one, where it covers the next cloud.
-            let ink = match () {
-                () if is_in((dx + radius / 3, dy + radius / 3), radius / 3) => light.base(),
-                () if is_in((dx + 2, dy + 2), radius - 2) => light.shade(),
-                () if is_in((dx + 1, dy + 1), radius - 1) => light.deep(),
-                () if dx + dy < 0 => light.shade(),
-                () => dark.light(),
-            };
-            smoke.set(x + dx, y + dy, ink);
-        }
+            continue;
+        };
+        // The light is of the whole cloud. With its own, each puff looks like a ball: it has only a fold below it.
+        let ink = match () {
+            () if !is_in((x + 2, y + 2)) => Material::Charcoal.light(),
+            () if !is_in((x - 2, y - 2)) => steel.base(),
+            () if !is_in_the_puff((x + 2, y + 3), *puff) => steel.deep(),
+            () => steel.shade(),
+        };
+        smoke.set(x, y, ink);
     }
-    smoke.outline();
     smoke
 }
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use super::*;
     use crate::pixel_art::palette::Tone;
 
@@ -798,6 +812,25 @@ mod tests {
                 !desk.positions().filter(is_over_it).any(is_there),
                 "{style:?}"
             );
+        }
+    }
+
+    /// With a gap, or with each puff alone, it is not smoke.
+    #[test]
+    fn the_smoke_is_one_cloud() {
+        for frame in 0..Screen::SMOKE_FRAMES {
+            let smoke = smoke(frame);
+            let mut left: HashSet<_> = smoke
+                .positions()
+                .filter(|(x, y)| smoke.get(*x, *y).is_some())
+                .collect();
+            let mut found: Vec<_> = left.iter().next().copied().into_iter().collect();
+            while let Some((x, y)) = found.pop() {
+                if left.remove(&(x, y)) {
+                    found.extend([(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]);
+                }
+            }
+            assert!(left.is_empty(), "frame {frame}: {} are apart", left.len());
         }
     }
 
