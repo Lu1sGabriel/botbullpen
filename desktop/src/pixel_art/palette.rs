@@ -155,7 +155,7 @@ impl Material {
         self.with(Tone::Line)
     }
 
-    fn with(self, tone: Tone) -> Ink {
+    pub(super) fn with(self, tone: Tone) -> Ink {
         Ink {
             material: self,
             tone,

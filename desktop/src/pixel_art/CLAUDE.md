@@ -12,10 +12,13 @@ imagens em memória (`PixelImage`, RGBA). Sem Bevy, sem arquivo e sem biblioteca
 - `isometric.rs`: caixas em 2:1. `a` vai para baixo à direita, `b` para baixo à esquerda, `h` para cima.
 - `people/`: `stances.rs` são as poses (pontos das juntas), `grids.rs` as cabeças, os cabelos e as roupas, `looks.rs`
   quem usa o quê, e `mod.rs` monta tudo (tem o próprio `CLAUDE.md`).
-- `shapes.rs`: o que os móveis têm em comum: caixas, contorno e peças que viram para os quatro lados (`Turn`).
-- `furniture.rs`: o que ocupa uma casa, e `object`, que conhece o desenho de tudo. `desks.rs`, `seats.rs`,
-  `contents_of_the_screens.rs` (o que aparece nos monitores), `common_furniture.rs`, `leisure_furniture.rs`,
-  `executive_furniture.rs`, `wall_decorations.rs`: um arquivo por assunto.
+- `shapes.rs`: o que os móveis têm em comum: caixas, contorno, peças redondas (`paint_turned`, `paint_ball`) e peças que
+  viram para os quatro lados (`Turn`).
+- `furniture.rs`: o que ocupa uma casa, e `object`, que conhece o desenho de tudo. Os desenhos têm um arquivo por assunto:
+  `desks.rs`, `seats.rs`, `contents_of_the_screens.rs` (o que aparece nos monitores), `kitchen.rs`, `tables.rs`,
+  `standing_board.rs`, `plants.rs`, `storage_furniture.rs`, `standing_lights.rs`, `bicycle_and_printer.rs`,
+  `leisure_furniture.rs`, `executive_furniture.rs` (a sala do chefe), `rugs.rs` (os tapetes) e `wall_decorations.rs`.
+- `furniture_tests.rs`: as regras de todo móvel do tamanho novo: dentro das casas dele e com os pés no chão.
 - `shell.rs`: o prédio: paredes, janelas, portas, pisos e a base baixa.
 - `floor_lights.rs`: o sol, a luz das lâmpadas e a sombra no chão.
 - `balloons.rs` e `signs.rs`: o que conta um estado, igual em todo estilo.
@@ -48,6 +51,8 @@ Para o escritório ter arte própria, que se revisa no diff, e para trocar pele,
   outras não mudam, e as duas ficam lado a lado. Com a última, a função e o campo `enlarged` saem.
 - No tamanho novo o contorno tem um pixel e fica em cada peça, não só em volta do conjunto (`add_outlined`). Canto redondo é
   `paint_round_box`, almofada é `add_cushion`, e sombra é `paint_soft_shadow`, com a borda mais fraca que o meio.
+- `paint_soft_shadow` é para uma imagem posta sobre outra: ela troca o pixel por um que deixa ver o de baixo. Em uma mesa da
+  mesma imagem isso abriria um buraco no tampo. Ali a sombra é `darken_below`, que escurece a cor que já está lá.
 - Os lugares que os bonecos usam (`DESK_HEIGHT`, `SEAT_HEIGHT`, `HALF_SEAT`) continuam em pares. Dentro do desenho eles são
   multiplicados por `PAIR`.
 - O que dá luz é desenhado depois do objeto. Por isso o que fica na frente de uma tela, como a torre do gamer ou a fumaça, entra

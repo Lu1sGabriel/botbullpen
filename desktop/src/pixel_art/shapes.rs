@@ -31,6 +31,20 @@ impl Art {
         }
     }
 
+    /// Everything of these materials gives light, and so nothing that is before it has to be cut out of the light.
+    pub(super) fn lit_by(image: Canvas, materials: &[Material]) -> Self {
+        let mut glow = image.another();
+        for (x, y) in image.positions() {
+            let light = image
+                .get(x, y)
+                .filter(|ink| materials.contains(&ink.material) && ink.tone != Tone::Line);
+            if let Some(ink) = light {
+                glow.set(x, y, ink);
+            }
+        }
+        Self::with_glow(image, glow)
+    }
+
     /// Something that is before all of it: what gives light is not seen through it.
     pub(super) fn put_before(&mut self, layer: &Canvas) {
         self.image.put(layer, false);
@@ -105,6 +119,22 @@ pub(super) fn paint_soft_shadow(canvas: &mut Canvas, shape: &IsoBox) {
             _ => Material::Shadow.shade(),
         })
     });
+}
+
+/// What a thing darkens on the top of something of the same picture: there it is the same material with less light.
+pub(super) fn darken_below(canvas: &mut Canvas, shape: &IsoBox) {
+    let lit = canvas.clone();
+    let mut shadow = canvas.another();
+    shape.paint_top(&mut shadow, |_, _| Some(Material::Shadow.base()));
+    for (x, y) in shadow.positions() {
+        let is_dark = shadow.get(x, y).is_some();
+        if let Some(ink) = lit
+            .get(x, y)
+            .filter(|ink| is_dark && ink.tone != Tone::Line)
+        {
+            canvas.set(x, y, ink.darker());
+        }
+    }
 }
 
 /// Something soft: round corners, light on the edge that is closer to who looks at it, and a seam of that distance from it.
@@ -183,6 +213,77 @@ pub(super) fn add_grid(
     layer.grid(rows, place, ink_of);
     layer.light_from_upper_left();
     canvas.put(&layer, true);
+}
+
+/// Something round that stands on its middle, as if it was made on a wheel. `half_at` tells how far its side is from the
+/// middle at each height, `side_of` gets the height and how much light that place gets, and `top_of` where a place of the
+/// top is, from the middle.
+pub(super) fn paint_turned(
+    canvas: &mut Canvas,
+    (x, y): (i32, i32),
+    heights: Range<i32>,
+    half_at: impl Fn(i32) -> i32,
+    side_of: impl Fn(i32, Tone) -> Ink,
+    top_of: impl Fn(i32, i32) -> Ink,
+) {
+    for h in heights.clone() {
+        let half = half_at(h);
+        let deep = (half + 1) / 2;
+        for down in -deep..deep {
+            for across in (-half..half).filter(|across| is_in_the_round((*across, down), half)) {
+                let ink = if h == heights.end - 1 {
+                    top_of(across, down)
+                } else {
+                    side_of(h, light_across(across, half))
+                };
+                canvas.set(x + across, y + down - h, ink);
+            }
+        }
+    }
+}
+
+/// Whether a place is in something round that lies on the floor: on the screen it is half as high as wide.
+pub(super) fn is_in_the_round((across, down): (i32, i32), half: i32) -> bool {
+    // Doubled, for the middle to be between two pixels.
+    let (x, y) = (2 * across + 1, 2 * (2 * down + 1));
+    x * x + y * y <= 4 * half * half
+}
+
+/// How much light the side of something round gets, that far to the right of its middle.
+pub(super) fn light_across(across: i32, half: i32) -> Tone {
+    match (2 * across + 1) * 8 / (2 * half).max(1) {
+        ..=-7 => Tone::Base,
+        -6..=-4 => Tone::Light,
+        -3..=2 => Tone::Base,
+        3..=5 => Tone::Shade,
+        _ => Tone::Deep,
+    }
+}
+
+/// Something as round as a ball. `ink_of` gets the place from its middle, and how much light it gets from the upper left.
+pub(super) fn paint_ball(
+    canvas: &mut Canvas,
+    (x, y): (i32, i32),
+    radius: i32,
+    ink_of: impl Fn((i32, i32), Tone) -> Ink,
+) {
+    let square = |across: i32, down: i32| across * across + down * down;
+    for down in -radius..=radius {
+        for across in -radius..=radius {
+            if square(across, down) > radius * radius + radius / 2 {
+                continue;
+            }
+            // From where the light meets it.
+            let from_the_light = square(3 * across + radius, 3 * down + radius);
+            let tone = match from_the_light * 10 / (radius * radius) {
+                ..=9 => Tone::Light,
+                10..=74 => Tone::Base,
+                75..=119 => Tone::Shade,
+                _ => Tone::Deep,
+            };
+            canvas.set(x + across, y + down, ink_of((across, down), tone));
+        }
+    }
 }
 
 /// Something that can look to the four sides. Its `front` and its `side` take the place of `a` and `b`.
@@ -321,4 +422,51 @@ pub(super) fn canvas_for(a: Range<i32>, b: Range<i32>, h: Range<i32>) -> Canvas 
 /// From the first tile to the end of the last one, in the units of the boxes.
 pub(super) fn length_of(tiles: u8) -> Range<i32> {
     -8..i32::from(tiles) * 16 - 8
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// How many pixels of the lowest and of the highest row there are.
+    fn first_and_last_row(canvas: &Canvas) -> (usize, usize) {
+        let seen = || {
+            canvas
+                .positions()
+                .filter(|(x, y)| canvas.get(*x, *y).is_some())
+        };
+        let (top, bottom) = (
+            seen().map(|(_, y)| y).min().unwrap(),
+            seen().map(|(_, y)| y).max().unwrap(),
+        );
+        let count = |row: i32| seen().filter(|(_, y)| *y == row).count();
+        (count(top), count(bottom))
+    }
+
+    /// A point at its top would make a cup look like a fruit.
+    #[test]
+    fn something_round_has_no_point() {
+        for half in 3..16 {
+            let mut round = canvas_for(-16..16, -16..16, 0..8);
+            let ink = Material::Paper.base();
+            paint_turned(&mut round, (0, 0), 0..4, |_| half, |_, _| ink, |_, _| ink);
+            let (top, bottom) = first_and_last_row(&round);
+            assert!(top > 2 && bottom > 2, "{half}: {top} and {bottom}");
+        }
+    }
+
+    #[test]
+    fn the_light_on_something_round_comes_from_the_left() {
+        for half in 3..16 {
+            let (left, right) = (
+                light_across(-half * 5 / 8, half),
+                light_across(half * 5 / 8, half),
+            );
+            assert!(left < right, "{half}: {left:?} and {right:?}");
+        }
+        let mut ball = canvas_for(-16..16, -16..16, 0..16);
+        paint_ball(&mut ball, (0, 0), 7, |_, tone| Material::Chalk.with(tone));
+        let tone = |x, y| ball.get(x, y).unwrap().tone;
+        assert_eq!((tone(-3, -3), tone(5, 4)), (Tone::Light, Tone::Deep));
+    }
 }

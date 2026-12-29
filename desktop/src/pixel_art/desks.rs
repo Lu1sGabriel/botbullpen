@@ -464,7 +464,7 @@ fn phone(art: &mut Art) {
         base.paint(layer, fog);
         base.paint_top(layer, |a, b| {
             let (down, along) = (a - base.a.start, base.b.end - 1 - b);
-            // Only the places where both are even, or both are odd, are seen.
+            // Only the places where one of the two is even and the other is odd are seen.
             let is_key = matches!(down, 3 | 5) && matches!(along, 4 | 8 | 12);
             Some(match () {
                 () if is_key => fog.line(),
@@ -492,6 +492,14 @@ fn gamer_computer(art: &mut Art, screen: Screen, look: i32) {
         case: Material::Foam,
         content: Content::Main,
     };
+    mat_with_a_border(art, color);
+    monitor.paint(art, OfficeStyle::GamerStudio, screen);
+    keyboard_and_mouse(art, OfficeStyle::GamerStudio, look);
+    tower(art, screen);
+}
+
+/// Of cloth, below the keyboard and the mouse.
+fn mat_with_a_border(art: &mut Art, color: Material) {
     let mat = cuboid(-2..14, -14..30, TOP..TOP);
     mat.paint_top(&mut art.image, |a, b| {
         let from_a = (a - mat.a.start).min(mat.a.end - 1 - a);
@@ -504,9 +512,6 @@ fn gamer_computer(art: &mut Art, screen: Screen, look: i32) {
             _ => Material::Night.deep(),
         })
     });
-    monitor.paint(art, OfficeStyle::GamerStudio, screen);
-    keyboard_and_mouse(art, OfficeStyle::GamerStudio, look);
-    tower(art, screen);
 }
 
 /// At the end of the desk, with a side of glass.
@@ -868,6 +873,7 @@ mod tests {
             ("notes", drawn(&pad_of_notes)),
             ("tray", drawn(&tray_with_papers)),
             ("telephone", drawn(&phone)),
+            ("mat", drawn(&|art| mat_with_a_border(art, Material::Cyan))),
         ];
         for style in OfficeStyle::ALL {
             let image = drawn(&|art| keyboard_and_mouse(art, style, 0));
@@ -878,6 +884,7 @@ mod tests {
             let height_of = |ink: Ink| match (name, ink.material) {
                 ("tray", Material::Paper) => 6,
                 ("telephone", Material::Ebony) => 5,
+                ("mat", _) => 0,
                 _ => 2,
             };
             for (x, y) in image.positions() {
