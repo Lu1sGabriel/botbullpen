@@ -73,7 +73,7 @@ impl Composer<'_> {
                     x: station.area.x + from_the_left,
                     y: station.area.y + 1,
                 };
-                self.place_on(at, Picture::Carpet { carpet, size });
+                self.place_below_a_lamp(at, Picture::Carpet { carpet, size });
             }
         }
         for area in &scene.areas {
@@ -81,10 +81,21 @@ impl Composer<'_> {
                 carpet: Carpet::OfEverybody(area.kind),
                 size: size_of(area.tiles),
             };
-            self.place_on(first_of(area.tiles), picture);
+            self.place_below_a_lamp(first_of(area.tiles), picture);
         }
         self.place_on(first_of(scene.entrance().tiles), Picture::Doormat);
         self.foundation();
+    }
+
+    /// A part of the floor of a room or of a place for everybody, which has a lamp of its own.
+    fn place_below_a_lamp(&mut self, tile: Tile, picture: Picture) {
+        let at = place_on_the_screen(tile.into());
+        let is_on = self.scene.sky.is_dark && self.lighting_of(tile) == Lighting::OfTheHour;
+        if !is_on {
+            self.place_on(tile, picture);
+        } else if self.seen.may_have(at) {
+            self.place(picture, at, Lighting::BelowALamp);
+        }
     }
 
     /// In parts, so that a larger office repeats the images of a small one.
@@ -99,7 +110,12 @@ impl Composer<'_> {
                         small(y.rem_euclid(LONGEST_PART)),
                     ),
                 };
-                self.place_on(Tile { x, y }, picture);
+                match ground {
+                    Ground::Room | Ground::Orchestrator => {
+                        self.place_below_a_lamp(Tile { x, y }, picture);
+                    }
+                    Ground::Corridor | Ground::Common => self.place_on(Tile { x, y }, picture),
+                }
             }
         }
     }
@@ -185,6 +201,16 @@ impl Composer<'_> {
             return;
         }
         let is_weaker = is_games && !is_dark;
+        // The floor below already has their light: this one only tells where each lamp is, and a strong one would hide the
+        // colors of the floor. The tubes of the studio of games give it their own color.
+        let style = self.style;
+        let opacity_of = |light: FloorLight| match (style, light) {
+            _ if is_weaker => 1.0,
+            (OfficeStyle::GamerStudio, FloorLight::Room(RoomLook::Orchestrator)) => 0.2,
+            (_, FloorLight::Room(RoomLook::Orchestrator)) => 0.12,
+            (OfficeStyle::GamerStudio, _) => 0.6,
+            _ => 0.35,
+        };
         let mut place = |light, area: GridRect, center| {
             let picture = Picture::LightOnTheFloor {
                 light,
@@ -192,7 +218,15 @@ impl Composer<'_> {
                 center,
                 is_weaker,
             };
-            self.place_light(first_of(area), picture);
+            let at = place_on_the_screen(first_of(area).into());
+            if self.seen.may_have(at) {
+                self.pictures.push(PlacedPicture {
+                    picture,
+                    at,
+                    light: FULL_LIGHT,
+                    opacity: opacity_of(light),
+                });
+            }
         };
         for station in &scene.stations {
             let is_lit = station.occupancy == Occupancy::InUse;

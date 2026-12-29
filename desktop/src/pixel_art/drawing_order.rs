@@ -96,6 +96,8 @@ pub(super) enum Lighting {
     OfAnEmptyRoom,
     /// The one of the hour, but weaker: who the user looks for is seen at night too.
     OnPeople,
+    /// A floor with a lamp on over it: there is enough light to see its color.
+    BelowALamp,
     /// It gives light.
     Full,
 }
