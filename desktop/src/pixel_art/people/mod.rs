@@ -10,17 +10,22 @@ mod hair;
 mod held;
 #[cfg(test)]
 mod legs_on_the_chair;
+mod look_choices;
 mod looks;
 mod neighbours;
 mod stances;
+mod team_looks;
 #[cfg(test)]
 mod tests;
 
 use botbullpen::orchestration::Role;
 
-use self::looks::{PersonLook, VARIED};
+pub use self::look_choices::{LookClash, LookPart};
+use self::looks::VARIED;
+pub use self::looks::{Accessory, Beard, BodyShape, Bottom, Glasses, HairStyle, PersonLook, Top};
 pub(super) use self::neighbours::{LOOKS_OF_NEIGHBOURS, cyclist, light_of_a_cyclist, neighbour};
 use self::stances::{Arms, Legs, Mood, SEATED_FROM_BEHIND, Stance};
+pub use self::team_looks::TeamLooks;
 use super::brush::Brush;
 use super::canvas::{Canvas, PixelImage};
 use super::palette::{Ink, Material, Tone};
@@ -67,7 +72,7 @@ pub fn person(role: Role, pose: Pose, facing: Direction, frame: u8) -> PersonPic
 /// no line: the whole person is below it, and a line there cuts the body in two.
 #[must_use]
 pub fn over_a_table(role: Role, pose: Pose, facing: Direction, frame: u8) -> PixelImage {
-    let look = PersonLook::of(role);
+    let look = PersonLook::of(role).worn();
     let view = view_of(facing);
     let stance = Stance::of(pose, view, frame);
     let mut whole = Drawing::of(look, facing);
@@ -179,7 +184,7 @@ impl Drawing {
         Self {
             below: empty.another(),
             canvas: empty,
-            look,
+            look: look.worn(),
             brush: Brush::new(is_mirrored),
         }
     }

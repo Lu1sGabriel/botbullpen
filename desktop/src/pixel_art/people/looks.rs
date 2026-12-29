@@ -1,14 +1,16 @@
 //! Who looks like what, layer by layer: the body, the clothes, the face, the hair and an accessory. Every option goes with
 //! every other one, and [`HairStyle::fits_under_a_hat`] tells the only exception.
 //!
-//! What a role looks like depends only on it, so that a person is the same on every day.
+//! What a role looks like depends only on it, so that a person is the same on every day. The user may choose another look:
+//! see [`super::look_choices`]. The names of the options are stored in the settings file, so none of them can change.
 
 use botbullpen::orchestration::Role;
+use serde::Serialize;
 
 use crate::pixel_art::palette::{Ink, Material};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum BodyShape {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+pub enum BodyShape {
     Slim,
     Medium,
     Curvy,
@@ -27,6 +29,14 @@ pub(super) struct Measures {
 }
 
 impl BodyShape {
+    pub(super) const ALL: [Self; 5] = [
+        Self::Slim,
+        Self::Medium,
+        Self::Curvy,
+        Self::Broad,
+        Self::Round,
+    ];
+
     pub(super) fn measures(self) -> Measures {
         let [shoulders, waist, hips, arm, leg] = match self {
             Self::Slim => [4.6, 3.9, 4.0, 1.45, 1.75],
@@ -45,8 +55,8 @@ impl BodyShape {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum HairStyle {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+pub enum HairStyle {
     Bald,
     Cropped,
     Tousled,
@@ -62,24 +72,32 @@ pub(super) enum HairStyle {
     Scarf,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Beard {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+pub enum Beard {
     None,
     Stubble,
     Moustache,
     Full,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Glasses {
+impl Beard {
+    pub(super) const ALL: [Self; 4] = [Self::None, Self::Stubble, Self::Moustache, Self::Full];
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+pub enum Glasses {
     None,
     Round,
     Square,
 }
 
+impl Glasses {
+    pub(super) const ALL: [Self; 3] = [Self::None, Self::Round, Self::Square];
+}
+
 /// Over the body. The first three tell what an agent does, and nobody in the street wears them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Top {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+pub enum Top {
     Blazer,
     Hoodie,
     Cardigan,
@@ -97,15 +115,40 @@ pub(super) enum Top {
     Dress,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Bottom {
+impl Top {
+    pub(super) const ALL: [Self; 11] = [
+        Self::Blazer,
+        Self::Hoodie,
+        Self::Cardigan,
+        Self::PrintedTee,
+        Self::Tee,
+        Self::StripedShirt,
+        Self::Shirt,
+        Self::Sweater,
+        Self::Dungarees,
+        Self::Coat,
+        Self::Dress,
+    ];
+
+    /// The cloth of the top is also the one around the legs.
+    pub(super) fn is_one_piece(self) -> bool {
+        matches!(self, Self::Dungarees | Self::Dress)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+pub enum Bottom {
     Trousers,
     Shorts,
     Skirt,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Accessory {
+impl Bottom {
+    pub(super) const ALL: [Self; 3] = [Self::Trousers, Self::Shorts, Self::Skirt];
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+pub enum Accessory {
     None,
     Headphones,
     /// Its peak goes to the front.
@@ -117,23 +160,26 @@ pub(super) enum Accessory {
     Backpack,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct PersonLook {
-    pub(super) body: BodyShape,
-    pub(super) skin: Material,
-    pub(super) hair_style: HairStyle,
-    pub(super) hair: Material,
-    pub(super) beard: Beard,
-    pub(super) glasses: Glasses,
-    pub(super) clothes: Top,
-    pub(super) top: Material,
+/// How somebody looks. Any other look is one of these with other options.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+pub struct PersonLook {
+    pub body: BodyShape,
+    pub skin: Material,
+    pub hair_style: HairStyle,
+    pub hair: Material,
+    pub beard: Beard,
+    pub glasses: Glasses,
+    pub clothes: Top,
+    pub top: Material,
     /// What is seen of the shirt below the clothes.
-    pub(super) under: Material,
-    pub(super) accent: Material,
-    pub(super) bottom: Bottom,
-    pub(super) pants: Material,
-    pub(super) shoes: Material,
-    pub(super) accessory: Accessory,
+    pub under: Material,
+    pub accent: Material,
+    pub bottom: Bottom,
+    pub pants: Material,
+    pub shoes: Material,
+    pub accessory: Accessory,
+    /// The color of the chair where they work. `None` is the one of the style of the office.
+    pub chair: Option<Material>,
 }
 
 /// Somebody without the clothes of the role.
@@ -296,6 +342,7 @@ pub(super) const VARIED: [PersonLook; 12] = {
         pants: Material::Ocean,
         shoes: Material::Mustard,
         accessory: Accessory::None,
+        chair: None,
     };
     [
         first,
@@ -458,6 +505,21 @@ pub(super) const VARIED: [PersonLook; 12] = {
 };
 
 impl HairStyle {
+    pub(super) const ALL: [Self; 12] = [
+        Self::Bald,
+        Self::Cropped,
+        Self::Tousled,
+        Self::Quiff,
+        Self::Curls,
+        Self::Bob,
+        Self::Long,
+        Self::Ponytail,
+        Self::Bun,
+        Self::Braids,
+        Self::Dreads,
+        Self::Scarf,
+    ];
+
     /// It falls over the shoulders, so it is in front of the arm for who looks from behind.
     pub(super) fn is_over_the_back(self) -> bool {
         matches!(
@@ -471,19 +533,31 @@ impl HairStyle {
     }
 
     /// A hat would go through the bun, or over the knot of the scarf. Who offers the choice never offers the two together.
-    fn fits_under_a_hat(self) -> bool {
+    pub(super) fn fits_under_a_hat(self) -> bool {
         !matches!(self, Self::Bun | Self::Scarf)
     }
 }
 
 impl Accessory {
-    fn is_a_hat(self) -> bool {
+    pub(super) const ALL: [Self; 7] = [
+        Self::None,
+        Self::Headphones,
+        Self::Cap,
+        Self::SunHat,
+        Self::Earrings,
+        Self::Badge,
+        Self::Backpack,
+    ];
+
+    pub(super) fn is_a_hat(self) -> bool {
         matches!(self, Self::Cap | Self::SunHat)
     }
 }
 
 impl PersonLook {
-    pub(super) fn of(role: Role) -> Self {
+    /// The one that a role has when the user chose nothing.
+    #[must_use]
+    pub fn of(role: Role) -> Self {
         let (clothes, [top, under, accent, pants, shoes], face) = match role {
             Role::Orchestrator => (
                 Top::Blazer,
@@ -529,6 +603,23 @@ impl PersonLook {
             pants,
             shoes,
             accessory: Accessory::None,
+            chair: None,
+        }
+    }
+
+    /// As it is drawn: what is over the legs comes with a dress and with dungarees.
+    pub(super) fn worn(self) -> Self {
+        if !self.clothes.is_one_piece() {
+            return self;
+        }
+        Self {
+            pants: self.top,
+            bottom: if self.clothes == Top::Dress {
+                Bottom::Skirt
+            } else {
+                self.bottom
+            },
+            ..self
         }
     }
 

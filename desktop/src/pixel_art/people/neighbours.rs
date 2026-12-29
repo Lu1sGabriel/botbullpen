@@ -36,6 +36,7 @@ const fn look(
         pants,
         shoes,
         accessory,
+        chair: None,
     }
 }
 

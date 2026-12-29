@@ -1,6 +1,8 @@
 //! Everything where somebody sits. A chair has two pictures, and who sits on it goes between them: over the seat, and
 //! behind the part of the chair that is closer to who looks at the screen.
 
+use botbullpen::orchestration::Role;
+
 use super::canvas::Canvas;
 use super::palette::{Ink, Material, Tone};
 use super::shapes::{Turn, add_box, add_grid, at, canvas, cycle};
@@ -83,19 +85,30 @@ pub(super) fn office_chair(style: OfficeStyle, facing: Direction) -> Seat {
 
 /// The one of the orchestrator: of leather, and higher, but never over the head of who has the back to the screen.
 pub(super) fn armchair(style: OfficeStyle, facing: Direction) -> Seat {
-    let fabric = match style {
-        OfficeStyle::Startup => Material::Leather,
-        OfficeStyle::Corporate => Material::Espresso,
-        OfficeStyle::GamerStudio => Material::Ebony,
-    };
     let look = ChairLook {
         kind: Back::Tufted,
-        fabric,
+        fabric: leather_of_the_armchair(style),
         frame: Material::Mustard,
         metal: Material::Mustard,
         back: (10, 31),
     };
     chair_on_wheels(&look, facing)
+}
+
+fn leather_of_the_armchair(style: OfficeStyle) -> Material {
+    match style {
+        OfficeStyle::Startup => Material::Leather,
+        OfficeStyle::Corporate => Material::Espresso,
+        OfficeStyle::GamerStudio => Material::Ebony,
+    }
+}
+
+/// What the chair of somebody of that role is covered with in each style.
+pub(super) fn fabrics_of_every_style(role: Role) -> [Material; 3] {
+    OfficeStyle::ALL.map(|style| match role {
+        Role::Orchestrator => leather_of_the_armchair(style),
+        Role::Implementer(_) | Role::Reviewer(_) => chair_look(style).fabric,
+    })
 }
 
 fn chair_on_wheels(look: &ChairLook, facing: Direction) -> Seat {
