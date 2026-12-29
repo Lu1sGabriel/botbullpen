@@ -12,14 +12,14 @@ use std::time::{Duration, Instant};
 use botbullpen::orchestration::Role;
 use botbullpen_desktop::office_life::{Moment, OfficeFacts, OfficeLife, Scene, Situation};
 use botbullpen_desktop::office_style::OfficeStyle;
-use botbullpen_desktop::pixel_art::{place_on_the_screen, program_icon};
+use botbullpen_desktop::pixel_art::{PAIR, place_on_the_screen, program_icon};
 use jiff::civil::time;
 
 use crate::png;
 use crate::scene_painter::{origin_of, paint};
 use crate::stage::Stage;
 
-/// Width, height and how many pixels of the screen one of the art gets, from 100 % to 250 %.
+/// Width, height and how many pixels of the screen each pair of the art gets, from 100 % to 250 %.
 const LARGE: [(i32, i32, i32); 7] = [
     (202, 386, 2),
     (269, 515, 2),
@@ -47,7 +47,7 @@ pub fn write(folder: &Path) -> io::Result<()> {
         // Rounded up: what is too much is cut after it is enlarged.
         let art = |side: i32| (side + scale - 1) / scale;
         let picture = part_of_the_office(&scene, art(width), art(height));
-        let picture = cropped(&picture.enlarged(scale), (0, 0), (width, height));
+        let picture = cropped(&picture.on_a_monitor(scale), (0, 0), (width, height));
         let file = folder.join(format!("escritorio-{width}x{height}.png"));
         png::write(&file, width, &picture.pixels)?;
     }
@@ -86,7 +86,7 @@ fn scene() -> Scene {
 }
 
 /// The room of the implementer, who is also the person of the icon, from the wall at the back to the corridor. In the
-/// style of a new user.
+/// style of a new user. The size is in pairs of pixels of the art.
 fn part_of_the_office(scene: &Scene, width: i32, height: i32) -> Stage {
     const WIDTH_OF_THE_OFFICE: i32 = 420;
     /// Only sky is above.
@@ -103,7 +103,8 @@ fn part_of_the_office(scene: &Scene, width: i32, height: i32) -> Stage {
         .find(|character| matches!(character.role, Role::Implementer(_)))
         .map_or((0, 0), |character| place_on_the_screen(character.at));
     let middle = origin_of(scene, WIDTH_OF_THE_OFFICE).0 + implementer.0;
-    cropped(&picture, (middle - width / 2, TOP), (width, height))
+    let start = ((middle - width / 2) * PAIR, TOP * PAIR);
+    cropped(&picture, start, (width * PAIR, height * PAIR))
 }
 
 /// The part that starts there and is all inside of the picture.

@@ -332,3 +332,52 @@ fn the_window_sleeps_again_after_the_movement() {
     }
     assert!(!window.screen.wants_another_frame());
 }
+
+/// Where a pixel of the monitor has a part of two pixels of the art, the office only moves by whole pairs: on another place
+/// of the grid its lines would change in each frame, and the plates would leave the walls.
+#[test]
+fn an_office_of_an_odd_size_goes_to_its_place_by_whole_pairs_with_its_plates() {
+    for (scale, physical) in [(1.0, 2), (1.5, 3), (2.0, 4), (2.5, 5)] {
+        let mut window = closed();
+        window.screen.scale = scale;
+        window.show();
+        window.wait_for_the_end_of_a_movement();
+        let who = texts::role_title(Role::Orchestrator);
+        let mut plate_from_the_office = Vec::new();
+        // The office moves when the panel comes and goes, and stands still behind one that grows or shrinks.
+        let clicks = [
+            (None, true),
+            (Some(texts::ENLARGE), false),
+            (Some(texts::REDUCE), false),
+            (Some(texts::CLOSE), true),
+        ];
+        for (button, moves) in clicks {
+            if let Some(button) = button {
+                window.click(button);
+            } else {
+                window.window.office().show_panel(Panel::Settings);
+            }
+            let mut places = Vec::new();
+            for _ in 0..FRAMES_OF_A_MOVEMENT {
+                window.frame(Vec::new());
+                let view = window.view;
+                assert_eq!(view.pixel.physical, physical);
+                let step = if physical % 2 == 0 {
+                    1.0 / scale
+                } else {
+                    view.pixel.points
+                };
+                let steps = (view.origin - view.space.min) / step;
+                let far = (steps - steps.round()).abs().max_elem();
+                assert!(far < 0.01, "{far} of a step with {physical}, {button:?}");
+                if let Some(plate) = window.drawn.whole_place_of(&who) {
+                    plate_from_the_office.push(plate.left() - view.origin.x);
+                }
+                places.push(view.origin.x);
+            }
+            let has_moved = (places[0] - places[FRAMES_OF_A_MOVEMENT - 1]).abs() > f32::EPSILON;
+            assert_eq!(has_moved, moves, "{physical}, {button:?}");
+        }
+        assert_stands_still(&plate_from_the_office);
+    }
+}

@@ -8,10 +8,11 @@ use super::composition::place_on_the_screen;
 use super::drawing_order::Standing;
 use super::picture::{Picture, Thing};
 use super::shell::{Carpet, Ground, RoomLook};
-use super::{PixelImage, SkyColors, sky_gradient};
+use super::{PAIR, PixelImage, SkyColors};
 use crate::office_life::{Direction, ObjectKind, Pose, Screen, Sky, Tile};
 use crate::office_style::OfficeStyle;
 
+/// In pairs of pixels of the art, as every place.
 const WIDTH: u32 = 108;
 const HEIGHT: u32 = 92;
 /// Where the farthest tile is in it.
@@ -21,15 +22,22 @@ const ROOM: RoomLook = RoomLook::Implementer(0);
 /// At noon, whatever the hour is: the colors of the day tell more of a style. The anchor is the upper left corner.
 #[must_use]
 pub fn style_sample(style: OfficeStyle) -> PixelImage {
-    let sky = sky_gradient(HEIGHT, SkyColors::of(&Sky::at(time(12, 0, 0, 0))));
+    let (width, height) = (WIDTH * PAIR.unsigned_abs(), HEIGHT * PAIR.unsigned_abs());
     let mut sample = PixelImage {
-        width: WIDTH,
-        height: HEIGHT,
+        width,
+        height,
         anchor: (0, 0),
-        rgba: vec![0; (WIDTH * HEIGHT * 4) as usize],
+        rgba: vec![0; (width * height * 4) as usize],
+        enlarged: 1,
     };
-    for x in [0, sky.width.cast_signed()] {
-        put(&mut sample, &sky, (x, 0));
+    let sky = Picture::Sky {
+        height: HEIGHT,
+        colors: SkyColors::of(&Sky::at(time(12, 0, 0, 0))),
+    };
+    if let Some(sky) = sky.paint(style) {
+        for x in [0, sky.size().0.cast_signed() / PAIR] {
+            put(&mut sample, &sky, (x, 0));
+        }
     }
     for (x, y, picture) in pictures() {
         if let Some(image) = picture.paint(style) {
@@ -100,17 +108,15 @@ fn pictures() -> Vec<(i32, i32, Picture)> {
 }
 
 /// Over what is already there, with its anchor at that place.
-fn put(sample: &mut PixelImage, image: &PixelImage, (x, y): (i32, i32)) {
-    let (left, top) = (x - image.anchor.0, y - image.anchor.1);
-    let width = image.width.cast_signed();
-    let positions = (0..).flat_map(|row| (0..width).map(move |column| (left + column, top + row)));
+fn put(sample: &mut PixelImage, image: &PixelImage, at: (i32, i32)) {
+    let (width, height) = (sample.width, sample.height);
     let (pixels, _) = sample.rgba.as_chunks_mut::<4>();
-    for ((x, y), above) in positions.zip(image.rgba.as_chunks::<4>().0) {
+    for ((x, y), above) in image.pixels_at(at) {
         let (Ok(x), Ok(y)) = (u32::try_from(x), u32::try_from(y)) else {
             continue;
         };
-        if x < WIDTH && y < HEIGHT {
-            mix(&mut pixels[(y * WIDTH + x) as usize], *above);
+        if x < width && y < height {
+            mix(&mut pixels[(y * width + x) as usize], above);
         }
     }
 }

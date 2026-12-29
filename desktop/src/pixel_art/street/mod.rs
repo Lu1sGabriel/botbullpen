@@ -259,6 +259,7 @@ fn piece_of_the_ground(building: BuildingOutline, column: i32, row: i32) -> Pixe
         height: PIECE.unsigned_abs(),
         anchor: (-left, -top),
         rgba,
+        enlarged: 1,
     }
 }
 

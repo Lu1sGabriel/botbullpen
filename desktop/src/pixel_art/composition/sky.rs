@@ -8,8 +8,8 @@ use super::super::sky_view::{
 use super::{FULL_LIGHT, PlacedPicture};
 use crate::office_life::{Sky, SkyLight};
 
-/// The sky, for one of that size in pixels of the art: its lower edge is the line where the ground starts. The positions
-/// are from its upper left corner.
+/// The sky, for one of that size in pairs of pixels of the art: its lower edge is the line where the ground starts. The
+/// positions are from its upper left corner.
 #[must_use]
 pub fn sky_pictures(sky: &Sky, (width, height): (u32, u32)) -> Vec<PlacedPicture> {
     let colors = SkyColors::of(sky);

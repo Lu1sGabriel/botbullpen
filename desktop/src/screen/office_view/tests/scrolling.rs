@@ -103,6 +103,43 @@ fn who_was_opened_is_seen_beside_the_panel_and_then_the_view_stays() {
     assert!(office.sees(Role::Reviewer(5)));
 }
 
+/// Where a pixel of the monitor may have a part of two pixels of the art, the sky starts at the corner of the space and the
+/// office somewhere else. On two grids, the pixels of one of them would change all the time while it scrolls.
+#[test]
+fn an_office_of_an_odd_size_scrolls_by_whole_pairs_from_the_corner_of_the_space() {
+    for (pixels_per_point, physical) in [(0.5, 1), (1.0, 2), (1.5, 3), (2.0, 4), (2.5, 5)] {
+        let mut office = TestOffice::new(6, 6, SPACES[0]);
+        office.context.set_zoom_factor(pixels_per_point);
+        office.corner = Pos2::new(0.0, 42.0);
+        office.frame(Vec::new());
+        office.frame(Vec::new());
+        assert_eq!(office.view.pixel.physical, physical);
+
+        let middle = office.space().center();
+        let mut places = Vec::new();
+        for by in [vec2(-31.0, -17.0), vec2(-11.0, 6.0), vec2(50.0, -7.0)] {
+            office.drag(middle, middle + by);
+            office.frame(Vec::new());
+            places.push(office.view.origin);
+        }
+
+        assert!(places[0] != places[1] && places[1] != places[2]);
+        let from_the_grid = |origin: Pos2| {
+            let step = if physical % 2 == 0 {
+                1.0
+            } else {
+                office.view.pixel.points * pixels_per_point
+            };
+            let steps = (origin - office.space().min) * pixels_per_point / step;
+            (steps - steps.round()).abs().max_elem()
+        };
+        for origin in places {
+            let far = from_the_grid(origin);
+            assert!(far < 0.01, "{far} of a step at {origin}, with {physical}");
+        }
+    }
+}
+
 #[test]
 fn an_office_that_fits_does_not_scroll() {
     let mut office = TestOffice::new(2, 2, vec2(1600.0, 1000.0));

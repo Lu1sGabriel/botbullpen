@@ -23,8 +23,8 @@ use super::scene::Scene;
 
 const STEPS_OF_A_TILE: i32 = 16;
 
-/// Where the ground ends in the mist and the sky starts, in pixels of the art under the center of the tile `(0, 0)`. The
-/// roads go on behind it, but nobody is seen there.
+/// Where the ground ends in the mist and the sky starts, in pairs of pixels of the art under the center of the tile
+/// `(0, 0)`. The roads go on behind it, but nobody is seen there.
 pub const HORIZON: i32 = -30;
 /// From the edge of a plot to the kerb.
 pub const SIDEWALK: i32 = 36;

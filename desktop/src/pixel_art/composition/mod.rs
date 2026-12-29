@@ -27,7 +27,7 @@ use crate::office_style::OfficeStyle;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PlacedPicture {
     pub picture: Picture,
-    /// Where its anchor goes, in pixels of the art.
+    /// Where its anchor goes, in pairs of pixels of the art.
     pub at: (i32, i32),
     /// Multiplies its colors: the hour in the office. What gives light keeps its own.
     pub light: [f32; 3],
@@ -346,7 +346,7 @@ fn tiles_of(rect: GridRect) -> impl Iterator<Item = Tile> {
     (rect.y..rect.front()).flat_map(move |y| (rect.x..rect.right()).map(move |x| Tile { x, y }))
 }
 
-/// Where a point of the floor is on the screen, in pixels of the art from the center of the tile `(0, 0)`.
+/// Where a point of the floor is on the screen, in pairs of pixels of the art from the center of the tile `(0, 0)`.
 #[must_use]
 pub fn place_on_the_screen(GridPoint { x, y }: GridPoint) -> (i32, i32) {
     let across = (x - y) * f64::from(TILE_WIDTH / 2);

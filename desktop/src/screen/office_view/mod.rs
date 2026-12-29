@@ -79,7 +79,7 @@ pub(super) fn office(
             .show(ui, |ui| {
                 // Everything has its own place. A space after each thing would only make the office scroll.
                 ui.spacing_mut().item_spacing = Vec2::ZERO;
-                let (map, top_of_the_sky) = put_in_the_street(ui, map, pixel);
+                let (map, top_of_the_sky) = put_in_the_street(ui, map, pixel, space);
                 *view = OfficeView {
                     space,
                     pixel,

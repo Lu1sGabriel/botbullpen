@@ -13,7 +13,7 @@ Grava a arte de `pixel_art` em PNG, para conferir sem abrir a janela, e mede qua
 - `scene_painter.rs`: desenha uma `Scene` inteira, com a mesma lista de imagens que a janela segue
   (`pixel_art/composition.rs`).
 - `contact_sheets.rs`: quem senta, poses, pessoas, barbas e objetos lado a lado.
-- `stage.rs`: junta as imagens, com a cor da hora. `png.rs`: grava sem compressão, para não precisar de biblioteca.
+- `stage.rs`: junta as imagens em pixels da arte, com a cor da hora, e reduz ou amplia para o monitor (`on_a_monitor`). `png.rs`: grava sem compressão, para não precisar de biblioteca.
 - `measures.rs`: as medidas.
 - O exemplo `package_files` usa `stage.rs`, `png.rs` e `scene_painter.rs` daqui.
 

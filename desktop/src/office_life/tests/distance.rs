@@ -3,10 +3,10 @@
 use super::super::rhythm::{FAREWELL_TIME, GAP_AT_THE_DOOR};
 use super::*;
 
-/// Of a tile on the screen, in pixels of the art.
+/// Of a tile on the screen, in pairs of pixels of the art.
 const HALF_A_TILE: (f64, f64) = (16.0, 8.0);
-/// In pixels of the art, to one side or up. A person is about as wide, and with that much of the height the head and the
-/// shoulders of the one behind are free.
+/// In pairs of pixels of the art, to one side or up. A person is about as wide, and with that much of the height the head
+/// and the shoulders of the one behind are free.
 const SHOWS_TWO_PEOPLE: f64 = 16.0;
 
 /// How far apart they are on the screen, along the side where that is more.

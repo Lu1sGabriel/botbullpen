@@ -54,6 +54,8 @@ struct TestOffice {
     state: OfficeState,
     life: OfficeLife,
     view: OfficeView,
+    /// Of the space, in the window.
+    corner: Pos2,
     size: Vec2,
     requests: Vec<Receiver<Decision>>,
     heights: HashMap<Role, f32>,
@@ -96,6 +98,7 @@ impl TestOffice {
             state,
             life: OfficeLife::default(),
             view: OfficeView::default(),
+            corner: Pos2::ZERO,
             size,
             requests: Vec::new(),
             heights: HashMap::new(),
@@ -157,7 +160,7 @@ impl TestOffice {
     }
 
     fn space(&self) -> Rect {
-        Rect::from_min_size(Pos2::ZERO, self.size)
+        Rect::from_min_size(self.corner, self.size)
     }
 
     /// Where everything was in the last frame.

@@ -33,7 +33,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             return Ok(());
         }
         let file = folder.join(format!("arte-{name}-{scale}x.png"));
-        let picture = picture().enlarged(scale);
+        let picture = picture().on_a_monitor(scale);
         png::write(&file, picture.width, &picture.pixels)
     };
     for (style, name) in [

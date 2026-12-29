@@ -74,12 +74,14 @@ impl Movement {
     }
 
     /// From the place of the office to its drawing. With pixels of another size it is in its place at once.
-    fn office(&self, ui: &Ui, now: &OfficeView) -> f32 {
+    fn office(&self, now: &OfficeView) -> f32 {
         let before = self
             .office_at_the_start
             .filter(|before| before.pixel == now.pixel);
         before.map_or(0.0, |before| {
-            in_pixels(ui, (before.origin.x - now.origin.x) * self.left_to_go)
+            let distance = (before.origin.x - now.origin.x) * self.left_to_go;
+            let step = now.pixel.step();
+            (distance / step).round() * step
         })
     }
 }
@@ -200,7 +202,7 @@ impl PanelSlide {
         let place = ui.available_rect_before_wrap();
         draw(ui, view);
         if self.movement.is_there() {
-            let by = vec2(self.movement.office(ui, view), 0.0);
+            let by = vec2(self.movement.office(view), 0.0);
             // What the panel did not cover yet, or not anymore.
             view.space = self.whole_space;
             view.origin += by;
@@ -286,7 +288,7 @@ pub(super) fn seen_part_of_the_office(ui: &Ui, view: &OfficeView) -> Rect {
     let area = ui.clip_rect();
     movement(ui).map_or(area, |movement| {
         let end = area.right() + movement.panel;
-        let by = vec2(-movement.office(ui, view), 0.0);
+        let by = vec2(-movement.office(view), 0.0);
         area.with_max_x(end).translate(by)
     })
 }
