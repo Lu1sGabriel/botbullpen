@@ -275,7 +275,7 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - O mesmo vale para as letras do egui: a imagem delas muda em `EguiPostUpdateSet::PostProcessOutput`, e `add_drawing` pede que
   isso venha antes de `AssetEventSystems`. Sem a ordem, um pedido de permissão podia ficar com letras faltando até o próximo
   quadro. O `bevy_egui` 0.43.2 não a pede (issue 513 dele): quando uma versão nova pedir, tire a nossa.
-- As imagens que estão na tela ao mesmo tempo ficam abaixo de 10 MB, em 2560x1280
+- As imagens que estão na tela ao mesmo tempo ficam abaixo de 20 MB, em 2560x1280
   (`the_pictures_on_the_screen_at_one_time_take_little_memory`). O número não cresce com a equipe, porque só o que é visto conta.
 - A cena só mostra. O cartão de um pedido de permissão nunca depende dela, e nada se mexe em volta dele.
 

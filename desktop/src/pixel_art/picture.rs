@@ -165,12 +165,27 @@ impl Picture {
     /// Whether it still has one pixel where the art of today has four. This is the only place that says it: a picture that is
     /// drawn again, with 64x32 pixels in each tile, leaves the list here. With the last one this function goes away, and
     /// `PixelImage::enlarged` with it.
-    #[expect(
-        clippy::unused_self,
-        reason = "the first picture that is drawn again is an exception"
-    )]
     fn is_still_of_the_old_size(self) -> bool {
-        true
+        match self {
+            Self::Chair { .. }
+            | Self::ScreenLightOnDesk
+            | Self::Shadow { .. }
+            | Self::LightOnTheFloor { .. }
+            | Self::SunOnTheFloor { .. } => false,
+            Self::Thing(Thing::Object { kind, .. }) | Self::LightOf(Thing::Object { kind, .. }) => {
+                !matches!(
+                    kind,
+                    ObjectKind::Desk
+                        | ObjectKind::Computer(_)
+                        | ObjectKind::Chair { .. }
+                        | ObjectKind::Armchair { .. }
+                        | ObjectKind::MeetingChair { .. }
+                        | ObjectKind::Sofa { .. }
+                        | ObjectKind::SoftSeat(_)
+                )
+            }
+            _ => true,
+        }
     }
 
     fn drawn(self, style: OfficeStyle) -> Option<PixelImage> {
@@ -201,7 +216,7 @@ impl Picture {
                 center,
                 is_weaker,
             } => light_on_the_floor(style, light, size, center, is_weaker).into_image(),
-            Self::Shadow { a, b } => shadow(a.0..a.1, b.0..b.1).into_image(),
+            Self::Shadow { a, b } => shadow(&(a.0..a.1), &(b.0..b.1)).into_image(),
             Self::Thing(thing) => thing.paint(style)?.image.into_image(),
             Self::LightOf(thing) => thing.paint(style)?.glow?.into_image(),
             Self::Chair { kind, part } => {

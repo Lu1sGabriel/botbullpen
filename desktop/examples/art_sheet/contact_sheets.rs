@@ -4,7 +4,7 @@ use botbullpen::orchestration::Role;
 use botbullpen_desktop::office_life::{Balloon, Direction, ObjectKind, Pose, RoomKind, Screen};
 use botbullpen_desktop::office_style::OfficeStyle;
 use botbullpen_desktop::pixel_art::{
-    PartOfTheChair, PartOfThePerson, Picture, PixelImage, RoomLook, Thing, height_of_head,
+    Ground, PartOfTheChair, PartOfThePerson, Picture, PixelImage, RoomLook, Thing, height_of_head,
     style_sample,
 };
 
@@ -44,6 +44,29 @@ impl Sheet {
 
     fn put_object(&mut self, kind: ObjectKind, look: u8, at: (i32, i32)) {
         self.put_thing(Thing::Object { kind, look }, at);
+    }
+
+    /// Three tiles on each side, with that place in the middle.
+    fn put_floor(&mut self, (x, y): (i32, i32)) {
+        let floor = Picture::Floor {
+            ground: Ground::Room,
+            size: (3, 3),
+            phase: (0, 0),
+        };
+        self.put(floor, (x, y - 2 * FROM_CHAIR_TO_DESK.1));
+    }
+
+    /// The same around a chair, with the shadow of the desk and the one of the chair.
+    fn put_floor_of_a_desk(&mut self, (x, y): (i32, i32)) {
+        self.put_floor((x, y));
+        let (right, down) = FROM_CHAIR_TO_DESK;
+        for (depth, at) in [(24, (x - right, y - down)), (8, (x, y))] {
+            let shadow = Picture::Shadow {
+                a: (-7, 11),
+                b: (-7, depth),
+            };
+            self.put(shadow, at);
+        }
     }
 
     /// With the desk, the computer and the chair that this pose has in the office.
@@ -293,6 +316,84 @@ pub fn people() -> Stage {
     row_of(implementers.collect(), 46);
     row_of((1..=7).map(Role::Reviewer).collect(), 138);
     stage
+}
+
+/// The desk in every state of its computer, then in use, and every seat: each one on the floor, where a leg that does not
+/// reach it is seen.
+pub fn work_places(style: OfficeStyle) -> Stage {
+    const CELL: (i32, i32) = (88, 98);
+    let mut sheet = Sheet::new(style, CELL.0 * 6, CELL.1 * 5);
+    let place = |index: i32| (index % 6 * CELL.0 + 48, index / 6 * CELL.1 + 70);
+    let states = [
+        Screen::Off,
+        Screen::On,
+        Screen::Lines { frame: 0 },
+        Screen::Lines { frame: 1 },
+        Screen::Smoking { frame: 0 },
+        Screen::Smoking { frame: 1 },
+    ];
+    let directions = [
+        Direction::NorthWest,
+        Direction::NorthEast,
+        Direction::SouthEast,
+        Direction::SouthWest,
+    ];
+    let chair = ObjectKind::Chair {
+        facing: Direction::NorthWest,
+    };
+    for ((index, screen), look) in (0..).zip(states).zip(0..) {
+        let at = place(index);
+        sheet.put_floor_of_a_desk(at);
+        let desk = (at.0 - FROM_CHAIR_TO_DESK.0, at.1 - FROM_CHAIR_TO_DESK.1);
+        sheet.put_object(ObjectKind::Desk, look, desk);
+        sheet.put_object(ObjectKind::Computer(screen), look, desk);
+        sheet.put_object(chair, 0, at);
+    }
+    let people = [
+        (Role::Implementer(1), Pose::Typing, 0),
+        (Role::Implementer(1), Pose::Typing, 1),
+        (Role::Implementer(2), Pose::Reading, 0),
+        (Role::Reviewer(1), Pose::HoldingHead, 0),
+        (Role::Implementer(3), Pose::Sleeping, 0),
+        (Role::Reviewer(2), Pose::Resting, 0),
+    ];
+    for (index, (role, pose, frame)) in (6..).zip(people) {
+        let at = place(index);
+        sheet.put_floor_of_a_desk(at);
+        sheet.put_pose(role, pose, frame, at);
+    }
+    let mut seats: Vec<ObjectKind> = Vec::new();
+    seats.extend(directions.map(|facing| ObjectKind::Chair { facing }));
+    seats.extend((0..2).map(ObjectKind::SoftSeat));
+    seats.extend(directions.map(|facing| ObjectKind::Armchair { facing }));
+    let to_the_front = [Direction::SouthEast, Direction::SouthWest];
+    seats.extend(to_the_front.map(|facing| ObjectKind::Sofa { facing }));
+    let numbers = (0..3).cycle();
+    seats.extend(
+        numbers
+            .zip(directions)
+            .map(|(number, facing)| ObjectKind::MeetingChair { facing, number }),
+    );
+    for (index, kind) in (12..).zip(seats) {
+        let at = place(index);
+        sheet.put_floor(at);
+        // As the office does it: a little more to the side that is away from the light.
+        let (long, short) = (24, 11);
+        let (a, b) = match kind {
+            ObjectKind::Sofa {
+                facing: Direction::SouthWest,
+            } => (long + 3, short - 3),
+            ObjectKind::Sofa { .. } => (short, long),
+            _ => (short, short - 3),
+        };
+        let shadow = Picture::Shadow {
+            a: (-7, a),
+            b: (-7, b),
+        };
+        sheet.put(shadow, at);
+        sheet.put_object(kind, 0, at);
+    }
+    sheet.stage
 }
 
 pub fn balloons(style: OfficeStyle) -> Stage {

@@ -354,11 +354,13 @@ mod tests {
             .map(|(physical, zoom)| PixelSize::of(physical, zoom))
     }
 
+    #[expect(clippy::cast_precision_loss, reason = "it is a small number")]
     fn place_of_picture(map: &OfficeMap, placed: &PlacedPicture, points: f32) -> Rect {
         let image = placed.picture.paint(OfficeStyle::default()).unwrap();
-        let (x, y) = (placed.at.0 - image.anchor.0, placed.at.1 - image.anchor.1);
-        let (width, height) = (image.width.cast_signed(), image.height.cast_signed());
-        scaled([x, y, x + width, y + height], points).translate(map.origin.to_vec2())
+        let (x, y) = image.corner_at(placed.at);
+        let (width, height) = image.size();
+        let corners = [x, y, x + width.cast_signed(), y + height.cast_signed()];
+        scaled(corners, points / PAIR as f32).translate(map.origin.to_vec2())
     }
 
     #[test]

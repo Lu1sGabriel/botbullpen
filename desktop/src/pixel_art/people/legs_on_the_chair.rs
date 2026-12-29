@@ -8,8 +8,21 @@ use super::tests::everybody;
 use super::*;
 use crate::office_life::{ObjectKind, Screen};
 use crate::office_style::OfficeStyle;
+use crate::pixel_art::PAIR;
 use crate::pixel_art::furniture::object;
 use crate::pixel_art::seats::{Seat, armchair, meeting_chair, office_chair};
+use crate::pixel_art::shapes::canvas;
+
+/// The furniture has two pixels where the people still have one, and this is only one of the two.
+fn of_the_size_of_the_people(furniture: &Canvas) -> Canvas {
+    let mut halved = canvas();
+    for (x, y) in halved.positions() {
+        if let Some(ink) = furniture.get(x * PAIR, y * PAIR) {
+            halved.set(x, y, ink);
+        }
+    }
+    halved
+}
 
 /// The desk is one tile before the chair.
 const DESK: Point = (-16, -8);
@@ -50,9 +63,9 @@ impl OnTheChair {
         let mut is_person = HashSet::new();
         let layers = [
             (&person.below, true),
-            (&below, false),
+            (&of_the_size_of_the_people(&below), false),
             (&person.canvas, true),
-            (&above, false),
+            (&of_the_size_of_the_people(&above), false),
         ];
         for (layer, is_of_the_person) in layers {
             for at in put_at(&mut picture, layer, (0, 0)) {
@@ -156,7 +169,8 @@ fn desk_of(style: OfficeStyle) -> Canvas {
     let mut picture = Canvas::new(128, 128, (64, 90));
     let screen = Screen::Lines { frame: 0 };
     for kind in [ObjectKind::Desk, ObjectKind::Computer(screen)] {
-        put_at(&mut picture, &object(style, kind, 0).unwrap().image, DESK);
+        let furniture = object(style, kind, 0).unwrap().image;
+        put_at(&mut picture, &of_the_size_of_the_people(&furniture), DESK);
     }
     picture
 }
@@ -278,7 +292,7 @@ fn no_trousers_have_the_color_of_the_chair() {
             let near_edge = HALF_SEAT;
             for (side, h) in [(0, SEAT_HEIGHT), (near_edge, SEAT_HEIGHT - 2)] {
                 let (x, y) = on_the_chair(View::Back, side, 3, h);
-                let seat = chair.below.get(x, y).unwrap();
+                let seat = chair.below.get(x * PAIR, y * PAIR).unwrap();
                 let pants = PersonLook::of(role).pants;
                 let distance = distance(pants.base(), seat);
                 assert!(
