@@ -141,7 +141,7 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   | "Salvo" e "Copiado" | Sobe 12 pontos; ao sair, só desaparece | 180 e 120 ms |
   | Faixa de aviso | Sai de trás da barra de cima | 180 ms |
   | Estado na placa | O texto troca na hora; o fundo acende e assenta | 200 ms |
-  | Botão novo da barra do pedido | Acende com a cor do mouse | 160 ms |
+  | Botão novo da barra do pedido, e "Começar" quando passa a valer | Acende com a cor do mouse | 160 ms |
 
 - O tema claro ou escuro troca na hora: no meio do caminho o texto perderia contraste.
 - Durante o movimento nenhum clique vale no que se move (`take_the_clicks`): o botão que se vê ainda não está onde o clique
