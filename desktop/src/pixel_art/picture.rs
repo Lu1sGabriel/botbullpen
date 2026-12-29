@@ -188,6 +188,8 @@ impl Picture {
                         | ObjectKind::Storage { .. }
                         | ObjectKind::StandingLight { .. }
                         | ObjectKind::Curio { .. }
+                        | ObjectKind::WaterCooler
+                        | ObjectKind::Kitchenette
                 );
                 !is_new || (matches!(kind, ObjectKind::Curio { .. }) && is_the_arcade)
             }

@@ -2,15 +2,15 @@
 //! the drawing of every thing of the office.
 
 use super::bicycle_and_printer::{bicycle, printer};
-use super::canvas::Canvas;
-use super::common_furniture::{kitchenette, low_table, meeting_table, standing_board};
+use super::common_furniture::{low_table, meeting_table, standing_board};
 use super::desks::{computer, desk};
 use super::executive_furniture::{credenza, executive_desk, keepsake, laptop, piece_of_honour};
+use super::kitchen::{kitchenette, water};
 use super::leisure_furniture::{game_table, phone_booth, round_table, tree};
 use super::palette::Material;
 use super::plants::{plant, planter};
 use super::seats::{Seat, armchair, meeting_chair, office_chair, sofa, soft_seat};
-use super::shapes::{Art, Turn, add_grid, canvas, cuboid, cycle, on_screen};
+use super::shapes::{Art, Turn, canvas, cuboid, cycle, on_screen};
 use super::standing_lights::standing_light;
 use super::storage_furniture::storage;
 use super::wall_decorations::{lamp, task_board, wall_piece};
@@ -67,83 +67,6 @@ pub(super) fn seat(style: OfficeStyle, kind: ObjectKind) -> Option<Seat> {
         }
         _ => None,
     }
-}
-
-fn water(style: OfficeStyle) -> Art {
-    match style {
-        OfficeStyle::Startup => water_cooler(Material::Chalk, Material::Steel).into(),
-        OfficeStyle::Corporate => water_cooler(Material::Fog, Material::Graphite).into(),
-        OfficeStyle::GamerStudio => fridge(),
-    }
-}
-
-/// People walk right behind it, so it is lower than a real one.
-fn water_cooler(body: Material, dark: Material) -> Canvas {
-    let mut cooler = canvas();
-    let shape = cuboid(-5..5, -5..5, 0..18);
-    shape.paint(&mut cooler, body);
-    shape.paint_left(&mut cooler, |a, h| {
-        let is_hole = (-3..3).contains(&a);
-        Some(match (a, h) {
-            (_, 0) => body.deep(),
-            (-2, 13..=14) => Material::Ocean.base(),
-            (1, 13..=14) => Material::Coral.base(),
-            (_, 8..=14) if is_hole => dark.base(),
-            (-4, 11..=12) => Material::Coral.base(),
-            (_, 7) => body.light(),
-            _ => body.base(),
-        })
-    });
-    let bottle = [
-        "..wwwwww..",
-        ".wwwwwwww.",
-        "wwwwwwwwww",
-        "wwwwwwwwww",
-        "WWWWWWWWWW",
-        "wwwwwwwwww",
-        "wwwwwwwwww",
-        ".wwwwwwww.",
-        "...wwww...",
-    ];
-    add_grid(&mut cooler, &bottle, (-5, -27), |letter| {
-        Some(if letter == 'W' {
-            Material::Ocean.light()
-        } else {
-            Material::Mist.shade()
-        })
-    });
-    for y in -24..-20 {
-        cooler.set(-3, y, Material::Paper.light());
-    }
-    cooler.outline();
-    cooler
-}
-
-/// A glass door with cans, lit from the inside.
-fn fridge() -> Art {
-    const HEIGHT: i32 = 25;
-    const CANS: [Material; 4] = [
-        Material::Cyan,
-        Material::Coral,
-        Material::Lime,
-        Material::Magenta,
-    ];
-    let mut fridge = canvas();
-    let shape = cuboid(-6..6, -6..6, 0..HEIGHT);
-    shape.paint(&mut fridge, Material::Foam);
-    fridge.outline();
-    let mut light = fridge.another();
-    shape.paint_left(&mut light, |a, h| {
-        let is_glass = (-5..5).contains(&a) && (2..HEIGHT - 2).contains(&h);
-        let (up, across) = ((h - 2) % 7, (a + 5) % 3);
-        is_glass.then(|| match (up, across) {
-            (0, _) => Material::Steel.shade(),
-            (4, 0..=1) => Material::Steel.light(),
-            (1..=3, 0..=1) => cycle(&CANS, (a + 5) / 3 + h / 7).base(),
-            _ => Material::Mist.base(),
-        })
-    });
-    Art::with_glow(fridge, light)
 }
 
 /// The one thing that tells whose office it is.

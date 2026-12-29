@@ -20,6 +20,7 @@ mod executive_furniture;
 mod floor_lights;
 mod furniture;
 mod isometric;
+mod kitchen;
 mod leisure_furniture;
 mod palette;
 mod people;
