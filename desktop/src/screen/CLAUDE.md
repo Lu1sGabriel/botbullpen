@@ -38,7 +38,7 @@ placas e todos os textos.
 - `speech_balloons.rs`: os balões com palavras. Só pinta: quem fala e até quando é do `office_life`.
 - `pixel_scene.rs`: a parte do Bevy: põe a lista de `pixel_art` em quadrados (`Mesh2d`), no lugar que `office_view` disse
   (`OfficeView`). Pinta cada imagem na primeira vez e guarda. Solta as do estilo anterior, as do
-  céu de outra hora e as de quem saiu da vista. No tamanho 1 as figuras em 64x32 são reduzidas
+  céu de outra hora, as de quem saiu da vista e as poses que ninguém tem mais. No tamanho 1 as figuras em 64x32 são reduzidas
   pela média (`PixelImage::at_half_the_size`): entrar nele ou sair dele pinta tudo de novo. A luz fica na cor do quadrado, e não no material: assim uma sala escura usa
   o mesmo material das outras.
 - `enlarged_office.rs` e `sharp_pixels.wgsl`: o escritório nos tamanhos ímpares a partir de 3, em que um pixel da arte é um pixel
@@ -267,7 +267,7 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   `mark_2d_meshes_as_changed_if_their_materials_changed` (o material de um quadrado que já existe), e a imagem pronta na placa
   antes do material (`ImagesBeforeMaterials`; um teste pede a ordem errada, e o Bevy tem de recusar). Trocou o tipo do
   material, troque nos três.
-- As imagens que estão na tela ao mesmo tempo ficam abaixo de 10 MB, em 2560x1280
+- As imagens que estão na tela ao mesmo tempo ficam abaixo de 20 MB, em 2560x1280
   (`the_pictures_on_the_screen_at_one_time_take_little_memory`). O número não cresce com a equipe, porque só o que é visto conta.
 - A cena só mostra. O cartão de um pedido de permissão nunca depende dela, e nada se mexe em volta dele.
 

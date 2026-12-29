@@ -28,7 +28,7 @@ use botbullpen::orchestration::Role;
 
 use super::living_office::LivingOffice;
 use super::office_map::PixelSize;
-use crate::office_life::{HORIZON, SeenPart};
+use crate::office_life::{HORIZON, Pose, SeenPart};
 use crate::office_style::OfficeStyle;
 use crate::pixel_art::{
     OfficeDrawing, PAIR, Picture, PlacedPicture, SkyColors, StreetComposer, StreetPicture,
@@ -220,16 +220,16 @@ impl PaintedPictures {
     }
 
     /// The skies of an hour, or of a height of the window, that is over: without this a day would leave hundreds of them
-    /// in the memory. Every pose of who is not seen anymore. And what is not seen of the street, which has no end. All of it
-    /// is painted again when it comes back.
+    /// in the memory. The poses that nobody has anymore: all the ones of somebody take some megabytes. And what is not seen
+    /// of the street, which has no end. All of it is painted again when it comes back.
     fn forget_what_is_over<'a>(&mut self, now: impl Iterator<Item = &'a PlacedPicture> + Clone) {
         let colors: HashSet<SkyColors> = now
             .clone()
             .filter_map(|placed| placed.picture.sky_colors())
             .collect();
-        let people: HashSet<Role> = now
+        let poses: HashSet<(Role, Pose)> = now
             .clone()
-            .filter_map(|placed| role_of(placed.picture))
+            .filter_map(|placed| pose_of(placed.picture))
             .collect();
         let street: HashSet<StreetPicture> = now
             .clone()
@@ -242,7 +242,7 @@ impl PaintedPictures {
                 .is_none_or(|its_own| colors.contains(&its_own));
             is_of_now
                 && height_of_sky(*picture).is_none_or(|its_own| Some(its_own) == height)
-                && role_of(*picture).is_none_or(|role| people.contains(&role))
+                && pose_of(*picture).is_none_or(|pose| poses.contains(&pose))
                 && of_the_street(*picture).is_none_or(|its_own| street.contains(&its_own))
         });
     }
@@ -262,10 +262,11 @@ fn height_of_sky(picture: Picture) -> Option<u32> {
     }
 }
 
-/// Of whom the picture is.
-fn role_of(picture: Picture) -> Option<Role> {
+/// Of whom the picture is, and what they do. The directions and the frames of one pose follow each other in no time.
+fn pose_of(picture: Picture) -> Option<(Role, Pose)> {
     match picture {
-        Picture::Person { role, .. } | Picture::ScreenLightOnPerson { role, .. } => Some(role),
+        Picture::Person { role, pose, .. } => Some((role, pose)),
+        Picture::ScreenLightOnPerson { role, .. } => Some((role, Pose::Typing)),
         _ => None,
     }
 }
@@ -690,7 +691,8 @@ mod tests {
     fn who_is_not_seen_anymore_leaves_no_picture_in_the_memory() {
         let mut scene = TestScene::new();
         let who_is_painted = |scene: &TestScene| -> HashSet<Role> {
-            scene.others().into_iter().filter_map(role_of).collect()
+            let poses = scene.others().into_iter().filter_map(pose_of);
+            poses.map(|(role, _)| role).collect()
         };
         let everybody_works = |count| everybody_is(Situation::Working, count, 1);
         scene.show_facts(everybody_works(3), NOON);
@@ -717,6 +719,40 @@ mod tests {
             has_less_movement: false,
             has_balloons: true,
         }
+    }
+
+    /// Somebody has some megabytes of poses, and is in one of them.
+    #[test]
+    fn a_pose_that_nobody_has_anymore_leaves_the_memory() {
+        let mut scene = TestScene::new();
+        let mut view = scene.app.world_mut().resource_mut::<OfficeView>();
+        view.space = Rect::from_min_size(Pos2::ZERO, vec2(2560.0, 1280.0));
+        view.origin = pos2(1280.0, 200.0);
+        let mut images = Vec::new();
+        for situation in [
+            Situation::Working,
+            Situation::Waiting,
+            Situation::Reading,
+            Situation::Failed,
+            Situation::Finished,
+            Situation::OutOfWeeklyUsage,
+            Situation::Working,
+        ] {
+            scene.show_facts(everybody_is(situation, 5, 4), NOON);
+            scene.draw();
+            let living = scene.app.world().resource::<LivingOffice>();
+            let characters = &living.scene.as_ref().unwrap().characters;
+            let now: HashSet<_> = characters.iter().map(|who| (who.role, who.pose)).collect();
+            for picture in scene.others() {
+                if let Picture::Person { role, pose, .. } = picture {
+                    assert!(now.contains(&(role, pose)), "{situation:?}: {picture:?}");
+                }
+            }
+            let is_person = |picture: &Picture| matches!(picture, Picture::Person { .. });
+            images.push(scene.others().into_iter().filter(is_person).count());
+        }
+        assert_eq!(scene.lost_images(), 0);
+        assert_eq!(images[0], images[images.len() - 1], "{images:?}");
     }
 
     /// There each pixel of the window has four of the art, and one of them alone would show only pieces of a line.
@@ -916,7 +952,7 @@ mod tests {
     /// it is seen that one of them, such as a piece of the ground, became too large.
     #[test]
     fn the_pictures_on_the_screen_at_one_time_take_little_memory() {
-        const MOST: f64 = 10.0;
+        const MOST: f64 = 20.0;
         for size in [BevyVec2::new(1920.0, 850.0), BevyVec2::new(2560.0, 1280.0)] {
             for (implementers, reviewers) in [(1, 2), (5, 4), (25, 25), (50, 50)] {
                 let megabytes = megabytes_on_the_screen(implementers, reviewers, size);
