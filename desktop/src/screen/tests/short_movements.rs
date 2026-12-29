@@ -191,12 +191,20 @@ fn a_notice_is_in_its_place_at_once_over_a_permission_request() {
     assert_stands_still(&window.tops_in_the_next_frames(texts::DISMISS));
 }
 
+/// The agent of the test begins as soon as git ends, which takes seconds in a busy computer. What it tells then would take
+/// the place of a state that the test invented before.
+fn running_with_the_agent_at_work() -> DrawnWindow {
+    let mut window = running();
+    window.window.run_until_the_agent_works();
+    window
+}
+
 /// Only the color takes its time: the words are the ones of the new state in the first frame.
 #[test]
 fn a_new_state_lights_up_and_settles() {
     let finished = texts::desk_status(&DeskStatus::Finished);
     let fill = tokens(ActualTheme::Light, false).plate.fill;
-    let mut window = that_moves(running());
+    let mut window = that_moves(running_with_the_agent_at_work());
     window.window.office().show_panel(Panel::Settings);
     window.wait_for_the_end_of_a_movement();
     assert!(window.drawn.place_of(finished).is_none());
@@ -228,7 +236,7 @@ fn nobody_lights_up_while_a_permission_request_waits() {
 fn a_state_that_changed_behind_the_panel_does_not_light_up_later() {
     let finished = texts::desk_status(&DeskStatus::Finished);
     let fill = tokens(ActualTheme::Light, false).plate.fill;
-    let mut window = that_moves(running());
+    let mut window = that_moves(running_with_the_agent_at_work());
     window.window.office().show_panel(Panel::Settings);
     window.window.act(UserAction::EnlargePanel(true));
     window.wait_for_the_end_of_a_movement();
