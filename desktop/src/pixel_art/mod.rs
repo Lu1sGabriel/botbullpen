@@ -7,9 +7,12 @@
 //! The light always comes from the upper left. That is why shadows are never written in the grids: they are found
 //! after a picture is mirrored, in [`canvas`].
 
+mod back_walls;
 mod balloons;
 mod bicycle_and_printer;
 mod brush;
+#[cfg(test)]
+mod building_tests;
 mod canvas;
 mod composition;
 mod contents_of_the_screens;
@@ -18,6 +21,7 @@ mod drawing_order;
 mod enlarged_pixels;
 mod executive_furniture;
 mod floor_lights;
+mod floors;
 mod furniture;
 #[cfg(test)]
 mod furniture_tests;
@@ -25,6 +29,7 @@ mod isometric;
 mod kitchen;
 mod leisure_furniture;
 mod palette;
+mod partitions_and_doors;
 mod people;
 mod picture;
 mod plants;
@@ -52,9 +57,11 @@ pub use canvas::PixelImage;
 pub use composition::{
     OfficeDrawing, PlacedPicture, office_pictures, place_on_the_screen, sky_pictures,
 };
-pub use enlarged_pixels::{below_a_pixel_of_the_monitor, mixed_light};
+pub use enlarged_pixels::{below_a_pixel_of_the_monitor, blended, mixed_light};
 pub use floor_lights::FloorLight;
+pub use floors::{Carpet, Ground};
 pub use palette::Material;
+pub use partitions_and_doors::EndOfALowWall;
 pub use people::{
     Accessory, Beard, BodyShape, Bottom, Glasses, HairStyle, LookClash, LookPart, PersonLook,
     PersonPicture, TeamLooks, Top, VARIED_PEOPLE, height_of_head, over_a_table, person,
@@ -66,7 +73,7 @@ pub use portraits::{
     color_of_the_chair, portrait, tones_of,
 };
 pub use program_icon::{PROGRAM_ICON_SIZES, program_icon};
-pub use shell::{Carpet, FOUNDATION_HEIGHT, Ground, RoomLook};
+pub use shell::{FOUNDATION_HEIGHT, RoomLook};
 pub use sky_view::{
     SkyColors, cloud, moon, opacity_of_light, place_of_cloud, place_of_light, sky_gradient,
     skyline, stars, sun,

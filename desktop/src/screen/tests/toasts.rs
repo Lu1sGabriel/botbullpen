@@ -205,6 +205,9 @@ fn buttons(window: &DrawnWindow) -> Vec<(String, Rect)> {
 }
 
 fn assert_it_covers_no_button(window: &mut DrawnWindow, panel: &str) {
+    // The first time that a panel is drawn it may paint pictures, such as the sample of each style in the settings. On a busy
+    // computer that takes longer than a toast stays, and it would be gone before its place is looked at.
+    window.frame(Vec::new());
     show(&mut window.window, Toast::Copied);
     window.frame(Vec::new());
     window.frame(Vec::new());

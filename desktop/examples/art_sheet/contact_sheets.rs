@@ -4,8 +4,8 @@ use botbullpen::orchestration::Role;
 use botbullpen_desktop::office_life::{Balloon, Direction, ObjectKind, Pose, RoomKind, Screen};
 use botbullpen_desktop::office_style::OfficeStyle;
 use botbullpen_desktop::pixel_art::{
-    Carpet, Ground, PartOfTheChair, PartOfThePerson, Picture, PixelImage, RoomLook, Thing,
-    VARIED_PEOPLE, height_of_head, style_sample, varied_person,
+    Carpet, EndOfALowWall, Ground, PartOfTheChair, PartOfThePerson, Picture, PixelImage, RoomLook,
+    Thing, VARIED_PEOPLE, height_of_head, style_sample, varied_person,
 };
 
 use crate::stage::{FULL_LIGHT, Stage};
@@ -632,6 +632,7 @@ fn walls(sheet: &mut Sheet) {
             room,
             side: Direction::SouthWest,
             tiles: 3,
+            end: EndOfALowWall::Post,
         };
         sheet.put_thing(low, (at.0 - 10, at.1 + 50));
     }

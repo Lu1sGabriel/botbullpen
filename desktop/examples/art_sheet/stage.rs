@@ -1,6 +1,8 @@
 //! A small painter that does what the window will do: pictures over pictures, darker when it is dark.
 
-use botbullpen_desktop::pixel_art::{PAIR, PixelImage, below_a_pixel_of_the_monitor, mixed_light};
+use botbullpen_desktop::pixel_art::{
+    PAIR, PixelImage, below_a_pixel_of_the_monitor, blended, mixed_light,
+};
 
 pub const FULL_LIGHT: [f32; 3] = [1.0; 3];
 
@@ -33,11 +35,9 @@ impl Stage {
             }
             let index = usize::try_from(y * self.width + x).unwrap_or_default();
             let opacity = f32::from(pixel[3]) / 255.0 * opacity;
-            for channel in 0..3 {
-                let below = f32::from(self.pixels[index][channel]);
-                let above = f32::from(pixel[channel]) * light[channel];
-                self.pixels[index][channel] = to_byte(below + (above - below) * opacity);
-            }
+            let [red, green, blue, _] = pixel;
+            let below = self.pixels[index];
+            self.pixels[index] = blended(below, [red, green, blue], light, opacity);
         }
     }
 
@@ -94,13 +94,4 @@ impl Stage {
             .collect();
         large
     }
-}
-
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "limited to a byte"
-)]
-fn to_byte(value: f32) -> u8 {
-    value.round().clamp(0.0, 255.0) as u8
 }

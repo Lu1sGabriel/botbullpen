@@ -19,7 +19,10 @@ imagens em memória (`PixelImage`, RGBA). Sem Bevy, sem arquivo e sem biblioteca
   `standing_board.rs`, `plants.rs`, `storage_furniture.rs`, `standing_lights.rs`, `bicycle_and_printer.rs`,
   `leisure_furniture.rs`, `executive_furniture.rs` (a sala do chefe), `rugs.rs` (os tapetes) e `wall_decorations.rs`.
 - `furniture_tests.rs`: as regras de todo móvel do tamanho novo: dentro das casas dele e com os pés no chão.
-- `shell.rs`: o prédio: paredes, janelas, portas, pisos e a base baixa.
+- O prédio: `floors.rs` (pisos, carpetes, gramado, tapete da entrada e a base baixa), `back_walls.rs` (paredes do fundo e
+  janelas), `partitions_and_doors.rs` (paredes baixas, portas e a entrada) e `shell.rs` (o que eles têm em comum: de quem é a
+  sala e as cores dela). `wall_decorations.rs` é o que fica pendurado, com as lâmpadas do teto.
+- `building_tests.rs`: as regras do prédio: partes que se encontram sem fresta, e lâmpada que não apaga a cor do piso.
 - `floor_lights.rs`: o sol, a luz das lâmpadas e a sombra no chão.
 - `balloons.rs` e `signs.rs`: o que conta um estado, igual em todo estilo.
 - `style_sample.rs`: a miniatura de cada estilo, para as configurações. `portraits.rs`: uma pessoa sozinha, e o detalhe de cada
@@ -28,9 +31,10 @@ imagens em memória (`PixelImage`, RGBA). Sem Bevy, sem arquivo e sem biblioteca
   não escolheu nada.
 - `drawing_order.rs`: o que fica atrás do quê.
 - `table_ahead.rs`: até onde o tampo de uma mesa cobre quem senta de costas nela.
-- `enlarged_pixels.rs`: a mistura de cores de quem monta a figura na memória, onde um pixel da arte não é um número inteiro de
-  pixels do monitor. O escritório da janela faz a mesma conta na placa de vídeo. `at_half_the_size` reduz uma figura nova para o
-  tamanho 1, onde cada pixel do monitor tem quatro da arte: a média do que está desenhado neles.
+- `enlarged_pixels.rs`: uma figura sobre a outra como a placa de vídeo faz (`blended`), e a mistura de cores de quem monta a
+  figura na memória, onde um pixel da arte não é um número inteiro de pixels do monitor. O escritório da janela faz a mesma
+  conta na placa de vídeo. `at_half_the_size` reduz uma figura nova para o tamanho 1, onde cada pixel do monitor tem quatro da
+  arte: a média do que está desenhado neles.
 - `program_icon.rs`: o ícone do programa, com uma grade para cada tamanho pequeno. Reduzir um grande borraria os olhos. Em um
   tamanho entre dois, o menor fica no meio.
 - `sky_view.rs`: o céu em camadas, a cidade, e a névoa e as árvores distantes onde o chão acaba.
@@ -66,9 +70,16 @@ Para o escritório ter arte própria, que se revisa no diff, e para trocar pele,
   `PixelImage::size`, `corner_at` e `pixels_at`, que já contam o tamanho antigo.
 - As imagens não mudam: faça cada uma uma vez e guarde. Só as que recebem `SkyColors` mudam, e só quando ele muda
   (`Picture::sky_colors`). O nascer e o pôr do sol têm 60 passos: mais do que isso só gasta memória.
-- Uma imagem que se repete é posta várias vezes, nunca esticada.
+- Uma imagem que se repete é posta várias vezes, nunca esticada. O desenho de um piso continua de uma parte para a outra: a
+  parte recebe onde começa nele (`phase`), e ele recomeça a cada 6 casas.
+- O piso ocupa quase toda a tela, então é calmo: junta fina e poucos detalhes, com uma cor perto da dele.
 - À noite, multiplique as imagens por `light_in_the_office()`, menos o que dá luz (`Picture::LightOf`, `LightOnTheFloor`; o de uma sala vazia está apagado), o céu, a
   cidade e os balões.
+- **A luz de uma lâmpada no piso é um número que multiplica a cor dele** (`Lighting::BelowALamp`), e por isso o tapete continua
+  roxo e a madeira, marrom. `LightOnTheFloor` por cima só diz onde está cada lâmpada, e é fraca: uma camada clara e
+  forte sobre um piso escuro deixa tudo do mesmo cinza, porque a placa de vídeo mistura luz, e não os números de sRGB.
+  Um tapete azul continua azul e um verde, verde, nos três estilos, de dia e de noite: um teste compara o tom de cada
+  tapete. Luz amarela apaga o azul primeiro, então a da lâmpada quente é quase branca.
 - A ordem de desenho está só em `composition/` e `drawing_order.rs`. A janela e o exemplo `art_sheet` seguem a mesma lista.
 
 ## Regras
@@ -83,14 +94,18 @@ Para o escritório ter arte própria, que se revisa no diff, e para trocar pele,
   `end_of_the_round_table`, `end_of_the_executive_desk`), e um teste confere.
 - Móvel pode cobrir as pernas de quem está de pé, nunca a cabeça: um teste confere cada casa onde alguém fica.
 - Móvel comprido declara o chão que ocupa (`Footprint`): um número só de profundidade não basta.
-- As janelas são vazias: o que está atrás é desenhado antes, por outro módulo. Nada do prédio passa da borda do piso.
+- As janelas são vazias: o que está atrás é desenhado antes, por outro módulo. Nada do prédio passa da borda do piso,
+  a não ser a espessura das paredes do fundo: ela tem a própria base nas duas pontas (`Picture::FootOfAWall`).
+- A base do prédio entra um pixel no chão da rua. A rua pode ter degraus maiores que os da base, e a terra que está debaixo
+  do prédio apareceria entre eles.
 - A cor da parede diz de quem é a sala, em todo estilo. A do orquestrador é a única com ouro e madeira nobre.
 - O braço da cadeira é curto e fica ao lado do quadril: comprido, cobre a coxa de quem está de costas.
 - Nenhuma roupa da cor da cadeira (um teste mede a calça contra o assento), e nenhum óculos escuro como os
   olhos: os dois já sumiram na tela.
 - Sala sem ninguém recebe menos luz (`Lighting::OfAnEmptyRoom`), de dia também. As lâmpadas, os tubos e
   os letreiros dela (`Picture::LightOf`) ficam apagados: recebem a mesma luz que o resto da sala.
-- Parede da frente e entre salas tem no máximo 24 px, ou esconde a mesa de trás.
+- Parede da frente e entre salas tem no máximo 24 pares de pixels, ou esconde a mesa de trás. Onde ela acaba e nada continua, um
+  poste a fecha (`EndOfALowWall::Post`), e o pé da mesa de trás não aparece pela metade.
 - O sol e a lua ficam sempre acima do que é mais alto na rua. Eles surgem e somem na névoa (`opacity_of_light`): assim um só
   aparece depois que o outro sumiu.
 - Só o céu e a cidade têm cor fora da paleta, porque elas se misturam com a hora.

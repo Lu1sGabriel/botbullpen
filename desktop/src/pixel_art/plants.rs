@@ -5,7 +5,8 @@
 use super::canvas::Canvas;
 use super::palette::{Ink, Material};
 use super::shapes::{
-    Art, add_outlined, canvas_for, cuboid, is_in_the_round, on_screen, paint_sides, paint_turned,
+    Art, add_outlined, canvas_for, cuboid, from_the_edge, is_in_the_round, on_screen, paint_sides,
+    paint_turned,
 };
 use crate::office_style::OfficeStyle;
 
@@ -167,7 +168,7 @@ fn straight_plant(plant: &mut Canvas) {
         let shape = cuboid(-12..12, -12..12, 0..TOP);
         paint_sides(pot, &shape, [metal.light(), metal.shade(), metal.deep()]);
         shape.paint_top(pot, |a, b| {
-            let from_edge = (a + 12).min(11 - a).min(b + 12).min(11 - b);
+            let from_edge = from_the_edge(&shape, (a, b), 0)?;
             let is_stone = (a * 5 + b * 3).rem_euclid(7) < 2;
             Some(match from_edge {
                 0 => metal.light(),
@@ -243,6 +244,8 @@ pub(super) fn plant_on_a_shelf(canvas: &mut Canvas, (x, y): (i32, i32)) {
 /// Three tiles of green along the right side, low enough for the light to pass.
 pub(super) fn planter(style: OfficeStyle) -> Art {
     const TOP: i32 = 18;
+    /// The number of the closest plant.
+    const LAST: i32 = 9;
     let material = match style {
         OfficeStyle::Startup => Material::Birch,
         OfficeStyle::Corporate => Material::Graphite,
@@ -253,10 +256,7 @@ pub(super) fn planter(style: OfficeStyle) -> Art {
     add_outlined(&mut planter, |planter| {
         shape.paint(planter, material);
         shape.paint_top(planter, |a, b| {
-            let from_edge = (a - shape.a.start)
-                .min(shape.a.end - 1 - a)
-                .min(b - shape.b.start)
-                .min(shape.b.end - 1 - b);
+            let from_edge = from_the_edge(&shape, (a, b), 0)?;
             Some(match from_edge {
                 0 => material.light(),
                 1 => material.base(),
@@ -273,7 +273,9 @@ pub(super) fn planter(style: OfficeStyle) -> Art {
         });
     });
     // From the farthest to the closest one.
-    for (number, b) in (0..).zip((-6..74).step_by(8)) {
+    for number in 0..=LAST {
+        // From one end to the other one.
+        let b = -6 + number * 77 / LAST;
         let (x, y) = on_screen(1 + (number * 7) % 3, b, TOP);
         if style == OfficeStyle::Corporate {
             tuft(&mut planter, (x, y), number);

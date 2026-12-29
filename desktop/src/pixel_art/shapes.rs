@@ -82,6 +82,11 @@ pub(super) fn from_the_edge(shape: &IsoBox, (a, b): (i32, i32), radius: i32) -> 
     is_inside.then_some(from_a.min(from_b))
 }
 
+/// Short darker lines along a piece of wood.
+pub(super) fn is_a_vein(across: i32, along: i32) -> bool {
+    across.rem_euclid(3) == 1 && (along + across * 17).rem_euclid(43) < 15
+}
+
 /// A box with round corners, seen from above, made of thin slices. `side_of` gets `h` and whether that place looks to the
 /// lower left, and `top_of` gets `a`, `b` and how far that place is from the edge.
 pub(super) fn paint_round_box(
@@ -180,6 +185,21 @@ pub(super) fn cycle<T: Copy>(list: &[T], index: i32) -> T {
 /// The one at that place, if there is one.
 pub(super) fn at<T: Copy>(list: &[T], index: i32) -> Option<T> {
     list.get(usize::try_from(index).ok()?).copied()
+}
+
+/// The closer face of something that is along the lower left side of the floor, or along the lower right one, which gets less
+/// light. `ink_of` gets the place along it, and `h`.
+pub(super) fn paint_closer_side(
+    side: Direction,
+    shape: &IsoBox,
+    canvas: &mut Canvas,
+    ink_of: impl Fn(i32, i32) -> Option<Ink>,
+) {
+    if side == Direction::SouthWest {
+        shape.paint_left(canvas, ink_of);
+    } else {
+        shape.paint_right(canvas, |along, h| ink_of(along, h).map(Ink::darker));
+    }
 }
 
 /// The top, the left and the right side, with one ink each.

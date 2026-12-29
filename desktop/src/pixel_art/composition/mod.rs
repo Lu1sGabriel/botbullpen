@@ -212,6 +212,7 @@ impl Composer<'_> {
             Lighting::OfTheHour => self.light,
             Lighting::OfAnEmptyRoom => self.light.map(|part| part * IN_AN_EMPTY_ROOM),
             Lighting::OnPeople => light_on_people(self.light),
+            Lighting::BelowALamp => light_below_a_lamp(self.style, self.light),
             Lighting::Full => FULL_LIGHT,
         };
         self.pictures.push(PlacedPicture {
@@ -284,6 +285,19 @@ impl Composer<'_> {
 /// Less than the one around them, for everybody to be easy to see.
 pub(super) fn light_on_people(light: [f32; 3]) -> [f32; 3] {
     light.map(|part| part * 0.45 + 0.55)
+}
+
+/// What a lamp of that style adds on the floor. It multiplies the colors of the floor, and so they stay what they are: a pale
+/// layer over them would make all of them the same grey. By day it changes nothing.
+fn light_below_a_lamp(style: OfficeStyle, light: [f32; 3]) -> [f32; 3] {
+    let lamp = match style {
+        OfficeStyle::Startup => [1.0, 0.98, 0.97],
+        OfficeStyle::Corporate => [0.94, 0.97, 1.0],
+        // The tubes on the walls are weaker than a lamp.
+        OfficeStyle::GamerStudio => [0.92, 0.89, 0.96],
+    };
+    let mut parts = light.into_iter().zip(lamp);
+    [(); 3].map(|()| parts.next().map_or(1.0, |(hour, lamp)| hour.max(lamp)))
 }
 
 fn pictures_of(thing: Thing) -> Vec<(Picture, Lighting)> {

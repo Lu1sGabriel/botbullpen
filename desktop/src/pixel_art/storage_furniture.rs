@@ -3,10 +3,11 @@
 //! They have 64x32 pixels in each tile, as the desks.
 
 use super::canvas::Canvas;
+use super::isometric::IsoBox;
 use super::palette::{Ink, Material};
 use super::plants::plant_on_a_shelf;
 use super::shapes::{
-    Art, Turn, add_box, add_grid, add_outlined, at, canvas_for, on_screen, paint_sides,
+    Art, Turn, add_box, add_grid, add_outlined, canvas_for, on_screen, paint_sides,
 };
 use crate::office_style::OfficeStyle;
 
@@ -232,10 +233,12 @@ const CRYSTAL: [&str; 10] = [
     "..eeee..", ".eeeeee.",
 ];
 
+const HEIGHT_OF_THE_TROPHIES: i32 = 64;
+/// From one shelf of them to the next one.
+const SHELF: i32 = 20;
+
 /// Open shelves with cups that were won and small toys, with a strip of light at each one.
 fn trophies(turn: Turn) -> Art {
-    const HEIGHT: i32 = 64;
-    const SHELF: i32 = 20;
     /// How high each one is, where along the shelf, and its picture.
     const THINGS: [(i32, i32, &[&str; 10]); 6] = [
         (3, 5, &CUP),
@@ -245,39 +248,9 @@ fn trophies(turn: Turn) -> Art {
         (43, 5, &CRYSTAL),
         (43, -6, &ROBOT),
     ];
-    let foam = Material::Foam;
     let mut shelf = sheet();
-    let shape = turn.cuboid(-12..12, -14..14, 0..HEIGHT);
-    add_outlined(&mut shelf, |shelf| {
-        shape.paint(shelf, foam);
-        shape.paint_top(shelf, |a, b| {
-            let far = shape.a.start.max(shape.b.start);
-            let is_edge = a == shape.a.end - 1 || b == shape.b.end - 1 || a.min(b) == far;
-            Some(if is_edge { foam.light() } else { foam.base() })
-        });
-        turn.paint_front(&shape, shelf, |along, h| {
-            let up = h % SHELF;
-            let is_side = !(2..26).contains(&along);
-            Some(match up {
-                _ if h >= HEIGHT - 4 || is_side => foam.light(),
-                0..=2 => foam.light(),
-                // The light of the strip on the wall behind it.
-                16.. => foam.shade(),
-                13..=15 => foam.deep(),
-                _ => foam.line(),
-            })
-        });
-        turn.paint_flank(&shape, shelf, |along, h| {
-            Some(match (along, h) {
-                // A sticker: a bolt of light.
-                (-3..=2, 36..=43) => bolt(along + 3, h - 36).unwrap_or(foam.base()),
-                (_, 0..=2) => foam.deep(),
-                (_, _) if h == HEIGHT - 1 => foam.light(),
-                (-10 | 9, 3..=60) | (_, 3 | 60) => foam.shade(),
-                _ => foam.base(),
-            })
-        });
-    });
+    let shape = turn.cuboid(-12..12, -14..14, 0..HEIGHT_OF_THE_TROPHIES);
+    shelves(&mut shelf, turn, &shape);
     for (h, side, picture) in THINGS {
         let (a, b) = turn.point(11, side);
         let (x, y) = on_screen(a, b, h);
@@ -307,20 +280,59 @@ fn trophies(turn: Turn) -> Art {
     Art::with_glow(shelf, light)
 }
 
-/// Six pixels wide and eight high, from its lower end.
+fn shelves(shelf: &mut Canvas, turn: Turn, shape: &IsoBox) {
+    const HEIGHT: i32 = HEIGHT_OF_THE_TROPHIES;
+    let foam = Material::Foam;
+    add_outlined(shelf, |shelf| {
+        shape.paint(shelf, foam);
+        shape.paint_top(shelf, |a, b| {
+            let far = shape.a.start.max(shape.b.start);
+            let is_edge = a == shape.a.end - 1 || b == shape.b.end - 1 || a.min(b) == far;
+            Some(if is_edge { foam.light() } else { foam.base() })
+        });
+        turn.paint_front(shape, shelf, |along, h| {
+            let up = h % SHELF;
+            let is_side = !(2..26).contains(&along);
+            Some(match up {
+                _ if h >= HEIGHT - 4 || is_side => foam.light(),
+                0..=2 => foam.light(),
+                // The light of the strip on the wall behind it.
+                16.. => foam.shade(),
+                13..=15 => foam.deep(),
+                _ => foam.line(),
+            })
+        });
+        turn.paint_flank(shape, shelf, |along, h| {
+            Some(match (along, h) {
+                // A sticker: a bolt of light.
+                (-5..=3, 34..=46) => bolt(along + 5, h - 34).unwrap_or(foam.base()),
+                (_, 0..=2) => foam.deep(),
+                (_, _) if h == HEIGHT - 1 => foam.light(),
+                (-10 | 9, 3..=60) | (_, 3 | 60) => foam.shade(),
+                _ => foam.base(),
+            })
+        });
+    });
+}
+
+/// Nine pixels wide and thirteen high, from its lower end.
 fn bolt(across: i32, up: i32) -> Option<Ink> {
-    const ROWS: [(i32, i32); 8] = [
-        (0, 1),
-        (0, 2),
-        (1, 3),
-        (2, 4),
-        (0, 5),
-        (2, 4),
-        (3, 5),
-        (4, 6),
+    const BOLT: [&[u8; 9]; 13] = [
+        b"....####.",
+        b"...####..",
+        b"...####..",
+        b"..####...",
+        b"..#######",
+        b".#######.",
+        b"#######..",
+        b"...####..",
+        b"...###...",
+        b"..###....",
+        b"..##.....",
+        b".##......",
+        b".#.......",
     ];
-    let (from, to) = at(&ROWS, up)?;
-    (from..to)
-        .contains(&across)
-        .then(|| Material::Magenta.base())
+    let row = BOLT.get(usize::try_from(12 - up).ok()?)?;
+    let letter = row.get(usize::try_from(across).ok()?)?;
+    (*letter == b'#').then(|| Material::Glow.shade())
 }

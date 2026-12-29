@@ -424,9 +424,10 @@ fn the_walls_in_front_are_low() {
                     room,
                     side,
                     tiles: 1,
+                    end: EndOfALowWall::Post,
                 };
                 let image = Picture::Thing(wall).paint(style).unwrap();
-                assert!(height_of(&image) <= 24, "{style:?} {room:?}");
+                assert!(height_of(&image) <= 24 * PAIR, "{style:?} {room:?}");
             }
         }
     }

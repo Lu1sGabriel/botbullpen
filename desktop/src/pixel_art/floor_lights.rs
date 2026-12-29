@@ -6,10 +6,11 @@
 use std::ops::Range;
 
 use super::PAIR;
+use super::back_walls::glass;
 use super::canvas::Canvas;
 use super::palette::Material;
 use super::shapes::{canvas_for, cuboid, in_pixels, length_of, paint_soft_shadow, pool_of_light};
-use super::shell::{RoomLook, glass, neon_of};
+use super::shell::{RoomLook, neon_of};
 use crate::office_life::Direction;
 use crate::office_style::OfficeStyle;
 
@@ -25,9 +26,8 @@ pub(super) fn sun_on_the_floor(style: OfficeStyle, wall: Direction, tiles: u8) -
     } else {
         34
     };
-    let along = length_of(tiles);
-    let glass = in_pixels(&glass(style, wall, along.end - along.start));
-    let along = in_pixels(&along);
+    let along = in_pixels(&length_of(tiles));
+    let glass = glass(style, wall, along.end - along.start);
     let (start, end) = (along.start + glass.start, along.start + glass.end);
     // Not over the partition at the end of the room.
     let last = (end + reach / 3).min(along.end - 4);

@@ -2,6 +2,7 @@
 //! unfinished part.
 
 use super::super::drawing_order::{Footprint, Lighting, Standing, TILE};
+use super::super::partitions_and_doors::EndOfALowWall;
 use super::super::picture::{Picture, Thing};
 use super::super::shell::RoomLook;
 use super::{first_of, pictures_of, place_on_the_screen, room_of, small};
@@ -30,7 +31,14 @@ pub(super) fn front_of_the_room(room: &Room) -> Vec<Standing> {
             let mut start = from;
             while start < to {
                 let end = (line.start + ((start - line.start) / longest + 1) * longest).min(to);
-                things.push(line.partition(look, start, end));
+                // The wall on the lower right goes up to the corner, and closes it.
+                let is_the_corner = side == Direction::SouthEast && end == line.end;
+                let what_follows = if is_the_corner {
+                    EndOfALowWall::Corner
+                } else {
+                    EndOfALowWall::GoesOn
+                };
+                things.push(line.partition(look, start, end, what_follows));
                 start = end;
             }
         }
@@ -47,7 +55,7 @@ pub(super) fn front_of_the_room(room: &Room) -> Vec<Standing> {
         };
         if is_review {
             let line = Line::on(Direction::SouthWest, beside_the_desks);
-            things.push(line.partition(look, line.start, line.end));
+            things.push(line.partition(look, line.start, line.end, EndOfALowWall::Post));
         }
     }
     things
@@ -109,11 +117,18 @@ impl Line {
         }
     }
 
-    fn partition(&self, room: RoomLook, start: i32, end: i32) -> Standing {
+    fn partition(
+        &self,
+        room: RoomLook,
+        start: i32,
+        end: i32,
+        what_follows: EndOfALowWall,
+    ) -> Standing {
         let thing = Thing::Partition {
             room,
             side: self.side,
             tiles: small(end - start),
+            end: what_follows,
         };
         let last = (end - start) * TILE - TILE / 2;
         self.standing(

@@ -156,8 +156,6 @@ fn column_with_a_plate(lamp: &mut Canvas, light: &mut Canvas) {
             light.set(across, down, Material::CoolLight.light());
         }
     }
-    // What is seen of the light over it.
-    light.fill(-9, -TOP - 7, 18, 2, Material::CoolLight.deep());
 }
 
 fn tube(lamp: &mut Canvas, light: &mut Canvas, look: i32) {

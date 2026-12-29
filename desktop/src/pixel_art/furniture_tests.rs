@@ -84,26 +84,73 @@ fn what_stands_on_the_floor_is_inside_its_tiles() {
     assert!(outside.is_empty(), "{outside:#?}");
 }
 
-/// Its lowest place is on the closer half of the floor that it takes: higher, and it would be in the air.
+/// How far its feet are, at most, from the closer edges of the floor that it takes: from the right one and from the left one,
+/// in pixels. Round things and the ones with thin legs do not reach them.
+fn distance_from_the_edges(style: OfficeStyle, kind: ObjectKind) -> (i32, i32) {
+    let is_startup = style == OfficeStyle::Startup;
+    match kind {
+        ObjectKind::StandingBoard => (11, 0),
+        ObjectKind::Curio {
+            facing: Direction::SouthEast,
+        } if is_startup => (3, 10),
+        ObjectKind::Curio { .. } if is_startup => (10, 2),
+        ObjectKind::Credenza => (9, 3),
+        ObjectKind::MeetingTable if is_startup => (7, 1),
+        ObjectKind::MeetingTable | ObjectKind::StandingLight { .. } => (5, 5),
+        ObjectKind::Plant | ObjectKind::LowTable | ObjectKind::RoundTable => (8, 7),
+        ObjectKind::Keepsake if is_startup => (4, 0),
+        _ => (2, 2),
+    }
+}
+
+/// Read as a place on the floor, a pixel that is higher is farther. So the feet at the two sides are asked one by one: the
+/// ones at the left tell how far it goes to the lower left, and the ones at the right how far to the lower right. If one of
+/// them were in the air, that side would end before the floor that the thing takes.
 #[test]
 fn what_stands_on_the_floor_touches_it() {
     let mut in_the_air = Vec::new();
     for style in OfficeStyle::ALL {
         for (kind, _) in what_stands() {
             let floor = Footprint::of(style, kind, Tile { x: 0, y: 0 });
-            let middle = (floor.a.0 + floor.a.1 + floor.b.0 + floor.b.1) / 4 * PAIR;
-            let closest = i32::midpoint(floor.a.1, floor.b.1) * PAIR;
-            let over = allowance(style, kind) * PAIR;
             let places = solid_places(&picture_of(style, kind));
-            let lowest = places.iter().map(|(_, y)| *y).max().unwrap();
-            if !(middle + 2 * PAIR..=closest + PAIR + over).contains(&lowest) {
-                in_the_air.push(format!(
-                    "{style:?} {kind:?}: {lowest}, not {middle}..{closest}"
-                ));
+            let right = places.iter().map(|(x, y)| y + x / 2).max().unwrap();
+            let left = places.iter().map(|(x, y)| y - x / 2).max().unwrap();
+            let missing = (floor.a.1 * PAIR - right, floor.b.1 * PAIR - left);
+            let most = distance_from_the_edges(style, kind);
+            if missing.0 > most.0 || missing.1 > most.1 {
+                in_the_air.push(format!("{style:?} {kind:?}: {missing:?}, and not {most:?}"));
             }
         }
     }
     assert!(in_the_air.is_empty(), "{in_the_air:#?}");
+}
+
+/// The lowest pixels of each foot of the things that have more than one, from the middle of their tile. One foot in the air
+/// would not change how far the others go.
+fn feet_of(style: OfficeStyle, kind: ObjectKind) -> &'static [(i32, i32)] {
+    let is_startup = style == OfficeStyle::Startup;
+    match kind {
+        ObjectKind::StandingBoard => &[(-23, 0), (29, 26)],
+        ObjectKind::MeetingTable if is_startup => &[(-19, 7), (51, 42), (81, 27)],
+        ObjectKind::MeetingTable => &[(-1, 12), (59, 42)],
+        ObjectKind::StandingLight { .. } if is_startup => &[(-14, 6), (2, -4), (12, 7)],
+        ObjectKind::Keepsake if is_startup => &[(-11, 13), (21, -3)],
+        _ => &[],
+    }
+}
+
+#[test]
+fn no_foot_is_in_the_air_while_another_one_is_on_the_floor() {
+    for style in OfficeStyle::ALL {
+        for (kind, _) in what_stands() {
+            let places = solid_places(&picture_of(style, kind));
+            for (x, floor) in feet_of(style, kind) {
+                let of_the_foot = places.iter().filter(|(across, _)| across == x);
+                let lowest = of_the_foot.map(|(_, y)| y).max();
+                assert_eq!(lowest, Some(floor), "{style:?} {kind:?}: the foot at {x}");
+            }
+        }
+    }
 }
 
 /// The computer of the orchestrator is on the desk, and not in the air over it.

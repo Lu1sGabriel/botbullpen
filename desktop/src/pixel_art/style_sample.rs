@@ -6,9 +6,10 @@ use jiff::civil::time;
 
 use super::composition::place_on_the_screen;
 use super::drawing_order::Standing;
+use super::floors::{Carpet, Ground};
 use super::picture::{Picture, Thing};
-use super::shell::{Carpet, Ground, RoomLook};
-use super::{PAIR, PixelImage, SkyColors};
+use super::shell::RoomLook;
+use super::{PAIR, PixelImage, SkyColors, blended};
 use crate::office_life::{Direction, ObjectKind, Pose, Screen, Sky, Tile};
 use crate::office_style::OfficeStyle;
 
@@ -124,10 +125,8 @@ pub(super) fn put(sample: &mut PixelImage, image: &PixelImage, at: (i32, i32)) {
 
 /// What is translucent is only over something solid, so the result is solid as soon as one of them is.
 fn mix(below: &mut [u8; 4], above: [u8; 4]) {
-    let opacity = u16::from(above[3]);
-    for (one, other) in below.iter_mut().zip(above).take(3) {
-        let mixed = (u16::from(*one) * (255 - opacity) + u16::from(other) * opacity) / 255;
-        *one = u8::try_from(mixed).unwrap_or(u8::MAX);
-    }
-    below[3] = below[3].max(above[3]);
+    let ([red, green, blue, solid], [above @ .., opacity]) = (*below, above);
+    let opacity_of_it = f32::from(opacity) / 255.0;
+    let [red, green, blue] = blended([red, green, blue], above, [1.0; 3], opacity_of_it);
+    *below = [red, green, blue, solid.max(opacity)];
 }

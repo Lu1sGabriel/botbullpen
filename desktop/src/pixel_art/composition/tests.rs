@@ -209,7 +209,7 @@ fn walls_and_floors_come_first_and_the_balloons_last() {
         | Picture::WallCorner => 0,
         Picture::Floor { .. } => 1,
         Picture::Carpet { .. } | Picture::Doormat => 2,
-        Picture::Foundation { .. } => 3,
+        Picture::Foundation { .. } | Picture::FootOfAWall { .. } => 3,
         Picture::HighlightedFloor { .. } => 4,
         Picture::SunOnTheFloor { .. } => 5,
         Picture::Shadow { .. } => 6,

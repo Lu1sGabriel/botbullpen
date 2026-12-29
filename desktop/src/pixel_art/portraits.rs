@@ -5,11 +5,11 @@ use std::iter;
 use botbullpen::orchestration::Role;
 
 use super::drawing_order::Standing;
+use super::floors::Ground;
 use super::palette::Material;
 use super::people::{Accessory, HairStyle, LookClash, LookPart, PersonLook, TeamLooks, person};
 use super::picture::{PartOfThePerson, Picture};
 use super::seats::fabric_of_the_chair;
-use super::shell::Ground;
 use super::style_sample::put;
 use super::{PAIR, PixelImage};
 use crate::office_life::{Direction, ObjectKind, Pose};

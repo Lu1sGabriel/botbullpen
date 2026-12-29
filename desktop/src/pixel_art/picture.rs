@@ -2,17 +2,16 @@
 
 use botbullpen::orchestration::Role;
 
+use super::back_walls::{back_wall, wall_corner};
 use super::balloons::balloon;
 use super::desks::screen_light_on_desk;
 use super::floor_lights::{FloorLight, light_on_the_floor, shadow, sun_on_the_floor};
+use super::floors::{Carpet, Ground, carpet, doormat, floor, foot_of_a_wall, foundation};
 use super::furniture::{object, seat};
+use super::partitions_and_doors::{EndOfALowWall, door_front, door_leaf, entrance, partition};
 use super::people::{TeamLooks, over_a_table, person, screen_light_on_person};
-use super::rugs::is_a_rug;
 use super::shapes::Art;
-use super::shell::{
-    Carpet, Ground, RoomLook, back_wall, carpet, door_front, door_leaf, doormat, entrance, floor,
-    foundation, partition, wall_corner,
-};
+use super::shell::RoomLook;
 use super::signs::{building_site, highlighted_floor, padlock_of_the_desk};
 use super::sky_view::{SkyColors, cloud, moon, sky_gradient, skyline, stars, sun};
 use super::street::StreetPicture;
@@ -54,6 +53,10 @@ pub enum Picture {
     Foundation {
         side: Direction,
         tiles: u8,
+    },
+    /// The same below the end of a back wall, on the last tile of that wall.
+    FootOfAWall {
+        side: Direction,
     },
     /// One tile of the part of somebody who needs the user.
     HighlightedFloor {
@@ -126,6 +129,7 @@ pub enum Thing {
         room: RoomLook,
         side: Direction,
         tiles: u8,
+        end: EndOfALowWall,
     },
     DoorFront {
         room: RoomLook,
@@ -208,9 +212,30 @@ impl Picture {
             | Self::ScreenLightOnDesk
             | Self::Shadow { .. }
             | Self::LightOnTheFloor { .. }
-            | Self::SunOnTheFloor { .. } => false,
+            | Self::SunOnTheFloor { .. }
+            | Self::Floor { .. }
+            | Self::Carpet { .. }
+            | Self::Doormat
+            | Self::Foundation { .. }
+            | Self::FootOfAWall { .. }
+            | Self::HighlightedFloor { .. }
+            | Self::WallCorner
+            | Self::DoorLeaf { .. }
+            | Self::PadlockOfTheDesk
+            | Self::BuildingSite
+            | Self::Thing(
+                Thing::BackWall { .. }
+                | Thing::Partition { .. }
+                | Thing::DoorFront { .. }
+                | Thing::Entrance,
+            )
+            | Self::LightOf(
+                Thing::BackWall { .. }
+                | Thing::Partition { .. }
+                | Thing::DoorFront { .. }
+                | Thing::Entrance,
+            ) => false,
             Self::Street(picture) => !picture.has_somebody(),
-            Self::Carpet { carpet, .. } => !is_a_rug(style, carpet),
             Self::Thing(Thing::Object { kind, .. }) | Self::LightOf(Thing::Object { kind, .. }) => {
                 let is_the_arcade = style == OfficeStyle::GamerStudio;
                 let is_new = matches!(
@@ -238,6 +263,9 @@ impl Picture {
                         | ObjectKind::Credenza
                         | ObjectKind::Keepsake
                         | ObjectKind::PieceOfHonour
+                        | ObjectKind::TaskBoard
+                        | ObjectKind::WallPiece(_)
+                        | ObjectKind::Lamp { .. }
                 );
                 !is_new || (matches!(kind, ObjectKind::Curio { .. }) && is_the_arcade)
             }
@@ -263,6 +291,7 @@ impl Picture {
             Self::Carpet { carpet: kind, size } => carpet(style, kind, size)?.into_image(),
             Self::Doormat => doormat(style).into_image(),
             Self::Foundation { side, tiles } => foundation(style, side, tiles).into_image(),
+            Self::FootOfAWall { side } => foot_of_a_wall(style, side).into_image(),
             Self::HighlightedFloor { borders } => highlighted_floor(borders),
             Self::SunOnTheFloor { wall, tiles } => {
                 sun_on_the_floor(style, wall, tiles).into_image()
@@ -340,7 +369,12 @@ impl Thing {
                 tiles,
                 has_window,
             } => back_wall(style, room, side, tiles, has_window),
-            Self::Partition { room, side, tiles } => partition(style, room, side, tiles),
+            Self::Partition {
+                room,
+                side,
+                tiles,
+                end,
+            } => partition(style, room, side, tiles, end),
             Self::DoorFront {
                 room,
                 side,

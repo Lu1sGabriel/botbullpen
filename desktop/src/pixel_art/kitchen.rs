@@ -29,7 +29,9 @@ pub(super) fn kitchenette(style: OfficeStyle) -> Art {
         COUNTER_HEIGHT - 4..COUNTER_HEIGHT,
     );
     let mut kitchen = canvas_for(slab.a.clone(), slab.b.clone(), 0..64);
-    counter(&mut kitchen, style, &body, &slab);
+    front_of_the_counter(&mut kitchen, style, &body);
+    top_of_the_counter(&mut kitchen, style, &slab);
+    towel_on_a_door(&mut kitchen, style, &body);
     sink(&mut kitchen);
     let mut light = kitchen.another();
     if style == OfficeStyle::GamerStudio {
@@ -66,13 +68,14 @@ fn light_of_the_base(h: i32) -> Option<Ink> {
     })
 }
 
-fn counter(kitchen: &mut Canvas, style: OfficeStyle, body: &IsoBox, slab: &IsoBox) {
-    /// From one door to the next one.
-    const DOOR: i32 = 23;
-    let (front, top) = match style {
-        OfficeStyle::Startup => (Material::Chalk, Material::Birch),
-        OfficeStyle::Corporate => (Material::Espresso, Material::Fog),
-        OfficeStyle::GamerStudio => (Material::Foam, Material::Abyss),
+/// From one door of the counter to the next one.
+const DOOR: i32 = 23;
+
+fn front_of_the_counter(kitchen: &mut Canvas, style: OfficeStyle, body: &IsoBox) {
+    let front = match style {
+        OfficeStyle::Startup => Material::Chalk,
+        OfficeStyle::Corporate => Material::Espresso,
+        OfficeStyle::GamerStudio => Material::Foam,
     };
     add_outlined(kitchen, |layer| {
         body.paint_left(layer, |a, h| {
@@ -94,6 +97,14 @@ fn counter(kitchen: &mut Canvas, style: OfficeStyle, body: &IsoBox, slab: &IsoBo
             })
         });
     });
+}
+
+fn top_of_the_counter(kitchen: &mut Canvas, style: OfficeStyle, slab: &IsoBox) {
+    let top = match style {
+        OfficeStyle::Startup => Material::Birch,
+        OfficeStyle::Corporate => Material::Fog,
+        OfficeStyle::GamerStudio => Material::Abyss,
+    };
     add_outlined(kitchen, |layer| {
         paint_sides(layer, slab, [top.base(), top.shade(), top.deep()]);
         slab.paint_left(layer, |_, h| (h == COUNTER_HEIGHT - 1).then(|| top.base()));
@@ -106,7 +117,10 @@ fn counter(kitchen: &mut Canvas, style: OfficeStyle, body: &IsoBox, slab: &IsoBo
             })
         });
     });
-    // A towel on the handle of a door, for who washed a cup.
+}
+
+/// For who washed a cup.
+fn towel_on_a_door(kitchen: &mut Canvas, style: OfficeStyle, body: &IsoBox) {
     let towel = match style {
         OfficeStyle::Startup => Material::Coral,
         OfficeStyle::Corporate => Material::Ocean,
@@ -288,8 +302,8 @@ fn sink(kitchen: &mut Canvas) {
         tap.fill(x - 6, y - 14, 2, 3, metal.base());
         tap.fill(x + 2, y - 7, 3, 1, metal.shade());
     });
-    // Soap.
-    let (x, y) = on_screen(45, -9, COUNTER_HEIGHT);
+    // Soap, away from the bottles.
+    let (x, y) = on_screen(18, -9, COUNTER_HEIGHT);
     add_outlined(kitchen, |soap| {
         soap.fill(x, y - 7, 4, 7, Material::Mint.base());
         soap.fill(x, y - 7, 1, 7, Material::Mint.light());
