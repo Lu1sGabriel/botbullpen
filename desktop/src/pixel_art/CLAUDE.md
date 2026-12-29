@@ -14,7 +14,8 @@ imagens em memória (`PixelImage`, RGBA). Sem Bevy, sem arquivo e sem biblioteca
   quem usa o quê, e `mod.rs` monta tudo (tem o próprio `CLAUDE.md`).
 - `shapes.rs`: o que os móveis têm em comum: caixas, contorno e peças que viram para os quatro lados (`Turn`).
 - `furniture.rs`: o que ocupa uma casa, e `object`, que conhece o desenho de tudo. `desks.rs`, `seats.rs`,
-  `common_furniture.rs`, `leisure_furniture.rs`, `executive_furniture.rs`, `wall_decorations.rs`: um arquivo por assunto.
+  `contents_of_the_screens.rs` (o que aparece nos monitores), `common_furniture.rs`, `leisure_furniture.rs`,
+  `executive_furniture.rs`, `wall_decorations.rs`: um arquivo por assunto.
 - `shell.rs`: o prédio: paredes, janelas, portas, pisos e a base baixa.
 - `floor_lights.rs`: o sol, a luz das lâmpadas e a sombra no chão.
 - `balloons.rs` e `signs.rs`: o que conta um estado, igual em todo estilo.
@@ -40,11 +41,17 @@ Para o escritório ter arte própria, que se revisa no diff, e para trocar pele,
 - **Um desenho novo tem 64x32 pixels em cada casa do chão.** Os lugares (`PlacedPicture::at`, `SeenPart`, a rua, o
   horizonte) são contados em pares de pixels (`PAIR`), nunca em um só: a casa tem 32x16 pares. Assim quem anda sempre anda
   um número par de pixels, e não treme onde o pixel da arte não é um número inteiro de pixels do monitor.
-- **Hoje todos os desenhos ainda são do tamanho antigo**, com a metade dos pixels em cada lado. Quem diz isso é só
+- **Alguns desenhos ainda são do tamanho antigo**, com a metade dos pixels em cada lado. Quem diz isso é só
   `Picture::is_still_of_the_old_size`, e `paint` anota em `PixelImage::enlarged`. A imagem continua pequena na memória: o
   quadrado dela é que é posto com o dobro do tamanho. Dobrar os pixels na memória custaria quatro vezes mais.
 - Para redesenhar uma figura em 2x: desenhe com o dobro dos pixels, com a âncora no pixel novo, e tire a figura daquela função. As
   outras não mudam, e as duas ficam lado a lado. Com a última, a função e o campo `enlarged` saem.
+- No tamanho novo o contorno tem um pixel e fica em cada peça, não só em volta do conjunto (`add_outlined`). Canto redondo é
+  `paint_round_box`, almofada é `add_cushion`, e sombra é `paint_soft_shadow`, com a borda mais fraca que o meio.
+- Os lugares que os bonecos usam (`DESK_HEIGHT`, `SEAT_HEIGHT`, `HALF_SEAT`) continuam em pares. Dentro do desenho eles são
+  multiplicados por `PAIR`.
+- O que dá luz é desenhado depois do objeto. Por isso o que fica na frente de uma tela, como a torre do gamer ou a fumaça, entra
+  por `Art::put_before`, que apaga a luz atrás dele.
 - O pixel `anchor` fica no centro da casa, que na tela é `(16 * (x - y), 8 * (x + y))`, em pares. Quem junta imagens usa
   `PixelImage::size`, `corner_at` e `pixels_at`, que já contam o tamanho antigo.
 - As imagens não mudam: faça cada uma uma vez e guarde. Só as que recebem `SkyColors` mudam, e só quando ele muda
