@@ -162,8 +162,9 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   outro painel aberto, como em "Preparar os programas", só o conteúdo sobe, como o de qualquer aba. Um painel que some sem ser
   fechado, como o de uma pessoa retirada, some direto.
 - Com um pedido de permissão esperando, ou com "Menos movimento", nada se move, e um movimento que começou antes acaba na hora.
-  Para o pedido, `everything` dá a todos `Tokens::without_movement`. Só a rolagem do escritório até quem pede continua suave, e a
-  dica do mouse continua aparecendo aos poucos: os dois usam o tempo do estilo do egui.
+  Para o pedido, `everything` dá a todos `Tokens::without_movement`. Três coisas continuam, porque usam o tempo do estilo do egui:
+  o escritório rola suave até quem pede, e a dica do mouse e o diálogo aparecem aos poucos. O diálogo não sobe, e o fundo dele
+  leva 120 ms para escurecer.
 - Também para quando o escritório para (janela coberta, ou "Parar as animações") e com a janela minimizada. Quem decide é
   `when_to_animate.rs`: a interface só lê `LivingOffice::has_less_movement`, que chega a ela em `Tokens::transition`.
 - O painel que sai é só o desenho do último quadro dele: não tem botão, foco nem leitor de tela.
