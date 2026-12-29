@@ -1,14 +1,15 @@
 //! What lies on the floor and has a border of its own: the rug of the boss, and the ones before the shelves, the sofas and the
-//! games. A color that only tells where a room is belongs to the floor, in `shell.rs`.
+//! games. A color that only tells where a room is belongs to the floor, in `floors.rs`.
 //!
 //! They have 64x32 pixels in each tile, as the desks.
 
 use std::ops::Range;
 
 use super::canvas::Canvas;
+use super::floors::Carpet;
 use super::palette::{Ink, Material};
 use super::shapes::{canvas_for, cuboid};
-use super::shell::{Carpet, RoomLook};
+use super::shell::RoomLook;
 use crate::office_life::AreaKind;
 use crate::office_style::OfficeStyle;
 
@@ -56,10 +57,6 @@ fn ink_of(style: OfficeStyle, carpet: Carpet) -> Option<InkOfARug> {
         (OfficeStyle::GamerStudio, Carpet::OfEverybody(AreaKind::Games)) => Some(rug_of_the_games),
         _ => None,
     }
-}
-
-pub(super) fn is_a_rug(style: OfficeStyle, carpet: Carpet) -> bool {
-    ink_of(style, carpet).is_some()
 }
 
 /// Over that part of the floor, in pixels.

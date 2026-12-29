@@ -187,6 +187,21 @@ pub(super) fn at<T: Copy>(list: &[T], index: i32) -> Option<T> {
     list.get(usize::try_from(index).ok()?).copied()
 }
 
+/// The closer face of something that is along the lower left side of the floor, or along the lower right one, which gets less
+/// light. `ink_of` gets the place along it, and `h`.
+pub(super) fn paint_closer_side(
+    side: Direction,
+    shape: &IsoBox,
+    canvas: &mut Canvas,
+    ink_of: impl Fn(i32, i32) -> Option<Ink>,
+) {
+    if side == Direction::SouthWest {
+        shape.paint_left(canvas, ink_of);
+    } else {
+        shape.paint_right(canvas, |along, h| ink_of(along, h).map(Ink::darker));
+    }
+}
+
 /// The top, the left and the right side, with one ink each.
 pub(super) fn paint_sides(canvas: &mut Canvas, shape: &IsoBox, [top, left, right]: [Ink; 3]) {
     shape.paint_top(canvas, |_, _| Some(top));

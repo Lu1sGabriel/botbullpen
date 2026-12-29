@@ -9,10 +9,9 @@ use std::ops::Range;
 use super::canvas::Canvas;
 use super::isometric::IsoBox;
 use super::palette::{Ink, Material, Tone};
-use super::rugs::rug;
-use super::shapes::{Art, add_box, canvas_for, cuboid, cycle, in_pixels, length_of, paint_sides};
+use super::shapes::{Art, add_box, canvas_for, cuboid, cycle, length_of, paint_sides};
 use super::signs::padlock;
-use crate::office_life::{AreaKind, Direction, RoomKind};
+use crate::office_life::{Direction, RoomKind};
 use crate::office_style::OfficeStyle;
 
 /// How high the walls at the back are.
@@ -22,8 +21,6 @@ const PARTITION_HEIGHT: i32 = 21;
 const DOOR_HEIGHT: i32 = 24;
 /// From the floor of the office down to the ground of the street.
 pub const FOUNDATION_HEIGHT: i32 = 5;
-/// The longest part of a floor or of a foundation, in tiles. Every pattern repeats inside of it.
-pub(super) const LONGEST_PART: i32 = 6;
 
 /// The colors of a room. After the fourth implementer they start again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -50,17 +47,8 @@ impl From<RoomKind> for RoomLook {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Ground {
-    Room,
-    /// Of the orchestrator: better than the one of the others.
-    Orchestrator,
-    Corridor,
-    Common,
-}
-
 /// The strong color of a room, and the pale one of its carpet.
-fn colors_of(room: RoomLook) -> (Material, Material) {
+pub(super) fn colors_of(room: RoomLook) -> (Material, Material) {
     match room {
         RoomLook::Orchestrator => (Material::Plum, Material::Lavender),
         RoomLook::Implementer(look) => cycle(
@@ -377,217 +365,6 @@ fn window_ink(style: OfficeStyle, along: i32, length: i32, h: i32) -> Option<Ink
     }
 }
 
-/// A part of the floor, up to [`LONGEST_PART`] on each side. `phase` is the place of its first tile in the pattern.
-pub(super) fn floor(
-    style: OfficeStyle,
-    ground: Ground,
-    (width, depth): (u8, u8),
-    phase: (u8, u8),
-) -> Canvas {
-    let (a, b) = (length_of(width), length_of(depth));
-    let mut floor = canvas_for(a.clone(), b.clone(), 0..0);
-    let (first_a, first_b) = (i32::from(phase.0) * 16 + 8, i32::from(phase.1) * 16 + 8);
-    cuboid(a, b, 0..0).paint_top(&mut floor, |a, b| {
-        Some(floor_ink(style, ground, a + first_a, b + first_b))
-    });
-    floor
-}
-
-/// The numbers count from the corner of a tile where the pattern starts.
-fn floor_ink(style: OfficeStyle, ground: Ground, a: i32, b: i32) -> Ink {
-    let is_even = (a.div_euclid(16) + b.div_euclid(16)).rem_euclid(2) == 0;
-    let (in_a, in_b) = (a.rem_euclid(16), b.rem_euclid(16));
-    let is_end = in_a == 15 || in_b == 15;
-    let is_start = in_a == 0 || in_b == 0;
-    match (style, ground) {
-        (_, Ground::Orchestrator) => floor_of_the_orchestrator(style, a, b),
-        // Large slabs, with some grains.
-        (OfficeStyle::Startup, _) => match (a.rem_euclid(48), b.rem_euclid(48)) {
-            (0, _) | (_, 0) => Material::Concrete.deep(),
-            (1, _) | (_, 1) => Material::Concrete.light(),
-            _ if grain(a.rem_euclid(96), b.rem_euclid(96)) => Material::Concrete.shade(),
-            _ => Material::Concrete.base(),
-        },
-        (OfficeStyle::Corporate, Ground::Corridor) => match () {
-            () if is_end => Material::Fog.shade(),
-            () if is_start => Material::Fog.light(),
-            () => Material::Fog.base(),
-        },
-        // Squares of carpet, each one turned.
-        (OfficeStyle::Corporate, _) => {
-            let line = if is_even { in_a } else { in_b };
-            if line % 4 == 3 {
-                Material::Slate.shade()
-            } else {
-                Material::Slate.base()
-            }
-        }
-        (OfficeStyle::GamerStudio, Ground::Corridor) => match () {
-            () if is_end => Material::Abyss.base(),
-            () if is_start => Material::Dusk.deep(),
-            () => Material::Abyss.light(),
-        },
-        (OfficeStyle::GamerStudio, Ground::Room) => match () {
-            () if is_end => Material::Dusk.deep(),
-            () if is_even => Material::Dusk.shade(),
-            () => Material::Dusk.base(),
-        },
-        // Boards of dark wood.
-        (OfficeStyle::GamerStudio, Ground::Common) => {
-            let row = b.div_euclid(8);
-            if in_b % 8 == 7 || (a + row * 8).rem_euclid(16) == 15 {
-                Material::Dusk.deep()
-            } else {
-                Material::Dusk.shade()
-            }
-        }
-    }
-}
-
-/// Pieces of wood in pairs, each pair across the next one, or polished stone.
-fn floor_of_the_orchestrator(style: OfficeStyle, a: i32, b: i32) -> Ink {
-    let is_even = (a.div_euclid(16) + b.div_euclid(16)).rem_euclid(2) == 0;
-    let (in_a, in_b) = (a.rem_euclid(16), b.rem_euclid(16));
-    let (across, along) = if is_even { (in_a, in_b) } else { (in_b, in_a) };
-    let wood = match style {
-        OfficeStyle::Startup => Material::Oak,
-        OfficeStyle::Corporate => Material::Walnut,
-        OfficeStyle::GamerStudio => {
-            let stone = if is_even {
-                Material::Ebony.shade()
-            } else {
-                Material::Ebony.deep()
-            };
-            return match () {
-                () if in_a == 15 || in_b == 15 => Material::Mustard.deep(),
-                () if (a - b).rem_euclid(16) == 3 => Material::Ebony.base(),
-                () => stone,
-            };
-        }
-    };
-    match (across % 4, across / 4) {
-        (3, _) => wood.deep(),
-        _ if along == 15 => wood.deep(),
-        (_, 0 | 2) => wood.base(),
-        _ => wood.shade(),
-    }
-}
-
-/// Without any order that can be seen.
-fn grain(a: i32, b: i32) -> bool {
-    (a.wrapping_mul(7349) ^ b.wrapping_mul(9151))
-        .wrapping_mul(2749)
-        .rem_euclid(997)
-        < 4
-}
-
-/// What is over a part of the floor. People walk on it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Carpet {
-    /// Before the desk.
-    Room(RoomLook),
-    OfEverybody(AreaKind),
-}
-
-/// `None` in a style without that one.
-pub(super) fn carpet(
-    style: OfficeStyle,
-    carpet: Carpet,
-    (width, depth): (u8, u8),
-) -> Option<Canvas> {
-    let (a, b) = (length_of(width), length_of(depth));
-    if let Some(rug) = rug(style, carpet, (in_pixels(&a), in_pixels(&b))) {
-        return Some(rug);
-    }
-    let (last_a, last_b) = (a.end - 1, b.end - 1);
-    let mut picture = canvas_for(a.clone(), b.clone(), 0..0);
-    let ink_of = |a: i32, b: i32| {
-        let is_even = ((a + 8) / 16 + (b + 8) / 16) % 2 == 0;
-        let is_edge =
-            |width: i32| a + 8 < width || b + 8 < width || a > last_a - width || b > last_b - width;
-        let squares = |dark: Ink, light: Ink| Some(if is_even { dark } else { light });
-        match (style, carpet) {
-            (OfficeStyle::Startup, Carpet::Room(room)) => {
-                let pale = colors_of(room).1;
-                squares(pale.shade(), pale.base())
-            }
-            (OfficeStyle::Startup, Carpet::OfEverybody(AreaKind::Meeting)) => {
-                squares(Material::Slate.base(), Material::Slate.light())
-            }
-            (OfficeStyle::Startup, Carpet::OfEverybody(AreaKind::Lounge)) => {
-                squares(Material::Sage.shade(), Material::Sage.base())
-            }
-            (OfficeStyle::Startup, Carpet::OfEverybody(AreaKind::Talk)) => {
-                squares(Material::Blush.shade(), Material::Blush.base())
-            }
-            // A low lawn, for the plants.
-            (_, Carpet::OfEverybody(AreaKind::Garden)) => match () {
-                () if is_edge(6) => None,
-                () if is_edge(8) => Some(border_of_the_lawn(style)),
-                () => Some(lawn(a, b)),
-            },
-            (OfficeStyle::Corporate, Carpet::OfEverybody(AreaKind::Lounge)) => {
-                let line = if is_even { a + 8 } else { b + 8 };
-                Some(if line % 4 == 3 {
-                    Material::Navy.base()
-                } else {
-                    Material::Navy.light()
-                })
-            }
-            _ => None,
-        }
-    };
-    cuboid(a, b, 0..0).paint_top(&mut picture, ink_of);
-    let is_empty = picture
-        .positions()
-        .all(|(x, y)| picture.get(x, y).is_none());
-    (!is_empty).then_some(picture)
-}
-
-fn border_of_the_lawn(style: OfficeStyle) -> Ink {
-    match style {
-        OfficeStyle::Startup => Material::Birch.shade(),
-        OfficeStyle::Corporate => Material::Graphite.base(),
-        OfficeStyle::GamerStudio => Material::Magenta.deep(),
-    }
-}
-
-fn lawn(a: i32, b: i32) -> Ink {
-    match (a * 7 + b * 13 + a * b).rem_euclid(9) {
-        0 => Material::Foliage.light(),
-        1 | 2 => Material::Foliage.shade(),
-        _ => Material::Foliage.base(),
-    }
-}
-
-/// The side of the building that is seen below the floor, down to the ground.
-pub(super) fn foundation(style: OfficeStyle, side: Direction, tiles: u8) -> Canvas {
-    let along = length_of(tiles);
-    let below = -FOUNDATION_HEIGHT..0;
-    let is_left = side == Direction::SouthWest;
-    let shape = if is_left {
-        cuboid(along, 7..8, below)
-    } else {
-        cuboid(7..8, along, below)
-    };
-    let mut edge = canvas_for(shape.a.clone(), shape.b.clone(), shape.h.clone());
-    let material = match style {
-        OfficeStyle::Startup => Material::Concrete,
-        OfficeStyle::Corporate => Material::Graphite,
-        OfficeStyle::GamerStudio => Material::Foam,
-    };
-    paint_face(side, &shape, &mut edge, |along, h| {
-        Some(match h {
-            -1 => material.light(),
-            _ if h == -FOUNDATION_HEIGHT => material.line(),
-            _ if (along + 8).rem_euclid(48) == 47 => material.deep(),
-            -2 => material.base(),
-            _ => material.shade(),
-        })
-    });
-    edge
-}
-
 /// The front of something that is over an edge of the floor. The side to the lower right gets less light.
 fn paint_face(
     side: Direction,
@@ -846,21 +623,9 @@ pub(super) fn entrance(style: OfficeStyle) -> Art {
     Art::with_glow(entrance, light)
 }
 
-/// Inside, before the entrance.
-pub(super) fn doormat(style: OfficeStyle) -> Canvas {
-    let mut mat = canvas_for(-8..8, -8..24, 0..0);
-    let (color, border) = match style {
-        OfficeStyle::Startup => (Material::Lime, Material::Foliage),
-        OfficeStyle::Corporate => (Material::Graphite, Material::Ebony),
-        OfficeStyle::GamerStudio => (Material::Foam, Material::Cyan),
-    };
-    cuboid(-5..5, -3..19, 0..0).paint_top(&mut mat, |a, b| {
-        let is_border = b == -3 || b == 18 || a == -5 || a == 4;
-        Some(match () {
-            () if is_border => border.shade(),
-            () if (a + b) % 3 == 0 => color.shade(),
-            () => color.base(),
-        })
-    });
-    mat
+/// From 0 to 996, without any order that can be seen, and always the same at the same place.
+pub(super) fn scattered(a: i32, b: i32) -> i32 {
+    (a.wrapping_mul(7349) ^ b.wrapping_mul(9151))
+        .wrapping_mul(2749)
+        .rem_euclid(997)
 }

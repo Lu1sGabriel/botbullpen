@@ -6,8 +6,9 @@ use jiff::civil::time;
 
 use super::composition::place_on_the_screen;
 use super::drawing_order::Standing;
+use super::floors::{Carpet, Ground};
 use super::picture::{Picture, Thing};
-use super::shell::{Carpet, Ground, RoomLook};
+use super::shell::RoomLook;
 use super::{PAIR, PixelImage, SkyColors, blended};
 use crate::office_life::{Direction, ObjectKind, Pose, Screen, Sky, Tile};
 use crate::office_style::OfficeStyle;

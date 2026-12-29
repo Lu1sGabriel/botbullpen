@@ -17,6 +17,7 @@ mod drawing_order;
 mod enlarged_pixels;
 mod executive_furniture;
 mod floor_lights;
+mod floors;
 mod furniture;
 #[cfg(test)]
 mod furniture_tests;
@@ -51,10 +52,11 @@ pub use composition::{
 };
 pub use enlarged_pixels::{below_a_pixel_of_the_monitor, blended, mixed_light};
 pub use floor_lights::FloorLight;
+pub use floors::{Carpet, Ground};
 pub use people::{PersonPicture, height_of_head, over_a_table, person, screen_light_on_person};
 pub use picture::{PartOfTheChair, PartOfThePerson, Picture, Thing};
 pub use program_icon::{PROGRAM_ICON_SIZES, program_icon};
-pub use shell::{Carpet, FOUNDATION_HEIGHT, Ground, RoomLook};
+pub use shell::{FOUNDATION_HEIGHT, RoomLook};
 pub use sky_view::{
     SkyColors, cloud, moon, opacity_of_light, place_of_cloud, place_of_light, sky_gradient,
     skyline, stars, sun,

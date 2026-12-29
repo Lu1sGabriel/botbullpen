@@ -5,14 +5,11 @@ use botbullpen::orchestration::Role;
 use super::balloons::balloon;
 use super::desks::screen_light_on_desk;
 use super::floor_lights::{FloorLight, light_on_the_floor, shadow, sun_on_the_floor};
+use super::floors::{Carpet, Ground, carpet, doormat, floor, foundation};
 use super::furniture::{object, seat};
 use super::people::{over_a_table, person, screen_light_on_person};
-use super::rugs::is_a_rug;
 use super::shapes::Art;
-use super::shell::{
-    Carpet, Ground, RoomLook, back_wall, carpet, door_front, door_leaf, doormat, entrance, floor,
-    foundation, partition, wall_corner,
-};
+use super::shell::{RoomLook, back_wall, door_front, door_leaf, entrance, partition, wall_corner};
 use super::signs::{building_site, highlighted_floor, padlock_of_the_desk};
 use super::sky_view::{SkyColors, cloud, moon, sky_gradient, skyline, stars, sun};
 use super::street::StreetPicture;
@@ -172,8 +169,11 @@ impl Picture {
             | Self::ScreenLightOnDesk
             | Self::Shadow { .. }
             | Self::LightOnTheFloor { .. }
-            | Self::SunOnTheFloor { .. } => false,
-            Self::Carpet { carpet, .. } => !is_a_rug(style, carpet),
+            | Self::SunOnTheFloor { .. }
+            | Self::Floor { .. }
+            | Self::Carpet { .. }
+            | Self::Doormat
+            | Self::Foundation { .. } => false,
             Self::Thing(Thing::Object { kind, .. }) | Self::LightOf(Thing::Object { kind, .. }) => {
                 let is_the_arcade = style == OfficeStyle::GamerStudio;
                 let is_new = matches!(

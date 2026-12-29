@@ -3,8 +3,9 @@
 
 use super::super::drawing_order::{Footprint, Lighting, Standing, TILE};
 use super::super::floor_lights::FloorLight;
+use super::super::floors::{Carpet, Ground, LONGEST_PART};
 use super::super::picture::{Picture, Thing};
-use super::super::shell::{Carpet, Ground, LONGEST_PART, RoomLook};
+use super::super::shell::RoomLook;
 use super::{
     Composer, FULL_LIGHT, PlacedPicture, first_of, is_flat_on_a_wall, place_on_the_screen, room_of,
     size_of, small, thing_of, tiles_of,
