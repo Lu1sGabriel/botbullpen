@@ -200,8 +200,27 @@ impl Picture {
     /// `PixelImage::enlarged` with it.
     fn is_still_of_the_old_size(self) -> bool {
         match self {
-            Self::Person { .. } | Self::ScreenLightOnPerson { .. } | Self::Balloon(_) => false,
+            Self::Person { .. }
+            | Self::ScreenLightOnPerson { .. }
+            | Self::Balloon(_)
+            | Self::Chair { .. }
+            | Self::ScreenLightOnDesk
+            | Self::Shadow { .. }
+            | Self::LightOnTheFloor { .. }
+            | Self::SunOnTheFloor { .. } => false,
             Self::Street(picture) => !picture.has_somebody(),
+            Self::Thing(Thing::Object { kind, .. }) | Self::LightOf(Thing::Object { kind, .. }) => {
+                !matches!(
+                    kind,
+                    ObjectKind::Desk
+                        | ObjectKind::Computer(_)
+                        | ObjectKind::Chair { .. }
+                        | ObjectKind::Armchair { .. }
+                        | ObjectKind::MeetingChair { .. }
+                        | ObjectKind::Sofa { .. }
+                        | ObjectKind::SoftSeat(_)
+                )
+            }
             _ => true,
         }
     }
@@ -234,7 +253,7 @@ impl Picture {
                 center,
                 is_weaker,
             } => light_on_the_floor(style, light, size, center, is_weaker).into_image(),
-            Self::Shadow { a, b } => shadow(a.0..a.1, b.0..b.1).into_image(),
+            Self::Shadow { a, b } => shadow(&(a.0..a.1), &(b.0..b.1)).into_image(),
             Self::Thing(thing) => thing.paint(style, looks)?.image.into_image(),
             Self::LightOf(thing) => thing.paint(style, looks)?.glow?.into_image(),
             Self::Chair { kind, part } => {

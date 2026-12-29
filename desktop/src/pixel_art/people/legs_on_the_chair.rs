@@ -63,9 +63,9 @@ impl OnTheChair {
         let mut is_person = HashSet::new();
         let layers = [
             (&person.below, true),
-            (&of_the_new_size(&below), false),
+            (&below, false),
             (&person.canvas, true),
-            (&of_the_new_size(&above), false),
+            (&above, false),
         ];
         for (layer, is_of_the_person) in layers {
             for at in put_at(&mut picture, layer, (0, 0)) {
@@ -162,17 +162,6 @@ fn pixel(spot: (f32, f32)) -> Pixel {
     Brush::new(false).pixel(spot)
 }
 
-/// The furniture is still of the size of before, with a pixel for each pair.
-fn of_the_new_size(old: &Canvas) -> Canvas {
-    let mut new = Canvas::new(256, 256, (128, 180));
-    for (x, y) in old.positions() {
-        if let Some(ink) = old.get(x, y) {
-            new.fill(x * PAIR, y * PAIR, PAIR, PAIR, ink);
-        }
-    }
-    new
-}
-
 fn put_at(picture: &mut Canvas, layer: &Canvas, (dx, dy): Pixel) -> Vec<Pixel> {
     let mut painted = Vec::new();
     for (x, y) in layer.positions_of_the_drawing() {
@@ -189,8 +178,8 @@ fn desk_of(style: OfficeStyle) -> Canvas {
     let mut picture = Canvas::new(256, 256, (128, 180));
     let screen = Screen::Lines { frame: 0 };
     for kind in [ObjectKind::Desk, ObjectKind::Computer(screen)] {
-        let image = of_the_new_size(&object(style, &TeamLooks::default(), kind, 0).unwrap().image);
-        put_at(&mut picture, &image, DESK);
+        let furniture = object(style, &TeamLooks::default(), kind, 0).unwrap();
+        put_at(&mut picture, &furniture.image, DESK);
     }
     picture
 }
@@ -388,12 +377,10 @@ fn no_trousers_have_the_color_of_the_chair() {
                 Role::Orchestrator => armchair(style, Direction::NorthWest, None),
                 _ => office_chair(style, Direction::NorthWest, None),
             };
-            // The top of the seat, and the side that is closer to who looks at the screen. The chair is of the size of
-            // before, with a pixel for each pair.
+            // The top of the seat, and the side that is closer to who looks at the screen.
             for (side, h) in [(0.0, 9.0), (7.0, 7.0)] {
                 let (x, y) = pixel(on_the_chair(View::Back, side, (3.0, h)));
-                let at = (x.div_euclid(PAIR), y.div_euclid(PAIR));
-                let seat = chair.below.get(at.0, at.1).unwrap();
+                let seat = chair.below.get(x, y).unwrap();
                 let pants = PersonLook::of(role).pants;
                 assert!(
                     is_seen_on_the_seat(pants, seat),

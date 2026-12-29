@@ -12,6 +12,7 @@ mod brush;
 mod canvas;
 mod common_furniture;
 mod composition;
+mod contents_of_the_screens;
 mod desks;
 mod drawing_order;
 mod enlarged_pixels;

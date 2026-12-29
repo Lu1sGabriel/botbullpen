@@ -1,6 +1,7 @@
 //! What only the room of the orchestrator has: the desk where the others are received, a picture in a frame of gold, and
 //! something to smile about. It has to be known at first sight, without a word.
 
+use super::PAIR;
 use super::canvas::Canvas;
 use super::desks::smoke;
 use super::palette::{Ink, Material};
@@ -99,10 +100,10 @@ pub(super) fn laptop(style: OfficeStyle, screen: Screen) -> Art {
         is_mark.then_some(ink)
     });
     if let Screen::Smoking { frame } = screen {
-        // It goes up beside the head.
+        // It goes up beside the head. The laptop is still of the old size, with a pixel for each pair.
         let smoke = smoke(frame);
-        for (x, y) in smoke.positions() {
-            if let Some(ink) = smoke.get(x, y) {
+        for (x, y) in image.positions() {
+            if let Some(ink) = smoke.get(x * PAIR, y * PAIR) {
                 image.set(x + 14, y + 6, ink);
             }
         }
