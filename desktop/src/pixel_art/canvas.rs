@@ -1,7 +1,9 @@
 //! Where a picture is drawn, pixel by pixel, before it becomes an image.
 
+use std::iter::repeat_n;
 use std::ops::Range;
 
+use super::PAIR;
 use super::palette::{Ink, Material, Tone};
 
 /// A picture in memory, ready to become a texture.
@@ -13,6 +15,9 @@ pub struct PixelImage {
     pub anchor: (i32, i32),
     /// Four bytes for each pixel, row by row: red, green, blue and opacity.
     pub rgba: Vec<u8>,
+    /// How many pixels of the art each one of this picture takes on each side: two in the ones that are still of the old
+    /// size. They are never made larger in the memory, where they would take four times the space.
+    pub enlarged: u32,
 }
 
 /// Every position is relative to the anchor, so that all the drawings of one thing agree without sums.
@@ -27,6 +32,37 @@ pub(super) struct Canvas {
 const NEIGHBORS: [(i32, i32); 4] = [(-1, 0), (0, -1), (1, 0), (0, 1)];
 
 impl PixelImage {
+    /// On the art.
+    #[must_use]
+    pub fn size(&self) -> (u32, u32) {
+        (self.width * self.enlarged, self.height * self.enlarged)
+    }
+
+    /// Where its upper left corner goes, in pixels of the art, when its anchor is at that place, which is in pairs.
+    #[must_use]
+    pub fn corner_at(&self, (x, y): (i32, i32)) -> (i32, i32) {
+        let enlarged = self.enlarged.cast_signed();
+        (
+            x * PAIR - self.anchor.0 * enlarged,
+            y * PAIR - self.anchor.1 * enlarged,
+        )
+    }
+
+    /// Every pixel of the art that it covers there, row by row, with its color and opacity.
+    pub fn pixels_at(&self, at: (i32, i32)) -> impl Iterator<Item = ((i32, i32), [u8; 4])> {
+        let (left, top) = self.corner_at(at);
+        let enlarged = self.enlarged as usize;
+        let rows = self.rgba.chunks_exact(4 * self.width.max(1) as usize);
+        let rows = (top..).zip(rows.flat_map(move |row| repeat_n(row, enlarged)));
+        rows.flat_map(move |(y, row)| {
+            let (pixels, _) = row.as_chunks::<4>();
+            let pixels = pixels
+                .iter()
+                .flat_map(move |pixel| repeat_n(*pixel, enlarged));
+            (left..).zip(pixels).map(move |(x, pixel)| ((x, y), pixel))
+        })
+    }
+
     /// Without the empty rows and columns around what is seen. `None` when nothing is.
     pub(super) fn cropped(self) -> Option<Self> {
         let (width, height) = (self.width as usize, self.height as usize);
@@ -51,6 +87,7 @@ impl PixelImage {
                 self.anchor.1 - top_edge.cast_signed(),
             ),
             rgba,
+            enlarged: self.enlarged,
         })
     }
 }
@@ -254,6 +291,7 @@ impl Canvas {
                 .into_iter()
                 .flat_map(|ink| ink.map_or([0; 4], &rgba_of))
                 .collect(),
+            enlarged: 1,
         }
     }
 }

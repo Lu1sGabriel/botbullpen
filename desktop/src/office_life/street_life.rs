@@ -55,11 +55,12 @@ const ON_THE_SIDEWALK: Traffic = Traffic {
 };
 /// How long the street takes to follow a building that changed.
 const STEPS_OF_A_CHANGE: u32 = 6;
-/// How far on the screen the largest one goes, from the point where it is on the ground, in pixels of the art.
+/// How far on the screen the largest one goes, from the point where it is on the ground, in pairs of pixels of
+/// the art.
 const REACH: i32 = 70;
 
-/// The part of the street and of the office that is on the screen, in pixels of the art from the center of the tile
-/// `(0, 0)`.
+/// The part of the street and of the office that is on the screen, in pairs of pixels of the art from the center of the
+/// tile `(0, 0)`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SeenPart {
     pub left: i32,
@@ -98,7 +99,7 @@ pub struct Passer {
 }
 
 impl Passer {
-    /// On the screen, in pixels of the art from the center of the tile `(0, 0)`.
+    /// On the screen, in pairs of pixels of the art from the center of the tile `(0, 0)`.
     fn place(&self) -> (i32, i32) {
         let (a, b) = self.at;
         (a - b, (a + b).div_euclid(2))

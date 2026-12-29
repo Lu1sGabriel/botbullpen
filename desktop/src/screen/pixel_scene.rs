@@ -31,7 +31,8 @@ use super::office_map::PixelSize;
 use crate::office_life::{HORIZON, SeenPart};
 use crate::office_style::OfficeStyle;
 use crate::pixel_art::{
-    OfficeDrawing, Picture, PlacedPicture, SkyColors, StreetComposer, StreetPicture, sky_pictures,
+    OfficeDrawing, PAIR, Picture, PlacedPicture, SkyColors, StreetComposer, StreetPicture,
+    sky_pictures,
 };
 
 /// Where the office is in this frame, in points of egui. The screen tells it after it knows the space that the bars
@@ -58,9 +59,9 @@ impl OfficeView {
             clippy::cast_possible_truncation,
             reason = "a place in a window is far from the limits"
         )]
-        let in_pixels = |corner: Pos2| (corner.x as i32, corner.y as i32);
-        let (left, top) = in_pixels(seen.min.floor());
-        let (right, bottom) = in_pixels(seen.max.ceil());
+        let in_pairs = |corner: Pos2| (corner.x as i32, corner.y as i32);
+        let (left, top) = in_pairs(seen.min.floor());
+        let (right, bottom) = in_pairs(seen.max.ceil());
         Some(SeenPart {
             left,
             top,
@@ -69,29 +70,29 @@ impl OfficeView {
         })
     }
 
-    /// How high the sky is in pixels of the art, and where its upper left corner goes.
+    /// How high the sky is in pairs of pixels of the art, and where its upper left corner goes.
     fn sky(&self) -> (u32, Pos2) {
         #[expect(clippy::cast_precision_loss, reason = "it is a small number")]
         let horizon = self.origin.y + HORIZON as f32 * self.pixel.points;
-        let height = self.in_pixels(horizon - self.top_of_the_sky);
+        let height = self.in_pairs(horizon - self.top_of_the_sky);
         #[expect(clippy::cast_precision_loss, reason = "it is a small number")]
         let top = horizon - height as f32 * self.pixel.points;
         (height, pos2(self.space.left(), top))
     }
 
-    fn in_pixels(&self, length: f32) -> u32 {
+    fn in_pairs(&self, length: f32) -> u32 {
         #[expect(
             clippy::cast_possible_truncation,
             clippy::cast_sign_loss,
             reason = "the size of a window is small, and never negative after `max`"
         )]
-        let pixels = (length / self.pixel.points).ceil().max(0.0) as u32;
-        pixels
+        let pairs = (length / self.pixel.points).ceil().max(0.0) as u32;
+        pairs
     }
 
-    /// How large a pixel of the art is in the units of Bevy. They are not points of egui: a point also grows with the zoom
-    /// of the user, and a unit only with the scale of the monitor.
-    fn units_of_a_pixel(&self, window: &Window) -> f32 {
+    /// How large a pair of pixels of the art is in the units of Bevy. They are not points of egui: a point also grows with
+    /// the zoom of the user, and a unit only with the scale of the monitor.
+    fn units_of_a_pair(&self, window: &Window) -> f32 {
         #[expect(clippy::cast_precision_loss, reason = "it is a small number")]
         let physical = self.pixel.physical as f32;
         physical / window.scale_factor()
@@ -159,9 +160,10 @@ struct Painted {
     /// Of its image. Equal pictures, such as the tiles of the floor, share it: with one for each square, the window takes
     /// 100 MB more on DirectX 12. It stays as long as the image, so the next step of somebody who walks makes nothing.
     material: Handle<ColorMaterial>,
+    /// In pixels of the art. The image has less of them while the picture is of the old size.
     size: (u32, u32),
-    /// From its upper left corner.
-    anchor: (i32, i32),
+    /// Where its upper left corner is when its anchor is at the center of the tile `(0, 0)`, also in pixels of the art.
+    corner: (i32, i32),
 }
 
 impl PaintedPictures {
@@ -183,11 +185,11 @@ impl PaintedPictures {
             .entry(picture)
             .or_insert_with(|| {
                 let painted = picture.paint(style)?;
-                let size = (painted.width, painted.height);
+                let (size, corner) = (painted.size(), painted.corner_at((0, 0)));
                 let mut image = Image::new(
                     Extent3d {
-                        width: size.0,
-                        height: size.1,
+                        width: painted.width,
+                        height: painted.height,
                         depth_or_array_layers: 1,
                     },
                     TextureDimension::D2,
@@ -204,7 +206,7 @@ impl PaintedPictures {
                         ..default()
                     }),
                     size,
-                    anchor: painted.anchor,
+                    corner,
                 })
             })
             .as_ref()
@@ -314,7 +316,7 @@ fn show_pictures(
     };
     painted.follow_style(living.style);
     let (height, corner_of_the_sky) = view.sky();
-    let sky = sky_pictures(&scene.sky, (view.in_pixels(view.space.width()), height));
+    let sky = sky_pictures(&scene.sky, (view.in_pairs(view.space.width()), height));
     let street = composer.pictures(street, &scene.sky, &scene.characters, seen);
     let office = drawing.0.follow(scene, living.style, seen);
     // The sky has its own place from which its positions count.
@@ -329,8 +331,8 @@ fn show_pictures(
         .map(|placed| (placed, corner_of_the_sky))
         .chain(outside_and_inside.map(|placed| (placed, view.origin)));
 
-    let units_of_a_pixel = view.units_of_a_pixel(&window);
-    let units_of_a_point = units_of_a_pixel / view.pixel.points;
+    let units_of_a_pair = view.units_of_a_pair(&window);
+    let units_of_a_point = units_of_a_pair / view.pixel.points;
     let corner_of_window = Vec2::new(-window.width() / 2.0, window.height() / 2.0);
     let space = view.space * units_of_a_point;
     let mut squares_now = SharedSquares::new();
@@ -340,7 +342,7 @@ fn show_pictures(
             continue;
         };
         let place =
-            place_in_the_window(placed, picture, origin * units_of_a_point, units_of_a_pixel);
+            place_in_the_window(placed, picture, origin * units_of_a_point, units_of_a_pair);
         if !space.intersects(place) {
             continue;
         }
@@ -397,10 +399,11 @@ fn place_in_the_window(
     placed: &PlacedPicture,
     picture: &Painted,
     origin: Pos2,
-    units_of_a_pixel: f32,
+    units_of_a_pair: f32,
 ) -> Rect {
-    let left = (placed.at.0 - picture.anchor.0) as f32 * units_of_a_pixel + origin.x;
-    let top = (placed.at.1 - picture.anchor.1) as f32 * units_of_a_pixel + origin.y;
+    let units_of_a_pixel = units_of_a_pair / PAIR as f32;
+    let left = (placed.at.0 * PAIR + picture.corner.0) as f32 * units_of_a_pixel + origin.x;
+    let top = (placed.at.1 * PAIR + picture.corner.1) as f32 * units_of_a_pixel + origin.y;
     let size = vec2(picture.size.0 as f32, picture.size.1 as f32) * units_of_a_pixel;
     Rect::from_min_size(pos2(left, top), size)
 }
@@ -436,6 +439,7 @@ mod tests {
         StreetPlan, building_outline,
     };
     use crate::office_state::OfficeState;
+    use crate::pixel_art::PixelImage;
     use crate::user_settings::UserSettings;
 
     const NOON: Time = time(12, 0, 0, 0);
@@ -790,6 +794,43 @@ mod tests {
                 let expected = *place_of_the_corner.get_or_insert(from_the_origin);
                 assert!((from_the_origin - expected).length() < 0.01, "{case}");
             }
+        }
+    }
+
+    /// What a drawing of today and one with the double of the pixels take on the window. This is what lets the art be drawn
+    /// again one picture at a time.
+    #[test]
+    fn a_picture_of_the_old_size_has_each_pixel_doubled_beside_a_new_one() {
+        let tile = |width, height, anchor, enlarged| PixelImage {
+            width,
+            height,
+            anchor,
+            rgba: vec![255; (width * height * 4) as usize],
+            enlarged,
+        };
+        let old = tile(32, 16, (16, 8), 2);
+        let new = tile(64, 32, (32, 16), 1);
+        for (units_of_a_pair, scale) in [(2.0, 1.0), (3.0, 1.5), (4.0, 2.0)] {
+            let place = |image: &PixelImage, at| {
+                let placed = PlacedPicture {
+                    picture: Picture::Doormat,
+                    at,
+                    light: [1.0; 3],
+                    opacity: 1.0,
+                };
+                let painted = Painted {
+                    material: Handle::default(),
+                    size: image.size(),
+                    corner: image.corner_at((0, 0)),
+                };
+                place_in_the_window(&placed, &painted, pos2(100.0, 50.0), units_of_a_pair)
+            };
+            let first = place(&old, (0, 0));
+            assert_eq!(first, place(&new, (0, 0)), "{scale}");
+            assert_eq!(first.min, pos2(100.0 - 32.0 * scale, 50.0 - 16.0 * scale));
+            assert_eq!(first.size(), vec2(64.0, 32.0) * scale);
+            // The next tile to the right starts where this one ends.
+            assert_eq!(place(&new, (32, 0)).left_top(), first.right_top());
         }
     }
 

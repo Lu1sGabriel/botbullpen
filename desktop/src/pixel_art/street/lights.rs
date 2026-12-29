@@ -30,6 +30,7 @@ pub(super) fn pool_of_a_street_lamp() -> PixelImage {
         height: height.unsigned_abs(),
         anchor: (width / 2, height / 2),
         rgba,
+        enlarged: 1,
     }
 }
 

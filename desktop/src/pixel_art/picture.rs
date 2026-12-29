@@ -2,7 +2,6 @@
 
 use botbullpen::orchestration::Role;
 
-use super::PixelImage;
 use super::balloons::balloon;
 use super::desks::screen_light_on_desk;
 use super::floor_lights::{FloorLight, light_on_the_floor, shadow, sun_on_the_floor};
@@ -16,6 +15,7 @@ use super::shell::{
 use super::signs::{building_site, highlighted_floor, padlock_of_the_desk};
 use super::sky_view::{SkyColors, cloud, moon, sky_gradient, skyline, stars, sun};
 use super::street::StreetPicture;
+use super::{PAIR, PixelImage};
 use crate::office_life::{Balloon, Direction, ObjectKind, Pose};
 use crate::office_style::OfficeStyle;
 
@@ -155,6 +155,25 @@ impl Picture {
     /// may not have it.
     #[must_use]
     pub fn paint(self, style: OfficeStyle) -> Option<PixelImage> {
+        let mut image = self.drawn(style)?;
+        if self.is_still_of_the_old_size() {
+            image.enlarged = PAIR.unsigned_abs();
+        }
+        Some(image)
+    }
+
+    /// Whether it still has one pixel where the art of today has four. This is the only place that says it: a picture that is
+    /// drawn again, with 64x32 pixels in each tile, leaves the list here. With the last one this function goes away, and
+    /// `PixelImage::enlarged` with it.
+    #[expect(
+        clippy::unused_self,
+        reason = "the first picture that is drawn again is an exception"
+    )]
+    fn is_still_of_the_old_size(self) -> bool {
+        true
+    }
+
+    fn drawn(self, style: OfficeStyle) -> Option<PixelImage> {
         let image = match self {
             Self::Sky { height, colors } => return Some(sky_gradient(height, colors)),
             Self::Stars => return Some(stars()),

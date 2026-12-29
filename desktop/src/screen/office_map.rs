@@ -19,8 +19,8 @@ const MARGIN: f32 = 5.0;
 /// Of a button that adds a person. It is over the free room, in the place of the plate.
 pub(super) const ADD_BUTTON: Vec2 = vec2(120.0, 48.0);
 
-/// Half of the width of a column, in pixels of the art. The desks of two reviewers are 64 pixels from each other, and
-/// the ones of two implementers 80.
+/// Half of the width of a column, in pairs of pixels of the art. The desks of two reviewers are 64 pairs from each other,
+/// and the ones of two implementers 80.
 const HALF_COLUMN_OF_A_REVIEWER: i32 = 31;
 const HALF_COLUMN_OF_A_ROOM: i32 = 37;
 /// How far the middle of a column is from the farthest tile of its station, for the desk and who waits to be inside.
@@ -36,10 +36,10 @@ const PLAIN_TOP_OF_A_WALL: i32 = 4;
 /// How far the walls go out of the tiles.
 const OUTSIDE: i32 = 4;
 
-/// How large one pixel of the art is.
+/// How large a pair of pixels of the art is. Every place and size of this file is counted in pairs.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct PixelSize {
-    /// In pixels of the monitor. It is a whole number, or some pixels of the art would be larger than others.
+    /// In pixels of the monitor. It is a whole number, or some pairs would be larger than others.
     pub(super) physical: u32,
     /// The same, in points of egui.
     pub(super) points: f32,
@@ -252,7 +252,8 @@ fn middle_and_half_of_a_column(role: Role) -> (i32, i32) {
     }
 }
 
-/// How far the floor and the walls go, from the tile `(0, 0)`, in pixels of the art: left, top, right and bottom.
+/// How far the floor and the walls go, from the tile `(0, 0)`, in pairs of pixels of the art: left, top, right and
+/// bottom.
 pub(super) fn floor_of(bounds: GridRect) -> [i32; 4] {
     let (right, front) = (bounds.right(), bounds.front());
     [

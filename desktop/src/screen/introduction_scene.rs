@@ -25,15 +25,16 @@ use crate::office_life::{GridPoint, HORIZON, OfficeFacts, Scene, SeenPart, Situa
 use crate::office_state::{Introduction, IntroductionStep, OutcomeKind, SetupRow, SignInProgress};
 use crate::office_style::OfficeStyle;
 use crate::pixel_art::{
-    OfficeDrawing, Picture, PixelImage, PlacedPicture, StreetComposer, place_on_the_screen,
-    sky_pictures,
+    OfficeDrawing, PAIR, Picture, PixelImage, PlacedPicture, StreetComposer,
+    below_a_pixel_of_the_monitor, mixed_light, place_on_the_screen, sky_pictures,
 };
 use crate::user_settings::UserSettings;
 
-/// What is seen of the art around the orchestrator, from the middle of the desk: left, top, right and bottom.
+/// What is seen of the art around the orchestrator, in pairs of pixels from the middle of the desk: left, top, right and
+/// bottom.
 const AROUND_THE_ORCHESTRATOR: [i32; 4] = [-34, -58, 58, 26];
 
-/// In pixels of the art.
+/// In pairs of pixels of the art.
 const LEAST_HEIGHT_OF_THE_SKY: i32 = 100;
 
 /// What the invented office shows in this step. Its people may have the drawn balloons, and never words: no agent told
@@ -134,7 +135,7 @@ pub(super) fn introduction_scene(
         inside.size() * ui.ctx().pixels_per_point(),
     );
     if let Some(texture) = painted.texture_of(ui, shown, view) {
-        // A pixel of the art is a whole number of pixels of the monitor, so the last one may not fit.
+        // A pair of the art is a whole number of pixels of the monitor, so the last one may not fit.
         let size = view.size_on_the_monitor() / ui.ctx().pixels_per_point();
         let picture = Rect::from_min_size(inside.min, size);
         let whole_texture = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
@@ -146,12 +147,12 @@ pub(super) fn introduction_scene(
 /// Which part of the art is seen, and how large.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct View {
-    /// In pixels of the art.
+    /// In pairs of pixels of the art.
     width: u32,
     height: u32,
     /// Where the center of the tile `(0, 0)` is, from the corner of the picture.
     origin: (i32, i32),
-    /// The pixels of the monitor in each pixel of the art.
+    /// The pixels of the monitor in each pair of the art.
     scale: u32,
 }
 
@@ -302,7 +303,7 @@ impl PaintedScene {
     fn put_together(&mut self, pictures: &[PlacedPicture], view: View) -> ColorImage {
         let used: HashSet<Picture> = pictures.iter().map(|placed| placed.picture).collect();
         self.images.retain(|picture, _| used.contains(picture));
-        let size = [view.width as usize, view.height as usize];
+        let size = [view.width, view.height].map(|pairs| (pairs * PAIR.unsigned_abs()) as usize);
         let mut image = ColorImage::filled(size, Color32::BLACK);
         for placed in pictures {
             let picture = self
@@ -313,33 +314,45 @@ impl PaintedScene {
                 draw_over(&mut image, picture, placed);
             }
         }
-        image
+        if view.scale.is_multiple_of(PAIR.unsigned_abs()) {
+            // The graphics card enlarges it by a whole number.
+            image
+        } else {
+            on_the_monitor(&image, view.scale as usize)
+        }
     }
+}
+
+/// With one pixel for each one of the monitor. One that is over two pixels of the art gets a part of each.
+fn on_the_monitor(art: &ColorImage, scale: usize) -> ColorImage {
+    let [width, height] = art.size.map(|pixels| pixels * scale / 2);
+    let mut image = ColorImage::filled([width, height], Color32::BLACK);
+    let rows = image.pixels.chunks_exact_mut(width.max(1));
+    for (y, row) in rows.enumerate() {
+        let [above, below] = below_a_pixel_of_the_monitor(y, scale);
+        for (x, pixel) in row.iter_mut().enumerate() {
+            let [left, right] = below_a_pixel_of_the_monitor(x, scale);
+            let four = [(left, above), (right, above), (left, below), (right, below)];
+            let [red, green, blue] = mixed_light(four.map(|place| {
+                let color = art[place];
+                [color.r(), color.g(), color.b()]
+            }));
+            *pixel = Color32::from_rgb(red, green, blue);
+        }
+    }
+    image
 }
 
 /// The picture over what is already there, with its light.
 fn draw_over(below: &mut ColorImage, picture: &PixelImage, placed: &PlacedPicture) {
-    let [width, _] = below.size;
-    let (left, top) = (
-        placed.at.0 - picture.anchor.0,
-        placed.at.1 - picture.anchor.1,
-    );
-    let rows = picture.rgba.chunks_exact(4 * picture.width.max(1) as usize);
-    for (y, row) in (top..).zip(rows) {
-        let Ok(y) = usize::try_from(y) else {
+    let [width, height] = below.size;
+    for ((x, y), pixel) in picture.pixels_at(placed.at) {
+        let (Ok(x), Ok(y)) = (usize::try_from(x), usize::try_from(y)) else {
             continue;
         };
-        let line = below.pixels.chunks_exact_mut(width.max(1)).nth(y);
-        let Some(line) = line else {
-            return;
-        };
-        for (x, pixel) in (left..).zip(row.as_chunks::<4>().0) {
-            let place = usize::try_from(x).ok().and_then(|x| line.get_mut(x));
-            if let Some(place) = place
-                && pixel[3] > 0
-            {
-                *place = mixed(*place, *pixel, placed);
-            }
+        if x < width && y < height && pixel[3] > 0 {
+            let place = &mut below[(x, y)];
+            *place = mixed(*place, pixel, placed);
         }
     }
 }
@@ -374,6 +387,19 @@ mod tests {
     use super::*;
     use crate::office_life::{Moment, OfficeLife, StreetLife, StreetMoment, building_outline};
     use crate::office_state::OfficeState;
+
+    /// The left half of the picture is light and the other is dark, and no pixel has twice the width of another.
+    #[test]
+    fn a_size_that_is_not_whole_mixes_the_light_of_two_pixels() {
+        let (light, dark) = (Color32::WHITE, Color32::BLACK);
+        let art = ColorImage::new([2, 2], vec![light, dark, light, dark]);
+        let shown = on_the_monitor(&art, 3);
+        assert_eq!(shown.size, [3, 3]);
+        assert_eq!(
+            shown.pixels,
+            [light, Color32::from_gray(188), dark].repeat(3)
+        );
+    }
 
     #[test]
     fn the_invented_office_follows_the_choices_of_the_user() {

@@ -37,9 +37,9 @@ const SMALL: Vec2 = vec2(13.0, 9.0);
 const _: () = assert!(SMALL.x >= LEAST_WIDTH_WITH_A_TAIL);
 /// In pixels of the monitor. The width of a text has the error of a division, and that is not one more pixel.
 const ERROR_OF_A_WIDTH: f32 = 0.1;
-/// Between the point of a balloon and the hair, in pixels of the art.
+/// Between the point of a balloon and the hair, in pairs of pixels of the art.
 const SPACE_OVER_THE_HEAD: f32 = 1.0;
-/// The picture of a drawn balloon around its point, in pixels of the art.
+/// The picture of a drawn balloon around its point, in pairs of pixels of the art.
 const LEFT_OF_A_DRAWN_ONE: f32 = 7.0;
 const RIGHT_OF_A_DRAWN_ONE: f32 = 13.0;
 const HEIGHT_OF_A_DRAWN_ONE: f32 = 19.0;
