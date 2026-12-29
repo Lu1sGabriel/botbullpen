@@ -228,9 +228,9 @@ impl Composer<'_> {
         // colors of the floor. The tubes of the studio of games give it their own color.
         let style = self.style;
         let opacity_of = |light: FloorLight| match (style, light) {
-            _ if is_weaker => 1.0,
             (OfficeStyle::GamerStudio, FloorLight::Room(RoomLook::Orchestrator)) => 0.2,
             (_, FloorLight::Room(RoomLook::Orchestrator)) => 0.12,
+            (OfficeStyle::GamerStudio, _) if is_weaker => 1.0,
             (OfficeStyle::GamerStudio, _) => 0.6,
             _ => 0.35,
         };
