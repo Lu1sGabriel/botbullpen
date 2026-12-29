@@ -6,7 +6,8 @@
 //! Nothing new takes memory in the graphics card: Bevy already gives each camera two textures of the size of the window,
 //! one to read and one to write. A second camera with an image of its own took 15 MB more on DirectX 12.
 //!
-//! Where it is a whole number, the camera sees the squares of [`pixel_scene`](super::pixel_scene) as they are.
+//! Where it is a whole number, or where a whole pair has only one pixel of the monitor, the camera sees the squares of
+//! [`pixel_scene`](super::pixel_scene) as they are.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -109,7 +110,7 @@ impl SharpPixels {
 
     /// `None` when there is no need of it.
     fn of(view: &OfficeView, is_ready: bool) -> Option<Self> {
-        if view.pixel.is_whole_for_the_art() || !view.space.is_positive() {
+        if view.pixel.is_drawn_directly() || !view.space.is_positive() {
             return None;
         }
         if !is_ready {
@@ -260,10 +261,11 @@ mod tests {
     }
 
     #[test]
-    fn the_camera_sees_something_else_only_where_a_pixel_of_the_art_is_not_whole() {
+    fn the_camera_sees_something_else_only_where_the_office_is_enlarged() {
         let mut window = TestWindow::new();
         window.finish_the_shader();
         for (physical, enlarged) in [
+            (1, None),
             (2, None),
             (3, Some(1.5)),
             (4, None),

@@ -107,7 +107,7 @@ fn who_was_opened_is_seen_beside_the_panel_and_then_the_view_stays() {
 /// office somewhere else. On two grids, the pixels of one of them would change all the time while it scrolls.
 #[test]
 fn an_office_of_an_odd_size_scrolls_by_whole_pairs_from_the_corner_of_the_space() {
-    for (pixels_per_point, physical) in [(1.0, 2), (1.5, 3), (2.0, 4), (2.5, 5)] {
+    for (pixels_per_point, physical) in [(0.5, 1), (1.0, 2), (1.5, 3), (2.0, 4), (2.5, 5)] {
         let mut office = TestOffice::new(6, 6, SPACES[0]);
         office.context.set_zoom_factor(pixels_per_point);
         office.corner = Pos2::new(0.0, 42.0);

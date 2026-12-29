@@ -132,9 +132,14 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 ### Escritório
 - Cada par de pixels da arte é um número inteiro de pixels do monitor (`PixelSize::physical`), e a origem também cai em um
   inteiro, com qualquer escala do Windows. A imagem usa `ImageSampler::nearest`. Sem isso aparecem emendas entre as casas.
-- **Tamanho par (2, 4):** o pixel da arte também é inteiro, e a câmera da janela vê os quadrados direto.
-- **Tamanho ímpar (3, 5):** o pixel da arte tem 1,5 ou 2,5 pixels do monitor. A câmera desenha a cena menor, com um
-  ponto por pixel da arte, e o shader a amplia antes de o egui desenhar: um pixel do monitor em cima de dois da arte recebe
+- **Tamanho par (2, 4, 6):** o pixel da arte também é inteiro, e a câmera da janela vê os quadrados direto.
+- **Tamanho 1:** também direto. Aparece quando a equipe não cabe no tamanho 2 e um ponto tem meio pixel do monitor ou menos:
+  com o Windows em 100%, a interface diminuída até 50% ou menos (Ctrl e `-`). Os dois pixels de um par têm a mesma cor, então
+  um pixel do monitor mostra o par certo. Com o shader, a câmera veria só metade da janela em cada lado, e três quartos do
+  escritório virariam listras (`is_drawn_directly`). Uma arte com detalhe de um pixel perderia parte dele neste tamanho:
+  antes dela, ele precisa de uma redução com média.
+- **Tamanho ímpar a partir de 3 (3, 5):** o pixel da arte tem 1,5 ou 2,5 pixels do monitor. A câmera desenha a cena menor,
+  com um ponto por pixel da arte, e o shader a amplia antes de o egui desenhar: um pixel do monitor em cima de dois da arte recebe
   a parte de cada um. Sem isso, metade dos pixels da arte sairia com o dobro da largura da outra metade.
   - O filtro da placa não serve: ele conta em poucos degraus, e um teste viu 13 no lugar de 8.
   - Nenhuma textura nova: o Bevy já dá duas do tamanho da janela para cada câmera, e o shader lê de uma e escreve na outra

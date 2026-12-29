@@ -49,7 +49,7 @@ pub(super) fn put_in_the_street(
     let corner = area.min + (size - needed) * vec2(0.5, 0.25);
     let origin = corner + map.origin.to_vec2();
     let pixels_per_point = ui.pixels_per_point();
-    let (start, step) = if pixel.is_whole_for_the_art() {
+    let (start, step) = if pixel.is_drawn_directly() {
         // Between two pixels of the monitor every line of the art would be blurred.
         (Vec2::ZERO, 1.0)
     } else {

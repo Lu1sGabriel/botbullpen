@@ -55,9 +55,14 @@ impl PixelSize {
         Self { physical, points }
     }
 
-    /// Or else each pixel of the art gets one pixel of the monitor and a half, or two and a half.
-    pub(super) fn is_whole_for_the_art(self) -> bool {
-        self.physical.is_multiple_of(PAIR.unsigned_abs())
+    /// Whether the camera sees the office as it is on the monitor. Or else each pixel of the art gets one pixel of the
+    /// monitor and a half, or two and a half, and the office has to be enlarged.
+    ///
+    /// Smaller than a pair, there is nothing to enlarge: both pixels of a pair have the same color, and one pixel of the
+    /// monitor shows it.
+    pub(super) fn is_drawn_directly(self) -> bool {
+        let pair = PAIR.unsigned_abs();
+        self.physical < pair || self.physical.is_multiple_of(pair)
     }
 
     /// The first whole pixel of the monitor in that place, from the corner of the window.
