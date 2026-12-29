@@ -9,8 +9,12 @@ use jiff::civil::{Time, time};
 use super::composition::office_pictures;
 use super::floors::{Carpet, Ground};
 use super::shell::RoomLook;
+use super::street::StreetComposer;
 use super::{EndOfALowWall, Picture, PixelImage, PlacedPicture, Thing, blended};
-use crate::office_life::{Moment, ObjectKind, OfficeFacts, OfficeLife, Scene, Situation};
+use crate::office_life::{
+    Moment, ObjectKind, OfficeFacts, OfficeLife, Scene, SeenPart, Situation, Sky, Street,
+    StreetScene, building_outline,
+};
 use crate::office_style::OfficeStyle;
 
 const NOON: Time = time(12, 0, 0, 0);
@@ -176,6 +180,66 @@ fn the_walls_and_the_floor_meet_without_a_gap() {
                     "{style:?}: the building ends at {lowest} at {x}, and the ground is at {ground}"
                 );
             }
+        }
+    }
+}
+
+/// Where bare earth is, in the ground outside, as it is seen without the office.
+fn earth_around(scene: &Scene) -> HashSet<(i32, i32)> {
+    let street = StreetScene {
+        before: None,
+        now: Street {
+            building: building_outline(scene),
+            passers: Vec::new(),
+            presence: 1.0,
+        },
+        slow_frame: 0,
+        next_frame: None,
+    };
+    let around = SeenPart {
+        left: -700,
+        top: -100,
+        right: 700,
+        bottom: 700,
+    };
+    let pictures = StreetComposer::default().pictures(&street, &Sky::at(NOON), &[], around);
+    let mut earth = HashSet::new();
+    for placed in pictures.behind_the_office {
+        if matches!(placed.picture, Picture::Street(picture) if picture.is_ground()) {
+            let image = placed.picture.paint(OfficeStyle::default()).unwrap();
+            // The stones around the building are almost grey.
+            let of_the_piece = image
+                .pixels_at(placed.at)
+                .filter(|(_, [red, _, blue, _])| red.saturating_sub(*blue) > 40);
+            earth.extend(of_the_piece.map(|(place, _)| place));
+        }
+    }
+    earth
+}
+
+/// Below the building the ground is bare earth, which is only for the moment when a room is taken apart. The steps of the
+/// ground may be larger than the ones of the base, and nothing of the earth comes out between them.
+#[test]
+fn no_earth_is_seen_at_the_lower_edge_of_the_building() {
+    /// How far below the edge a larger step could go.
+    const BELOW: i32 = 8;
+    for (implementers, reviewers) in [(1, 1), (5, 4)] {
+        let scene = scene_of(implementers, reviewers, NOON);
+        let earth = earth_around(&scene);
+        for style in OfficeStyle::ALL {
+            let columns = columns_of(&scene, style).everything;
+            let first = *columns.keys().min().unwrap();
+            let last = *columns.keys().max().unwrap();
+            let mut covered = 0;
+            for x in first - 2..=last + 2 {
+                let lowest = *columns[&x.clamp(first, last)].iter().max().unwrap();
+                covered += (lowest - BELOW..=lowest)
+                    .filter(|y| earth.contains(&(x, *y)))
+                    .count();
+                let seen = (lowest + 1..=lowest + BELOW).find(|y| earth.contains(&(x, *y)));
+                assert_eq!(seen, None, "{style:?}: earth at {x}");
+            }
+            assert!(covered > 1000, "{style:?}: there is no earth below it");
         }
     }
 }

@@ -356,7 +356,8 @@ pub(super) fn foot_of_a_wall(style: OfficeStyle, side: Direction) -> Canvas {
 }
 
 fn side_of_the_base(style: OfficeStyle, side: Direction, along: Range<i32>) -> Canvas {
-    const LOWEST: i32 = -FOUNDATION_HEIGHT * PAIR;
+    /// One pixel into the ground, whose steps may be larger: what is below the building would be seen between them.
+    const LOWEST: i32 = -FOUNDATION_HEIGHT * PAIR - 1;
     let across = TILE / 2 - PAIR..TILE / 2;
     let shape = if side == Direction::SouthWest {
         cuboid(along, across, LOWEST..0)
