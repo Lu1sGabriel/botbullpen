@@ -227,7 +227,7 @@ impl Drawn {
         let place = self.place_of(words)?;
         let mut from_the_front = self.fills.iter().rev();
         from_the_front
-            .find(|(area, _)| area.contains_rect(place))
+            .find(|(area, color)| *color != Color32::TRANSPARENT && area.contains_rect(place))
             .map(|(_, color)| *color)
     }
 

@@ -133,6 +133,8 @@ pub const TOAST_RISES: Duration = Duration::from_millis(180);
 pub const TOAST_LEAVES: Duration = Duration::from_millis(120);
 /// The strip of a notice comes out of the bar at the top.
 pub const NOTICE_OPENS: Duration = Duration::from_millis(180);
+/// Behind the state of a person, when it changes. The words change at once.
+pub const STATE_LIGHTS_UP: Duration = Duration::from_millis(200);
 /// A button answers to the mouse. It goes down at once, and this is the time to come back.
 pub const BUTTON_ANSWERS: Duration = Duration::from_millis(120);
 
@@ -261,6 +263,15 @@ const PLATE: PlateColors = PlateColors {
     stopped: color(0xDC_D8_D0),
     limit_reached: color(0xFF_D9_95),
 };
+
+impl PlateColors {
+    /// Behind a state that just changed. `light` goes from 1 to 0, and with all of it the words can still be read.
+    #[must_use]
+    pub fn lit(&self, color_of_the_state: Color32, light: f32) -> Color32 {
+        const MOST: f32 = 0.25;
+        self.fill.lerp_to_gamma(color_of_the_state, MOST * light)
+    }
+}
 
 /// `0xRR_GG_BB`.
 const fn color(code: u32) -> Color32 {
@@ -459,6 +470,16 @@ mod tests {
                 ("stopped", plate.stopped, plate.fill),
                 ("limit reached", plate.limit_reached, plate.fill),
             ];
+            for (name, state) in [
+                ("lit muted", plate.ink_muted),
+                ("lit working", plate.working),
+                ("lit finished", plate.finished),
+                ("lit failed", plate.failed),
+                ("lit stopped", plate.stopped),
+                ("lit limit reached", plate.limit_reached),
+            ] {
+                pairs.push((name, state, plate.lit(state, 1.0)));
+            }
             for (name, back) in [
                 ("panel", tokens.panel),
                 ("button", tokens.common.fill),

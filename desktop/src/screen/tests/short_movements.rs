@@ -1,7 +1,7 @@
-//! What opens or changes with a short movement: the menus and the notice. Each one is readable and in its
+//! What opens or changes with a short movement: the menus, the notice and the state of a person. Each one is readable and in its
 //! place at once, and only its drawing arrives.
 
-use bevy_egui::egui::vec2;
+use bevy_egui::egui::{Color32, vec2};
 use botbullpen::orchestration::RunFailure;
 use botbullpen::presentation::run_failure;
 
@@ -22,6 +22,15 @@ impl DrawnWindow {
             tops.extend(self.drawn.whole_place_of(words).map(|place| place.top()));
         }
         tops
+    }
+
+    fn colors_behind_in_the_next_frames(&mut self, words: &str) -> Vec<Color32> {
+        let mut colors = Vec::new();
+        for _ in 0..FRAMES_OF_A_MOVEMENT {
+            self.frame(Vec::new());
+            colors.extend(self.drawn.color_behind(words));
+        }
+        colors
     }
 
     fn receive_a_notice(&mut self) {
@@ -135,4 +144,36 @@ fn a_notice_is_in_its_place_at_once_over_a_permission_request() {
     window.wait_for_the_end_of_a_movement();
     window.receive_a_notice();
     assert_stands_still(&window.tops_in_the_next_frames(texts::DISMISS));
+}
+
+/// Only the color takes its time: the words are the ones of the new state in the first frame.
+#[test]
+fn a_new_state_lights_up_and_settles() {
+    let finished = texts::desk_status(&DeskStatus::Finished);
+    let fill = tokens(ActualTheme::Light, false).plate.fill;
+    let mut window = that_moves(running());
+    window.window.office().show_panel(Panel::Settings);
+    window.wait_for_the_end_of_a_movement();
+    assert!(window.drawn.place_of(finished).is_none());
+    window.receive(WHO, AgentEvent::Finished);
+    let colors = window.colors_behind_in_the_next_frames(finished);
+    assert_eq!(colors.len(), FRAMES_OF_A_MOVEMENT);
+    assert_ne!(colors[0], fill);
+    assert_eq!(colors[FRAMES_OF_A_MOVEMENT - 1], fill);
+}
+
+#[test]
+fn nobody_lights_up_while_a_permission_request_waits() {
+    let mut window = that_moves(running());
+    window.window.office().show_panel(Panel::Closed);
+    let _asked = window.ask(WHO, "Bash", "rm a.txt");
+    window.wait_for_the_end_of_a_movement();
+    window.window.office().show_panel(Panel::Settings);
+    let working = texts::desk_status(&DeskStatus::Working);
+    assert!(window.drawn.place_of(working).is_none());
+    window.receive(Role::Implementer(1), AgentEvent::Started { model: None });
+    let fill = tokens(ActualTheme::Light, false).plate.fill;
+    let colors = window.colors_behind_in_the_next_frames(working);
+    assert_ne!(colors, []);
+    assert!(colors.iter().all(|color| *color == fill), "{colors:?}");
 }
