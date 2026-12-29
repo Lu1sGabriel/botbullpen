@@ -8,8 +8,8 @@ use super::desks::smoke;
 use super::isometric::IsoBox;
 use super::palette::{Ink, Material, Tone};
 use super::shapes::{
-    Art, Turn, add_grid, add_outlined, canvas_for, cuboid, darken_below, on_screen, paint_ball,
-    paint_sides, paint_soft_shadow, paint_turned,
+    Art, Turn, add_grid, add_outlined, canvas_for, cuboid, darken_below, from_the_edge, is_a_vein,
+    on_screen, paint_ball, paint_sides, paint_soft_shadow, paint_turned,
 };
 use crate::office_life::{Direction, Screen};
 use crate::office_style::OfficeStyle;
@@ -67,7 +67,7 @@ pub(super) fn executive_desk(style: OfficeStyle) -> Art {
     let mut thing = desk.another();
     match style {
         OfficeStyle::Startup => rubber_duck(&mut thing, corner),
-        OfficeStyle::Corporate => swinging_balls(&mut thing, corner),
+        OfficeStyle::Corporate => swinging_balls(&mut thing),
         OfficeStyle::GamerStudio => game_pad(&mut thing, corner),
     }
     let mut art = if has_a_crown {
@@ -182,20 +182,15 @@ fn side_of_the_desk(wood: Material, along: i32, h: i32) -> Ink {
 
 /// Polished wood with a thin line of gold in it, and a pad of leather where the papers are.
 fn top_of_the_desk(wood: Material, plate: &IsoBox, (a, b): (i32, i32)) -> Ink {
-    let from_edge = (a - plate.a.start)
-        .min(plate.a.end - 1 - a)
-        .min(b - plate.b.start)
-        .min(plate.b.end - 1 - b);
     let pad = (a + 8).min(10 - a).min(b + 11).min(15 - b);
     let is_corner = (a + 8).min(10 - a) + (b + 11).min(15 - b) < 5;
-    let is_grain = (b + a * 13).rem_euclid(31) < 11 && a.rem_euclid(4) == 1;
     match () {
         () if a == plate.a.end - 1 || b == plate.b.end - 1 => wood.light(),
         () if pad >= 0 && is_corner => GOLD.base(),
         () if pad == 2 => Material::Plum.base(),
         () if pad >= 0 => Material::Plum.shade(),
-        () if from_edge == 2 => GOLD.shade(),
-        () if is_grain => wood.shade(),
+        () if from_the_edge(plate, (a, b), 0) == Some(2) => GOLD.shade(),
+        () if is_a_vein(a, b) => wood.shade(),
         () => wood.base(),
     }
 }
@@ -219,9 +214,9 @@ fn plan_on_paper(desk: &mut Canvas) {
             })
         });
     });
-    let pen = cuboid(-9..-8, 18..30, DESK_HEIGHT..DESK_HEIGHT + 1);
+    let pen = cuboid(-9..-8, 14..26, DESK_HEIGHT..DESK_HEIGHT + 1);
     pen.paint_top(desk, |_, b| {
-        Some(if b > 27 {
+        Some(if b > 23 {
             Material::Raven.base()
         } else {
             GOLD.light()
@@ -347,10 +342,9 @@ pub(super) fn credenza(style: OfficeStyle) -> Art {
         plate.paint_right(layer, |_, h| (h == HEIGHT - 1).then(|| wood.base()));
         plate.paint_top(layer, |a, b| {
             let is_edge = a == plate.a.end - 1 || b == plate.b.end - 1;
-            let is_grain = (b + a * 13).rem_euclid(31) < 11 && a.rem_euclid(4) == 1;
             Some(match () {
                 () if is_edge => wood.light(),
-                () if is_grain => wood.shade(),
+                () if is_a_vein(a, b) => wood.shade(),
                 () => wood.base(),
             })
         });
@@ -563,25 +557,40 @@ fn rubber_duck(desk: &mut Canvas, (x, y): (i32, i32)) {
     });
 }
 
-/// Balls that hit each other, on threads. They never move: a movement here would never end.
-fn swinging_balls(desk: &mut Canvas, (x, y): (i32, i32)) {
-    add_outlined(desk, |layer| {
-        // The foot, and then two frames with the balls between them.
-        layer.fill(x - 10, y - 1, 21, 3, Material::Raven.shade());
-        layer.fill(x - 10, y - 1, 21, 1, Material::Raven.light());
-        layer.fill(x - 9, y - 17, 19, 1, GOLD.light());
-        layer.fill(x - 9, y - 16, 19, 1, GOLD.shade());
-        layer.fill(x - 9, y - 16, 1, 15, GOLD.light());
-        layer.fill(x + 9, y - 16, 1, 15, GOLD.shade());
-    });
+/// Balls that hit each other, on threads between two frames, in a row along the desk. They never move: a movement here would
+/// never end.
+fn swinging_balls(desk: &mut Canvas) {
+    const HEIGHT: i32 = 17;
+    let foot = cuboid(
+        CORNER.0 - 4..CORNER.0 + 2,
+        CORNER.1 - 10..CORNER.1 + 5,
+        DESK_HEIGHT..DESK_HEIGHT + 2,
+    );
+    let (first, last) = (foot.b.start + 1, foot.b.end - 2);
+    let frame = |layer: &mut Canvas, a: i32| {
+        let bar = cuboid(
+            a..a + 1,
+            first..last + 1,
+            foot.h.end + HEIGHT - 1..foot.h.end + HEIGHT,
+        );
+        for b in [first, last] {
+            let (x, y) = on_screen(a, b, foot.h.end);
+            layer.fill(x, y - HEIGHT + 1, 1, HEIGHT, GOLD.shade());
+        }
+        bar.paint_right(layer, |_, _| Some(GOLD.light()));
+    };
+    add_outlined(desk, |layer| foot.paint(layer, Material::Raven));
+    frame(desk, foot.a.start + 1);
+    let middle = foot.a.start + 3;
     for number in 0..4 {
-        let middle = x - 6 + number * 4;
-        desk.fill(middle, y - 15, 1, 8, Material::Steel.deep());
-        paint_ball(desk, (middle, y - 5), 2, |_, tone| match tone {
+        let (x, y) = on_screen(middle, first + 2 + number * 3, foot.h.end);
+        desk.fill(x, y - HEIGHT + 1, 1, HEIGHT - 6, Material::Steel.deep());
+        paint_ball(desk, (x, y - 5), 2, |_, tone| match tone {
             Tone::Deep => Material::Steel.deep(),
             _ => Material::Fog.with(tone),
         });
     }
+    frame(desk, foot.a.end - 1);
 }
 
 /// The first one that the studio made, in gold.
@@ -881,13 +890,21 @@ fn ink_of_the_gong((x, y): (i32, i32)) -> Option<Ink> {
 
 /// A strip of green with a hole, a flag, a ball and a club. The ball never moves.
 fn golf() -> Canvas {
-    let green = Material::Foliage;
     let strip = cuboid(-12..12, -14..28, 0..2);
     let mut golf = canvas_for(strip.a.clone(), strip.b.clone(), 0..52);
-    add_outlined(&mut golf, |layer| {
-        paint_sides(layer, &strip, [green.base(), green.shade(), green.deep()]);
+    strip_of_green(&mut golf, &strip);
+    club(&mut golf);
+    flag(&mut golf);
+    ball(&mut golf);
+    golf
+}
+
+fn strip_of_green(golf: &mut Canvas, strip: &IsoBox) {
+    let green = Material::Foliage;
+    add_outlined(golf, |layer| {
+        paint_sides(layer, strip, [green.base(), green.shade(), green.deep()]);
         strip.paint_top(layer, |a, b| {
-            let from_edge = (a + 12).min(11 - a).min(b + 14).min(27 - b);
+            let from_edge = from_the_edge(strip, (a, b), 0)?;
             let is_lighter = (b + 14) % 12 < 6;
             let is_blade = (a * 7 + b * 5).rem_euclid(17) == 0;
             // Where the ball has to go.
@@ -902,16 +919,19 @@ fn golf() -> Canvas {
             })
         });
     });
-    // The club lies beside the way of the ball.
+}
+
+/// It lies beside the way of the ball.
+fn club(golf: &mut Canvas) {
     let handle = cuboid(8..9, -8..20, 2..3);
-    handle.paint_top(&mut golf, |_, b| {
+    handle.paint_top(golf, |_, b| {
         Some(if b < 0 {
             Material::Raven.base()
         } else {
             Material::Steel.light()
         })
     });
-    handle.paint_right(&mut golf, |b, _| {
+    handle.paint_right(golf, |b, _| {
         Some(if b < 0 {
             Material::Raven.line()
         } else {
@@ -919,9 +939,12 @@ fn golf() -> Canvas {
         })
     });
     let head = cuboid(4..9, 20..22, 2..5);
-    add_outlined(&mut golf, |layer| head.paint(layer, Material::Steel));
+    add_outlined(golf, |layer| head.paint(layer, Material::Steel));
+}
+
+fn flag(golf: &mut Canvas) {
     let (x, y) = on_screen(0, -5, 1);
-    add_outlined(&mut golf, |flag| {
+    add_outlined(golf, |flag| {
         flag.fill(x - 1, y - 48, 2, 48, Material::Paper.light());
         flag.fill(x, y - 48, 1, 48, Material::Paper.shade());
         for row in 0..14_i32 {
@@ -937,9 +960,12 @@ fn golf() -> Canvas {
             }
         }
     });
-    darken_below(&mut golf, &cuboid(-2..5, 9..15, 2..2));
+}
+
+fn ball(golf: &mut Canvas) {
+    darken_below(golf, &cuboid(-2..5, 9..15, 2..2));
     let (x, y) = on_screen(-1, 11, 2);
-    add_outlined(&mut golf, |ball| {
+    add_outlined(golf, |ball| {
         paint_ball(ball, (x, y - 2), 3, |(across, down), tone| {
             if (across + down * 2).rem_euclid(4) == 0 && tone != Tone::Light {
                 Material::Chalk.with(tone.darker())
@@ -948,7 +974,6 @@ fn golf() -> Canvas {
             }
         });
     });
-    golf
 }
 
 /// The controls of an arcade, won or bought.
@@ -1028,7 +1053,7 @@ mod tests {
         lay_what_is_flat(&mut things);
         let corner = on_screen(CORNER.0, CORNER.1, DESK_HEIGHT);
         rubber_duck(&mut things, corner);
-        swinging_balls(&mut things, corner);
+        swinging_balls(&mut things);
         game_pad(&mut things, corner);
         for (x, y) in things.positions() {
             let is_seen = things.get(x, y).is_some();

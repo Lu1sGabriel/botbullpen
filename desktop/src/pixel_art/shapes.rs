@@ -82,6 +82,11 @@ pub(super) fn from_the_edge(shape: &IsoBox, (a, b): (i32, i32), radius: i32) -> 
     is_inside.then_some(from_a.min(from_b))
 }
 
+/// Short darker lines along a piece of wood.
+pub(super) fn is_a_vein(across: i32, along: i32) -> bool {
+    across.rem_euclid(3) == 1 && (along + across * 17).rem_euclid(43) < 15
+}
+
 /// A box with round corners, seen from above, made of thin slices. `side_of` gets `h` and whether that place looks to the
 /// lower left, and `top_of` gets `a`, `b` and how far that place is from the edge.
 pub(super) fn paint_round_box(

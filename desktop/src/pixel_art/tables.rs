@@ -38,7 +38,7 @@ pub(super) fn meeting_table(style: OfficeStyle) -> Art {
     }
     add_outlined(&mut table, |layer| {
         plate.paint_top(layer, |a, b| {
-            is_part_of_the_plate(a, b).then(|| surface_of_the_plate(style, wood, (a, b)))
+            is_part_of_the_plate(a, b).then(|| surface_of_the_plate(style, wood, &plate, (a, b)))
         });
         plate.paint_left(layer, |a, h| {
             is_part_of_the_plate(a, WIDE.1 - 1).then(|| edge_of_the_plate(wood, h))
@@ -97,13 +97,15 @@ fn from_the_corners(a: i32, b: i32) -> i32 {
     (a - LONG.0).min(LONG.1 - 1 - a) + (b - WIDE.0).min(WIDE.1 - 1 - b)
 }
 
-fn surface_of_the_plate(style: OfficeStyle, wood: Material, (a, b): (i32, i32)) -> Ink {
+fn surface_of_the_plate(
+    style: OfficeStyle,
+    wood: Material,
+    plate: &IsoBox,
+    (a, b): (i32, i32),
+) -> Ink {
     let is_closer_edge = a == LONG.1 - 1 || b == WIDE.1 - 1;
     let is_cut_edge = from_the_corners(a, b) <= CUT + 1 && (a > 40 || b > 0);
-    let from_edge = (a - LONG.0)
-        .min(LONG.1 - 1 - a)
-        .min(b - WIDE.0)
-        .min(WIDE.1 - 1 - b);
+    let from_edge = from_the_edge(plate, (a, b), 0);
     let board = (b - WIDE.0).div_euclid(9);
     let is_grain = (a + board * 29).rem_euclid(43) < 14 && (b - WIDE.0) % 9 == 4;
     match style {
@@ -111,9 +113,9 @@ fn surface_of_the_plate(style: OfficeStyle, wood: Material, (a, b): (i32, i32)) 
         // Long boards side by side.
         OfficeStyle::Startup if (b - WIDE.0) % 9 == 8 || is_grain => wood.shade(),
         // A thin line of another wood, and what the lamps leave on the polish.
-        OfficeStyle::Corporate if from_edge == 5 => wood.light(),
+        OfficeStyle::Corporate if from_edge == Some(5) => wood.light(),
         OfficeStyle::Corporate if is_grain => wood.shade(),
-        OfficeStyle::GamerStudio if from_edge == 4 => wood.shade(),
+        OfficeStyle::GamerStudio if from_edge == Some(4) => wood.shade(),
         _ => wood.base(),
     }
 }
@@ -215,15 +217,15 @@ fn sheets(table: &mut Canvas, (a, b): (i32, i32)) {
             })
         });
     });
-    let pen = cuboid(a + 2..a + 11, b + 12..b + 13, TOP..TOP + 1);
+    let pen = cuboid(a + 2..a + 11, b + 17..b + 18, TOP..TOP + 1);
     pen.paint_top(table, |along, _| {
         Some(if along > a + 8 {
             Material::Steel.light()
         } else {
-            Material::Ocean.deep()
+            Material::Ocean.shade()
         })
     });
-    pen.paint_left(table, |_, _| Some(Material::Ocean.line()));
+    pen.paint_left(table, |_, _| Some(Material::Ocean.deep()));
 }
 
 fn closed_laptop(table: &mut Canvas, (a, b): (i32, i32)) {
@@ -353,8 +355,14 @@ fn telephone_for_everybody(table: &mut Canvas, (a, b): (i32, i32)) {
     });
 }
 
-/// A board with squares and pieces, cards, a die and a control. Nothing of it is of a game that exists.
+/// A board with pieces, cards and a control. Nothing of it is of a game that exists.
 fn game_on_the_table(table: &mut Canvas) {
+    board_with_pieces(table);
+    cards(table);
+    control(table, (66, -10));
+}
+
+fn board_with_pieces(table: &mut Canvas) {
     let pearl = Material::Pearl;
     let board = cuboid(24..52, -11..13, TOP..TOP + 1);
     lay(table, &board, |layer| {
@@ -385,7 +393,11 @@ fn game_on_the_table(table: &mut Canvas) {
             piece.fill(x - 1, y - 7, 2, 2, color.light());
         });
     }
-    // Three cards in a row, and what is left of the others.
+}
+
+/// Three in a row, and what is left of the others.
+fn cards(table: &mut Canvas) {
+    let pearl = Material::Pearl;
     let cards = [
         (-20, Material::Coral),
         (-14, Material::Cyan),
@@ -423,7 +435,6 @@ fn game_on_the_table(table: &mut Canvas) {
             })
         });
     });
-    control(table, (66, -10));
 }
 
 fn control(table: &mut Canvas, (a, b): (i32, i32)) {
@@ -517,10 +528,27 @@ pub(super) fn low_table(style: OfficeStyle) -> Art {
 
 fn low_arcade() -> Art {
     const HEIGHT: i32 = 24;
-    let foam = Material::Foam;
     let shape = cuboid(-14..14, -16..16, 0..HEIGHT);
     let mut cabinet = canvas_for(shape.a.clone(), shape.b.clone(), shape.h.clone());
-    add_outlined(&mut cabinet, |cabinet| {
+    body_of_the_arcade(&mut cabinet, &shape);
+    let mut light = cabinet.another();
+    light_of_the_arcade(&mut light, &shape);
+    for (a, b) in [(-13, 5), (12, -6)] {
+        let (x, y) = on_screen(a, b, HEIGHT);
+        let mut stick = cabinet.another();
+        stick.fill(x, y - 3, 1, 3, Material::Steel.light());
+        stick.fill(x - 1, y - 6, 3, 3, Material::Coral.shade());
+        stick.set(x - 1, y - 6, Material::Coral.light());
+        stick.outline();
+        cabinet.put(&stick, false);
+        light.cut_out(&stick);
+    }
+    Art::with_glow(cabinet, light)
+}
+
+fn body_of_the_arcade(cabinet: &mut Canvas, shape: &IsoBox) {
+    let foam = Material::Foam;
+    add_outlined(cabinet, |cabinet| {
         shape.paint(cabinet, foam);
         shape.paint_top(cabinet, |a, b| {
             let is_edge = a == shape.a.end - 1 || b == shape.b.end - 1;
@@ -547,19 +575,22 @@ fn low_arcade() -> Art {
             })
         });
     });
-    let mut light = cabinet.another();
-    shape.paint_left(&mut light, |_, h| match h {
+}
+
+/// The game, its buttons, and a line of light above the floor.
+fn light_of_the_arcade(light: &mut Canvas, shape: &IsoBox) {
+    shape.paint_left(light, |_, h| match h {
         2..=3 => Some(Material::Cyan.base()),
         4 => Some(Material::CyanLight.deep()),
         _ => None,
     });
-    shape.paint_right(&mut light, |_, h| match h {
+    shape.paint_right(light, |_, h| match h {
         2..=3 => Some(Material::Magenta.base()),
         4 => Some(Material::MagentaLight.deep()),
         _ => None,
     });
     // The controls are at the two ends, one for each player.
-    shape.paint_top(&mut light, |a, b| {
+    shape.paint_top(light, |a, b| {
         if (-10..10).contains(&a) && (-13..13).contains(&b) {
             return Some(game_on_the_top(a + 10, b + 13));
         }
@@ -569,17 +600,6 @@ fn low_arcade() -> Art {
             _ => None,
         }
     });
-    for (a, b) in [(-13, 5), (12, -6)] {
-        let (x, y) = on_screen(a, b, HEIGHT);
-        let mut stick = cabinet.another();
-        stick.fill(x, y - 3, 1, 3, Material::Steel.light());
-        stick.fill(x - 1, y - 6, 3, 3, Material::Coral.shade());
-        stick.set(x - 1, y - 6, Material::Coral.light());
-        stick.outline();
-        cabinet.put(&stick, false);
-        light.cut_out(&stick);
-    }
-    Art::with_glow(cabinet, light)
 }
 
 /// Two paddles, a ball, and stars between them. 20 by 26 pixels.
