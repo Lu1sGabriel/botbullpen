@@ -150,7 +150,8 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
 - O painel ampliado chega sobre o último desenho do escritório, que já não é uma tela viva. Na volta, o desenho do painel é mais
   estreito do que o lugar que ele deixa, e o resto tem a cor do painel.
 - "Salvo" e "Copiado" sobem de trás do fim do próprio lugar e nunca são desenhados fora dele: embaixo há botões.
-- A faixa de aviso já tem a altura final no primeiro quadro, e o escritório é medido uma vez. Um segundo aviso toma o lugar do
+- A faixa de aviso já tem a altura final no primeiro quadro, e o escritório é medido uma vez. Ela não é um `Panel` do egui: ele
+  cortaria o primeiro quadro por uma altura que só aprende ali. Um segundo aviso toma o lugar do
   primeiro sem movimento.
 - A luz do estado da placa (`PlateColors::lit`) e a do botão novo (`ButtonColors::hovered`) são conferidas no teste de contraste
   com o texto que fica por cima.

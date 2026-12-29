@@ -126,6 +126,33 @@ fn a_notice_opens_from_the_bar_and_the_office_moves_only_once() {
     assert!(!window.screen.wants_another_frame());
 }
 
+/// Without the size of a frame before, it would be cut in half, or not there.
+#[test]
+fn the_first_frame_already_has_the_notice() {
+    let mut window = DrawnWindow::new(TestWindow::new(0));
+    window.receive_a_notice();
+    window.frame(Vec::new());
+    let button = window.drawn.place_of(texts::DISMISS);
+    assert!(button.is_some());
+    let mut cut = window.drawn.cut_texts.iter();
+    assert!(!cut.any(|(text, _)| text == texts::DISMISS || text.contains("an error")));
+    window.frame(Vec::new());
+    assert_eq!(button, window.drawn.place_of(texts::DISMISS));
+
+    let mut window = closed();
+    let bar = window.drawn.place_of(AUTOMATIC).unwrap().bottom();
+    window.receive_a_notice();
+    window.frame(Vec::new());
+    let mut boxes = window.drawn.boxes.iter();
+    let is_seen = boxes.any(|area| {
+        area.width() >= LEAST_SIZE.x
+            && area.top() > bar
+            && area.height() > 5.0
+            && area.bottom() < bar + 60.0
+    });
+    assert!(is_seen);
+}
+
 #[test]
 fn a_click_on_a_notice_that_still_opens_does_nothing() {
     let mut window = closed();
