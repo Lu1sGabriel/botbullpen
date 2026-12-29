@@ -300,20 +300,50 @@ fn shadow_on_the_desk(art: &mut Art, a: &Range<i32>, b: &Range<i32>) {
 
 /// Two screens on their feet, and a plant or a mug.
 fn startup_computer(art: &mut Art, screen: Screen, look: i32) {
-    let steel = Material::Steel;
     for (b, content) in [(0, Content::Main), (32, Content::Page)] {
         let monitor = Monitor {
             middle: b,
             b: b - 16..b + 14,
             h: TOP + 8..TOP + 32,
-            case: steel,
+            case: Material::Steel,
             content,
         };
         monitor.paint(art, OfficeStyle::Startup, screen);
     }
-    keyboard(art, 2..12, -10..16, steel, Material::Paper.light());
-    mouse(art, (6, -14), Material::Paper, steel.shade());
-    // Notes on yellow paper.
+    keyboard_and_mouse(art, OfficeStyle::Startup, look);
+    pad_of_notes(art);
+    let (x, y) = on_screen(6, 40, TOP);
+    shadow_on_the_desk(art, &(3..9), &(37..43));
+    if look % 2 == 0 {
+        stand(art, |layer| small_plant(layer, (x, y)));
+    } else {
+        stand(art, |layer| mug(layer, (x, y)));
+    }
+}
+
+/// Where they are on the desk of each style.
+fn keyboard_and_mouse(art: &mut Art, style: OfficeStyle, look: i32) {
+    match style {
+        OfficeStyle::Startup => {
+            let steel = Material::Steel;
+            keyboard(art, 2..12, -10..16, steel, Material::Paper.light());
+            mouse(art, (6, -14), Material::Paper, steel.shade());
+        }
+        OfficeStyle::Corporate => {
+            let black = Material::Ebony;
+            keyboard(art, 2..12, -10..16, black, Material::Graphite.light());
+            mouse(art, (6, -14), Material::Graphite, black.line());
+        }
+        OfficeStyle::GamerStudio => {
+            let (foam, color) = (Material::Foam, light_of_the_desk(look));
+            keyboard(art, 2..10, -8..18, foam, color.light());
+            mouse(art, (6, -11), foam, color.base());
+        }
+    }
+}
+
+/// Yellow paper.
+fn pad_of_notes(art: &mut Art) {
     let pad = cuboid(1..11, 20..28, TOP..TOP + 1);
     shadow_on_the_desk(art, &pad.a, &pad.b);
     stand(art, |layer| {
@@ -327,13 +357,6 @@ fn startup_computer(art: &mut Art, screen: Screen, look: i32) {
             })
         });
     });
-    let (x, y) = on_screen(6, 40, TOP);
-    shadow_on_the_desk(art, &(3..9), &(37..43));
-    if look % 2 == 0 {
-        stand(art, |layer| small_plant(layer, (x, y)));
-    } else {
-        stand(art, |layer| mug(layer, (x, y)));
-    }
 }
 
 /// Thick leaves in a pot. The place is the middle of its lower end.
@@ -394,18 +417,15 @@ fn mug(layer: &mut Canvas, (x, y): (i32, i32)) {
 
 /// One large screen, paper, and a phone.
 fn corporate_computer(art: &mut Art, screen: Screen) {
-    let black = Material::Ebony;
     let monitor = Monitor {
         middle: 6,
         b: -16..28,
         h: TOP + 8..TOP + 38,
-        case: black,
+        case: Material::Ebony,
         content: Content::Main,
     };
     monitor.paint(art, OfficeStyle::Corporate, screen);
-    let key = Material::Graphite.light();
-    keyboard(art, 2..12, -10..16, black, key);
-    mouse(art, (6, -14), Material::Graphite, black.line());
+    keyboard_and_mouse(art, OfficeStyle::Corporate, 0);
     tray_with_papers(art);
     phone(art);
 }
@@ -466,12 +486,11 @@ fn phone(art: &mut Art) {
 /// A wide screen, a mat with a border of light, and a tower with two lit fans.
 fn gamer_computer(art: &mut Art, screen: Screen, look: i32) {
     let color = light_of_the_desk(look);
-    let foam = Material::Foam;
     let monitor = Monitor {
         middle: 6,
         b: -22..32,
         h: TOP + 8..TOP + 34,
-        case: foam,
+        case: Material::Foam,
         content: Content::Main,
     };
     let mat = cuboid(-2..14, -14..30, TOP..TOP);
@@ -487,8 +506,7 @@ fn gamer_computer(art: &mut Art, screen: Screen, look: i32) {
         })
     });
     monitor.paint(art, OfficeStyle::GamerStudio, screen);
-    keyboard(art, 2..10, -8..18, foam, color.light());
-    mouse(art, (6, -11), foam, color.base());
+    keyboard_and_mouse(art, OfficeStyle::GamerStudio, look);
     tower(art, screen);
 }
 
@@ -834,8 +852,45 @@ mod tests {
         }
     }
 
+    /// The edges at the back, where something tall may be seen over them: only what lies flat is looked at, with its height.
     #[test]
-    fn nothing_on_the_desk_hangs_over_its_edge() {
+    fn nothing_flat_on_the_desk_hangs_over_its_back_edges() {
+        // The highest pixel of the top in that column: of its left edge at the back, or of its right one.
+        let edge_at = |x: i32| {
+            let b = TABLE.1.start.max(TABLE.0.start - x);
+            on_screen(x + b, b, TOP).1
+        };
+        let drawn = |draw: &dyn Fn(&mut Art)| {
+            let mut art = Art::with_glow(sheet(100), sheet(100));
+            draw(&mut art);
+            art.image
+        };
+        let mut things = vec![
+            ("notes", drawn(&pad_of_notes)),
+            ("tray", drawn(&tray_with_papers)),
+            ("telephone", drawn(&phone)),
+        ];
+        for style in OfficeStyle::ALL {
+            let image = drawn(&|art| keyboard_and_mouse(art, style, 0));
+            things.push(("keyboard and mouse", image));
+        }
+        for (name, image) in things {
+            // With one height for the whole thing, the papers would hide a tray that hangs over the edge.
+            let height_of = |ink: Ink| match (name, ink.material) {
+                ("tray", Material::Paper) => 6,
+                ("telephone", Material::Ebony) => 5,
+                _ => 2,
+            };
+            for (x, y) in image.positions() {
+                // One more for the line around it.
+                let is_over_it = |ink| y < edge_at(x) - height_of(ink) - 1;
+                assert!(!image.get(x, y).is_some_and(is_over_it), "{name}: {x}, {y}");
+            }
+        }
+    }
+
+    #[test]
+    fn nothing_on_the_desk_hangs_over_its_front_edges() {
         let (last_a, last_b) = (TABLE.0.end - 1, TABLE.1.end - 1);
         // The lowest pixel of the top in that column: of its right edge, or of its left one.
         let edge_at = |x: i32| on_screen(last_a.min(x + last_b), last_b.min(last_a - x), TOP).1;
