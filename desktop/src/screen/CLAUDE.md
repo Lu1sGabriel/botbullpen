@@ -40,9 +40,9 @@ placas e todos os textos.
   (`OfficeView`). Pinta cada imagem na primeira vez e guarda. Solta as do estilo anterior, as do
   céu de outra hora e as de quem saiu da vista. A luz fica na cor do quadrado, e não no material: assim uma sala escura usa
   o mesmo material das outras.
-- `enlarged_office.rs` e `sharp_pixels.wgsl`: o escritório nos tamanhos ímpares a partir de 3, em que um pixel da arte é um pixel
-  do monitor e meio, ou dois e meio. Nos outros, nada disso existe: nem no tamanho 1, em que ele é meio pixel. Nesses tamanhos
-  ímpares o escritório só anda de par em par, também quando o painel chega ou sai (`PixelSize::step`).
+- `enlarged_office.rs` e `sharp_pixels.wgsl`: o escritório nos tamanhos ímpares a partir de 3, em que um pixel da arte tem
+  um número e meio de pixels do monitor, como 1,5 ou 2,5. Nos outros, nada disso existe: nem no tamanho 1, em que ele é meio
+  pixel. Nesses tamanhos ímpares o escritório só anda de par em par, também quando o painel chega ou sai (`PixelSize::step`).
 - `pixel_frame.rs`: a cara de jogo do que é do egui: a moldura (`pixel_frame`), a borda das barras, o canto cortado de um
   campo e o botão que afunda (`PixelButton`).
 - `side_panel.rs`: o lugar do painel, ao lado do escritório ou no lugar dele (ampliado), com "Ampliar" e "Fechar". Cada
@@ -160,7 +160,8 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   também com o painel ampliado, que não deixa o escritório ser desenhado.
 - A luz do estado da placa (`PlateColors::lit`) e a do botão novo (`ButtonColors::hovered`) são conferidas no teste de contraste
   com o texto que fica por cima.
-- O céu é medido pelo que o painel ainda não cobriu: o sol, a lua e as nuvens andam com a borda dele e não pulam no fim.
+- O céu é medido pelo que o painel ainda não cobriu: o sol, a lua e as nuvens andam com a borda dele e não pulam no fim. Só o
+  lado direito desse espaço muda: a grade dos pixels começa no canto esquerdo, e o céu anda de par em par.
 - O lugar de um painel que ocupa tudo (a introdução) não desliza, porque atrás dele não há nada desenhado. Quando ela vem de
   outro painel aberto, como em "Preparar os programas", só o conteúdo sobe, como o de qualquer aba. Um painel que some sem ser
   fechado, como o de uma pessoa retirada, some direto.
@@ -211,9 +212,9 @@ Para tudo que depende do Bevy e do egui ficar aqui, e as regras ficarem em módu
   um pixel do monitor mostra o par certo. Com o shader, a câmera veria só metade da janela em cada lado, e três quartos do
   escritório virariam listras (`is_drawn_directly`). Uma arte com detalhe de um pixel perderia parte dele neste tamanho:
   antes dela, ele precisa de uma redução com média.
-- **Tamanho ímpar a partir de 3 (3, 5):** o pixel da arte tem 1,5 ou 2,5 pixels do monitor. A câmera desenha a cena menor,
-  com um ponto por pixel da arte, e o shader a amplia antes de o egui desenhar: um pixel do monitor em cima de dois da arte recebe
-  a parte de cada um. Sem isso, metade dos pixels da arte sairia com o dobro da largura da outra metade.
+- **Tamanho ímpar a partir de 3:** o pixel da arte tem um número e meio de pixels do monitor, como 1,5 ou 2,5. A câmera
+  desenha a cena menor, com um ponto por pixel da arte, e o shader a amplia antes de o egui desenhar: um pixel do monitor em
+  cima de dois da arte recebe a parte de cada um. Sem isso, metade dos pixels da arte sairia com o dobro da largura da outra metade.
   - O filtro da placa não serve: ele conta em poucos degraus, e um teste viu 13 no lugar de 8.
   - Nenhuma textura nova: o Bevy já dá duas do tamanho da janela para cada câmera, e o shader lê de uma e escreve na outra
     (`FullscreenMaterial`). Não troque por uma segunda câmera com uma imagem: no DirectX 12 ela ocupou 15 MB de RAM a
