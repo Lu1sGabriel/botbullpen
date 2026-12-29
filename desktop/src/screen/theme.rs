@@ -125,6 +125,8 @@ pub const PANEL_SLIDES: Duration = Duration::from_millis(180);
 pub const PANEL_GROWS: Duration = Duration::from_millis(200);
 /// What is below the tabs of a panel, when another one is chosen.
 pub const CONTENT_ARRIVES: Duration = Duration::from_millis(140);
+/// A dialog rises to its place.
+pub const DIALOG_RISES: Duration = Duration::from_millis(160);
 /// A button answers to the mouse. It goes down at once, and this is the time to come back.
 pub const BUTTON_ANSWERS: Duration = Duration::from_millis(120);
 
