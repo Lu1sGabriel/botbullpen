@@ -3,6 +3,7 @@
 
 use std::ops::Range;
 
+use super::PAIR;
 use super::canvas::Canvas;
 use super::isometric::IsoBox;
 use super::palette::{Ink, Material, Tone};
@@ -29,6 +30,14 @@ impl Art {
             glow: Some(glow),
         }
     }
+
+    /// Something that is before all of it: what gives light is not seen through it.
+    pub(super) fn put_before(&mut self, layer: &Canvas) {
+        self.image.put(layer, false);
+        if let Some(glow) = &mut self.glow {
+            glow.cut_out(layer);
+        }
+    }
 }
 
 /// Large enough for the longest piece of furniture. What is empty around a drawing is cut off at the end.
@@ -38,6 +47,93 @@ pub(super) fn canvas() -> Canvas {
 
 pub(super) fn cuboid(a: Range<i32>, b: Range<i32>, h: Range<i32>) -> IsoBox {
     IsoBox { a, b, h }
+}
+
+/// From pairs to pixels of the art.
+pub(super) fn in_pixels(range: &Range<i32>) -> Range<i32> {
+    range.start * PAIR..range.end * PAIR
+}
+
+/// Whether a place is outside of a round corner, when it is that far from the two edges that meet there.
+pub(super) fn is_cut_by_the_corner(from_one: i32, from_other: i32, radius: i32) -> bool {
+    let (across, along) = (radius - from_one, radius - from_other);
+    across > 0 && along > 0 && across * across + along * along > radius * radius + 1
+}
+
+/// How far that place is from the closest edge of the top of a box with round corners. `None` when it is outside of them.
+pub(super) fn from_the_edge(shape: &IsoBox, (a, b): (i32, i32), radius: i32) -> Option<i32> {
+    let from_a = (a - shape.a.start).min(shape.a.end - 1 - a);
+    let from_b = (b - shape.b.start).min(shape.b.end - 1 - b);
+    let is_inside = from_a >= 0 && from_b >= 0 && !is_cut_by_the_corner(from_a, from_b, radius);
+    is_inside.then_some(from_a.min(from_b))
+}
+
+/// A box with round corners, seen from above, made of thin slices. `side_of` gets `h` and whether that place looks to the
+/// lower left, and `top_of` gets `a`, `b` and how far that place is from the edge.
+pub(super) fn paint_round_box(
+    canvas: &mut Canvas,
+    shape: &IsoBox,
+    radius: i32,
+    side_of: impl Fn(i32, bool) -> Ink,
+    top_of: impl Fn(i32, i32, i32) -> Ink,
+) {
+    for h in shape.h.clone() {
+        let slice = IsoBox {
+            h: h..h + 1,
+            ..shape.clone()
+        };
+        let is_last = h == shape.h.end - 1;
+        slice.paint_top(canvas, |a, b| {
+            let from_edge = from_the_edge(shape, (a, b), radius)?;
+            let looks_to_the_left = shape.b.end - b < shape.a.end - a;
+            Some(if is_last {
+                top_of(a, b, from_edge)
+            } else {
+                side_of(h, looks_to_the_left)
+            })
+        });
+    }
+}
+
+/// What a thing that takes that part of a floor or of a table darkens there. The border is weaker than the middle.
+pub(super) fn paint_soft_shadow(canvas: &mut Canvas, shape: &IsoBox) {
+    shape.paint_top(canvas, |a, b| {
+        let from_edge = from_the_edge(shape, (a, b), 3)?;
+        Some(match from_edge {
+            0 => Material::Shadow.light(),
+            1 => Material::Shadow.base(),
+            _ => Material::Shadow.shade(),
+        })
+    });
+}
+
+/// Something soft: round corners, light on the edge that is closer to who looks at it, and a seam of that distance from it.
+pub(super) fn add_cushion(canvas: &mut Canvas, shape: &IsoBox, fabric: Material, seam: i32) {
+    const RADIUS: i32 = 4;
+    let (rim, low) = (shape.h.end - 2, shape.h.start);
+    add_outlined(canvas, |layer| {
+        paint_round_box(
+            layer,
+            shape,
+            RADIUS,
+            |h, is_left| match (h, is_left) {
+                _ if h >= rim && is_left => fabric.light(),
+                _ if h >= rim => fabric.base(),
+                (_, true) if h == low => fabric.shade(),
+                (_, true) => fabric.base(),
+                (_, false) if h == low => fabric.deep(),
+                (_, false) => fabric.shade(),
+            },
+            |a, b, from_edge| {
+                let is_closer = a >= shape.a.end - 2 || b >= shape.b.end - 2;
+                match from_edge {
+                    0 if is_closer => fabric.light(),
+                    _ if from_edge == seam => fabric.shade(),
+                    _ => fabric.base(),
+                }
+            },
+        );
+    });
 }
 
 /// Where a point of the space is on the screen.
@@ -119,7 +215,8 @@ impl Turn {
         matches!(self.0, Direction::NorthWest | Direction::NorthEast)
     }
 
-    fn is_along_a(self) -> bool {
+    /// Whether its front is along `a`, to one side or to the other.
+    pub(super) fn looks_along_a(self) -> bool {
         matches!(self.0, Direction::SouthEast | Direction::NorthWest)
     }
 
@@ -131,7 +228,7 @@ impl Turn {
         canvas: &mut Canvas,
         ink_of: impl Fn(i32, i32) -> Option<Ink>,
     ) {
-        if self.is_along_a() {
+        if self.looks_along_a() {
             shape.paint_right(canvas, ink_of);
         } else {
             shape.paint_left(canvas, |side, h| ink_of(side, h).map(lighter));
@@ -146,7 +243,7 @@ impl Turn {
         canvas: &mut Canvas,
         ink_of: impl Fn(i32, i32) -> Option<Ink>,
     ) {
-        if self.is_along_a() {
+        if self.looks_along_a() {
             let last = shape.b.end - 1;
             shape.paint_right(canvas, |b, h| ink_of(last - b, h).map(Ink::darker));
         } else {
@@ -162,7 +259,7 @@ impl Turn {
         canvas: &mut Canvas,
         ink_of: impl Fn(i32, i32) -> Option<Ink>,
     ) {
-        if self.is_along_a() {
+        if self.looks_along_a() {
             let last = shape.b.end - 1;
             shape.paint_right(canvas, |b, h| ink_of(last - b, h));
         } else {
@@ -178,7 +275,7 @@ impl Turn {
         canvas: &mut Canvas,
         ink_of: impl Fn(i32, i32) -> Option<Ink>,
     ) {
-        if self.is_along_a() {
+        if self.looks_along_a() {
             shape.paint_left(canvas, ink_of);
         } else {
             shape.paint_right(canvas, |b, h| ink_of(b, h).map(Ink::darker));
