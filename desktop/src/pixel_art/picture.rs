@@ -194,6 +194,11 @@ impl Picture {
                         | ObjectKind::RoundTable
                         | ObjectKind::LowTable
                         | ObjectKind::StandingBoard
+                        | ObjectKind::ExecutiveDesk
+                        | ObjectKind::Laptop(_)
+                        | ObjectKind::Credenza
+                        | ObjectKind::Keepsake
+                        | ObjectKind::PieceOfHonour
                 );
                 !is_new || (matches!(kind, ObjectKind::Curio { .. }) && is_the_arcade)
             }
