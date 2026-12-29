@@ -32,6 +32,7 @@ mod signs;
 mod sky_view;
 mod street;
 mod style_sample;
+mod table_ahead;
 #[cfg(test)]
 mod tests;
 mod wall_decorations;
@@ -62,6 +63,7 @@ pub use sky_view::{
 };
 pub use street::{StreetComposer, StreetPicture, StreetPictures, place_of_somebody};
 pub use style_sample::style_sample;
+pub use table_ahead::TableAhead;
 
 /// Every place is counted in pairs of pixels of the art, and never in single ones: who walks always moves by whole pairs.
 /// Where a pixel of the art is not a whole number of pixels of the monitor, a step of one pixel would change which ones

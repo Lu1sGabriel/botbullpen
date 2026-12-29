@@ -5,6 +5,7 @@
 //! the side on which one is of the other.
 
 use super::picture::{PartOfTheChair, PartOfThePerson, Picture};
+use super::table_ahead::TableAhead;
 use crate::office_life::{Direction, ObjectKind, Tile};
 use crate::office_style::OfficeStyle;
 
@@ -156,18 +157,20 @@ impl Standing {
         ]
     }
 
-    /// The rest of them, for after the table.
+    /// For after the table: what its top does not cover, because its legs are farther than the lap, and the rest of the body.
     pub(super) fn chair_after_a_table(
         kind: ObjectKind,
+        table: TableAhead,
         person: impl Fn(PartOfThePerson) -> Picture,
     ) -> Vec<(Picture, Lighting)> {
-        let back = Picture::Chair {
-            kind,
-            part: PartOfTheChair::Above,
-        };
+        let chair = |part| (Picture::Chair { kind, part }, Lighting::OfTheHour);
+        let person = |part| (person(part), Lighting::OnPeople);
         vec![
-            (person(PartOfThePerson::OverATable), Lighting::OnPeople),
-            (back, Lighting::OfTheHour),
+            person(PartOfThePerson::BelowTheSeatBefore(table)),
+            chair(PartOfTheChair::BelowBefore(table)),
+            person(PartOfThePerson::BodyBefore(table)),
+            person(PartOfThePerson::OverATable),
+            chair(PartOfTheChair::Above),
         ]
     }
 }

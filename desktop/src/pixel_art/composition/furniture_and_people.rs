@@ -2,6 +2,7 @@
 
 use super::super::drawing_order::{Footprint, Lighting, Standing, TILE};
 use super::super::picture::{PartOfThePerson, Picture};
+use super::super::table_ahead::TableAhead;
 use super::low_walls::{entrance, front_of_the_room, padlocks_and_boxes};
 use super::{Composer, is_flat_on_a_wall, pictures_of, place_on_the_screen, rounded, thing_of};
 use crate::office_life::{
@@ -66,10 +67,11 @@ impl Composer<'_> {
                                 frame: who.frame,
                             };
                             let person = |part| person(who, part);
-                            if table_of(scene, who).is_some() {
-                                Standing::chair_after_a_table(kind, person)
-                            } else {
-                                Standing::chair_with(kind, person, is_lit.then_some(light))
+                            match table_of(scene, who) {
+                                Some((_, table)) => {
+                                    Standing::chair_after_a_table(kind, table, person)
+                                }
+                                None => Standing::chair_with(kind, person, is_lit.then_some(light)),
                             }
                         }
                         None => pictures_of(thing_of(object)),
@@ -132,25 +134,22 @@ fn is_on_the_chair(character: &Character, chair: &Object) -> bool {
 }
 
 /// The table before somebody who sits with the back to the screen. Before anybody else it is closer than the whole person.
-fn table_of<'a>(scene: &'a Scene, who: &Character) -> Option<&'a Object> {
+fn table_of<'a>(scene: &'a Scene, who: &Character) -> Option<(&'a Object, TableAhead)> {
     let has_the_back = matches!(who.facing, Direction::NorthWest | Direction::NorthEast);
     if !has_the_back || !who.pose.is_seated() {
         return None;
     }
     let ahead = who.at.tile().next_to(who.facing);
-    scene.objects.iter().find(|object| {
-        let is_a_table = matches!(
-            object.kind,
-            ObjectKind::MeetingTable | ObjectKind::RoundTable | ObjectKind::ExecutiveDesk
-        );
-        is_a_table && object.kind.tiles_from(object.tile).contains(ahead)
+    scene.objects.iter().find_map(|object| {
+        let table = TableAhead::on(ahead, object)?;
+        Some((object, table))
     })
 }
 
 /// The chair is closer than the table, and the legs of who sits there are below it. So they go before the table, right after
 /// what is on its other side.
 fn legs_below_a_table(scene: &Scene, style: OfficeStyle, who: &Character) -> Option<Standing> {
-    let table = table_of(scene, who)?;
+    let (table, _) = table_of(scene, who)?;
     let chair = scene
         .objects
         .iter()

@@ -23,6 +23,7 @@ imagens em memória (`PixelImage`, RGBA). Sem Bevy, sem arquivo e sem biblioteca
 - `picture.rs`: `Picture`, o nome de cada imagem, `paint_for`, que a faz para uma equipe com aquelas aparências, e `paint`, para quem
   não escolheu nada.
 - `drawing_order.rs`: o que fica atrás do quê.
+- `table_ahead.rs`: até onde o tampo de uma mesa cobre quem senta de costas nela.
 - `enlarged_pixels.rs`: a mistura de cores de quem monta a figura na memória, onde um pixel da arte não é um número inteiro de
   pixels do monitor. O escritório da janela faz a mesma conta na placa de vídeo. `at_half_the_size` reduz uma figura nova para o
   tamanho 1, onde cada pixel do monitor tem quatro da arte: a média do que está desenhado neles.
@@ -64,7 +65,8 @@ Para o escritório ter arte própria, que se revisa no diff, e para trocar pele,
 - Quem senta tem o quadril no assento, os dois pés no chão e as duas pernas ligadas ao corpo, abaixo da camisa. A cadeira vira
   com a pessoa. Os testes de `people` conferem cada pose, quadro e direção.
 - Quem senta de costas numa mesa tem as pernas debaixo dela: elas e o assento vêm antes da mesa, e o corpo sem as pernas depois
-  (`PartOfThePerson::OverATable`).
+  (`PartOfThePerson::OverATable`). O pé da mesa fica mais longe que a coxa e o assento: o que o tampo não cobre é desenhado de
+  novo depois dela (`TableAhead`). Mesa com outro lugar ou outra altura muda a conta de `end_of_the_top`, e um teste confere.
 - Móvel pode cobrir as pernas de quem está de pé, nunca a cabeça: um teste confere cada casa onde alguém fica.
 - Móvel comprido declara o chão que ocupa (`Footprint`): um número só de profundidade não basta.
 - As janelas são vazias: o que está atrás é desenhado antes, por outro módulo. Nada do prédio passa da borda do piso.

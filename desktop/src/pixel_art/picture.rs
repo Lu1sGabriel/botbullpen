@@ -15,6 +15,7 @@ use super::shell::{
 use super::signs::{building_site, highlighted_floor, padlock_of_the_desk};
 use super::sky_view::{SkyColors, cloud, moon, sky_gradient, skyline, stars, sun};
 use super::street::StreetPicture;
+use super::table_ahead::TableAhead;
 use super::{PAIR, PixelImage};
 use crate::office_life::{Balloon, Direction, ObjectKind, Pose};
 use crate::office_style::OfficeStyle;
@@ -139,6 +140,8 @@ pub enum Thing {
 pub enum PartOfTheChair {
     Below,
     Above,
+    /// What a table before it does not cover of the part below.
+    BelowBefore(TableAhead),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -148,6 +151,10 @@ pub enum PartOfThePerson {
     Body,
     /// The body without the legs, of who sits at a table with the back to the screen: the table is between the two.
     OverATable,
+    /// What that table does not cover of the legs below the seat.
+    BelowTheSeatBefore(TableAhead),
+    /// And of the rest: the lap.
+    BodyBefore(TableAhead),
 }
 
 impl Picture {
@@ -165,7 +172,27 @@ impl Picture {
         if self.is_still_of_the_old_size() {
             image.enlarged = PAIR.unsigned_abs();
         }
-        Some(image)
+        match self.table_ahead() {
+            Some((table, facing)) => table.what_is_before(facing, image).cropped(),
+            None => Some(image),
+        }
+    }
+
+    /// The one that covers a part of this, and to where this looks.
+    fn table_ahead(self) -> Option<(TableAhead, Direction)> {
+        match self {
+            Self::Person {
+                facing,
+                part:
+                    PartOfThePerson::BelowTheSeatBefore(table) | PartOfThePerson::BodyBefore(table),
+                ..
+            }
+            | Self::Chair {
+                kind: ObjectKind::MeetingChair { facing, .. },
+                part: PartOfTheChair::BelowBefore(table),
+            } => Some((table, facing)),
+            _ => None,
+        }
     }
 
     /// Whether it still has one pixel where the art of today has four. This is the only place that says it: a picture that is
@@ -213,7 +240,9 @@ impl Picture {
             Self::Chair { kind, part } => {
                 let seat = seat(style, looks, kind)?;
                 match part {
-                    PartOfTheChair::Below => seat.below.into_image(),
+                    PartOfTheChair::Below | PartOfTheChair::BelowBefore(_) => {
+                        seat.below.into_image()
+                    }
                     PartOfTheChair::Above => seat.above.into_image(),
                 }
             }
@@ -229,10 +258,12 @@ impl Picture {
             } => {
                 let look = looks.of(role);
                 match part {
-                    PartOfThePerson::BelowTheSeat => {
+                    PartOfThePerson::BelowTheSeat | PartOfThePerson::BelowTheSeatBefore(_) => {
                         person(look, pose, facing, frame).below_the_seat
                     }
-                    PartOfThePerson::Body => person(look, pose, facing, frame).body,
+                    PartOfThePerson::Body | PartOfThePerson::BodyBefore(_) => {
+                        person(look, pose, facing, frame).body
+                    }
                     PartOfThePerson::OverATable => over_a_table(look, pose, facing, frame),
                 }
             }
