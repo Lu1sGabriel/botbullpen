@@ -1,10 +1,18 @@
 //! What every movement of the interface is made of.
 //!
 //! Only a drawing moves. What the user can click on is in its last place since the first frame, so while a drawing is not
-//! there yet nobody can click on it: [`take_the_clicks`].
+//! there yet nobody can click on it: [`take_the_clicks`]. A menu is the only exception, because egui moves a whole layer
+//! together with its clicks.
 
+use bevy_egui::egui::emath::TSTransform;
+use bevy_egui::egui::emath::easing::quadratic_out;
 use bevy_egui::egui::layers::ShapeIdx;
-use bevy_egui::egui::{Id, Rect, Sense, Ui, Vec2};
+use bevy_egui::egui::{AreaState, Id, Rect, Sense, Ui, Vec2, vec2};
+
+use super::theme::{SOMETHING_APPEARS, Tokens};
+
+/// How far above its place a menu begins.
+const MENU_COMES_FROM: f32 = 6.0;
 
 /// How much is left of a movement that began at that time of egui: it goes from 1 to 0, and asks for the next frame until
 /// then. `time` is how long all of it takes, in seconds, and with zero nothing moves.
@@ -21,6 +29,19 @@ pub(super) fn left_to_go(ui: &Ui, began: f64, time: f32, easing: fn(f32) -> f32)
     }
     ui.ctx().request_repaint();
     1.0 - easing(passed / time)
+}
+
+/// For the first line of a menu of egui, which already makes it appear. What is seen takes the click where it is seen.
+pub(super) fn fall_into_place(ui: &Ui, tokens: &Tokens) {
+    let layer = ui.layer_id();
+    let opened = AreaState::load(ui.ctx(), layer.id).and_then(|menu| menu.last_became_visible_at);
+    let left = opened.map_or(0.0, |opened| {
+        let time = tokens.time_of(SOMETHING_APPEARS);
+        left_to_go(ui, opened, time, quadratic_out)
+    });
+    let by = vec2(0.0, -in_pixels(ui, MENU_COMES_FROM * left));
+    ui.ctx()
+        .set_transform_layer(layer, TSTransform::from_translation(by));
 }
 
 /// The part of the window where the drawing is seen.

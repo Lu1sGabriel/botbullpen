@@ -10,6 +10,7 @@ use bevy_egui::egui::{
 use super::UserAction;
 use super::agent_text::drawable;
 use super::lettering::{name_font, reading_font};
+use super::moved_drawing::fall_into_place;
 use super::pixel_frame::PixelButton;
 use super::theme::{SMALL_TEXT_SIZE, Tokens};
 use crate::clean_text::CleanText;
@@ -48,6 +49,7 @@ pub(super) fn project_button(
         return;
     }
     Popup::menu(&response).show(|ui| {
+        fall_into_place(ui, tokens);
         ui.set_width(WIDTH_OF_THE_MENU);
         ui.spacing_mut().item_spacing.y = tokens.space_small;
         menu(ui, office, tokens, actions);

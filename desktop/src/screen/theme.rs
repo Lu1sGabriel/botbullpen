@@ -113,8 +113,11 @@ pub struct PlateColors {
     pub limit_reached: Color32,
 }
 
-/// Within the 200 to 400 ms of the design.
+/// The office scrolls by itself to somebody. Within the 200 to 400 ms of the design.
 const TRANSITION: Duration = Duration::from_millis(240);
+/// A menu falls to its place. egui also gives this time to everything that appears over the window, such as a hint of the
+/// mouse.
+pub const SOMETHING_APPEARS: Duration = Duration::from_millis(120);
 
 /// The panel beside the office comes or goes.
 pub const PANEL_SLIDES: Duration = Duration::from_millis(180);
@@ -292,7 +295,7 @@ impl Tokens {
                 ),
             ]
             .into(),
-            animation_time: self.transition.as_secs_f32(),
+            animation_time: self.time_of(SOMETHING_APPEARS),
             scroll_animation: if self.transition.is_zero() {
                 ScrollAnimation::none()
             } else {
@@ -511,9 +514,8 @@ mod tests {
 
             let moving = tokens(theme, false);
             assert!((200..=400).contains(&moving.transition.as_millis()));
-            assert!(
-                (moving.style().animation_time - moving.transition.as_secs_f32()).abs() < 0.001
-            );
+            let appears = SOMETHING_APPEARS.as_secs_f32();
+            assert!((moving.style().animation_time - appears).abs() < 0.001);
         }
     }
 
